@@ -1,7 +1,7 @@
 # Catalog
 
 Status: **draft**. Expect changes; nothing here is implemented yet.
-Meets LIB-1 to LIB-8, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
+Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
 The catalog is what the server knows: works of every kind, the files that
@@ -304,6 +304,27 @@ Works are refreshed from providers on a schedule that slows with age
 (daily for a show airing now, monthly for an old movie), when a person asks,
 and when a match changes. A refresh never removes a value the provider no
 longer has if the value came from elsewhere.
+
+### Where to watch
+
+From phase 1d, a movie or show's page can say where else it streams in
+the person's country: on which services by subscription, free with ads,
+or to rent or buy. It helps most for a work with no copy here (in My List,
+wanted, watched before its file went), and shows for every work unless
+the administrator turns it off.
+
+- **From TMDB**, with the work's other metadata: its watch providers per
+  country, which TMDB takes from JustWatch. The server asks for the
+  server's country, and a person's country where their profile sets one.
+  Nothing about the person goes with the request.
+- **Kept** with the work's metadata and refreshed on its schedule
+  ([Refreshing](#refreshing)), at most weekly; it's never a source of
+  matches, availability or wants.
+- **Shown** as the services' logos, grouped (stream, free, rent, buy),
+  with JustWatch named as the source, as TMDB's terms ask, and a link to
+  TMDB's page for the work, which links on to the services. The server
+  makes no links of its own into services, and takes nothing for any.
+- **Off** for the whole server in Settings → Libraries, or per profile.
 
 ## Artwork
 

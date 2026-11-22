@@ -311,8 +311,9 @@ iroh, so a copy on another server reaches them one of two ways:
 - **Checking**: a source asks a paired server to try its player address
   ("Ask *Bob* to check"), since a server can't see itself from outside.
   The guides for a player address are the same as for any server reached
-  from outside: Tailscale, a reverse proxy with a domain, a port forward
-  with a domain. The server never opens ports on the router itself (UPnP,
+  from outside: Tailscale, a reverse proxy with a domain, or the away
+  relay, whose address can be a player address within its speed limit
+  ([remote.md](remote.md)). The server never opens ports on the router itself (UPnP,
   NAT-PMP).
 
 ## Changing a pairing

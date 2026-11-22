@@ -51,6 +51,8 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   `Authorization: MediaBrowser …` header or token.
 - **On a port of its own**, optionally (8096 by default, Jellyfin's), for
   apps and tools that assume it. Off unless turned on.
+- **From away**, at the server's away address, whichever way it's reached
+  ([remote.md](remote.md)): apps need nothing but the address.
 - Answers are never pages: they carry `Content-Security-Policy:
   default-src 'none'; frame-ancestors 'none'; sandbox`,
   `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
@@ -204,6 +206,7 @@ to pick. The server can list profiles there, Plex-style:
 | A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
+| Ad breaks | `/MediaSegments/{id}`: `Commercial` |
 | Seek previews | `Trickplay`, sheets at the one width the server makes |
 | Channel, program, recording | `TvChannel`, `Program`, `Recording` ([Live TV](#live-tv)) |
 | Recording rule | `SeriesTimer`; a single recording, `Timer` |

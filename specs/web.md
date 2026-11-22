@@ -113,8 +113,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - Every step but the first two can be skipped and found later in
   Settings. Leaving and coming back resumes where setup was.
 - The setup never asks about relays or being reachable: those come with
-  the first pairing ([pairing.md](pairing.md#relays)), and Live TV with
-  adding a provider.
+  the first pairing ([pairing.md](pairing.md#relays)) or the first need
+  to watch away from home ([remote.md](remote.md#setting-it-up)), and Live
+  TV with adding a provider.
 
 ## Home
 
@@ -173,6 +174,9 @@ What it shows and in what order comes with the work from the server:
   progress and, once ready, the file and when it goes
   ([playback.md](playback.md#converted-downloads)). A season can be asked
   for at once.
+- **Where to watch**: the services it streams on in the person's country,
+  with JustWatch named, where the administrator hasn't turned it off
+  ([catalog.md](catalog.md#where-to-watch)).
 - **Extras**, related works, and the collections it's in.
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
@@ -206,6 +210,10 @@ reports what it sees and does what the server answers.
   (for videos too), and next and previous in a show or playlist.
 - **Skip intro** and **Next episode** at the markers; Up Next at the
   credits, counting down, with the choice to stay.
+- **Ad breaks**: "Skip ad break" at each marked break of a recording, or
+  skipped without asking where the profile chose that; administrators can
+  move, add or remove a break from here
+  ([playback.md](playback.md#ad-breaks)).
 - **Tracks**: audio and subtitles from the menu; a track the player
   switches itself in direct play switches at once, else a new stream is
   asked for and switched to on the old one's last picture.
@@ -355,7 +363,7 @@ connection's settings from its integration's schema;
 | Sharing | Who this server shares with: invite a server, what each pairing shares, rights and limits, pausing, ending |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
 | Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
-| Network | The server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
+| Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
 | Requests (phase 6) | Whether requests are on, the Radarr and Sonarr connections, approval rules |

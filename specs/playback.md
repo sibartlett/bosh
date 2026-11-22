@@ -523,11 +523,41 @@ by the same decision, with these differences:
   Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),
   or set by the owner. The decision gives them; players offer "Skip intro" and
   "Next episode" at the credits.
+- **Ad breaks**: markers of their own on recordings, from phase 2
+  ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
+  can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
   report's answer names the next episode, by the show's order; playing it
   is a new request with `replaces`.
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
   (`previews`), made in the background for each file once, by fingerprint.
+
+### Ad breaks
+
+Recordings from commercial channels carry their ads. The server finds the
+breaks and marks them, and never cuts the file: a wrong mark costs a
+press of a button, a wrong cut costs the program.
+
+- **Finding them**: after a recording is imported, a job in the New class
+  asks the transcoder for the recording's black frames, silences and scene
+  changes (FFmpeg's own filters), and where the channel's logo is missing
+  (a mask of the corner pixels that stay still across the recording). The
+  server scores stretches between black-and-silent boundaries: breaks run
+  1 to 6 minutes, are made of spots of 10, 15, 20, 30 or 60 seconds, and
+  have no logo. Only stretches that score high become markers.
+- **No copyleft**: Comskip is GPL, so it isn't used, by the rule in
+  [overview.md](overview.md#rules-for-every-part); the detection is the
+  server's own, on what the transcoder measures.
+- **Where**: on by default for recordings of channels the administrator
+  hasn't marked ad-free (public broadcasters), off for library files; a
+  library of shows recorded elsewhere can turn it on.
+- **Watching a recording still in progress**: breaks are found once it
+  finishes; until then, none are offered.
+- **Fixing**: the owner can move, add or remove a break from the player,
+  and the change is an owner's edit, kept whatever detection finds later.
+- **Measured**: a set of recordings with breaks marked by hand, in CI, with
+  the share of break time found and of program time wrongly marked; a
+  change that marks more program time doesn't merge.
 
 ## Watching together
 

@@ -99,7 +99,10 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   the relay and the event stream need (`/relay`, long-lived connections,
   no buffering). Passkeys need HTTPS one way or another
   ([accounts.md](accounts.md#passkeys)). Getting certificates itself
-  (ACME) comes after version 1.
+  (ACME) comes after version 1: for an away relay's address with the
+  relay ([remote.md](remote.md#the-away-relay)), and for other addresses.
+  Ways of reaching it from away, with their guides and the check, are in
+  [remote.md](remote.md).
 - The relay, when on, answers at `/relay` on the same TCP port, so a
   reverse proxy needs nothing extra.
 - Every port can be changed; the server listens on every address unless

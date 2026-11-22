@@ -83,6 +83,8 @@ themselves, except where marked:
 | Servers | `pairing_ended` | A pairing was ended by the other server ([pairing.md](pairing.md#ending)) |
 | Servers | `pairing_unreachable` | A paired server unreachable for a day |
 | Servers | `pairing_offer` | A sharing-back offer, or a new key, received ([pairing.md](pairing.md#sharing-back)) |
+| Away | `away_unreachable` | The away address failed its check twice in a row, or the away relay suspended it, with why ([remote.md](remote.md#the-check)) |
+| Away | `away_certificate_unexpected` (can't be turned off) | A certificate for the relay address that the server didn't ask for ([remote.md](remote.md#the-away-relay)) |
 | Servers | `relay_busy` | The server's own relay at its limits for an hour ([pairing.md](pairing.md#relays)) |
 | Accounts | `new_administrator` | Someone was made an administrator |
 | Accounts | `invitation_used` | An invitation was used |

@@ -86,6 +86,7 @@ pub trait GuideSource: Send + Sync {
 | `hdhomerun` | `LiveProvider`, `GuideSource` | The tuner's lineup, found on the local network | The tuner's count | The tuner's own guide where it has one |
 | `server` | `LiveProvider`, `GuideSource` (a pairing) | The source server's shared channels | What the pairing may use now | The source server's programs |
 | `xmltv` | `GuideSource` | – | – | An XMLTV address or file |
+| `schedulesdirect` | `GuideSource` | – | – | Schedules Direct's JSON service, for antenna, cable and satellite lineups ([below](#schedules-direct)) |
 
 - A provider only reports and frees connections; `live` decides who gets
   one ([Connections](#connections)).
@@ -184,14 +185,45 @@ Jellyfin-compatible API's channels, and what a source server shares.
 
 - Each channel takes its programs from one guide: the administrator's
   choice, else the first by provider order that has programs for it.
-- Guides are XMLTV (by address or file) or the provider's own (Xtream). A
-  guide address can hold credentials, so it is treated as a secret.
+- Guides are XMLTV (by address or file), the provider's own (Xtream, the
+  tuner's), or Schedules Direct ([below](#schedules-direct)). A guide
+  address can hold credentials, so it is treated as a secret.
 - Days kept ahead: 1 to 14, default 7.
 - **Programs are matched to works**: a program with a series and episode
   numbers, or a title and year, is matched to its show and episode or its
   movie in the catalog, by the metadata providers. Matched programs show
   the work's artwork and summary, and recordings of them land on the right
   work.
+
+### Schedules Direct
+
+An antenna's channels have no guide of their own worth having: an
+HDHomeRun gives a few hours, and XMLTV for antenna lineups usually means
+running a grabber by hand. Schedules Direct, a paid, non-profit service
+built for this, sells the guide data TV makers use, for the US, Canada
+and other countries it lists. From phase 2:
+
+- **The connection** holds the owner's Schedules Direct name and password
+  (kept as secrets; the service takes a hash of the password, never the
+  password itself) and the lineups chosen: found by country and postal
+  code, up to the number the service allows an account (4 at the time of
+  writing), added to the account from the server.
+- **Matching channels**: the server matches each lineup's stations to the
+  tuner's channels by channel number, then by call sign, and asks the
+  administrator about the rest, as for any guide
+  ([Channels and feeds](#channels-and-feeds)).
+- **Fetching**: daily, as a Live job, and when the lineup changes; the
+  service says which days of which stations changed, so only those are
+  fetched again. Programs come with series and episode ids, season and
+  episode numbers, original air dates, and new or repeat, which matching
+  programs to works and "new episodes only" rules use
+  ([Recordings](#recordings)).
+- **Limits**: the service's own (a token a day, requests per day), kept
+  by the connection's budget ([integrations.md](integrations.md#budgets)).
+  An account that lapses shows as unhealthy, and the guide runs out
+  after the days it has.
+- **Testing**: against recorded answers from the service in CI, with a
+  lineup change and a lapsed account.
 
 ## Tuning
 
@@ -295,7 +327,9 @@ the buffer behind it.
   the order in [Tuning](#tuning), and moves to another feed if its own fails.
 - A finished recording is imported as a copy of the program's work (an
   episode or a movie), so it sits beside downloaded copies and plays like
-  them. A program matched to no work becomes a work of its own, with the
+  them, with its ad breaks marked
+  ([playback.md](playback.md#ad-breaks)). Channels can be marked ad-free,
+  so their recordings aren't searched for breaks. A program matched to no work becomes a work of its own, with the
   guide's metadata.
 - **Conflicts.** Each rule has a priority its owner can set (default
   normal). When recordings need more connections than there are, the

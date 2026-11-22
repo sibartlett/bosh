@@ -30,7 +30,10 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
 
 ## Non-goals
 
-- A hosted service, a central account, or anything that phones home.
+- A central account, a hosted service the server needs, or anything that
+  phones home. The one hosted piece, the away relay
+  ([remote.md](remote.md#the-away-relay)), is off unless the owner turns
+  it on, sees no content, and can be swapped for one the owner runs.
 - Hosting for strangers: many unrelated households on one server.
 - A torrent or Usenet client: the server drives existing ones.
 - Bundled or suggested indexers.
@@ -91,7 +94,8 @@ keeps its number; one dropped is marked dropped, not reused.
 ### General (GEN)
 
 - **GEN-1** Runs entirely on the owner's hardware; needs the internet only
-  for metadata sources, indexers, IPTV and sources the owner adds.
+  for metadata sources, indexers, IPTV, sources the owner adds, and the
+  away relay where the owner turns it on.
 - **GEN-2** Sends nothing anywhere the owner didn't set up: no telemetry,
   no update checks unless turned on.
 - **GEN-3** One server binary with the web app built in, plus the
@@ -128,6 +132,9 @@ keeps its number; one dropped is marked dropped, not reused.
 - **LIB-10** Moving in from Jellyfin: not planned, sketched for whoever
   builds and tests it. There is no moving
   in from Pley: the two servers stay separate.
+- **LIB-11** Where to watch: a work's page names the services it streams
+  on in the person's country, from TMDB's watch providers, credited to
+  JustWatch; off when the administrator chooses.
 
 ### Playback (PLAY)
 
@@ -173,13 +180,14 @@ keeps its number; one dropped is marked dropped, not reused.
 ### Live TV (LIVE)
 
 - **LIVE-1** Channels from IPTV (M3U, Xtream) and tuners (HDHomeRun);
-  guides from XMLTV and the providers' own.
+  guides from XMLTV, Schedules Direct and the providers' own.
 - **LIVE-2** One Live TV area per server: every provider's feeds of a
   channel are one channel, with one guide, number and logo; the server picks
   the feed when someone tunes, and moves viewers to another feed when one
   fails ([live.md](live.md)).
 - **LIVE-3** Recordings, one-off and by series rule, which become library
-  items (episodes, movies) with metadata, like any other copy.
+  items (episodes, movies) with metadata, like any other copy, with their
+  ad breaks marked to skip, never cut out.
 - **LIVE-4** Pause and rewind live TV within a buffer.
 - **LIVE-5** Providers' connection limits are respected. A source server
   can share Live TV with a pairing; its own viewers and recordings always
@@ -238,6 +246,25 @@ AUTO-8, AUTO-9) come in phase 6.
   unless the owner allows them.
 - **SRC-10** A backend's credentials never reach a client, a log or an
   FFmpeg command line.
+
+### Reaching the server (REACH)
+
+- **REACH-1** Players reach the server from away by a way the owner
+  chooses (Tailscale, Tailscale Funnel, a reverse proxy with a domain, or
+  the away relay), each with a guide in the web client
+  ([remote.md](remote.md)).
+- **REACH-2** A check from outside, by a phone off the home network, a
+  paired server or the away relay, says whether the away address works, for the right server, and
+  how fast; again daily while one is set.
+- **REACH-3** After version 1 (phase 10): an away relay, the project's or
+  one the owner runs, gives a server an HTTPS address with no port forward, domain or VPN, passing
+  connections on still encrypted, with a certificate only the server
+  holds.
+- **REACH-4** The server watches Certificate Transparency logs for its
+  relay address and tells administrators of a certificate it didn't ask
+  for.
+- **REACH-5** The relay keeps only what limits and abuse need, for a
+  short, published time; turning it on says what it sees.
 
 ### Accounts (ACC)
 
@@ -386,6 +413,8 @@ interfaces settle before they're split.
 | `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
 | integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); from phase 6 download clients and indexers; later `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
+| `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
+| `newserver-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
 | `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
