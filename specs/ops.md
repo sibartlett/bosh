@@ -87,6 +87,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 | TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
 | UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
 | mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
+| SSDP (UDP 1900, multicast) | Searching for DLNA TVs ([casting.md](casting.md#finding-devices)): searches sent and their answers read, nothing listened for; answering TVs' searches from phase 7 ([casting.md](casting.md#tvs-browsing-the-server-later)) | With casting |
 
 - **HTTP or HTTPS** on its TCP port. The server serves HTTPS itself from
   a certificate and key the owner points it at (in the configuration
@@ -136,6 +137,7 @@ Two places, each for its own kind of setting:
   generated/ab/<fingerprint>/
                         seek previews, chapter pictures, frame grabs, markers' audio prints
   subtitles/<file id>/  subtitles people uploaded
+  conversions/          converted downloads, kept a week (playback.md)
   recordings/           where Live TV records, unless a library's folder is chosen
   backups/              backups, unless another folder is chosen
   cache/                safe to delete; cleaned by age (see Clean-up)
@@ -206,7 +208,8 @@ Two places, each for its own kind of setting:
   source backend: a bucket, a WebDAV folder) comes with phase 8's
   `object` backend.
 - **Not in backups**, because they're made or fetched again: downloaded
-  artwork, generated files, the cache, subtitles converted from the media.
+  artwork, generated files, the cache, subtitles converted from the media,
+  converted downloads.
   Uploaded subtitles are included.
 - Recording rules and library entries are in the database. Recording media
   stays in its recording folders, including the default `<data>/recordings/`.
@@ -398,6 +401,7 @@ out:
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
+| `conversions/` (on the data folder's disk) | New converted downloads wait | Converted downloads in progress stop, and their people are told |
 
 - The thresholds are settings.
 - Database writes never fail half-done: SQLite rolls back, and the
@@ -410,6 +414,8 @@ As Pley's: after scans that removed something, once a day, and on demand
 
 - Pictures and generated files nothing uses any more are removed, never
   younger than an hour, nor any handed out in the last hour.
+- Converted downloads go 7 days after they're ready
+  ([playback.md](playback.md#converted-downloads)).
 - Uploaded subtitles go when their file's copy goes (a day after the
   file goes missing; [scanning.md](scanning.md#finding-changes)).
 - `cache/` by age, each kind with its own (resized pictures 30 days,

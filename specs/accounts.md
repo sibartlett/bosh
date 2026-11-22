@@ -85,7 +85,7 @@ limits):
 | Requests | From phase 6: whether it may ask for titles, and the approval rules for its requests ([automation.md](automation.md#later-phase-6)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
-| Downloads | Whether it may download copies' files as they are (off by default for members; [playback.md](playback.md#downloads)) |
+| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.

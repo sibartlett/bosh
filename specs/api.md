@@ -346,7 +346,9 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
 | People's data | `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
-| Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…` | [playback.md](playback.md) |
+| Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
+| Converted downloads | `/conversions/…` | [playback.md](playback.md#converted-downloads) |
+| Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
 | Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 6 | [automation.md](automation.md#the-api) |

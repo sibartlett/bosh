@@ -168,6 +168,11 @@ What it shows and in what order comes with the work from the server:
 - **Seasons and episodes** for a show: seasons as tabs, episodes with
   their progress; the show's order (aired, DVD, absolute) where it has
   more than one.
+- **Download**, where the profile's limits allow it: the file as it is,
+  or smaller (a size, the audio and subtitles chosen above), with its
+  progress and, once ready, the file and when it goes
+  ([playback.md](playback.md#converted-downloads)). A season can be asked
+  for at once.
 - **Extras**, related works, and the collections it's in.
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
@@ -285,8 +290,8 @@ Requests come in phase 6; until then people ask in Seerr
 ## Casting and remote control
 
 - **The cast button** lists what the profile may cast to: the account's
-  other players, and the household's Cast and AirPlay devices for home
-  accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
+  other players, and the household's Cast, AirPlay and DLNA devices for
+  home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
   what plays there, from where it is.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
@@ -295,6 +300,11 @@ Requests come in phase 6; until then people ask in Seerr
   web client shows it as a bar with its controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
+- **Watching together**: "Watch together" in the player and on a work's
+  page starts a group and invites accounts by name; an invitation shows in
+  the bell, and joining opens the player at the group's place. The player
+  shows who's in the group, who it waits for, and who has control
+  ([playback.md](playback.md#watching-together)).
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
   browser" from another device starts here.

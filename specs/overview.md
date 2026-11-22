@@ -37,6 +37,8 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
 - Photos.
 - Versions the server converts ahead of time ("optimized versions"):
   converting while playing covers them, without doubling the storage.
+  Converted downloads, made when someone asks and removed after a week,
+  aren't versions ([playback.md](playback.md#converted-downloads)).
 - Clients for every platform from the first release (see
   [Clients](#clients)).
 
@@ -143,20 +145,30 @@ keeps its number; one dropped is marked dropped, not reused.
   can't play it.
 - **PLAY-7** Hardware transcoding where the computer has it; the transcoder
   can run on another computer.
+- **PLAY-8** Watching together: people invited to a group watch one title
+  at the same moment, each on their own device with their own copy and
+  quality, in the web client and through Jellyfin's SyncPlay.
+- **PLAY-9** Downloads: a copy's file as it is, or converted smaller to
+  keep, from the web client; kept on the server a week, never as a
+  version of the library.
 
 ### Casting (CAST)
 
-- **CAST-1** The web client casts to Google Cast and AirPlay devices on the
-  server's network, with the server as the sender, so any browser can cast
-  to either ([casting.md](casting.md)).
+- **CAST-1** The web client casts to Google Cast, AirPlay and DLNA devices
+  on the server's network, with the server as the sender, so any browser
+  can cast to any of them ([casting.md](casting.md)). DLNA TVs stand in
+  for Samsung and LG apps until the native ones.
 - **CAST-2** Movies, episodes, home videos, music and Live TV channels can
   be cast; what each device gets fits its model.
 - **CAST-3** A cast is a session of the caster's profile, controlled from
   any of the account's remotes, keeping progress and watched state.
-- **CAST-4** Devices are found by mDNS, or added by address where mDNS
-  doesn't reach; AirPlay devices are paired once, by PIN, for the server.
+- **CAST-4** Devices are found by mDNS and SSDP, or added by address where
+  they don't reach; AirPlay devices are paired once, by PIN, for the server.
 - **CAST-5** Only the household's profiles cast to the network's devices.
 - **CAST-6** The server's own players elsewhere are cast targets too.
+- **CAST-7** After version 1 (phase 7): TVs browse the server as a DLNA
+  media server, each TV given one profile by an administrator, on the
+  local network only.
 
 ### Live TV (LIVE)
 
@@ -280,7 +292,8 @@ Jellyfin's own apps and the apps built for Jellyfin.
 - **JF-4** A Jellyfin app's device profile becomes the server's device
   profile, so playback decisions are the server's, as for the web client.
 - **JF-5** Watch state, progress, sessions, and remote control of other
-  sessions; discovery on the local network.
+  sessions; discovery on the local network; SyncPlay, on the server's
+  groups for watching together.
 - **JF-6** Tested against Jellyfin's main apps on each platform, listed in
   [jellyfin.md](jellyfin.md), with what each can't do.
 - **JF-7** Seerr works against it, for requests, until the server has its
@@ -374,7 +387,7 @@ interfaces settle before they're split.
 | integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); from phase 6 download clients and indexers; later `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
-| `cast` | Finding Google Cast and AirPlay devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
+| `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
 | `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
 | `transcoder-api` | The protocol's types, shared by the server and the transcoder | Neither part's code |

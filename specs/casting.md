@@ -1,14 +1,15 @@
 # Casting
 
 Status: **draft**. Expect changes; nothing here is implemented yet.
-Meets CAST-1 to CAST-6 in the [overview](overview.md#casting-cast). Starts
+Meets CAST-1 to CAST-7 in the [overview](overview.md#casting-cast). Starts
 from Pley's casting (its `cast` and `airplay` modules and the Casting part
-of its API doc), which is brought over.
+of its API doc), which is brought over; DLNA TVs are new.
 
 Playing something on a TV or another device from the web client: on Google
 Cast devices (Chromecast, Google TV, TVs with Cast built in), on AirPlay
-devices (Apple TV, TVs with AirPlay 2, Macs), and on the server's own players
-open elsewhere. The **server** is the sender: it finds the devices, hands
+devices (Apple TV, TVs with AirPlay 2, Macs), on DLNA TVs (most Samsung,
+LG, Sony and Panasonic TVs, which have no app until the native ones), and
+on the server's own players open elsewhere. The **server** is the sender: it finds the devices, hands
 them the stream and controls them, so casting works from any browser (Chrome
 has no AirPlay, Safari no Cast) and on devices the browser can't see.
 
@@ -16,10 +17,12 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 [Who may cast](#who-may-cast) · [Casting a title](#casting-a-title) ·
 [What each device plays](#what-each-device-plays) ·
 [Subtitles](#subtitles) · [AirPlay pairing](#airplay-pairing) ·
-[The cast session](#the-cast-session) · [Live TV](#live-tv) ·
-[Copies on other servers](#copies-on-other-servers) ·
+[DLNA TVs](#dlna-tvs) · [The cast session](#the-cast-session) ·
+[Live TV](#live-tv) · [Copies on other servers](#copies-on-other-servers) ·
 [Casting from Jellyfin's apps](#casting-from-jellyfins-apps) ·
-[Network](#network) · [Security](#security) · [Open questions](#open-questions)
+[Network](#network) · [Security](#security) ·
+[TVs browsing the server (later)](#tvs-browsing-the-server-later) ·
+[Open questions](#open-questions)
 
 ## Targets
 
@@ -27,9 +30,12 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 |---|---|---|
 | **Google Cast device** | mDNS (`_googlecast._tcp`), or added by address | Movies, episodes, home videos, music, Live TV channels |
 | **AirPlay device** | mDNS (`_airplay._tcp`), or added by address | The same |
+| **DLNA TV** (a UPnP media renderer) | SSDP (`urn:schemas-upnp-org:device:MediaRenderer:1`), or added by address | Movies, episodes, home videos, Live TV channels; music with the music phase |
 | **The server's own player** elsewhere | Its remote connection ([api.md](api.md#remote-control)), open as a player | The same, as that player's own Play would |
 
-- A TV with both Google Cast and AirPlay is listed once, as a Cast device.
+- A TV with both Google Cast and AirPlay is listed once, as a Cast device;
+  a TV with either and DLNA too, once, as the Cast or AirPlay device, which
+  is better controlled.
 - A Cast or AirPlay device where one of the server's own players is open
   (a native app on that TV, later) is listed once, as that player, which
   plays better than the device's built-in player.
@@ -40,15 +46,19 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 
 ## Finding devices
 
-- The server looks by mDNS on its own network when someone opens the cast
-  menu and its last look is over 30 seconds old, and keeps a device that
-  stops answering for 5 minutes.
+- The server looks by mDNS, and by an SSDP search for DLNA TVs, on its own
+  network when someone opens the cast menu and its last look is over 30
+  seconds old, and keeps a device that stops answering for 5 minutes. It
+  sends SSDP searches and reads their answers; it doesn't listen on SSDP's
+  port, so it answers no one's searches.
 - It tells models apart by their mDNS records and, for Cast devices, the
-  device's local setup API (port 8008), asked once per device; the model
-  decides what the device plays ([below](#what-each-device-plays)).
+  device's local setup API (port 8008), asked once per device; for DLNA
+  TVs, by the device description the SSDP answer points to (maker, model)
+  and the formats its `ConnectionManager` lists. The model decides what the
+  device plays ([below](#what-each-device-plays)).
 - **Added by address**: an administrator can add a device by its IP address,
-  for networks mDNS doesn't cross (VLANs, a Docker bridge network). The
-  server checks it is a Cast or AirPlay device and keeps it.
+  for networks mDNS and SSDP don't cross (VLANs, a Docker bridge network).
+  The server checks it is a Cast, AirPlay or DLNA device and keeps it.
 - **On or off**: casting to devices is a setting (Settings → Network). Off
   by default; the first-run setup asks whether to turn it on, explaining
   that the server will look for TVs on the network. While off, the server
@@ -114,7 +124,12 @@ them by model, as Pley does. Each model is a device profile for playback:
 | Apple TV 4K | HEVC, up to 4K, HDR10, HLG, Dolby Vision where the stream keeps it | AAC, AC-3, E-AC-3 up to 5.1 | HLS |
 | Apple TV HD | H.264 up to 1080p | AAC, AC-3, E-AC-3 | HLS of MPEG-TS |
 | Other AirPlay receivers (TVs, Macs) | H.264 up to 1080p | Stereo AAC | HLS of MPEG-TS |
+| Every DLNA TV | H.264 up to 1080p | Stereo AAC | One MPEG-TS stream over HTTP |
+| DLNA TVs from Samsung, LG, Sony and Panasonic, by model where it's known | HEVC up to 4K where the model takes it; HDR10 only where a row says so | AAC, AC-3 | MP4 or MKV as it is, by range; else one MPEG-TS stream |
 
+- A DLNA TV's list of formats only narrows its row: a format the row
+  allows but the TV doesn't list isn't sent. The list alone never widens
+  the basic row, since TVs list formats they can't play well.
 - A device that refuses its stream gets a new one with its kind's basic
   profile, and its model keeps the basic profile until the server
   restarts.
@@ -131,6 +146,10 @@ them by model, as Pley does. Each model is a device profile for playback:
   burned in. When the server can't make a stream (the transcoder down, its
   limits reached), the file plays without subtitles, and the session says
   so.
+- **DLNA TVs**: a text track goes beside the stream as SubRip where the
+  model's row says the TV takes it (Samsung's `CaptionInfo.sec` header, and
+  the UPnP `res` entry most others read); otherwise, and for picture
+  subtitles, it is burned in.
 
 ## AirPlay pairing
 
@@ -144,6 +163,25 @@ them by model, as Pley does. Each model is a device profile for playback:
   at most every 3 seconds.
 - A device open to everyone on its network needs no PIN.
 
+## DLNA TVs
+
+- **Control** is UPnP's: `AVTransport` to hand the TV the stream, play,
+  pause, seek and stop, and `RenderingControl` for volume. The server sends
+  the title, artwork address and duration in the DIDL-Lite the TV shows.
+- **Streams**: a file the TV plays as it is is served with ranges, so the
+  TV seeks itself. A converted one is a single MPEG-TS stream, not HLS,
+  which few DLNA TVs play: the transcoder makes it as it makes whole
+  files, served as it's made, with DLNA's time-seek header, and a seek
+  starts it again from the new place.
+- **Headers** DLNA TVs expect (`contentFeatures.dlna.org`,
+  `transferMode.dlna.org`) are sent with every stream, from the model's
+  row.
+- **Next**: DLNA TVs have no queue the server can trust, so the server
+  sends the next episode or track itself when one ends.
+- Volume, pause and seek work only as far as the TV's own control answers;
+  one that refuses a seek on a converted stream gets the stream started
+  again from the place asked.
+
 ## The cast session
 
 A cast is a playback session like any other
@@ -156,11 +194,12 @@ A cast is a playback session like any other
 - **Remote control**: the session appears to the account's remotes
   ([api.md](api.md#remote-control)), so another browser or device of the
   account can control what is casting.
-- **Progress**: the server asks the device where it is every 5 seconds and
+- **Progress**: the server asks the device where it is every 5 seconds
+  (`GetPositionInfo` on a DLNA TV) and
   keeps the place and watched state as any player's reports would, the last
   one too however the cast ends.
 - **Ends** when the device stops or finishes, another app takes the device
-  over, someone stops it from a remote, or the device fetches nothing for
+  over (on a DLNA TV, its transport plays an address that isn't ours), someone stops it from a remote, or the device fetches nothing for
   45 seconds.
 - **Limits**: a cast counts against the profile's streams and the server's
   conversions like any session; a new cast that would fit only with the
@@ -219,19 +258,59 @@ Jellyfin's apps cast by themselves, without the server's devices:
 - The addresses a device gets are keyed, expiring
   ([api.md](api.md#media-addresses)), on the server's local address, never
   carrying a token.
+- **DLNA TVs fetch over plain HTTP**: most refuse HTTPS. A server that
+  speaks HTTPS on its port lists DLNA TVs but answers `cast_unreachable`
+  for them, saying why ([Open questions](#open-questions)).
 
 ## Security
 
 - Only home profiles see and cast to the household's devices; a friend's
   account never sees the network's devices.
 - The server talks to devices only on the local network, by the addresses
-  mDNS or an administrator gave; a device's answers are bounded and checked.
+  mDNS, SSDP or an administrator gave; a device's answers are bounded and
+  checked. A DLNA device description is read as XML with no DTDs and no
+  external entities, at most 64 KiB, and only from the address that
+  answered the search.
 - AirPlay pairing keys are secrets: encrypted with `secret.key`, never in
   an answer or a log; in backups only encrypted ([ops.md](ops.md#keys)).
 - Casting to another profile's player follows profile switching's rules;
   a cast never gives a device more than the caster's profile may see.
 - 10 casts a second to one device at most.
 
+## TVs browsing the server (later)
+
+After version 1, with extensions (phase 7): the server as a DLNA media
+server, so a TV can browse the library from its own menus. Outlined here;
+specified when the phase starts. Jellyfin moved its DLNA server out of its
+core into a plugin because of the upkeep, so it stays apart here too: its
+own crate, `dlna`, off by default.
+
+- **No sign-in in DLNA**, so a TV that browses gets one profile, chosen by
+  an administrator for that device. A new TV is listed in Settings →
+  Network as asking, and sees nothing until it is given a profile. The
+  profile's libraries and limits apply to everything the TV sees and
+  plays, as anywhere else.
+- **Local network only**, answering SSDP searches and serving
+  `ContentDirectory` on the local address; never through a relay or a
+  reverse proxy's public address.
+- **Folders** by library, then the kind's own (shows, seasons, episodes),
+  with Continue Watching and Recently Added first.
+- **Playback** is the same decision as for casting, from the model's row
+  above.
+- **Progress** is a guess, since a TV reports nothing: the place it last
+  fetched from, and watched past 90 %, written as the profile's like any
+  player's.
+- **Security**: one more listener and one more parser, so phase 7 comes
+  with its own review: bounded requests, XML without DTDs, and no answer
+  that names anything outside the device's profile.
+
 ## Open questions
 
-None at the moment.
+- **DLNA TVs and HTTPS.** Most DLNA TVs fetch only over plain HTTP. Either
+  casting to them needs the server on plain HTTP on the local network (as
+  most home setups are, with HTTPS from a reverse proxy), which is what
+  this page assumes; or the server also answers keyed media addresses, and
+  only those, over plain HTTP on its local address while DLNA casting is
+  on. The second makes DLNA work everywhere, at the cost of a second
+  listener and keys that cross the local network in the clear. Decided
+  before phase 1d.

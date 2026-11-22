@@ -19,8 +19,9 @@ what](#what-maps-to-what) · [Playing](#playing) · [Live TV](#live-tv) ·
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
 [Collections, playlists and editing](#collections-playlists-and-editing) ·
 [Activity monitors](#activity-monitors) · [Home Assistant](#home-assistant)
-· [Seerr](#seerr) · [Not offered](#not-offered) · [Security](#security) ·
-[Apps tested](#apps-tested) · [Open questions](#open-questions)
+· [Seerr](#seerr) · [SyncPlay](#syncplay) · [Not offered](#not-offered) ·
+[Security](#security) · [Apps tested](#apps-tested) ·
+[Open questions](#open-questions)
 
 ## Shape
 
@@ -395,6 +396,27 @@ when a title arrives.
   every library.
 - It is tested in CI ([Apps tested](#apps-tested)).
 
+## SyncPlay
+
+Jellyfin's SyncPlay is the server's watching together
+([playback.md](playback.md#watching-together)), from phase 1d: a group made
+in a Jellyfin app is the same group the web client sees, and either can
+join the other's.
+
+- `GET /SyncPlay/List` lists only the groups the profile's account was
+  invited to; `/SyncPlay/New` starts one, and a Jellyfin app, which can't
+  invite, starts it open to the profile's own account until someone
+  invites others from the web client.
+- `/SyncPlay/Join`, `/Leave`, `/Pause`, `/Unpause`, `/Seek`, `/Buffering`,
+  `/Ready`, `/Ping`, `/SetNewQueue`, `/NextItem` and `/PreviousItem` map
+  to the group's commands; `GET /GetUtcTime` is the server's clock.
+- `SyncPlayGroupUpdate` and `SyncPlayCommand` go over `/socket`, with the
+  group's "play at" times as Jellyfin's `When` and `PositionTicks`.
+- Speeding up or slowing down to keep together is the app's: Jellyfin's
+  apps do it themselves from the group's commands.
+- Which apps offer SyncPlay is recorded in [Apps tested](#apps-tested);
+  an app without it plays alone.
+
 ## Not offered
 
 - Administration: the dashboard, changing users and libraries, plugins,
@@ -406,10 +428,10 @@ when a title arrives.
   its much wider API. Those TVs wait for native apps in phase 5; until
   then, people use the web client in the TV's browser, or cast to the TV
   ([casting.md](casting.md)).
-- SyncPlay (watching together).
 - Lyrics, instant mixes, theme songs and videos, intros before a title.
 - Downloads converted for a device: `/Items/{id}/Download` hands over the
-  file as it is.
+  file as it is. Converted downloads are the web client's
+  ([playback.md](playback.md#converted-downloads)).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.
 - Podcasts.

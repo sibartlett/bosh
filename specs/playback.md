@@ -1,7 +1,7 @@
 # Playback
 
 Status: **draft**. Expect changes; nothing here is implemented yet.
-Meets PLAY-1 to PLAY-5 and PLAY-7 in the [overview](overview.md#playback-play);
+Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
 which is brought over unchanged), keeping its numbers where they have
@@ -22,7 +22,8 @@ Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
 [The transcoder](#the-transcoder) ·
 [Copies on other servers](#copies-on-other-servers) ·
 [Copies at an address](#copies-at-an-address) ·
-[Progress and markers](#progress-and-markers) · [Downloads](#downloads) ·
+[Progress and markers](#progress-and-markers) ·
+[Watching together](#watching-together) · [Downloads](#downloads) ·
 [Music](#music) ·
 [Live TV](#live-tv) · [Errors](#errors) · [Limits](#limits) ·
 [Security](#security) · [Open questions](#open-questions)
@@ -528,6 +529,54 @@ by the same decision, with these differences:
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
   (`previews`), made in the background for each file once, by fingerprint.
 
+## Watching together
+
+People on the server watch one title at the same moment, each on their own
+device: a movie night across houses, or two screens in one. From phase 1d,
+in the web client and through Jellyfin's SyncPlay
+([jellyfin.md](jellyfin.md#syncplay)).
+
+- **A group** is started from the player or a work's page by a profile,
+  which invites accounts on the server; each invited account's profiles
+  see the group and may join it. The group's title is shown only to those
+  invited, never to anyone else (NOTE-4). A group has at most 10 members.
+- **Joining** checks the member's own access and limits, as playing would:
+  a work the member can't see answers `not_found`, and a member's streams
+  and conversions count against their own limits and the server's, as any
+  session's. When the group moves to a work a member can't see, that
+  member leaves the group and is told only that the next title won't play
+  for them.
+- **Each member plays as usual**: their own copy, tracks, quality and
+  Automatic steps, from their own device's profile. The group shares only
+  the title, the place, playing or paused, and what comes next. Each
+  member's progress and watched state are their own, from their own
+  reports.
+- **Control**: any member can play, pause, seek and move to the next
+  title, unless whoever started the group keeps control to themselves.
+  The group's queue is the next episode, or a playlist the group was
+  started from.
+- **Keeping together**: the server holds the group's clock. Each player
+  measures its offset from the server's clock (`GET /api/v1/time`, a few
+  samples, the one with the shortest round trip) and is told "play from P
+  at server time T", with T far enough ahead (at least 500 ms, more where a
+  member's reports show more delay) for every member to be ready. On play,
+  a seek or a join, the group waits for every member to say it's ready,
+  up to 10 seconds, then plays without the late ones, who catch up when
+  they're ready. A member that buffers mid-play holds the group up to 10
+  seconds, then is left to catch up.
+- **Drift**: players report their place with their usual reports. A
+  member more than 100 ms and less than 2 seconds off plays slightly
+  faster or slower (at most 5 %) until it's back within 100 ms; more than
+  2 seconds off, it seeks.
+- **Ends** when its last member leaves, or after 15 minutes paused with
+  no one playing. A member whose session ends leaves the group.
+- **Not together**: Live TV channels and casts to devices (a device's own
+  player can't be held to the group's clock). Groups across paired
+  servers come after version 1.
+- **API**: `/api/v1/together/…` starts, invites, joins and leaves groups;
+  the group's commands and its "play at" messages go over the remote socket
+  ([api.md](api.md#remote-control)), which is already both ways.
+
 ## Downloads
 
 - **Version 1**: a profile whose limits allow downloads
@@ -543,11 +592,56 @@ by the same decision, with these differences:
   ([Copies at an address](#copies-at-an-address)).
 - Downloads count against neither stream limit, and are listed in the
   administrators' activity while they run.
-- **Converted downloads** (a copy made smaller for a device to keep:
-  queued conversions, expiry, progress made offline sent back) are
-  specified with the native apps ([PLAN.md](../PLAN.md#phases), phase 5).
-  Nothing here stands in their way: the transcoder already makes whole
-  files, and a decision can aim at a file to keep as well as a stream.
+
+### Converted downloads
+
+From phase 1d, in the web client: "Download smaller" on a work's page
+makes a copy small enough to keep on a laptop or phone, for a flight or a
+weak connection, where the profile's limits allow both downloads and
+conversion ([accounts.md](accounts.md#limits)).
+
+- **What it makes**: an MP4 of H.264 and stereo AAC, which every device
+  plays, at a size from the ladder in [Several sizes](#several-sizes)
+  (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
+  mapped. The audio track and subtitles are the person's choice on the
+  work's page: a text subtitle goes in as a track (`mov_text`), a picture
+  subtitle is burned in. A show's season or a playlist can be asked for
+  at once, as one conversion per episode.
+- **How**: each is a job in the Waiting class, since someone asked
+  ([overview.md](overview.md#work-and-the-scheduler)), that holds a video
+  conversion slot. It stops at a checkpoint when a stream needs the slot,
+  so playback always comes first, and goes on from there. The transcoder
+  makes the file in its work folder; the server takes it, over HTTP when
+  the transcoder is on another computer, into `conversions/` in the data
+  folder ([ops.md](ops.md#the-data-folder)).
+- **Ready**: the person is told (`download_ready`,
+  [notifications.md](notifications.md#for-everyone)) and the work's page
+  offers the file, at a keyed address like any download's: 24 hours,
+  renewed from the page, with ranges, named for the work and its size
+  ("Heat (1995) - 720p.mp4").
+- **Kept** 7 days from when it's ready, then removed; the person can
+  remove it sooner. These aren't versions of the library (the non-goal in
+  [overview.md](overview.md#non-goals)): they're made only when someone
+  asks, for that person, and they go.
+- **Limits**: each profile up to 20 waiting or kept at once, and all of
+  them together up to 50 GB; past either, a new one answers
+  `limit_reached`. Both are settings (Settings → Playback). Below the data
+  folder's disk-space warning, new ones wait
+  ([ops.md](ops.md#disk-space)).
+- **Access** is checked when it's asked for and again when the file is
+  fetched: a profile that can no longer see the work, or whose limits no
+  longer allow downloads, gets `not_found`.
+- **Copies on other servers** are converted by the source's transcoder
+  where the pairing has `transcode`, and the file comes over the pairing
+  once; without it, a copy elsewhere isn't offered. Copies at an address
+  aren't either.
+- **API**: `POST /api/v1/conversions` (a copy or a work, its size,
+  tracks), `GET` the profile's own with their progress, `DELETE` one;
+  `conversion_changed` on the event stream.
+- **Not in backups**, being made again on request.
+- **Later, with the native apps** (phase 5): downloads the app keeps and
+  manages itself, expiry on the device, and progress made offline sent
+  back. They use the same conversions.
 
 ## Music
 

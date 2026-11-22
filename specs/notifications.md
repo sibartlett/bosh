@@ -38,6 +38,8 @@ Each profile turns these on or off for itself:
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
 | `requests` | A request approved, declined or ready to watch (phase 6) | On |
+| `download_ready` | A converted download the profile asked for is ready, or failed, with why ([playback.md](playback.md#converted-downloads)) | On |
+| `together_invite` | Someone invited the profile's account to watch together, while the group lasts ([playback.md](playback.md#watching-together)) | On |
 
 - What the profile's limits hide never causes a notification: a new
   episode of a show above its age limit, or in a library it can't see,
