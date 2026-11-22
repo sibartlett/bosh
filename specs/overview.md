@@ -445,6 +445,14 @@ interfaces settle before they're split.
   wait on writes. Players' progress reports are held in memory and
   written every 10 seconds, and at once on pause, stop, seek or the end of
   a session, so a crash loses at most 10 seconds of a position.
+- **One transaction across parts.** A part's write operations take a
+  transaction from `db`'s writer rather than opening their own, so one
+  short transaction can call several parts' interfaces: a federation page
+  updates `catalog`'s copies, saves `federation`'s cursor and queues
+  `jobs`' follow-ups together, or none of them; a scanned file and the
+  jobs to read and identify it likewise. Nothing waits on the network, a
+  disk read or the transcoder inside a transaction: work that needs them
+  is queued as a job in the transaction and runs after it commits.
 - Pictures stored once by SHA-256 in a blob store; generated files named by
   the media's fingerprint.
 - Every id a UUIDv7, so ids never collide across servers.

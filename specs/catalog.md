@@ -187,8 +187,11 @@ people already use for Plex and Jellyfin:
   spaces, so "Director's Cut" and "directors cut" are one edition.
 - **The same work elsewhere**: files matched to the same external id, in
   other folders, libraries, locations or source servers, are copies of one
-  work; so are files with the same fingerprint and size, whatever their
-  match.
+  work. A file with no match of its own joins the work of a file with the
+  same fingerprint and size ([scanning.md](scanning.md#identifying)). A
+  fingerprint never overrides a match: two files matched to different works
+  stay apart even when their fingerprints agree, and the pair is listed in
+  [Duplicates](#duplicates) for the owner to decide.
 - **By hand**: the owner can split a copy off into a work of its own, merge
   copies into one work, or set a copy's edition. These are overrides, kept
   whatever later scans find.
@@ -202,6 +205,8 @@ more than one copy of the same edition and resolution, largest first, with
 each copy's location, size and quality. It only shows: deleting a file is
 the owner's, done where the file is. Copies on source servers are listed
 but marked, since they aren't the home server's to remove.
+It also lists files with the same fingerprint and size matched to
+different works, so the owner can merge them or leave them apart.
 
 The server makes no copies of its own (no pre-converted "optimized
 versions"): converting while playing covers what they're for, and they
@@ -218,11 +223,16 @@ The catalog keeps each person's chosen edition per work.
 
 A work's state on this server comes from two places:
 
-- **Copies**: a work is *available* when it has a copy whose files are in
-  reachable locations the person may see. *Unavailable* when its only
-  copies are on sources that are offline. Availability is kept as a count on
-  each work, updated as copies and sources change, so listings filter on it
-  without joins.
+- **Copies**: a work is *available to a person* when it has a copy whose
+  files are in reachable locations, in a library the person may see;
+  *unavailable* when every such copy is in a location that is offline
+  ([scanning.md](scanning.md#finding-changes)) or on a source that
+  can't be reached. The catalog keeps, for each library and work, the
+  number of copies whose locations are reachable, updated as copies and
+  locations change. Listings combine it with the person's libraries in the
+  query ([Access](#access)), so two people can see one work differently:
+  with "Movies" offline, someone who sees "Movies 4K" still has the movie
+  and someone who sees only "Movies" doesn't.
 - **Wants**, owned by automation ([automation.md](automation.md#wants)):
   *wanted*, *recording*, *met*, *missed*, and from phase 6 *searching*,
   *downloading*, *importing*, *upgrade wanted*, each with its target
@@ -231,8 +241,9 @@ A work's state on this server comes from two places:
   from phase 6, requests, downloads and Radarr and Sonarr connections do
   too.
 
-A show or artist is available when any of its children are; listings say how
-many (12 of 24 episodes).
+A show or artist is available to a person when any of its children are;
+listings say how many of the children the person may see are available
+(12 of 24 episodes).
 
 ### When works go
 
@@ -305,8 +316,10 @@ longer has if the value came from elsewhere.
   embedded, else the provider's best in the library's language, else a
   generated frame grab.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
-  named by the file's fingerprint, not stored per work, so they follow a
-  file that moves.
+  named by the file's fingerprint together with its probe's duration and
+  stream layout, not stored per work, so they follow a file that moves. A
+  file whose probe changes (a download finished in place, after its first
+  and last pieces came early) gets new ones.
 
 ## People
 
@@ -580,8 +593,12 @@ number of one catalog counter (`catalog_seq`), so that:
   offers has an index for its sort, and pages by keyset (the last row's
   sort values), never by offset. A benchmark library at the
   [quality targets](overview.md#quality-targets) runs in CI.
-- Counts that listings show (episodes available, unwatched) are kept on
-  the works, updated with the changes that affect them.
+- Counts that listings show are kept where they're true for everyone:
+  copies reachable per library and work, and children reachable per
+  library and parent (8 of 24 episodes in "TV"); a person's count combines
+  those for the libraries they may see. Counts that depend on the person
+  (unwatched, in progress) are kept with the profile's data, per parent
+  work, and updated as that profile's data changes.
 - **Sorting by language**: text sorts by the rules of the language
   shown, never by bytes: accents, each language's order, and pinyin or
   stroke order for Chinese. Each language's collation, from ICU4X

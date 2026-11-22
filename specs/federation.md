@@ -349,21 +349,30 @@ its own language.
 ## On the home server
 
 For each entry, in one transaction per page, saving the generation and
-`next` as the source's cursor in the same transaction:
+`next` as the source's cursor in the same transaction
+([overview.md](overview.md#data)):
 
 | Entry | The home server |
 |---|---|
-| New or changed, `identified` | Updates the copy; finds or makes the work by its external ids and fetches metadata from the providers in its own language. A `manual` match is taken as certain |
-| New or changed, `owners_own` | Updates the copy; makes a work of its own for it and fetches the owner's metadata if the version is newer |
-| New or changed, `unidentified` | Updates the copy; tries its own matching from the path, sidecars and probe, as for a local file; if that fails, the copy waits, unidentified |
+| New or changed, `identified` | Updates the copy; finds or makes the work by its external ids, and queues fetching its metadata from the providers in its own language. A `manual` match is taken as certain |
+| New or changed, `owners_own` | Updates the copy; makes a work of its own for it, and queues fetching the owner's metadata if the version is newer |
+| New or changed, `unidentified` | Updates the copy, and queues its own matching from the path, sidecars and probe, as for a local file; if that fails, the copy waits, unidentified |
 | Rematched (`ids` or `state` changed) | Moves the copy to the new work, unless the home server's owner overrode that copy's match |
 | Removed | Removes the copy. The work stays if it has other copies, or as unavailable if someone watched it or keeps it in a list |
+
+The page's copies, its cursor and the jobs it queues are written in one
+transaction; the fetching and matching run as jobs after it commits, so a
+slow provider or source never holds the writer, and a restart redoes
+nothing that committed.
 
 - **Overrides win.** A match or a metadata edit made on the home server
   stays, whatever the source sends later. Clearing the override takes the
   source's again.
 - **The same file on two sources** (same fingerprint and size) is one work
-  with two copies, whatever its state.
+  with two copies when neither has a match that disagrees. A fingerprint
+  from a source server identifies a copy only when the copy's own state is
+  `unidentified`; it never moves a copy that the home server or its owner
+  matched ([catalog.md](catalog.md#grouping-files-into-copies)).
 - **A source that can't be reached**: its copies stay, shown as
   unavailable, and the feed catches up from the cursor when it returns.
 - **Overrides stay on the home server**: for a friend's server, the source
