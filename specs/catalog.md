@@ -594,11 +594,18 @@ number of one catalog counter (`catalog_seq`), so that:
   sort values), never by offset. A benchmark library at the
   [quality targets](overview.md#quality-targets) runs in CI.
 - Counts that listings show are kept where they're true for everyone:
-  copies reachable per library and work, and children reachable per
-  library and parent (8 of 24 episodes in "TV"); a person's count combines
-  those for the libraries they may see. Counts that depend on the person
-  (unwatched, in progress) are kept with the profile's data, per parent
-  work, and updated as that profile's data changes.
+  copies reachable per library and work
+  ([Availability and wants](#availability-and-wants)), with the work's
+  parent beside it. A parent's count is of distinct children, counted in
+  the listing's query from those rows: each episode with a reachable copy
+  in any library the person may see counts once, however many of those
+  libraries hold it, so a show in "TV" and "TV 4K" isn't counted twice.
+  Counts that depend on the person (unwatched, in progress) are counted the
+  same way, from the profile's data and what the person can see now, so
+  they change when access or availability does, not only when the
+  profile's data does. The benchmark library checks it: with episodes 1–8
+  in one library and 5–12 in another, someone who sees both has 12; losing
+  either, 8; nothing watched changes.
 - **Sorting by language**: text sorts by the rules of the language
   shown, never by bytes: accents, each language's order, and pinyin or
   stroke order for Chinese. Each language's collation, from ICU4X

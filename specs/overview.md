@@ -513,6 +513,15 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   stops the others.
 - **Restarts**: a running job starts again from its last checkpoint;
   jobs are written so running one twice does no harm.
+- **Results are checked before they're written.** A job that worked
+  outside a transaction (a provider's answer, a match, a probe) writes its
+  result only if what it decided is as it was when the job read it. Its
+  subject keeps a revision for that (a copy's match, a work's metadata),
+  raised whenever it changes by any route, and the job compares it in the
+  write transaction. A stale result is dropped, and the job queued again
+  if it's still needed: a match made by hand, or a source's newer match
+  ([federation.md](federation.md#on-the-home-server)), while an identify
+  job waited on a provider, stays.
 - **Seen and controlled** in the web client's Activity → Tasks
   ([web.md](web.md#activity)): what's running, what waits, by class and
   kind, and why ("waiting for the disk", "waiting for quiet hours, from

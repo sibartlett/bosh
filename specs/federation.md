@@ -82,6 +82,17 @@ to share goes in a folder of its own, as a library of its own. Age limits
 need no help from the source: shared works carry their ratings, and the home
 server's profile limits apply to them as to any work.
 
+**Only the source's own files are shared.** A shared library offers the
+files in its own locations, never copies the source itself has through
+another pairing. If Alice puts Bob's movies into her "Movies" and shares it
+with Carol, Carol gets Alice's files only: Bob chose to share with Alice,
+under rights and limits set for that pairing, and they aren't Alice's to
+pass on. A work with a copy
+of each kind is still shared through Alice's own copy, since the feed lists
+files, not works. So two servers that are each a source for the other never
+send each other's files back. Sharing onward, with the first source's
+consent, is left for after version 1.
+
 The home server learns what is shared from:
 
 ```
@@ -117,7 +128,14 @@ people, only the names they chose for the pairing when they play.
     ("Alice's movies"), with no one's access until the administrator gives
     it, so a friend's movies join no one's home screen without a choice.
   - A library shared later (a new library of a shared type) is offered the
-    same way, and waits, unused, until the administrator confirms.
+    same way.
+- **Waiting for a choice**: until the administrator confirms where a
+  shared library goes (a new pairing's first libraries too), its files are
+  still read from the feed and kept, in a home library of its own that no
+  one may see, and nothing is matched or fetched for them. Confirming moves
+  it where the administrator chose, as moving a library does (below), and
+  queues their matching and fetching. No file is read again and none is
+  missed, however long the choice takes and whatever restarts in between.
 - **Merged, still told apart**: a work in both a home library and a shared
   one is one work with a copy from each, listed once; its page shows each
   copy with the server it is on, and playback chooses among them
@@ -360,6 +378,15 @@ For each entry, in one transaction per page, saving the generation and
 | Rematched (`ids` or `state` changed) | Moves the copy to the new work, unless the home server's owner overrode that copy's match |
 | Removed | Removes the copy. The work stays if it has other copies, or as unavailable if someone watched it or keeps it in a list |
 
+Entries for a library waiting for a choice are applied the same way, into
+its hidden library, without the jobs
+([Waiting for a choice](#what-is-shared)).
+
+A job's result is written only if the copy's match is as it was when the
+job read it ([overview.md](overview.md#work-and-the-scheduler)), so a
+matching job queued for an `unidentified` entry never overwrites a match
+that a later page or the home server's owner made meanwhile.
+
 The page's copies, its cursor and the jobs it queues are written in one
 transaction; the fetching and matching run as jobs after it commits, so a
 slow provider or source never holds the writer, and a restart redoes
@@ -443,6 +470,19 @@ The server's usual `{ "code", "message" }`:
   applies the changed file, without pairing again.
 - The same with the restore between two pages of a full listing: the
   partial listing removes nothing.
+- **A late confirmation**: a library shared while the home server's
+  administrator hasn't chosen where it goes; the home server reads the
+  whole feed and restarts; the administrator confirms. Every file appears
+  and is matched, without the feed being read from `since=0` and without
+  anything done on the source.
+- **Not shared onward**: three servers, A a source for B and B for C; B
+  puts A's library into one of its own and shares that with C. C gets B's
+  own files only. And two servers, each a source for the other with every
+  library shared: neither gets its own files back.
+- **A stale match**: a matching job for an `unidentified` entry held
+  before it writes; a later page brings a `manual` match for the same file
+  (and, separately, the home server's owner matches it by hand); the job
+  is released. The newer match stays.
 
 ## Open questions
 
