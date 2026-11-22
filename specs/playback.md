@@ -1,0 +1,624 @@
+# Playback
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets PLAY-1 to PLAY-5 and PLAY-7 in the [overview](overview.md#playback-play);
+PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
+`docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
+which is brought over unchanged), keeping its numbers where they have
+proved right.
+
+How the server plays a work on a device: which copy, played how, at what
+quality, with which tracks, and how a session runs. The **server** decides
+all of it, from what the device says it plays, so the web client, casting,
+the Jellyfin-compatible API and native apps later play by the same rules,
+and a client only plays what it's told.
+
+Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
+[Asking to play](#asking-to-play) · [Choosing a copy](#choosing-a-copy) ·
+[How a copy plays](#how-a-copy-plays) · [Tracks](#tracks) ·
+[HDR and Dolby Vision](#hdr-and-dolby-vision) · [Quality](#quality) ·
+[Automatic](#automatic) · [Several sizes](#several-sizes) ·
+[Sessions](#sessions) · [Streams](#streams) ·
+[The transcoder](#the-transcoder) ·
+[Copies on other servers](#copies-on-other-servers) ·
+[Copies at an address](#copies-at-an-address) ·
+[Progress and markers](#progress-and-markers) · [Downloads](#downloads) ·
+[Music](#music) ·
+[Live TV](#live-tv) · [Errors](#errors) · [Limits](#limits) ·
+[Security](#security) · [Open questions](#open-questions)
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Device profile | What a device plays: containers, codecs and their limits, HDR, audio outputs, subtitles, stream formats, its screen |
+| Decision | The server's answer to a play request: the copy, the method, the tracks, the quality, the addresses, and the reasons |
+| Method | `direct` (the file as it is), `remux` (video and audio copied into a stream), `audio` (video copied, audio converted), `transcode` (video converted) |
+| Quality | A ceiling on bitrate and lines: Original, Automatic, or one of the fixed qualities ([Quality](#quality)) |
+| Playback session | One device playing one copy for one profile, from the decision to the end; "session" alone on this page means this, not a sign-in |
+| Stream | What a session sends: the file, or an HLS stream the transcoder makes |
+| Grant | A source server's short-lived permission to read or stream one of its files ([federation.md](federation.md#playback)) |
+
+## Device profiles
+
+A device profile says what a device plays. It is the only input about the
+device; the server never guesses from a user agent what it can decode.
+
+```ts
+interface DeviceProfile {
+  containers: string[];                 // "mp4", "mkv", "webm", "mpegts", "mp3", "flac"…
+  video: {                              // every decoder; a stream plays when one entry takes it
+    codec: string;                      // ffprobe's names: "h264", "hevc", "vp9", "av1"
+    profiles?: string[];                // "Main", "Main 10", "High"…
+    max_width?: number; max_height?: number; max_fps?: number;
+    max_bit_depth?: number; max_level?: number; max_bitrate?: number;
+    hardware?: boolean;
+  }[];
+  hdr: ("hdr10" | "hdr10plus" | "hlg" | "dolby_vision")[]; // what the screen shows
+  dolby_vision_profiles?: { profile: number; max_level?: number }[];
+  audio_decode: string[];               // decoded on the device
+  audio_passthrough: string[];          // sent as they are to a receiver: "ac3", "eac3", "truehd", "dts"
+  audio_channels: number;               // the most the output takes: 2, 6, 8
+  subtitles: string[];                  // shown by the player itself: "webvtt", "subrip", "ass", "hdmv_pgs_subtitle"
+  picture_subtitles_beside: boolean;    // shows picture subtitles fetched beside an HLS stream
+  audio_track_switching: boolean;       // switches a file's audio tracks itself
+  hls: { segments: ("ts" | "fmp4")[]; variants: boolean } | null; // null: plays no HLS
+  seamless_switch: boolean;             // moves to a new stream on the old one's last picture
+  screen?: { width: number; height: number; refresh_rates?: number[] };
+  form?: "phone" | "tablet" | "tv" | "desktop" | "speaker";
+}
+```
+
+Where profiles come from:
+
+| Player | Profile |
+|---|---|
+| The web client | Built in the browser from `MediaCapabilities.decodingInfo` and `MediaSource.isTypeSupported`, checked against a list of what each browser claims but fails to play (kept with the web client, with a test per entry) |
+| A Cast or AirPlay device | Its model's row in the `cast` crate ([casting.md](casting.md#what-each-device-plays)) |
+| A Jellyfin app | Its `DeviceProfile`, translated ([jellyfin.md](jellyfin.md#playing)) |
+| A native app, later | Its platform's decoders, as Pley's Android and Apple apps report them |
+
+- A player sends its profile with each play request, or once per device
+  (`PUT /api/v1/devices/{id}/profile`) and then refers to it; casting and
+  remote control use the stored one.
+- A profile is bounded (64 entries per list, known names only; unknown
+  names are dropped, not refused) and kept as sent, so the decision can be
+  explained later.
+- **When a device fails** what its profile claimed (a decoder error at
+  start, a stream it refuses), the player reports it and the server marks
+  that codec, profile or format as failing on that device, for that
+  device's sessions, until the server restarts or the profile changes.
+  The next decision avoids it.
+
+## Asking to play
+
+`POST /api/v1/play`:
+
+```ts
+{
+  work: Id;                       // or channel: Id (Live TV, live.md)
+  copy?: Id;                      // left out: the server chooses (Choosing a copy)
+  device: Id;                     // the player's device id; its stored profile unless `profile` is sent
+  profile?: DeviceProfile;
+  start_ms?: number;              // left out: the resume point
+  quality?: "original" | "auto" | QualityId; // left out: the profile's saved choice for this device
+  audio?: TrackId | null;         // left out: the server chooses (Tracks)
+  subtitles?: TrackId | null;     // left out: the profile's choice; null: none
+  method?: "direct" | "stream";   // a player overriding the decision: "direct" for a browser that plays
+                                  // more than it reports, "stream" for a player whose direct play failed
+  replaces?: Id;                  // the session this one takes over from (a step, a track change, the next episode)
+  keep_previous?: boolean;        // the replaced session plays on until the player moves over
+}
+```
+
+The answer is the **decision**:
+
+```ts
+{
+  session: Id;
+  copy: Id; parts: Part[];        // what plays, with each part's start and end
+  method: "direct" | "remux" | "audio" | "transcode";
+  url: string;                    // keyed (Streams)
+  fallback_url?: string;          // the home server's relay, for a copy elsewhere or at an address
+  seekable: boolean;              // false for an address without ranges (Copies at an address)
+  start_ms: number;
+  quality: { chosen: "original" | "auto" | QualityId; playing: QualityId | "original";
+             offered: QualityId[]; server_choice: QualityId | "original" };
+  audio: TrackId | null;
+  subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
+  adaptive: boolean;              // the stream comes in several sizes
+  original_only: boolean;         // the server converts no video (Quality)
+  markers: Marker[]; chapters: Chapter[]; previews?: string;
+  reasons: Reason[];              // why it plays this way, as keys the client translates
+}
+```
+
+- The decision is made in one place, `playback::decide`, a pure function of
+  the copy's probe, the device profile, the quality, the person's track
+  choices, the server's settings and the network's memory. It is tested on
+  its own, with a table of files and devices taken from Pley's tests and
+  the devices in [Apps tested](jellyfin.md#apps-tested).
+- `reasons` say what changed from the file: "The device doesn't play HEVC
+  10-bit", "The subtitles are pictures and are drawn into the video",
+  "Lowered for your connection". The web client shows them in the player's
+  details; the Quality menu never does.
+
+## Choosing a copy
+
+A work with several copies plays the first of them, in this order:
+
+1. The **copy asked for**, or the edition the person last chose for this
+   work (kept by the catalog).
+2. **Reachable**: in a location that is online, on a source that answers.
+3. **Plays without converting video** on this device, at the quality
+   chosen.
+4. **Nearest**: on this computer, then the local network, then a source
+   server or other remote backend, by its cost class
+   ([sources.md](sources.md#costs-and-limits)), then a copy at an address
+   ([Copies at an address](#copies-at-an-address)).
+5. **Best for the device**: the highest resolution and dynamic range the
+   device shows, not more (a 4K copy for a 4K TV, the 1080p copy for a
+   phone when both exist); then the bitrate that fits the network's
+   memory; then the most audio channels the device takes.
+6. The **newest** copy.
+
+- A copy that fails to start (its source refuses a grant, its file is gone)
+  is marked for the session and the next one is tried, once each, before
+  the request fails.
+- The person can always pick a copy on the work's page, which shows each
+  with its edition, resolution, HDR, audio, size and where it is.
+
+## How a copy plays
+
+The method is the first of these that works:
+
+| Method | When |
+|---|---|
+| `direct` | The device plays the container, the video and the chosen audio track; the dynamic range shows; the subtitles are none, or ones the player shows itself; the bitrate fits the quality; and the chosen audio is the file's default or the player switches tracks |
+| `remux` | The device plays the video and audio but not the container, or needs another audio track it can't switch to: both are copied into HLS |
+| `audio` | The device plays the video but not the chosen audio: the video is copied, the audio converted |
+| `transcode` | Anything else: a codec, profile, level, size, frame rate or bit depth the device lacks; HDR it can't show; picture subtitles it can't draw; a quality below the file |
+
+- Converted video is H.264 or HEVC, whichever the device plays and the
+  transcoder encodes in real time (HEVC only with a hardware encoder);
+  converted audio is AAC, at the device's channels up to 5.1, or AC-3 or
+  E-AC-3 where it passes them through and the source has more than two
+  channels.
+- A file the transcoder hasn't probed, or whose keyframes it doesn't know
+  yet, plays as a transcode until they're read.
+- `method: "direct"` in the request plays the file as it is whatever the
+  decision would be; `"stream"` never plays it directly.
+- The rules are Pley's ([its API doc's Play
+  request](https://github.com/pley-media-server/pley/blob/master/docs/API.md#play-request)),
+  stated in `decide` and its tests rather than spread through players.
+
+## Tracks
+
+### Audio
+
+Without a track asked for, the server chooses, as Pley does:
+
+- **Language**: the one the profile chose for this show or movie, else its
+  preferred audio language, else the file's default track's. Undetermined
+  languages are never swapped for one another.
+- **Track**, of that language: the main sound (never commentary or audio
+  description unless chosen); then the one this device plays best: as it is
+  rather than converted; the channels its output takes, a mix made for no
+  more than that; lossless; Atmos or DTS:X when passed through; then the
+  cheapest to convert; then the file's default.
+- A copy whose video is converted anyway chooses again for the stream:
+  a track the stream copies beats one it would convert.
+
+### Subtitles
+
+- **Choice**: the profile's choice for this show or movie, else its
+  preferences (always, forced only, never; a language order). Forced
+  subtitles in the audio's language show when nothing else is chosen.
+- **Text** subtitles (SubRip, WebVTT, ASS, mov_text, and added ones) are
+  sent beside the stream as WebVTT (`delivery: "beside"`), or in it for
+  players that show only what a stream's playlist names (AirPlay); ASS
+  styling is kept only by players that show ASS. Never burned in unless
+  the person asks.
+- **Pictures** (PGS, VobSub, DVB) are fetched beside the stream by
+  players that draw them (`picture_subtitles_beside`), else burned in,
+  which makes the session a transcode.
+- **Added subtitles**: people with the right may upload a subtitle file
+  (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
+  blob store, not written next to the file. Subtitle files that tools such
+  as Bazarr write next to the media are sidecars the scanner finds.
+- **Subtitle providers** come after version 1: a connection with a
+  `SubtitleProvider` role (OpenSubtitles first), searched by the copy's
+  fingerprint and languages, with the owner's own key. Not in
+  version 1, since the service wants a sign-up per server and allows few
+  downloads a day without paying.
+- **Timing**: a player that can't move subtitles itself asks for them
+  moved (`offset_ms`, ±10 minutes).
+
+## HDR and Dolby Vision
+
+- HDR10, HLG and HDR10+ play as they are where the profile's `hdr` lists
+  them; elsewhere the video is tone mapped to SDR (libplacebo on the GPU
+  where there is one, as Pley's transcoder does).
+- **Dolby Vision**: profile 5 only on devices that decode Dolby Vision,
+  else converted; profiles 7 and 8 play as their base layer (HDR10 or HLG)
+  where Dolby Vision isn't shown, and as Dolby Vision where it is and the
+  stream can keep it (a remux names it in the playlist).
+- HDR is never kept in a conversion to H.264; a conversion that keeps HDR
+  is HEVC 10-bit.
+
+## Quality
+
+Pley's menu, unchanged ([QUALITY.md in
+Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-menu)):
+
+| id | Label | Video at most |
+|---|---|---|
+| `original` | Original | The file as it is |
+| `auto` | Automatic | Adjusts to conditions |
+| `30m` | 30 Mbps 4K | 30 Mbps, 3840×2160 |
+| `15m` | 15 Mbps 4K | 15 Mbps, 3840×2160 |
+| `20m` | 20 Mbps 1080p | 20 Mbps, 1920×1080 |
+| `12m` | 12 Mbps 1080p | 12 Mbps, 1920×1080 |
+| `8m` | 8 Mbps 1080p | 8 Mbps, 1920×1080 |
+| `4m` | 4 Mbps 720p | 4 Mbps, 1280×720 |
+| `2m` | 2 Mbps 480p | 2 Mbps, 854×480 |
+
+- **Offered** (`quality.offered`): Original and Automatic always; another
+  only if it makes the copy smaller (fewer lines, or at most 80 % of its
+  bitrate), named with the copy's lines when it is shorter. The server
+  makes this list, so every client shows the same.
+- **Original** plays the file as it is, converting only what the device
+  can't play, at the server's own quality for the copy
+  (`quality.server_choice`). It never lowers for the network: a slow
+  network waits.
+- **Automatic** is Original until it doesn't play well ([below](#automatic)).
+- A quality fits the video into its box, keeping its shape, at its bitrate
+  less 192 kbps for sound, never above half again the copy's own.
+- **Limits**: a profile's highest quality away from home, and whether it
+  may be converted at all ([accounts.md](accounts.md#limits)), cap the
+  menu.
+- **A server that converts no video** (Settings → Playback): Original
+  only (`original_only`), audio still converted, and a copy whose video
+  the device can't play doesn't play there, saying why.
+- The chosen quality is kept per profile and device; Automatic until one
+  is chosen.
+
+## Automatic
+
+Pley's rules
+([QUALITY.md](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#automatic)),
+with one change: they run **on the server**. Pley's players each carry them;
+here a player reports what it sees, and the server decides when to step, so
+every client steps alike and a new client gets Automatic by reporting.
+
+- **Reports**: the player's progress reports ([Sessions](#sessions)) carry
+  what it measures: seconds buffered, waits for data and how long,
+  delivery (seconds of video per second over the last 20 s), bytes and
+  time of what it downloaded, dropped frames, decoder errors. Fields a
+  player can't measure are left out.
+- **Starting**: at the network's memory (below) where it knows this
+  network and it's slower than the copy; away from home on a network it
+  doesn't know, the decision asks for a speed test first (2 seconds of
+  data at most, `GET /api/v1/playback/speedtest`) and starts at 70 % of
+  it. The server's own network is never tested.
+- **Stepping down**, **up** and **settling** follow Pley's numbers: play
+  issues as QUALITY.md defines them (at the Original played as it is, only
+  a stopped picture the network caused); down to the playing bitrate ×
+  delivery × 0.75, not within 20 s of the last change, never below 2 Mbps
+  480p; up one quality after 3 calm minutes when the network carries 1.6
+  times it; a step up undone within 10 minutes isn't tried again during
+  the title, and the calm doubles.
+- **A step** is an answer to a report: `{ change: { quality, reason } }`.
+  The player asks to play again with `replaces` and `keep_previous`,
+  prepares the new stream while the old one plays, and switches on its
+  last picture where the player can.
+- **Players that go black between streams** (a profile with
+  `seamless_switch: false`; Cast receivers, some TVs) don't change stream
+  while it plays well: the server changes the bitrate of the segments not
+  yet made instead, as Pley's `live_bitrate` does, with the same floors.
+- **Memory**: what a network carries, per profile, device and network (a
+  keyed hash of the address, never the address): the last step's bitrate
+  for 24 hours, a speed test for 7 days. The next title starts at it.
+- **Not offered** where the player chooses its own bitrate: Jellyfin's
+  apps ([jellyfin.md](jellyfin.md#playing)).
+
+## Several sizes
+
+A device whose player moves between sizes by itself (`hls.variants`: hls.js,
+Safari, AVPlayer, Media3) gets conversions in several sizes, as Pley makes
+them:
+
+- The chosen quality's size first, then 1080p, 720p, 540p and 360p at 8,
+  4, 2 and 0.7 Mbps, never more than the size above, leaving out one with
+  over two thirds of the bits of the size above.
+- Every size has the same segments, each starting on a keyframe at the
+  same time, so the player switches at any segment.
+- The transcoder makes only the size the player fetches.
+- While a session is adaptive, Automatic leaves the network to the player
+  and steps only for what sizes can't fix: dropped frames and long stalls.
+- Automatic plays no size bigger than the player on screen (the profile's
+  `screen`, and the web client's player size).
+
+## Sessions
+
+- **Start**: the decision makes the session, for the profile and device
+  that asked. One session per device: a new one ends the device's previous
+  session unless it `keep_previous`, and a kept one ends when the new one
+  first plays or after 30 seconds.
+- **Reports**: `POST /api/v1/playback/{id}/report` every 10 seconds while
+  playing, on pause, on a seek, every 30 seconds while paused, and on
+  stop: position, state (playing, paused, buffering, stopped), and the
+  measurements above. The answer may carry a step, or `stop` with a reason
+  (stopped from a remote, a limit, the profile's sign-in ended).
+- **Progress** comes from reports: the resume point and watched state are
+  the catalog's ([catalog.md](catalog.md#peoples-data)), written at most
+  every 10 seconds and on stop.
+- **Ends** on stop, when the device starts another, when it's stopped from
+  a remote or by an administrator, or 90 seconds without a report (its
+  conversion stops; segments answer `gone`). Forgotten after 15 minutes.
+- **Seen by**: the profile's account's remotes
+  ([api.md](api.md#remote-control)) and administrators' activity view: who,
+  what, on which device, how it plays and why, from where (the source
+  server's name for a copy elsewhere).
+- **Limits**, checked before a session starts:
+  - the profile's streams (default 3), and whether away from home
+    ([accounts.md](accounts.md#limits)); a session the device replaces
+    doesn't count;
+  - the server's conversions: all streams the transcoder makes (remux,
+    audio and transcode) by `max_streams`, those converting video by
+    `max_video_transcodes` within it. A direct play counts against
+    neither. The defaults come from what the transcoder reports
+    ([below](#the-transcoder)).
+
+  A request past a limit answers `limit_reached`, naming the limit and
+  the sessions holding it that the person may stop (their own).
+- **Changing tracks or quality** mid-play is a new play request with
+  `replaces`; a track the player switches itself, in a direct play, needs
+  none.
+
+## Streams
+
+- **Direct**: the file at a keyed address with `Range`, named for its
+  container, streamed by the server through its source's `read`, or the
+  source's own URL where the location allows direct links
+  ([sources.md](sources.md#reading-files)).
+- **HLS**: a VOD playlist over the whole copy, so seeking is the player's;
+  MPEG-TS or fMP4 segments of about 6 seconds, as the profile prefers; a
+  multivariant playlist naming the codecs, and the sizes where adaptive. The
+  transcoder makes segments on demand, from where the player is, and
+  restarts at a seek; the layout is Pley's ([TRANSCODER.md in
+  Pley](https://github.com/pley-media-server/pley/blob/master/docs/TRANSCODER.md#how-hls-jobs-work)).
+- **Copies of several parts** play as one timeline: a stream joins the
+  parts (and cuts a part's start and end) in the transcoder; a direct
+  play of several files is offered only to players that play a list
+  (the web client), with each part's address and offsets.
+- **Addresses** are keyed ([api.md](api.md#media-addresses)), for the
+  session only: `/api/v1/streams/{key}/…` for its playlists, segments,
+  file, subtitles and seek previews. They answer CORS to any origin, take
+  no cookie or token, and end with the session (`gone`).
+- A conversion the transcoder loses (a restart) is made again with the same
+  segment layout; when it can't be, segments answer `gone` and the player
+  asks to play again from where it is.
+
+## The transcoder
+
+- The server talks to the transcoder only over HTTP, with the types in
+  `transcoder-api`; the transcoder runs FFmpeg as a program
+  ([overview](overview.md#boundaries)).
+- It reads a file by the `Locator` its source gives for the transcoder: a
+  path, or the server's read proxy for anything holding a credential
+  ([integrations.md](integrations.md#locators-and-the-read-proxy)).
+- Hardware encoding and decoding (NVENC, Quick Sync, VAAPI, VideoToolbox,
+  AMF), tone mapping, Dolby Vision and HDR handling, and subtitle
+  extraction are the transcoder's, as Pley's are.
+- It can run on another computer; the server reaches it by address and
+  token, and reads go through the read proxy over that address.
+- **Fenced in**, since FFmpeg parses files from anywhere: it reads media
+  only, writes only its own scratch folder, and talks on the network only
+  to the server. On Linux, Landlock enforces the files (the `landlock`
+  crate, MIT or Apache-2.0), as far as the kernel supports it, and the
+  managed transcoder runs with no more rights than the server; Docker's
+  image and the Synology package add their own fences. A transcoder that
+  can't fence itself says so in Settings → Playback.
+- **One per server** in version 1; the protocol allows several later
+  ([overview](overview.md#boundaries)).
+- **Background work** (seek previews, intro detection, subtitle
+  extraction) waits while anything plays and for a minute after
+  ([scanning.md](scanning.md#background-work)).
+- **Default limits** come from the encoders and cores the transcoder
+  reports: with a hardware video encoder, 4 video conversions; without,
+  1 for every 4 cores it may use, at least 1. All streams default to twice
+  the video conversions, since remuxes and audio conversions are cheap.
+  The first-run setup and Settings → Playback show them; a number the
+  administrator sets is kept, whatever the hardware later reports, and
+  the defaults otherwise follow the transcoder (a new GPU, another
+  computer).
+
+## Copies on other servers
+
+A copy on a source server ([federation.md](federation.md#playback)) plays by
+the same decision, made by the home server from the copy's probe, fetched
+from the source and kept ([federation.md](federation.md#probes)):
+
+- **Grant**: the home server asks the source for a grant for the file and
+  the method: `direct` (the file's bytes), or a stream with its settings.
+  The source checks the pairing's sharing and limits and answers a
+  short-lived address, or refuses (`limited`, `not_allowed`, `not_found`;
+  [federation.md](federation.md#errors)), and the
+  home server tries the next copy ([Choosing a copy](#choosing-a-copy)).
+- **Who converts**: the source's transcoder, next to the file, where the
+  pairing allows conversions; else the home server's transcoder, reading
+  the file through a `direct` grant. Remuxes and direct plays need no
+  conversion either side.
+- **Who the device talks to**: players don't speak iroh, so by default
+  the home server relays the source's stream to them
+  ([pairing.md](pairing.md#players-and-sources)). Where the source has a
+  player address it allows for this pairing, the decision gives `url`, a
+  player grant there, and `fallback_url`, the home server's relay. The player
+  tries `url` first and moves to `fallback_url` if it doesn't answer in
+  3 seconds; the home server remembers which worked, per device and
+  source, for 7 days, and puts it first next time. Players that take one
+  address (Cast devices, Jellyfin apps) get the one that worked, or the
+  relay.
+- **Limits**: the session counts against the home profile's streams; a
+  conversion on the source counts against the source's limits, never the
+  home server's.
+- **The path is shown**: the player's details and the activity view say
+  where a copy comes from and how ("From Alice's server, direct", "…
+  through her relay", "… relayed by this server"), and a reason says so
+  when Automatic lowers the quality on a relayed path.
+- The device never gets a pairing's credential, only grant addresses.
+
+## Copies at an address
+
+A copy from a `.strm` file ([scanning.md](scanning.md#strm-files)) is
+streamed from its address, somewhere the server doesn't control. It plays
+by the same decision, with these differences:
+
+- **The first play probes it**: the transcoder probes the address (through
+  the read proxy, never with the address on its command line), the probe
+  is kept on the file, and the decision is made from it. A start takes a
+  few seconds longer that once. An address that fails the probe answers
+  `unavailable` with the reason.
+- **Seeking needs ranges**: the probe also learns whether the address
+  answers HTTP range requests. If it does, the copy plays like a file:
+  direct, remux or converted, with seeking. If not, it plays from the
+  start through the transcoder, as a live stream does, and the decision
+  says it can't seek (`seekable: false`): players hide the seek bar, and
+  a resume point can't be used, so the player says so and starts from the
+  beginning.
+- **Live addresses**: an HLS playlist without an end, or a stream with no
+  duration, plays as live: no progress kept, no watched mark. It stays a
+  library item, not a Live TV channel.
+- **Who fetches it**: the server by default, through the read proxy for
+  the transcoder and relayed to the player for direct play, so the address
+  never reaches a device. Where the library lets players fetch directly
+  ([catalog.md](catalog.md#libraries)), a direct play gives the address
+  itself as `url`, with the relay as `fallback_url`; the web client also
+  needs the remote to allow cross-site requests, and falls back when it
+  doesn't. An address with headers is always fetched by the server.
+- **Redirects** are followed within the outside client's rules; an
+  address that expires or starts failing answers `unavailable` ("This
+  link no longer works") and the next copy is tried, as for any copy that
+  fails to start. The server never looks for another address on its own.
+- **Bandwidth**: fetched by the server, a stream costs its bandwidth twice
+  (in and out); the dashboard counts it as its own kind, and Automatic
+  treats a slow remote as it treats a slow network.
+- **Not downloaded**: there's no original on the server, so Download is
+  off for these copies ([Downloads](#downloads)).
+- **Through a pairing**: a source server's `.strm` copies are shared like
+  any others and streamed through grants; the address never leaves the
+  source server.
+- **The path is shown**: the player's details say "From an address
+  (example.com)", host only.
+
+## Progress and markers
+
+- **Resume and watched**: the catalog's rules
+  ([catalog.md](catalog.md#peoples-data)): watched at 90 % or past the
+  credits marker; a resume point after the first minute, until watched.
+- **Markers**: intro and credits, from chapters where they're named, from
+  audio fingerprints shared by a show's episodes (the transcoder's), from
+  Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),
+  or set by the owner. The decision gives them; players offer "Skip intro" and
+  "Next episode" at the credits.
+- **Up next**: at the credits marker (else 30 seconds before the end) the
+  report's answer names the next episode, by the show's order; playing it
+  is a new request with `replaces`.
+- **Chapters** with their pictures, and **seek previews** as sprite sheets
+  (`previews`), made in the background for each file once, by fingerprint.
+
+## Downloads
+
+- **Version 1**: a profile whose limits allow downloads
+  ([accounts.md](accounts.md#limits); off by default for members) can
+  download a copy's file as it is: "Download" on a work's page in the web
+  client, and `/Items/{id}/Download` in the Jellyfin-compatible API, which
+  Swiftfin and Findroid use to keep files offline. The address is keyed
+  ([api.md](api.md#media-addresses)), lasts 24 hours, takes `Range` so a
+  download can resume, and names the file for the work. A copy of several
+  parts downloads as its parts; a copy on a source server, through a
+  `direct` grant, relayed.
+- A copy at an address isn't offered for download
+  ([Copies at an address](#copies-at-an-address)).
+- Downloads count against neither stream limit, and are listed in the
+  administrators' activity while they run.
+- **Converted downloads** (a copy made smaller for a device to keep:
+  queued conversions, expiry, progress made offline sent back) are
+  specified with the native apps ([PLAN.md](../PLAN.md#phases), phase 5).
+  Nothing here stands in their way: the transcoder already makes whole
+  files, and a decision can aim at a file to keep as well as a stream.
+
+## Music
+
+With the music phase ([PLAN.md](../PLAN.md#phases)):
+
+- Tracks play directly where the device decodes them, else converted to
+  AAC or Opus, never resampled when played as they are.
+- **Gapless**: the server gives each track's encoder delay and padding
+  from its probe, and the web client joins them with Media Source
+  Extensions; converted tracks are converted gaplessly.
+- **The queue** is the server's, per session, so it moves with a cast or a
+  remote: play next, add to the queue, shuffle, repeat.
+- Speakers and speaker groups: [casting.md](casting.md#targets).
+
+**Audiobooks** follow in the same phase, on the same audio playback:
+
+- A book plays as one timeline across its parts (one file, or one per
+  chapter), with its chapters; progress is the position in the whole
+  book ([catalog.md](catalog.md#peoples-data)), reported as for any
+  session, so it resumes on another device.
+- **Playback speed** (0.5× to 3×, kept per book), changed by the player
+  without a new stream where it can, else by a new stream at that speed;
+  a **sleep timer** (minutes, or the end of the chapter); **bookmarks**
+  with a note, per profile.
+- Books are never cut short by Up Next or autoplay; finishing one marks it
+  finished and moves to the next in its series only when the person asks.
+
+## Live TV
+
+Playing a channel is a play request with `channel`. Live TV decides the
+feed and the connection ([live.md](live.md#tuning)); this page decides the
+stream for the device, as for a copy, with these differences: no Original
+quality when the feed must be converted; Automatic steps only down from
+the feed's own quality; the pause buffer is Live TV's
+([live.md](live.md#pausing-and-rewinding)).
+
+## Errors
+
+In the API's shape ([api.md](api.md#errors)):
+
+| Code | Status | When |
+|---|---|---|
+| `not_found` | 404 | A work, copy or channel the profile can't see |
+| `not_playable` | 422 | No copy plays on this device, with the reasons (the server converts no video, conversion isn't allowed for the profile) |
+| `unavailable` | 503 | Every copy's location or source is offline, a copy's address no longer works, or a conversion is needed and no transcoder answers (`details` says which) |
+| `limit_reached` | 429 | A stream or conversion limit (Sessions) |
+| `gone` | 410 | A session that ended, at its report or stream addresses |
+
+## Limits
+
+- Profiles: 64 entries per list, 32 KiB in all.
+- Reports: one a second per session at most; more are answered with the
+  last answer.
+- Speed test: 50 MB at most per test, one per device a minute.
+- Play requests: 10 a second per device.
+
+## Security
+
+- Every play request checks the profile may see the work and the copy
+  (the catalog's access), and its limits; a copy elsewhere also checks the
+  pairing's sharing, on the source.
+- Stream addresses are keyed per session, expire with it, and open only
+  that session's media; logs leave the key out.
+- No credential reaches a device or an FFmpeg command line: sources' links
+  and `.strm` addresses go through the read proxy, grants are short-lived
+  and for one file.
+- The network memory stores a keyed hash of the address, never the
+  address, and is deleted after 7 days unused.
+- Profiles and reports are bounded and checked; a profile can't make the
+  server convert above the quality caps or past its limits.
+
+## Open questions
+
+None at the moment.

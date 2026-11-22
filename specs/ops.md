@@ -1,0 +1,522 @@
+# Running the server
+
+Status: **draft**. Expect changes; nothing here is implemented yet. Meets
+OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
+[overview](overview.md#operations-ops), and the platforms and start time in
+its [quality targets](overview.md#quality-targets). Starts from Pley's data
+folder, backups and clean-up ([STORAGE.md in
+Pley](https://github.com/pley-media-server/pley/blob/master/docs/STORAGE.md))
+and its packages ([deploy/README.md in
+Pley](https://github.com/pley-media-server/pley/blob/master/deploy/README.md)).
+
+What an owner installs and looks after: the programs, where they run,
+their ports and settings, the data folder, backups and restoring, moving
+to another computer, upgrades, logs, health and metrics, and disk space.
+
+Contents: [Terms](#terms) · [What runs](#what-runs) ·
+[Where it runs](#where-it-runs) · [Ports](#ports) ·
+[Configuration](#configuration) · [The data folder](#the-data-folder) ·
+[Keys](#keys) · [Backups](#backups) · [Restoring](#restoring) ·
+[Moving to another computer](#moving-to-another-computer) ·
+[Upgrades](#upgrades) · [Starting and stopping](#starting-and-stopping) ·
+[Logs](#logs) · [Health](#health) · [Metrics](#metrics) ·
+[Disk space](#disk-space) · [Clean-up](#clean-up) ·
+[The command line](#the-command-line) · [Support bundles](#support-bundles) ·
+[Telemetry](#telemetry) · [Errors](#errors) · [Limits](#limits) ·
+[Security](#security) · [Testing](#testing) · [Open questions](#open-questions)
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Data folder | The one folder that holds everything the server keeps: database, keys, pictures, generated files, backups, logs |
+| Managed transcoder | The transcoder the server starts and stops itself, from the same release, beside it |
+| Backup | One checked file holding the database, the pictures and subtitles people uploaded and, with a passphrase, the server's keys |
+| Before-upgrade backup | The backup made before a new version changes the database's schema |
+| Support bundle | A file of logs and facts about the server, with nothing secret or personal, for asking for help |
+
+## What runs
+
+| Program | What | Runs as |
+|---|---|---|
+| `newserver` | The server: API, web client, Jellyfin- and Plex-compatible APIs, scanning, Live TV, iroh (and its relay, when on), casting | The owner's service account |
+| `newserver-transcoder` | FFmpeg's only caller: probes, streams, conversions, previews ([playback.md](playback.md#the-transcoder)) | Started by the server, or on its own |
+| `ffmpeg`, `ffprobe` | Run by the transcoder as programs, never linked | The transcoder's account |
+
+- **Managed by default**: the server starts the transcoder beside it,
+  on a local address with a token made at each start, restarts it if it
+  stops, and stops it on the way out.
+- **On its own**, optionally: a transcoder on another computer (one with a
+  GPU) or in another container, at an address and token set under
+  Settings → Playback. The server checks its version at connect
+  ([Upgrades](#upgrades)).
+- One release carries both programs; they're always upgraded together.
+
+## Where it runs
+
+| Where | How | Version 1 |
+|---|---|---|
+| Docker (x86-64, ARM64) | One image with both programs, FFmpeg and GPU drivers for Intel, AMD and NVIDIA | Yes |
+| Linux | Release archives (glibc and a static musl build) and a hardened systemd unit | Yes |
+| macOS (Apple silicon) | Release archive and a launch agent; VideoToolbox | Yes |
+| Windows (x86-64, ARM64) | An installer: a service or in the notification area, with FFmpeg and a firewall rule | Yes, both |
+| Synology (Intel, DSM 7) | A package, from Pley's, tested on a NAS before each release | Yes |
+| Unraid | A template for the Docker image | Yes |
+| Raspberry Pi 4 and 5 | The ARM64 Docker image or Linux archive; no hardware encoder for video, so few conversions | Secondary tier; the Pi 4's iroh speed measured in phase 0 |
+| Raspberry Pi 3 | The same, for a small library played directly; 1 GB of memory and no AES instructions | Best effort, secondary tier: the least it runs on |
+
+- Each comes from Pley's packaging, renamed, with the same layout and the
+  same tests in CI where they can run.
+- **Checked on devices** in two tiers ([practices.md](practices.md#devices)):
+  the Synology (package and Docker) and macOS (archive and Docker) are
+  critical; Linux, Windows on x86-64 and ARM64, and the Pis are secondary.
+  Windows on ARM64 is also built and tested in CI on Windows ARM runners.
+- FFmpeg 8 or newer; the Docker image and the Windows installer bring
+  their own. The transcoder reports what the FFmpeg it found can do.
+- Hardware it runs well on, memory and start time: the overview's
+  [quality targets](overview.md#quality-targets), measured in CI and met
+  on a Synology DS920+.
+
+## Ports
+
+| Port | For | Default |
+|---|---|---|
+| One TCP port | The web client, the API, the Jellyfin-compatible API, streams | Chosen with the name |
+| One UDP port | iroh: pairings, and the relay's address discovery when the relay is on | Chosen with the name, the TCP port's number |
+| TCP 8096 | The Jellyfin-compatible API on Jellyfin's own port, for apps that assume it ([jellyfin.md](jellyfin.md#reaching-it)) | Off |
+| TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
+| UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
+| mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
+
+- **HTTP or HTTPS** on its TCP port. The server serves HTTPS itself from
+  a certificate and key the owner points it at (in the configuration
+  file, [Configuration](#configuration)), and picks up renewed files
+  without a restart; without them it speaks plain HTTP. HTTPS can also
+  come from a reverse proxy or Tailscale Serve, which bring their own
+  certificates ([pairing.md](pairing.md#players-and-sources)); the docs
+  give Caddy, nginx, Traefik and Tailscale Serve setups, with the paths
+  the relay and the event stream need (`/relay`, long-lived connections,
+  no buffering). Passkeys need HTTPS one way or another
+  ([accounts.md](accounts.md#passkeys)). Getting certificates itself
+  (ACME) comes after version 1.
+- The relay, when on, answers at `/relay` on the same TCP port, so a
+  reverse proxy needs nothing extra.
+- Every port can be changed; the server listens on every address unless
+  told one.
+
+## Configuration
+
+Two places, each for its own kind of setting:
+
+- **The config file** (`newserver.toml` in the data folder), flags and
+  environment variables (`NEWSERVER_…`), for what's needed before the
+  database opens or what an owner sets once from outside: the data folder,
+  the port and address to listen on, the HTTPS certificate and key, the
+  transcode folder, FFmpeg's paths, the log level. Flags win over
+  environment variables, which win over the file.
+- **The database**, for everything else, changed in Settings. Nothing is
+  set in both places: a setting the file holds shows in Settings as
+  "Set in the config file", read-only.
+- `newserver --help` and `newserver.example.toml` list every option.
+- Default data folders, as Pley's: `~/.local/share/newserver` on Linux
+  (`/var/lib/newserver` for the service), `~/Library/Application
+  Support/newserver` on macOS, `%LOCALAPPDATA%\newserver` on Windows
+  (`%ProgramData%\newserver` for the service), `/config` in Docker.
+
+## The data folder
+
+```
+<data>/
+  newserver.toml        the config file, if any
+  newserver.db          the database (SQLite, WAL: also -wal, -shm)
+  newserver.lock        held while the server runs: one server per data folder
+  identity.key          the server's Ed25519 key: its server id and iroh identity
+  secret.key            encrypts the secrets kept in the database
+  blobs/ab/<sha256>     pictures, stored once by hash: downloaded, uploaded, embedded
+  generated/ab/<fingerprint>/
+                        seek previews, chapter pictures, frame grabs, markers' audio prints
+  subtitles/<file id>/  subtitles people uploaded
+  recordings/           where Live TV records, unless a library's folder is chosen
+  backups/              backups, unless another folder is chosen
+  cache/                safe to delete; cleaned by age (see Clean-up)
+  transcode/            the managed transcoder's work folder
+  logs/                 the server's and the transcoder's logs
+```
+
+- **Paths never in the database**: pictures as `blob:<sha256>`, generated
+  files by fingerprint, files by location and relative path, so the data
+  folder and the media can move or be mounted elsewhere.
+- **The media is only read**, except where the owner chose otherwise: a
+  library folder chosen for recordings, or (phase 6) an import target
+  ([sources.md](sources.md#writing-files)). The server never writes next to
+  media anywhere else.
+- `transcode/` can live elsewhere (a fast disk, a RAM disk) with
+  `transcode_dir`; so can `backups/` (Settings → Backups).
+
+## Keys
+
+| File | What | Without it |
+|---|---|---|
+| `identity.key` | The server's private key: its server id, its iroh identity ([pairing.md](pairing.md#server-identity)) | Another server: every pairing must be made again |
+| `secret.key` | 256 bits that encrypt connections' secrets, two-step secrets, AirPlay pairing keys, `.strm` addresses, web push keys and notifier targets, and sign media addresses ([integrations.md](integrations.md#settings-and-secrets)) | Connections' secrets and notifier targets must be entered again, two-step sign-in set up again, AirPlay devices paired again, browsers' push turned on again; `.strm` addresses are read again at the next scan |
+
+- Made at first start, readable only by the server's account (0600), never
+  in an answer, a log, a support bundle or an export.
+- In a backup only when it has a passphrase, encrypted with it
+  ([Backups](#backups)).
+- Kept as two files so a new server identity
+  ([pairing.md](pairing.md#server-identity)) never touches the secrets, and
+  losing one doesn't lose both.
+
+## Backups
+
+- **Daily**, and at start when the last is over a day old: the database
+  copied with SQLite's `VACUUM INTO` while the server runs, then the
+  pictures people uploaded (owner's own artwork, collection artwork, profile
+  pictures) and uploaded subtitles added into the same file, then the copy
+  checked (`PRAGMA integrity_check`) and opened by the current schema. The
+  last 7 daily backups are kept, and one a week for 4 weeks.
+- **Before an upgrade** that changes the schema: a checked before-upgrade
+  backup; if it can't be made (a full disk, say), the server doesn't start
+  and says why. Kept until the next upgrade's.
+- **On demand**: Settings → Backups → Back up now, or
+  `newserver backup`.
+- **One file** (`newserver-YYYY-MM-DD-HHMM.backup`), a SQLite database
+  itself, so restoring is copying a file (OPS-1).
+- In Settings → Backups, the owner enters the backup passphrase twice.
+  The server derives a key with Argon2id and encrypts `identity.key` and
+  `secret.key` together with XChaCha20-Poly1305. It saves the encrypted
+  bundle with its salt, derivation parameters and nonce, then discards the
+  passphrase and derived key. Authenticated decryption verifies the
+  passphrase on restore.
+- Each backup copies the saved bundle with its database snapshot. Scheduled
+  backups work after a restart without anyone signing in. Changing the
+  passphrase creates a fresh bundle for future backups. Existing backups
+  still open with the passphrase in use when they were made. Without a
+  configured passphrase, backups omit the keys and explain what restoring
+  will lose ([Keys](#keys)).
+- While key backups are enabled, replacing either server key requires the
+  backup passphrase to prepare a matching bundle. A key change and a
+  backup never run at once (each waits for the other), so a finished
+  backup always holds the bundle for its snapshot; a key change
+  interrupted part-way is rolled back at the next start, before any backup
+  runs.
+- **Where**: `backups/` in the data folder, or another folder (a NAS
+  share mounted on the server's computer). A second copy elsewhere (a
+  source backend: a bucket, a WebDAV folder) comes with phase 8's
+  `object` backend.
+- **Not in backups**, because they're made or fetched again: downloaded
+  artwork, generated files, the cache, subtitles converted from the media.
+  Uploaded subtitles are included.
+- Recording rules and library entries are in the database. Recording media
+  stays in its recording folders, including the default `<data>/recordings/`.
+  Settings → Backups lists the actual folders holding recordings so the
+  owner can copy them separately.
+- A failed backup turns the server's health to unhealthy and notifies
+  administrators ([notifications.md](notifications.md#for-administrators));
+  two days without a good one shows in the top bar's indicator for
+  administrators ([web.md](web.md#shape)).
+
+## Restoring
+
+- **From the web client**: Settings → Backups → Restore, choosing a backup
+  in the list or uploading one; the server checks it, asks for the
+  passphrase if it holds keys, makes a backup of the present state, and
+  restarts on the restored one.
+- **By hand**, with the server stopped: copy the backup to
+  `newserver.db` (removing `-wal` and `-shm`), and start. The server sees
+  a backup, takes the uploaded pictures out of it into `blobs/`, and, if
+  the key files are missing and the backup holds keys, asks for the
+  passphrase in the web client before anything else (with the setup code
+  from the log, as at first start).
+- **From the command line**: `newserver restore <file>`, which does the
+  same and asks for the passphrase.
+- **A backup from a newer version** isn't restored; one from an older
+  version is migrated, as an upgrade is.
+- After restoring, downloaded artwork and generated files are fetched or
+  made again in the background as they're missing.
+- Every restore path assigns the restored server a fresh feed generation
+  before it answers federation requests. With its identity restored,
+  pairings resume. Peers reading this server reconcile against its full
+  listing. For feeds it reads from other servers, it resumes from the
+  cursors in the backup ([federation.md](federation.md#the-change-feed)).
+
+## Moving to another computer
+
+Choose how to move the server state (OPS-3):
+
+- **The whole data folder**, copied with the server stopped, to the same
+  place or set with `--data-dir`. This includes recordings inside the
+  data folder. Copy or remount any recording folders outside it.
+- **A backup with its passphrase**, restored on the new computer. Artwork
+  and previews are fetched and made again there. Copy or remount every
+  recording folder listed under Settings → Backups on the old server,
+  including its default recording folder if used. With either method,
+  make the rest of the library media available on the new computer.
+
+Then:
+
+- **Media at other paths**: locations whose root isn't found are offline,
+  never empty ([scanning.md](scanning.md#finding-changes)). Settings →
+  Libraries offers **Change folder** for each: the new root is checked
+  against files the location knows (names and sizes match), and every
+  file keeps its id, copies, progress and history.
+- **Hardware**: the transcoder finds the new computer's encoders, and
+  the conversion limits are offered again for the owner to confirm
+  ([playback.md](playback.md#the-transcoder)).
+- **Addresses**: pairings find the server again by its key, wherever it
+  is ([pairing.md](pairing.md#connections)); apps that saved its address
+  are told where it went only if the owner kept the same address or name.
+
+## Upgrades
+
+- **Versions** are semantic ([practices.md](practices.md#versions)): a patch
+  never migrates, so going back a patch is safe. The schema migrates forward
+  only, at start, after the before-upgrade backup. Going back to an older
+  version is restoring that backup with the older version.
+- **The transcoder and the server** check each other's protocol version at
+  connect. A managed transcoder is always the same release. A separate one
+  from another release works if its protocol version is one the server
+  takes; otherwise the server shows Playback as unhealthy with the version
+  each side has, and plays only what needs no transcoder.
+- **No updating itself.** The server doesn't download or install new
+  versions: Docker's tags, the Windows installer, Synology's Package
+  Center and package managers do. Settings → Server checks for a new
+  version only when turned on (off by default), asking the project's
+  release feed with only the current version in the request, and says
+  what's new.
+- **Release notes** say, for each version, whether the schema changes
+  and how long migrating a large library takes.
+- **Pairings across versions** follow [pairing.md](pairing.md#versions).
+
+## Starting and stopping
+
+- **Start**: takes the lock (a second server on the same data folder stops
+  at once, saying which process holds it), opens the database, runs the
+  checks and migrations, then listens. Everything else starts alongside, not
+  before: the transcoder (a play waits for it, briefly), watching locations,
+  sources and Live TV providers connecting, and the queue's jobs
+  ([overview.md](overview.md#work-and-the-scheduler)). Start is kept as
+  quick as it can be: within a second where it can, 5 seconds at most,
+  migrations aside, at the target library size ([the overview's
+  targets](overview.md#quality-targets)), and a benchmark in CI watches it.
+  The setup code appears in the log until the owner's account exists.
+- **Stop** (SIGTERM, a service stop, Settings → Server → Restart): stops
+  taking requests, tells players and paired servers, saves progress of
+  every session, ends recordings at the point reached (kept, marked cut
+  short), lets running database writes finish, stops the transcoder, and
+  exits within 30 seconds. Docker's examples set `--stop-timeout 30`.
+- **Restart from the web client** asks first when something is
+  recording or people are watching, and says who.
+- **A crash** loses nothing written: SQLite's WAL makes every change
+  durable when it's made. Scans and background work pick up where they
+  were.
+
+## Logs
+
+- **Where**: standard error, always (so Docker, systemd and Windows'
+  event log keep them), and `logs/newserver.log` and
+  `logs/transcoder.log`, each kept as 4 files of 10 MB.
+- **Format**: one line per event, readable by people; JSON lines with
+  `--log-format json` for collectors. Every line a request causes carries
+  its request id, in the server's log, the transcoder's and a paired
+  server's ([practices.md](practices.md#rust)), so one failure is one
+  search; Settings → Logs filters by it.
+- **Levels**: error, warn, info (the default), debug, trace; set for the
+  whole server or per area (`scan=debug,live=trace`) in the config file,
+  or for an hour from Settings → Logs.
+- **No secrets or personal data** (OPS-2):
+  - secrets never reach a log: the integrations layer redacts them, and
+    addresses carrying credentials are logged without their query and
+    user information ([integrations.md](integrations.md#settings-and-secrets));
+  - people appear by account and profile id, never by name or email;
+  - tokens, passwords, setup codes after first use, invitation secrets
+    and passphrases are never logged;
+  - client IP addresses are logged only for sign-in failures, rate
+    limiting and security events;
+  - titles and paths are logged (they're the owner's own library), but
+    never in what leaves the server ([Support bundles](#support-bundles),
+    [Telemetry](#telemetry)).
+- **Settings → Logs** shows the log in the web client, filtered by level,
+  area and time.
+- A test in CI runs a whole scenario (setup, sign-in, connections with
+  secrets, pairing, playback) at trace level and fails if any secret or
+  test person's name appears in the logs.
+
+## Health
+
+| Route | Who | Answers |
+|---|---|---|
+| `GET /health/live` | Anyone | 200 while the process runs; nothing else |
+| `GET /health/ready` | Anyone | 200 when the database is open and migrated and the server takes requests, else 503; no detail |
+| `GET /api/v1/server/health` | Administrators, and tool tokens with `activity` | Each check with its state and a translated reason |
+
+The checks behind the last:
+
+- the database (open, last integrity check), and the last good backup's
+  age;
+- the transcoder (reachable, protocol version, hardware found, its load);
+- free space in the data folder, `transcode/`, `backups/` and recordings'
+  folder ([Disk space](#disk-space));
+- each connection's health ([integrations.md](integrations.md#health)):
+  sources, Live TV providers, guides, metadata providers, notifiers, and
+  Radarr and Sonarr from phase 6;
+- each pairing, and the relay when it's on;
+- the update check, when it's on.
+
+Docker's image, the systemd unit and the Synology package use
+`/health/ready`. Settings shows the same checks, with what to do about
+each; Home shows administrators any that are unhealthy.
+
+## Metrics
+
+- **Prometheus's format** at `GET /metrics`, off by default, turned on in
+  Settings → Server. It takes a tool token with the `activity` scope
+  ([accounts.md](accounts.md#scopes)), or answers on its own address (say
+  `127.0.0.1:9091`) for a collector on the same computer.
+- **What**: requests by route family and status, and their duration;
+  streams by method (direct, remux, audio, transcode) and source kind;
+  conversions and the transcoder's load; bytes sent, relayed and read
+  from each backend; scans, files waiting to be read, background work
+  waiting; Live TV connections by provider; budgets used by connection;
+  pairings' feed lag; the database's size and the slowest queries' count;
+  backups' age; free space.
+- **Never** titles, names, paths, addresses or ids of people: a metric's
+  labels come from a fixed list, so a library's contents can't leak
+  through them.
+- The web client's dashboard ([web.md](web.md#activity)) reads the same
+  numbers from the API, so it works without Prometheus.
+
+## Disk space
+
+The server watches free space where it writes and acts before it runs
+out:
+
+| Folder | Below 5 GB (or 5%) | Below 1 GB |
+|---|---|---|
+| Data folder | Warns administrators; background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
+| `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
+| Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
+| `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
+
+- The thresholds are settings.
+- Database writes never fail half-done: SQLite rolls back, and the
+  error says the disk is full.
+
+## Clean-up
+
+As Pley's: after scans that removed something, once a day, and on demand
+(Settings → Server → Storage, which shows the space each folder uses).
+
+- Pictures and generated files nothing uses any more are removed, never
+  younger than an hour, nor any handed out in the last hour.
+- Uploaded subtitles go when their file's copy goes (a day after the
+  file goes missing; [scanning.md](scanning.md#finding-changes)).
+- `cache/` by age, each kind with its own (resized pictures 30 days,
+  converted subtitles 90, channel logos refreshed after 7), and oldest
+  first past a size where one is set.
+- `transcode/` is the transcoder's to prune
+  ([playback.md](playback.md#the-transcoder)).
+
+## The command line
+
+| Command | Does |
+|---|---|
+| `newserver` (or `newserver run`) | Runs the server |
+| `newserver backup [--to <folder>]` | Makes a backup, the server running or not |
+| `newserver restore <file>` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
+| `newserver check` | Checks the database's integrity and the data folder's files, and says what's wrong |
+| `newserver reset-password <name>` | Sets a new password for an account, and ends its sessions, app grants, Jellyfin tokens and app passwords ([accounts.md](accounts.md#passwords)) |
+| `newserver reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |
+| `newserver setup-code` | Prints a new setup code, only while no owner account exists |
+| `newserver support-bundle` | Writes a support bundle |
+| `newserver --version` | The version, and the transcoder protocol version it takes |
+
+- Commands that change the database need the server stopped, or go
+  through the running server when it's up; they take the same lock.
+- In Docker: `docker exec -it <container> newserver …`.
+
+## Support bundles
+
+- Made from Settings → Server → Support bundle or the command line: a zip
+  with the last logs, the version, the platform, the transcoder's
+  hardware and FFmpeg's version, the settings with every secret removed,
+  library counts, connection kinds and health, and the health checks.
+- **Nothing personal**: titles, paths, names, addresses and ids in the
+  logs are replaced by stable placeholders (`title-17`, `path-4`) in the
+  bundle, so a pattern stays readable without the contents.
+- Shown before it's saved, and never sent anywhere by the server: the
+  owner chooses where it goes.
+
+## Telemetry
+
+None. The server sends nothing about itself to the project. The only
+requests it makes on its own are to services the owner added or turned on:
+metadata providers, connections, pairings and their relays, and the update
+check when it's on (GEN-2).
+
+## Errors
+
+- A start that can't go on (the lock held, a migration failing, the
+  before-upgrade backup failing, a key unreadable) exits with a
+  non-zero status and a plain message in the log, naming the file or
+  setting and what to do; the service's restart policy doesn't loop
+  faster than once every 10 seconds.
+- A damaged database found at start (integrity check failing): the
+  server doesn't start, and the message names the newest good backup and
+  `newserver restore`.
+- A missing `secret.key` with secrets in the database: the server starts,
+  marks those connections as needing their secrets again, and tells
+  administrators; it never makes a new key silently over old secrets.
+- A missing `identity.key`: the server makes a new one only after an
+  administrator agrees in the web client, saying every pairing will need
+  making again.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Daily backups kept | 7, plus 4 weekly; settable |
+| A backup's uploads | Pictures and subtitles people uploaded; 2 GB in all, beyond which the backup says some were left out |
+| Log files | 4 × 10 MB each for the server and the transcoder |
+| Debug level from Settings | 1 hour, then back to the configured level |
+| Stopping | 30 seconds |
+| Support bundle | 50 MB |
+
+## Security
+
+- **Runs unprivileged**: never as root; the Docker image as user 1000
+  (`PUID`/`PGID` to change), the systemd unit as its own system user
+  with `ProtectSystem=strict`, `NoNewPrivileges` and only the data folder
+  writable; Windows as a virtual service account.
+- **Media mounted read-only** in every Docker example; recordings get a
+  writable folder of their own.
+- **The data folder** is made 0700, the key files 0600; the server
+  refuses to start if the key files are readable by others, and says how
+  to fix it.
+- **Health** answers say nothing that helps an attacker; the detailed
+  checks need an administrator.
+- **Metrics** need a token or a local-only address.
+- **Backups** hold the database (with secrets encrypted by `secret.key`)
+  and, with a passphrase, the keys encrypted by it: a backup without its
+  passphrase gives no secrets.
+- **Restoring** is an administrator's, in the web client's own session,
+  never through a token ([accounts.md](accounts.md#scopes)).
+- **Command line** commands run as whoever can read the data folder:
+  that access already means control of the server.
+
+## Testing
+
+- **Recovery on another computer**: a paired server with a backup
+  passphrase, a working connection that uses a stored credential, and a
+  finished recording. It restarts and makes a scheduled backup before
+  anyone signs in; it's stopped, the backup is restored on an empty
+  machine with its passphrase, and the recording folder is copied as
+  Settings → Backups lists. The peer reconnects, the connection works with
+  its saved credential, and the recording plays from its library entry.
+
+## Open questions
+
+1. **The default ports**: chosen with the name, avoiding ones media
+   servers and their companions already use (Plex 32400, Jellyfin 8096,
+   Emby 8096, Pley 7539, Radarr 7878, Sonarr 8989).

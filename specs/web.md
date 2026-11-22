@@ -1,0 +1,463 @@
+# The web client
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+The only first-party client in version 1 ([overview](overview.md#clients)).
+Meets GEN-4 for the web client, and its side of API-2 (the generated
+TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web
+push).
+Starts from Pley's web app (`apps/web`), its stack and much of its code,
+reworked for this server's API.
+
+What the web client offers and the rules it follows: its screens, its
+player, setup, account and administration. It says what each screen does
+and why, not how it looks; the visual design is its own pass. The server
+decides as much as it can (rows, filters, how a copy plays, what Automatic
+does), so the web client mostly draws what it is told, and a feature the
+server adds often needs no change here.
+
+Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
+[First-run setup](#first-run-setup) · [Home](#home) ·
+[Libraries](#libraries) · [A work's page](#a-works-page) ·
+[Search](#search) · [The player](#the-player) · [Music](#music) ·
+[Live TV](#live-tv) · [Requests and the calendar](#requests-and-the-calendar) ·
+[Casting and remote control](#casting-and-remote-control) ·
+[Account](#account) · [Administration](#administration) ·
+[Activity](#activity) · [When things go wrong](#when-things-go-wrong) ·
+[Accessibility](#accessibility) · [Languages](#languages) ·
+[Browsers and devices](#browsers-and-devices) · [Performance](#performance) ·
+[Security](#security) · [Testing](#testing) · [Open questions](#open-questions)
+
+## Stack
+
+| Part | Choice |
+|---|---|
+| Language, framework | TypeScript, React, built with Vite |
+| Talking to the server | The TypeScript client library generated from the OpenAPI document ([api.md](api.md#the-openapi-document)), with TanStack Query for caching |
+| Routes | React Router; every screen has an address that can be bookmarked and shared within the household |
+| Styles | Tailwind, with the design pass's tokens |
+| Words | i18next, in English until version 1, then more ([Languages](#languages)) |
+| Video | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>` |
+| Lists | Virtualized, so a library of 50,000 works scrolls smoothly |
+
+- The built app is embedded in the server binary (GEN-3) and served at
+  `/`; debug builds read it from disk so a change shows without
+  rebuilding the server, as Pley's do.
+- It uses only the public API, with nothing private to it, so anything
+  the web client does an app could do.
+
+## Shape
+
+- **Navigation**: Home, each library the profile sees, Live TV (where it may
+  watch), Requests (where it may ask, from phase 6), and Search; the
+  profile's picture opens the profile switcher and Account; administrators
+  also see Settings and Activity.
+- **The top bar** holds search, the cast button (when there's somewhere to
+  cast), the notifications bell with its unread count and list
+  ([notifications.md](notifications.md#channels)), and a small indicator
+  when something needs an administrator (a connection offline, a move in
+  progress, an update to the server's settings to confirm).
+- **Live updates**: the web client holds the event stream
+  ([api.md](api.md#events)) and refreshes what changed (a new episode, a
+  watched mark from the TV, a connection's health) without reloading.
+- **Phone widths**: every screen works at 360 pixels wide; navigation
+  becomes a bottom bar; the player goes full screen.
+- **Installable**: a web app manifest and icons, so it can be added to a
+  phone's home screen or a computer's dock; no offline use.
+
+## Signing in
+
+- **Sign-in page**: name and password, a passkey where the browser and
+  address allow it ([accounts.md](accounts.md#passkeys)), or the single
+  sign-on provider's button where one is set up
+  ([accounts.md](accounts.md#single-sign-on)), then two-step where it's on.
+  A plain message when passkeys can't work at this address, saying to open
+  the server at its HTTPS address.
+- **Choosing a profile** after signing in, when the account has several:
+  their pictures, a PIN where set, as [switching
+  profile](accounts.md#switching-profile) says. The last profile used on
+  this browser is offered first.
+- **Invitations** open at their link: choose a name and password, or sign
+  in through the single sign-on provider, then land in the new main
+  profile.
+- **Quick Connect approval** is a page of its own, reached from Account or
+  by its address with the code filled in: the code, the app and device
+  asking, and which profile it signs in as.
+
+## First-run setup
+
+Short, with defaults that work, asking only what can't wait. What belongs
+to later moments (relays, reachability for friends, Live TV) is asked then.
+
+1. **Setup code**, from the server's log
+   ([accounts.md](accounts.md#first-start)), with where to find it for
+   Docker, a service and a desktop start.
+2. **The owner's account**: name, password; a passkey offered where it can
+   work.
+3. **Your server**: its name, language and country (for ratings and
+   providers' regions), found from the browser and confirmed. A build
+   without the project's TMDB key also asks for the owner's here, with
+   the choice to skip ([scanning.md](scanning.md#project-keys)).
+4. **How to start**: **Bring over my Plex server**, which goes into the
+   move ([moving-in.md](moving-in.md#the-steps)), or **Start fresh**.
+5. **Libraries** (starting fresh): a kind and its folders, browsed on the
+   server's computer, with a plain note when the server runs in Docker
+   with nothing mounted. More can be added later.
+6. **Playback**: what the transcoder found (hardware encoder or not, its
+   cores) and the conversion limits that follow
+   ([playback.md](playback.md#the-transcoder)), to confirm or change;
+   whether to look for TVs and speakers to cast to, saying what that means
+   ([casting.md](casting.md#finding-devices)).
+7. **Done**: Home, with the first scan's progress and, for a move from
+   Plex, the move's.
+
+- Every step but the first two can be skipped and found later in
+  Settings. Leaving and coming back resumes where setup was.
+- The setup never asks about relays or being reachable: those come with
+  the first pairing ([pairing.md](pairing.md#relays)), and Live TV with
+  adding a provider.
+
+## Home
+
+- **Rows** as the server composes them
+  ([api.md](api.md#screens-the-server-composes)): in
+  [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
+  next episodes, Continue Listening, My List, Live TV now, then the
+  administrators' rows), and others the server adds; a row type the web
+  client doesn't know is skipped.
+- Each row scrolls sideways and opens its whole list; Continue Watching
+  items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
+- **Status** above the rows while something long runs that the person
+  started or should know of: the first scan, a move from Plex with its
+  steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
+  waiting to be confirmed.
+
+## Libraries
+
+- **A library's page**: its own rows (the server's library home), then
+  everything in a grid or list.
+- **Sorts and filters** drawn from the server's browse description
+  ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
+  ones are in the address, so a filtered view can be bookmarked. Saved
+  views per profile.
+- **Alphabet bar** for title sorts, from the letters' counts; a date bar
+  for date sorts.
+- **Badges** on posters: watched, in progress, a new episode, and where a
+  copy is (another server's name) when it isn't local.
+- **Collections** with their categories and pinned rows; a collection's
+  page; smart collections show their rule to administrators, editable
+  with a rule builder (conditions, *all* and *any* groups, the viewer's
+  own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
+- **Playlists**: the profile's, made and ordered here, smart ones with the
+  same builder.
+- **People**: a person's page with their works across libraries.
+
+## A work's page
+
+What it shows and in what order comes with the work from the server:
+
+- **Play** (or Resume, with the place), and Play from the start; for a
+  show, the next episode.
+- **Details**: title, year, rating, runtime, genres, summary, cast and
+  crew, the profile's rating, My List, mark watched or unwatched.
+- **Copies**: when there are several, a picker by edition, then
+  resolution, HDR, audio, size and where it is (this server, the NAS,
+  Alice's server). The choice is remembered per work
+  ([catalog.md](catalog.md#choosing-among-copies)).
+- **Audio and subtitles** chosen before playing, remembered per show or
+  work ([playback.md](playback.md#tracks)).
+- **Seasons and episodes** for a show: seasons as tabs, episodes with
+  their progress; the show's order (aired, DVD, absolute) where it has
+  more than one.
+- **Extras**, related works, and the collections it's in.
+- **For administrators**: fix the match (search providers, or enter an
+  id), edit metadata (each field an override, with the source it replaced
+  and a way back), choose artwork, split a copy off or merge works, set a
+  copy's edition, and see each copy's files and how they probe.
+
+## Search
+
+- As the person types, results grouped by kind (titles, then channels and
+  programs, then people and collections), best match first
+  ([catalog.md](catalog.md#search)).
+- Enter opens a full results page with filters by kind and library.
+- Recent searches per profile, clearable.
+
+## The player
+
+The player plays what the server decides ([playback.md](playback.md)); it
+reports what it sees and does what the server answers.
+
+- **Starting**: it builds the browser's device profile
+  ([playback.md](playback.md#device-profiles)) from
+  `MediaCapabilities.decodingInfo` and `MediaSource.isTypeSupported`,
+  corrected by the web client's list of what each browser claims and fails,
+  sends it with the play request, and plays the decision's address: direct
+  in `<video>`, or HLS.
+- **A failing decoder** at start (a codec the profile claimed but the
+  browser can't play) is reported, and the player asks again; the server
+  avoids it from then on ([playback.md](playback.md#device-profiles)).
+- **Controls**: play and pause, seek with previews from the sprite sheets,
+  ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
+  (for videos too), and next and previous in a show or playlist.
+- **Skip intro** and **Next episode** at the markers; Up Next at the
+  credits, counting down, with the choice to stay.
+- **Tracks**: audio and subtitles from the menu; a track the player
+  switches itself in direct play switches at once, else a new stream is
+  asked for and switched to on the old one's last picture.
+- **Subtitles**: text drawn by the player (WebVTT, with styling where the
+  track has it and the person's size, color and background), picture
+  subtitles drawn beside the stream as Pley's do
+  ([playback.md](playback.md#subtitles)), or burned in when the server
+  must; timing moved from the menu.
+- **Quality**: the server's menu ([playback.md](playback.md#quality)),
+  Original and Automatic first. While Automatic plays, its label says what
+  plays ("Automatic · 8 Mbps 1080p").
+- **Reports** every 10 s while playing and on each change, with what the
+  player measures for Automatic: buffer, waits, delivery, download speed,
+  dropped frames ([playback.md](playback.md#automatic)). A step down
+  prepares the new stream while the old plays and switches on its last
+  picture, saying once "Quality lowered to 8 Mbps 1080p".
+- **Details** (a panel from the menu): how it plays and why (the server's
+  reasons), what goes in and out, the copy and where it comes from ("From
+  Alice's server, through her relay"), and Automatic's last step and why.
+- **Keyboard**: space or K pause, J and L ±10 s, arrows seek and volume,
+  F full screen, M mute, C subtitles, N next, Shift+N previous, < and >
+  speed, numbers jump to a tenth of the way; listed with `?`.
+- **Media keys and the system's media controls** (the Media Session API):
+  title, artwork, play, pause, seek, next.
+- **Leaving** the player keeps playing in a small player in a corner while
+  browsing, until closed.
+
+## Music
+
+With the music phase ([PLAN.md](../PLAN.md#phases)):
+
+- Artists, albums, tracks; an album's page with its tracks and discs.
+- **A bar at the bottom** that plays while browsing: the track, controls,
+  the queue (the server's, so it follows to a cast or another device),
+  shuffle, repeat.
+- Gapless across tracks ([playback.md](playback.md#music)).
+- **Audiobooks**: a book's page with chapters and progress; speed, sleep
+  timer and bookmarks in the player; resuming at the chapter on any
+  device.
+
+## Live TV
+
+- **The guide**: channels down, time across, now in the middle; a
+  channel's logo, number and name; programs with their titles and
+  progress; jumping by day and to now; filters by group and favorites
+  ([live.md](live.md#the-guide)).
+- **Channels** as a grid with what's on now, for zapping.
+- **Watching** a channel: the live player with the pause buffer (pause,
+  rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
+  channel up and down, and the guide over the picture.
+- **No free connection**: a dialog listing the connections in use (who
+  and what, as far as the person may see), with **Take over** where the
+  rules allow ([live.md](live.md#connections)); a viewer taken over or
+  taken back sees why.
+- **Recording**: from a program, record this or the series, with padding
+  and how many to keep; the recordings list; rules, their conflicts by
+  priority, and what's coming; recorded programs play from their work's
+  page like any copy.
+- **Administrators**: providers, feeds merged into channels (and split),
+  guide sources, connection limits and the reserve.
+
+## Requests and the calendar
+
+Requests come in phase 6; until then people ask in Seerr
+([jellyfin.md](jellyfin.md#seerr)), and the calendar is in version 1.
+
+- **Asking**: from search or a work's page, a profile allowed to ask
+  ([accounts.md](accounts.md#limits)) requests a title; a show by season or
+  all of it.
+- **Requests page**: the profile's requests and their state (waiting for
+  approval, approved, searching, downloading through Radarr or Sonarr,
+  available); for administrators, everyone's, to approve or decline, and
+  the approval rules.
+- **Calendar**: episodes and recordings to come (and, from phase 6,
+  releases), by week or month, for the shows the profile follows, with a
+  list on phones; administrators can see everything. A button gives the
+  profile's calendar feed for other calendar apps
+  ([automation.md](automation.md#the-calendar)).
+- **Follow**: a show's page has Follow and Unfollow
+  ([automation.md](automation.md#following)).
+
+## Casting and remote control
+
+- **The cast button** lists what the profile may cast to: the account's
+  other players, and the household's Cast and AirPlay devices for home
+  accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
+  what plays there, from where it is.
+- **AirPlay PIN**: when a device wants one, the web client asks the server
+  to have it shown and takes the code
+  ([casting.md](casting.md#airplay-pairing)).
+- **Controlling**: while something casts or plays on another player, the
+  web client shows it as a bar with its controls (play, pause, seek,
+  tracks, volume where it has it, stop), through the remote socket
+  ([api.md](api.md#remote-control)).
+- **Being controlled**: an open web client player is itself a player
+  others of the account can control, and a receiver: "Play on this
+  browser" from another device starts here.
+
+## Account
+
+Under the profile's picture → Account:
+
+- **Profile**: name, picture, language, subtitle and audio preferences,
+  PIN; the order of its libraries, by dragging, and which to hide from
+  Home and navigation ([catalog.md](catalog.md#peoples-data)).
+- **Profiles** of the account (main profile): add, edit, remove, their
+  limits within the main profile's own.
+- **Sign-in**: password (changing it asks whether to sign out elsewhere,
+  checked by default; [accounts.md](accounts.md#passwords)), passkeys,
+  two-step sign-in, the single sign-on identity linked (link or unlink).
+- **Sessions**: browsers signed in, with where and when; sign out one or
+  everywhere.
+- **Apps and devices**: app grants, Jellyfin tokens, app passwords (new:
+  named, shown once, with what it's for), tool tokens for administrators;
+  each ended on its own ([accounts.md](accounts.md#apps-and-devices)).
+- **Notifications**: kinds by channels, quiet hours, the summary's time,
+  this browser's push on or off, an email address (main profile), ntfy and
+  Discord targets, and a test
+  ([notifications.md](notifications.md#choosing)).
+- **Quick Connect**: enter a code.
+- **Your data**: download it, as
+  [accounts.md](accounts.md#disabling-and-deleting) says.
+
+## Administration
+
+Settings, for administrators. Opening any of it asks for the account's
+password (and code), a passkey or a single sign-on sign-in, unless
+administration was confirmed in
+the last 30 minutes ([accounts.md](accounts.md#confirming-for-administration));
+the profile's own settings and the account's pages never ask this. Each
+area says what it does in a line, and
+its forms are drawn from the server's schemas where it has them (a
+connection's settings from its integration's schema;
+[integrations.md](integrations.md#the-traits)).
+
+| Area | Holds |
+|---|---|
+| Server | Name, language, country, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
+| Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list, moving in from Plex |
+| Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
+| Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |
+| Sharing | Who this server shares with: invite a server, what each pairing shares, rights and limits, pausing, ending |
+| Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
+| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
+| Network | The server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
+| Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
+| Other apps | Jellyfin apps: Quick Connect on or off, answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
+| Requests (phase 6) | Whether requests are on, the Radarr and Sonarr connections, approval rules |
+| Notifications | The notifier connections for everyone (email's SMTP, ntfy, Discord) and administrators' shared targets ([notifications.md](notifications.md#the-notifier-role)) |
+| Backups | When they run, where, restoring, the passphrase for the keys |
+| Logs | The server's log, filtered, with secrets already removed |
+
+- Changes save on their own where they can be undone, and ask first where
+  they can't (ending a pairing, deleting an account).
+- A setting that needs a restart says so, and offers it.
+
+## Activity
+
+For administrators, confirmed as for [Administration](#administration).
+
+- **Tasks**: the server's queue
+  ([overview.md](overview.md#work-and-the-scheduler)): what's running, what
+  waits by class and kind, and why; pause a kind, run one now, cancel a job.
+- **Now playing**: every session, with who, what, on which device, how it
+  plays and why, where the copy comes from, progress and bandwidth; an
+  administrator can stop one with a message.
+- **The dashboard**: streams and conversions over time, the transcoder's
+  load, the network, relayed streams, Live TV connections by provider, and
+  what each pairing uses.
+- **History**: plays across the server, filterable by profile, library and
+  device.
+
+## When things go wrong
+
+- **The server out of reach**: a bar saying so, retrying, with what was on
+  screen kept; the player keeps playing what it has.
+- **Errors** show the server's `message`, in the person's language, never
+  a raw code; what can be retried has a button.
+- **Signed out elsewhere** (a password change, an administrator):
+  back to the sign-in page, saying why.
+- **A newer server**: when the server's version changes while the page is
+  open, a note offers to reload.
+
+## Accessibility
+
+- WCAG 2.2 AA: everything works by keyboard, with visible focus; screen
+  readers get names, roles and live regions for changes (a step in
+  quality, an error, progress); colors meet contrast; motion follows
+  "reduce motion".
+- The player's controls are buttons with names, its progress is a slider,
+  and captions are always reachable.
+- Checked with axe in the end-to-end tests, and by hand with VoiceOver and
+  NVDA before each release.
+
+## Languages
+
+- American English until version 1, then the languages chosen for its
+  release (GEN-4), in i18next's catalogs, with no words written into the
+  code; the checks fail on a missing key.
+- The language is the profile's; dates, numbers and durations go through
+  it, never the browser's default.
+- Words the server sends (row titles, filter names, reasons, errors) come
+  in the request's language already.
+
+## Browsers and devices
+
+- **Supported**: the last two versions of Chrome, Edge, Firefox and
+  Safari on computers; Safari on iPhone and iPad; Chrome on Android.
+- **Not aimed at**: game consoles, and TVs that have Jellyfin's apps
+  ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
+  the stopgap until their native apps in phase 5, get a layout that fits
+  the screen and works with the remote's arrows, but no tuning beyond
+  that.
+- What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
+  are rare in browsers); the device profile and the server's decision
+  handle it, so the web client keeps no list of "good" browsers beyond
+  its corrections.
+
+## Performance
+
+- The first screen interactive within 2 seconds on a mid-range phone over
+  a home network, checked in CI with a budget for the JavaScript sent
+  first (250 KB compressed).
+- The player, Live TV's guide, administration and the music bar load on
+  demand.
+- Posters at the size shown, from the server's fixed widths
+  ([api.md](api.md#media-addresses)), lazily, with their dominant color
+  first.
+
+## Security
+
+- Signed in by an HTTP-only, `SameSite` cookie; no token in local storage
+  or the page; changes carry `X-Requested-With`
+  ([api.md](api.md#signing-in)).
+- A strict Content Security Policy: no inline scripts, scripts and styles
+  only from the server, media and pictures from the server and keyed
+  addresses.
+- Text from outside (titles, summaries, owners' metadata, subtitles) is
+  shown as text, never as HTML.
+- Secrets are never shown: a connection's settings say a secret is set and
+  offer to replace it.
+
+## Testing
+
+- **Unit**: Vitest with Testing Library for components and rules (the
+  device profile's corrections, the player's reports, the rule builder).
+- **End to end**: Playwright in Chrome, Firefox and WebKit, against a real
+  server started with a fixture library of short test videos, in CI on
+  every change: setup, signing in (password, two-step, passkey with a
+  virtual authenticator), browsing, playing direct and converted, a step
+  down in Automatic with the network slowed, subtitles, Live TV against
+  the fakes ([live.md](live.md#testing)), a move from Plex against saved
+  answers, and the axe checks.
+- **By hand** before each release: Safari on a Mac, iPhone and iPad, and
+  the screen readers.
+
+## Open questions
+
+None. The visual design has its own pass, with its own document, before
+phase 1a's screens are built ([PLAN.md](../PLAN.md#phases)).

@@ -1,0 +1,366 @@
+# API
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets API-1 to API-3 in the [overview](overview.md#api-api).
+
+The server's own HTTP API: what the web client uses in version 1, what the
+native apps and extensions use later. This page sets the conventions every
+route follows; the routes themselves are specified with the part they
+belong to (catalog, playback, Live TV…), and all of them are listed in the
+OpenAPI document. Jellyfin's apps use a different API
+([jellyfin.md](jellyfin.md)), which never shapes this one.
+
+Contents: [Basics](#basics) · [Versions](#versions) · [Types](#types) ·
+[Signing in](#signing-in) · [Scopes](#scopes) · [Errors](#errors) ·
+[Listings](#listings) · [Screens the server
+composes](#screens-the-server-composes) · [Media
+addresses](#media-addresses) · [Events](#events) · [Remote
+control](#remote-control) · [Languages](#languages) · [Caching](#caching) ·
+[Limits](#limits) · [Headers](#headers) · [The OpenAPI
+document](#the-openapi-document) · [Route families](#route-families) · [Open
+questions](#open-questions)
+
+## Basics
+
+- Every route is under `/api/v1`. Unknown paths under `/api` answer `404`
+  in this API's error shape.
+- Requests and answers are JSON with `snake_case` keys, unless a route
+  says otherwise (media, pictures, the event stream).
+- `GET` reads and changes nothing; `POST` makes or acts; `PATCH` changes
+  some fields of a thing; `PUT` replaces a thing or a setting whole;
+  `DELETE` removes.
+- Optional fields are left out when they have no value: a missing field
+  means `null`. A field a client doesn't know is ignored.
+- A `PATCH` body names only what changes; `null` clears a field that can be
+  cleared.
+- Requests that make something take an optional `Idempotency-Key` header:
+  the same key within 24 hours returns the first answer instead of making
+  it twice, so a client can retry safely.
+
+## Versions
+
+- `v1` changes only by adding: new routes, new optional request fields,
+  new answer fields, new values in lists a client is told to expect more
+  of (row types, event types, error codes). Clients ignore what they don't
+  know.
+- Anything else (removing or renaming a field, changing its meaning or
+  type) waits for `v2`, which runs beside `v1` for at least a year.
+- Fields and routes on their way out are marked `deprecated` in the
+  OpenAPI document and answer with a `Deprecation` header for at least two
+  releases before `v2` drops them.
+- `GET /api/v1/server` (public) says the server's version, the API versions
+  it answers, its id and name, and what it offers (features turned off,
+  such as video conversion or Live TV), so a client can adapt.
+
+## Types
+
+| Type | Written as |
+|---|---|
+| Id | A UUIDv7 as a string: `"0193b2d4-7c1e-7a51-9f0e-3c2a1b4d5e6f"` |
+| Time | RFC 3339 in UTC: `"2026-11-22T19:04:11Z"` |
+| Date (no time) | `"2026-11-22"` |
+| Duration, position | Milliseconds, as an integer |
+| Size | Bytes, as an integer |
+| Language | A BCP 47 tag: `"en"`, `"fr"`, `"zh-Hant"` |
+| Money, ratings | Never floats where exact values matter: ratings are integers 1 to 10 |
+| Picture | A [media address](#media-addresses) with its width and height, and a hash for caching |
+| Enum | A lowercase `snake_case` string; lists of values say whether more may come |
+
+## Signing in
+
+| Client | How | Token goes |
+|---|---|---|
+| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `Secure`, `SameSite=Lax` cookie the page's scripts can't read |
+| Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
+| Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
+
+- The web client's sessions are listed in the web client and can be ended
+  there; each session is one device's.
+- A cookie-signed request that changes something must carry the
+  `X-Requested-With: web` header (which another site's page can't send
+  without the server agreeing first), as well as the cookie's own
+  `SameSite`; this stops cross-site requests.
+- Tokens for the Jellyfin- or Plex-compatible API open nothing here: `401`,
+  with a message that says which API they are for.
+- A token is for one profile of one account. Switching profile in the web
+  client changes the session's profile; an app's token is for the profile
+  that approved it.
+- Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
+  their lifetimes are specified in [accounts.md](accounts.md).
+
+## Scopes
+
+Each route says who may call it, in the OpenAPI document (`x-access`):
+
+| Access | May call |
+|---|---|
+| `public` | Anyone, without a token |
+| `session` | The web client's session only; no app's token |
+| A scope (`library`, `play`, `lists`, `live`, `requests`, `remote`, `profiles`, `activity`, `manage`, `server`) | The web client's session, and an app's or tool's token with that scope |
+| `admin` | Administrators' web client sessions with administration confirmed, and only tokens with the `server` scope on an administrator's profile, on the routes that scope opens |
+| `admin_session` | Administrators' web client sessions with administration confirmed only; no token, whatever its scopes ([accounts.md](accounts.md#scopes)) |
+
+- What each scope opens, and which never go to an app (an account's own
+  password, two-step, devices and app tokens; the server's secrets), is in
+  [accounts.md](accounts.md).
+- A token refused for its scopes answers `403 insufficient_scope`, with
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` naming
+  the scope that would open it.
+- Access to libraries, Live TV and its groups, and age limits apply on top
+  of scopes, inside the catalog's queries
+  ([catalog.md](catalog.md#access)): what a profile may not see answers as
+  if it didn't exist (`404`, and left out of lists and counts).
+
+## Errors
+
+Every answer that isn't a success carries:
+
+```json
+{
+  "code": "not_found",
+  "message": "That title isn't in your libraries.",
+  "details": { "id": "0193b2d4-…" }
+}
+```
+
+- `code` is stable and listed in the OpenAPI document; clients decide by it.
+  A part's spec may add codes of its own (`not_playable`, `not_castable`),
+  each with one of the statuses below.
+- `message` is in the request's [language](#languages), for showing to
+  people; clients never parse it.
+- `details` holds what the code says it holds (the field that failed, the
+  connections in use, when to try again).
+- Validation errors list every field that failed: `"details": { "fields": [{
+  "field": "name", "code": "too_long", "max": 100 }] }`.
+
+| Code | Status | When |
+|---|---|---|
+| `bad_request` | 400 | The request is malformed |
+| `invalid` | 422 | Fields failed their checks; `details.fields` says which |
+| `unauthorized` | 401 | No token, or it ended |
+| `two_step` | 401 | Two-step sign-in needs a code |
+| `forbidden` | 403 | Signed in, but not allowed |
+| `insufficient_scope` | 403 | The token's scopes don't open the route |
+| `confirmation_required` | 403 | Administration needs the account's password, a passkey or a single sign-on sign-in again ([accounts.md](accounts.md#confirming-for-administration)); `POST /api/v1/auth/confirm` confirms |
+| `not_found` | 404 | Not there, or not the profile's to see |
+| `conflict` | 409 | The thing changed meanwhile, or the action can't happen now (`details` says why: every Live TV connection in use, say) |
+| `gone` | 410 | A session or stream that was ended (taken over, stopped from elsewhere) |
+| `precondition_failed` | 412 | `If-Match` didn't match |
+| `too_many_requests` | 429 | Attempt limits or rate limits; `Retry-After` says when |
+| `internal` | 500 | |
+| `unavailable` | 503 | Starting, shutting down, or a part it needs is down (the transcoder) |
+
+## Listings
+
+Every list is paged the same way, by **keyset** (the catalog's indexes,
+[catalog.md](catalog.md#storage)), never by offset:
+
+```
+GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwatched]=true&limit=60
+```
+
+```json
+{
+  "items": [ { "id": "…", "kind": "movie", "title": "Heat", "…": "…" } ],
+  "next": "eyJ2IjoiMjAyNi0xMS0wMlQxOTowNDoxMVoiLCJpIjoiMDE5M2IyZDQifQ",
+  "total": 1284
+}
+```
+
+- `limit`: 1 to 200, default 50.
+- `next` is opaque; passing it as `after` gives the next page. No `next`
+  means the end. A page stays correct while things change: nothing is
+  skipped or shown twice.
+- `total` counts every match; it's given where the catalog keeps the count
+  or it is cheap, and left out otherwise (`total_estimate` may say about how
+  many).
+- **Jumping**: lists sorted by title also take `from=M` (the first title
+  at or after "M"), for alphabet bars; lists sorted by date take a date.
+  `GET …/letters` gives each letter's count for the bar.
+- **Sorts and filters** a list takes are described by the server, not
+  hard-coded in clients: `GET /api/v1/libraries/{id}/browse` answers the
+  sorts (with their names in the request's language), the filters (with
+  their kind: choice, range, toggle, text) and each choice's values with
+  counts. A client draws the filter bar from it, so a new filter needs no
+  client change.
+- **Fields**: list items are summaries (what a poster or row needs);
+  `GET` on the thing gives the whole of it. `fields=` asks for named extra
+  fields on list items where the route offers them.
+
+## Screens the server composes
+
+Rows and sections are the server's, so every client shows the same, and a
+new row needs no client change beyond drawing its type:
+
+- `GET /api/v1/home` answers rows in order
+  ([catalog.md](catalog.md#home-and-rows): Continue Watching, My List, Live
+  TV now, the collections administrators put on Home, …), each with its
+  type, title in the request's language, first items, and the address of its
+  whole list.
+- `GET /api/v1/libraries/{id}/home` does the same for one library.
+- A row type a client doesn't know is skipped by it; row types are listed
+  in the OpenAPI document as a list that grows.
+- What a work's page shows (seasons, extras, related, cast, copies to
+  choose from) comes with the work, in order.
+
+## Media addresses
+
+Players (the `<video>` element, hls.js, external players, the transcoder's
+playlists) fetch media without setting headers, so media is reached by
+**keyed addresses**:
+
+- A stream, a subtitle, a seek-preview sheet or a picture is an address with
+  a key in its path, made for one session or profile, signed with
+  `secret.key` ([ops.md](ops.md#keys)), and expiring (streams when their
+  session ends; pictures after a day, renewed with the listing that gives
+  them).
+- A keyed address gives only what it names, to anyone holding it, while
+  its sign-in works. It never opens anything else.
+- Pictures by hash are cached for a long time
+  (`Cache-Control: public, max-age=31536000, immutable` under the key);
+  a changed picture has a new hash and so a new address.
+- Pictures are served only as JPEG, PNG, WebP or GIF, resized by the
+  server to the width asked for, from a fixed set of widths.
+
+## Events
+
+One stream per signed-in client, by server-sent events:
+
+```
+GET /api/v1/events?after=<seq>
+```
+
+```
+id: 81244
+event: work_changed
+data: {"seq":81244,"work":"0193b2d4-…","fields":["watched","progress"]}
+
+id: 81245
+event: live_taken_back
+data: {"seq":81245,"session":"…","channel":"…","message":"…"}
+```
+
+- Each event has the catalog's `seq` ([catalog.md](catalog.md#changes))
+  or the stream's own, as its `id`, so a reconnecting client sends
+  `Last-Event-ID` (or `after`) and gets what it missed.
+- If it missed too much (beyond what the server keeps, at least an hour),
+  the first event is `reset`: the client reloads what it shows.
+- A profile sees only events about what it may see: its own data, its
+  libraries, its sessions; administrators also server events.
+- Event types are listed in the OpenAPI document, as a list that grows; a
+  client ignores types it doesn't know.
+- A comment line every 30 seconds keeps proxies from closing the stream.
+
+Families of events: library and work changes, people's data (per profile,
+with `home_changed` when its rows change;
+[catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
+(connections, taken over, taken back), automation (`want_changed`,
+`calendar_changed`; downloading and requests from phase 6;
+[automation.md](automation.md#the-api)), sources (health, scans), moving in
+(progress, finished), server (starting, updates, settings, tasks), and
+`notification` for each new one
+([notifications.md](notifications.md#the-api)).
+
+## Remote control
+
+Controlling another device's player needs both directions at once, so it
+uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
+
+- A player announces itself (its device, what it can be told to do) and
+  reports its state; a remote lists the account's players and sends
+  commands (play this, pause, seek, next, tracks, stop, volume).
+- Only players of the same account are listed and reachable; another
+  account's never.
+- Jellyfin apps' sessions appear here as players, and the web client
+  controls them through this
+  ([jellyfin.md](jellyfin.md#sessions-and-remote-control)).
+- Messages are JSON, typed, and listed in the OpenAPI document's
+  extension for the socket.
+
+## Languages
+
+- The language for `message`s, row titles, filter names and anything else
+  the server writes is the profile's language; without a profile (signing
+  in), the `Accept-Language` header's, of the languages the server has
+  (American English only until version 1), else English.
+- Metadata comes in the language the catalog has for the profile
+  ([catalog.md](catalog.md#languages)).
+- Numbers and dates in answers are values, never formatted text; clients
+  format them in the language shown.
+
+## Caching
+
+- Answers carry `Cache-Control: no-store` unless a route says otherwise.
+- Things that change rarely (a work, a library's browse description)
+  carry an `ETag`; `If-None-Match` answers `304`. Changes that must not
+  overwrite someone else's (editing metadata, settings) take `If-Match` and
+  answer `412` when it no longer matches.
+- Text answers over 1 KiB are compressed when the request accepts it;
+  media, pictures and the event stream never are.
+
+## Limits
+
+- Request bodies: 1 MiB, unless a route says more (uploads: pictures 25
+  MiB, subtitles 10 MiB).
+- Lists in requests (ids to act on): 1,000 at most.
+- Rate limits per token and address, generous for clients, tight for
+  sign-in and codes ([accounts.md](accounts.md)); `429` with
+  `Retry-After`.
+- A request still running after 30 seconds answers what it has or `503`,
+  except routes that say they take longer (uploads, streams).
+
+## Headers
+
+Every answer carries `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: same-origin`,
+`Cross-Origin-Opener-Policy: same-origin`, and on the web client's pages a
+`Content-Security-Policy` that loads only the server's own scripts and
+styles. CORS is answered only where a route says so: in version 1, only
+the keyed media addresses ([playback.md](playback.md#streams)), since the
+web client is served by the server itself and casting receivers fetch
+media from other origins.
+
+## The OpenAPI document
+
+- Generated from the server's Rust types and routes (`utoipa` or `aide`),
+  never written by hand, so it can't drift from the code.
+- Served at `GET /api/v1/openapi.json`, and published with each release.
+- Carries, for each route: its access (`x-access`), its errors, its
+  listing's sorts and filters where they're fixed, and examples.
+- The TypeScript client library for the web client is generated from it
+  in the build, and the web client uses nothing else to reach the server.
+  Kotlin and Swift libraries follow with the native apps.
+- CI checks that a change to `v1` only adds, against the last release's
+  document.
+
+## Route families
+
+Where each family is specified. Every route is in the OpenAPI document.
+
+| Family | Path | Spec |
+|---|---|---|
+| Server | `/server`, `/server/settings`, `/server/health`, `/server/backups`, `/server/logs`, `/server/tasks` | This page; settings with each part; health, backups and logs in [ops.md](ops.md); tasks in [overview.md](overview.md#work-and-the-scheduler) |
+| Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
+| Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
+| Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
+| Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
+| People's data | `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
+| Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
+| Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…` | [playback.md](playback.md) |
+| Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
+| Live TV | `/live/…` | [live.md](live.md) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 6 | [automation.md](automation.md#the-api) |
+| Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
+| Moving in | `/moving-in/…` | [moving-in.md](moving-in.md) |
+| Sources and pairings | `/locations/…`, `/pairings/…` | [sources.md](sources.md), [federation.md](federation.md) |
+| Notifications | `/notifications/…` | [notifications.md](notifications.md#the-api) |
+| Events, remote | `/events`, `/remote` | This page |
+
+The federation protocol between servers (`/federation/v1/…`) is a separate
+API, specified in [federation.md](federation.md), never reachable with a
+client's token. The Jellyfin- and Plex-compatible APIs are separate too,
+on the same port ([jellyfin.md](jellyfin.md), [plex.md](plex.md)).
+
+## Open questions
+
+None at the moment.

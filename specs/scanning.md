@@ -1,0 +1,463 @@
+# Scanning and metadata
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
+[catalog.md](catalog.md), which holds what this page fills in. Starts from
+Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its
+providers, which are brought over and put behind the source layer and the
+`MetadataProvider` role.
+
+How files become works: finding what changed in each location, reading
+each file, telling what it is, fetching its metadata and artwork, keeping
+both fresh, and the background work that reads whole files. The data
+model (works, copies, where values come from, artwork kinds) is
+[catalog.md](catalog.md)'s; this page is the process.
+
+Contents: [Terms](#terms) · [A file's way in](#a-files-way-in) · [Finding
+changes](#finding-changes) · [Reading a file](#reading-a-file) ·
+[Paths](#paths) · [Names](#names) · [Sidecars](#sidecars) · [`.strm`
+files](#strm-files) · [Identifying](#identifying) · [Needs a
+match](#needs-a-match) · [Providers](#providers) · [Fetching](#fetching) ·
+[Refreshing](#refreshing) · [Background work](#background-work) ·
+[Progress](#progress) · [Speed](#speed) · [Errors](#errors) ·
+[Limits](#limits) · [Security](#security) · [Open
+questions](#open-questions)
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Scan | Bringing a location's files up to date: finding changes, reading new and changed files, grouping them into copies |
+| First scan | A location's first, when everything is new |
+| Identifying | Deciding which work a copy belongs to: by ids, by the owner, or by searching providers |
+| Provider | A connection with the `MetadataProvider` role ([integrations.md](integrations.md#roles)): TMDB, TVmaze, TheTVDB, MusicBrainz, Open Library, Audnexus, fanart.tv |
+| Fetch | Getting a work's metadata and artwork from providers |
+| Background work | Reading whole files for what playback uses later: intro and credits markers, seek previews, chapter pictures |
+
+## A file's way in
+
+1. **Found** by its location's backend: a change, or a listing
+   ([Finding changes](#finding-changes)).
+2. **Settled**: a file still being written waits until it stops growing.
+3. **Read**: its size and time, fingerprint, the transcoder's probe, and
+   tags for music and books ([Reading a file](#reading-a-file)).
+4. **Named**: what its path says ([Names](#names)), and its sidecars
+   ([Sidecars](#sidecars)).
+5. **Grouped** into a copy of a work, with its edition and parts
+   ([catalog.md](catalog.md#grouping-files-into-copies)).
+6. **Identified**: which work, by ids or by search
+   ([Identifying](#identifying)).
+7. **Fetched**: metadata and artwork, in the library's language
+   ([Fetching](#fetching)).
+8. **Analyzed** later, in the background ([Background work](#background-work)).
+
+Steps 1 to 5 are the scan; the copy appears in its library after step 5,
+with its name from the path, so a new library fills in within minutes
+and gains posters and details as 6 and 7 catch up. Each step is a job of
+the server's queue ([overview.md](overview.md#work-and-the-scheduler)):
+New for files that arrive, Upkeep for a first scan, Waiting when someone
+asks, and a restart picks up where it was.
+
+## Finding changes
+
+Each location finds changes by what its backend can do
+([sources.md](sources.md#finding-changes)):
+
+| Backend can | The scanner |
+|---|---|
+| **Push** (file system events on this computer) | Watches the location and scans what changed, a few seconds after changes stop; a full walk once a day as a safety net, since events can be lost |
+| **Cursor** (a source server's change feed) | Reads from its cursor on each nudge, and every 5 minutes ([federation.md](federation.md#the-change-feed)) |
+| **List only** (a network share without events, a bucket) | Walks on a schedule the owner sets (default every 6 hours for a share, daily for a metered bucket), comparing size and time with what it has |
+
+- **A scan when asked**: administrators scan a library or a folder now;
+  a work's page scans its folder.
+- **Settling**: a new or changed file is read only once its size and time
+  have stayed the same for 60 seconds, and files with names of downloads
+  in progress (`.part`, `.!qB`, `.crdownload`, `.tmp`, `_UNPACK_` folders)
+  are skipped until renamed.
+- **Moves and renames** keep the file's id, by matching a file that went
+  with one that came, with the same fingerprint and size, in one scan.
+- **Gone files** get `missing_since`; their copies go when the file has
+  been missing for a day, so a file replaced in two steps (deleted, then
+  copied in) doesn't lose its people's data in between.
+- **A location that disappears is offline, not empty.** When a location's
+  root can't be read, or a scan finds more than a fifth of its files
+  missing at once (and more than 20), the scanner marks the location
+  offline instead of the files missing: its copies show as unavailable
+  and nothing is removed until an administrator confirms or the files
+  return. An unmounted NAS never empties a library.
+
+## Reading a file
+
+- **Kept or skipped**: media by extension and then by probe (`.strm` files
+  by their own rules: [`.strm` files](#strm-files)); skipped are
+  hidden files, system folders (`@eaDir`, `.Trashes`, `$RECYCLE.BIN`,
+  `lost+found`), samples (`sample` in the name, under 2 minutes), and what
+  ignore files say: `.ignore` (Jellyfin's, the folder and below), and
+  `.plexignore` (Plex's patterns), so a library moved from either keeps
+  leaving out what it did.
+- **Fingerprint**: size plus a checksum of its first and last 64 KiB
+  (the OpenSubtitles hash)
+  ([catalog.md](catalog.md#files)), read through the source's `read`.
+- **Probe**: the transcoder's, kept whole on the file; the catalog's
+  `media` summary comes from it. Probes run several at once, but one at a
+  time per hard disk, as Pley's background work does
+  ([Background work](#background-work)); a metered location probes by
+  ranges, never reading whole files.
+- **Tags**: for music, title, artists, album, disc and track, and any
+  MusicBrainz ids (as Picard writes them); for books, title, authors,
+  narrators, series and an ASIN where present; for video, title and date
+  only. Embedded cover art and chapters too.
+
+## Paths
+
+- **Kept as the system gives them**, byte for byte, and compared exactly
+  for a file's identity in its location; the fingerprint
+  ([Reading a file](#reading-a-file)) recognizes a file moved or renamed.
+- **Matched loosely** where names are meant to agree: sidecars to their
+  file, NFOs to their folder, ignore patterns, and Plex's paths when
+  moving in ([moving-in.md](moving-in.md#finding-plexs-folders)) compare
+  after Unicode NFC normalization and case folding, since macOS and some
+  SMB shares store accented names decomposed, and Windows and macOS
+  ignore case. `Movie.en.srt` belongs to `movie.mkv`.
+- **Never trusted**: a path from outside (an NFO's, a `.strm`'s, a
+  provider's) never leaves the location it was found in.
+
+## Names
+
+What a path says, by library kind, following the naming people use for
+Plex and Jellyfin, as Pley's parser does:
+
+- **Movies**: `Title (Year)`, in a folder of that name or as the file's
+  name; ids written in the name are taken as certain: Plex's
+  `{tmdb-949}`, `{imdb-tt0113277}`, Jellyfin's `[tmdbid-949]`,
+  `[imdbid-tt0113277]`. Editions as
+  [catalog.md](catalog.md#grouping-files-into-copies) says; parts as
+  `CD1`, `part2`, `disc 1`.
+- **Shows**: `Show (Year)/Season 01/Show - S01E02 - Title`; ids in the
+  show folder's name as for movies (`{tvdb-…}`, `[tvdbid-…]`); several
+  episodes in one file as `S01E01-E02` or `S01E01E02`; specials in
+  `Season 00` or `Specials`; daily shows by date (`2026-11-22`); anime by
+  absolute number where the folder or the owner says the show is ordered
+  so ([catalog.md](catalog.md#show-orders)).
+- **Music**: tags first; the path (`Artist/Album/01 - Title`) only where
+  tags are missing.
+- **Audiobooks**: `Author/Series/Book` or `Author/Book`, one folder per
+  book, its files as parts in name order; tags where present.
+- **Home videos and other video**: the folder and file names as they are,
+  as `owners_own` works ([federation.md](federation.md#identification)),
+  grouped by folder.
+- **Extras**: in folders such as `Extras`, `Featurettes`, `Behind The
+  Scenes`, `Deleted Scenes`, `Trailers`, or named `-trailer`,
+  `-featurette`, `-behindthescenes`, `-deleted`; works of their own under
+  their parent ([catalog.md](catalog.md#kinds)).
+
+A name the parser can't read still makes a work, titled from the file
+name, waiting to be identified.
+
+## Sidecars
+
+Read beside the file, and in its folder for the folder's work:
+
+- **NFO** (Kodi's and Jellyfin's format, as Pley reads them): ids, which
+  are taken as certain, and the fields it holds, at `local` rank
+  ([catalog.md](catalog.md#where-values-come-from)).
+- **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
+  `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
+  `<name>-thumb`, in JPEG, PNG or WebP; season artwork as
+  `season01-poster`.
+- **Subtitles**: `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
+  WebVTT, ASS or PGS (`.sup`), attached to the copy.
+- Sidecars are read, never written: the server keeps what it makes in its
+  own data folder.
+
+## `.strm` files
+
+A `.strm` file (Kodi's, also read by Jellyfin, Emby and Pley) is a small
+text file in a library's folder holding the address of the video it
+stands for. Off by default; turned on per library
+([catalog.md](catalog.md#libraries)).
+
+- **Reading it**: the first non-empty line, at most 4 KiB, is the address:
+  `http://` or `https://`, or a path inside one of the library's own
+  locations. Kodi's headers after a `|` (`|User-Agent=…&Referer=…`) are
+  kept, at most 8 of them, each at most 1 KiB. Anything else (`file:`,
+  `smb:`, a path outside the library, more than 4 KiB) is refused, and the
+  file is listed in the library's files with problems ([Errors](#errors)).
+- **The address is a secret**: such addresses often carry keys, so it's
+  stored as connections' secrets are, never logged whole (scheme and host
+  only), never in an answer or a support bundle
+  ([integrations.md](integrations.md#settings-and-secrets)).
+- **Private addresses**: an address on the local network, loopback or
+  link-local is refused unless the library allows local addresses (for
+  `.strm` files pointing at a NAS); the check is made on every request,
+  after DNS and after each redirect, by the outside client
+  ([integrations.md](integrations.md#outside-requests)).
+- **Names and sidecars** work as for any media file: `Movie (2019).strm`
+  is named, identified and given its NFO, artwork and subtitles exactly as
+  `Movie (2019).mkv` would be.
+- **No probe or fingerprint at scan time**: probing every address would be
+  slow and may cost the provider. The copy is probed the first time it
+  plays ([playback.md](playback.md#copies-at-an-address)), and again when
+  the address changes. Until then its `media` is unknown, and listings
+  that filter by resolution or HDR leave it out.
+- **Changes**: a `.strm` file whose address changes keeps its file id and
+  its copy; its probe is dropped and made again at the next play.
+- **Background work** (seek previews, markers, chapter pictures) is off for
+  `.strm` copies, since it would read whole streams; a library can turn it
+  on. Markers from chapters, NFOs or the owner still apply.
+
+## Identifying
+
+A copy's work is decided by the first of these that answers:
+
+1. **The owner**: a match made by hand (an override,
+   [catalog.md](catalog.md#identity-and-ids)) is never second-guessed.
+2. **Ids** from the name, an NFO, or tags (TMDB, IMDb, TheTVDB,
+   MusicBrainz, an ASIN or ISBN): looked up, and taken without searching.
+3. **Another copy**: a file with the same fingerprint and size as one
+   already identified, here or on a source server, joins its work.
+4. **A search** of the kind's providers by the parsed title and year, or
+   tags, scored:
+
+| Signal | Counts |
+|---|---|
+| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most |
+| Year | The same, or one off (release dates differ by country) |
+| Kind | A movie library's file is a movie; a show's, a series |
+| Runtime | The copy's duration within 10 % of the work's, where both are known |
+| Episodes | A show whose seasons have the episodes the files claim |
+| Music | Track count and lengths against a release's; the artist's name |
+| Books | Author and narrator; the duration against the book's |
+
+- **Taken automatically** only when the best candidate scores high and
+  well ahead of the next; otherwise the copy waits in
+  [Needs a match](#needs-a-match), showing its name from the path. A
+  guess is never made for the person to undo.
+- **Remakes and namesakes** ("Dune" 1984 and 2021) are told apart by the
+  year and runtime; without a year, the copy waits for a match.
+- Identifying a copy to a work that exists merges it there, as another
+  copy; two works found to share an external id are merged
+  ([catalog.md](catalog.md#identity-and-ids)).
+
+## Needs a match
+
+Administrators see the copies waiting (Settings → Libraries → Needs a
+match), each with its path, what was parsed, and the best candidates with
+their posters, years and why they scored as they did:
+
+- **Choose** a candidate, **search** again with another title or year, or
+  **enter an id**.
+- **Mark as the owner's own**: a home video, a concert, anything no
+  provider has, which then takes its name from the path and the owner's
+  edits ([catalog.md](catalog.md#where-values-come-from)).
+- A choice applies to the copy's folder where its other files are alike
+  (the rest of a show's episodes).
+- Copies waiting are browsable, marked, and play like any other.
+
+## Providers
+
+Providers are connections with the `MetadataProvider` role, each with its
+budget ([integrations.md](integrations.md#budgets)). The built-in ones:
+
+| Provider | For | Key |
+|---|---|---|
+| **TMDB** | Movies, shows, seasons, episodes, people, collections (box sets), artwork | A project key in release builds, or the owner's own ([Project keys](#project-keys)) |
+| **TVmaze** | Shows and episodes, as TMDB's fallback for shows | None |
+| **TheTVDB** | Shows: DVD and absolute orders, anime | The owner's key (and PIN, for some keys); optional |
+| **MusicBrainz** with the **Cover Art Archive** | Artists, releases, tracks; album covers | None; one request a second, as MusicBrainz asks |
+| **Audnexus** | Audiobooks by ASIN: authors, narrators, series, chapters, covers | None |
+| **Open Library** | Books without an ASIN | None |
+| **fanart.tv** | Logos, banners, disc art, more backdrops | A project key in release builds, and the owner's own for fresher artwork; optional ([Project keys](#project-keys)) |
+
+- **Which provider** a kind uses is a library setting with these
+  defaults: movies TMDB; shows TMDB, then TVmaze; music MusicBrainz; books
+  Audnexus, then Open Library. A show can be set to TheTVDB where its
+  order needs it.
+- **Ids cross providers**: a work keeps every provider's id it learns, so
+  changing a library's provider doesn't lose matches.
+- **Requests**: through `OutsideClient`, with a generic user agent
+  (MusicBrainz's contact is the project's address, never the owner's),
+  background priority for scans and refreshes, interactive for a person
+  searching ([integrations.md](integrations.md#outside-requests)).
+- Providers' answers are untrusted input, bounded and checked.
+
+### Project keys
+
+TMDB and fanart.tv need an API key. Asking every owner for one puts
+people off, so the project's release builds carry its own keys, and
+any build can do without them.
+
+- **Baked in at build time, never in the repository.** The build reads
+  `NEWSERVER_TMDB_KEY` and `NEWSERVER_FANART_KEY` if they're set
+  (`option_env!`); the release workflow sets them from the repository's
+  secrets. A build without them (from source, a fork, a distribution's
+  package) works the same, and simply has no project key.
+- **Which key is used**: the owner's own key when the connection has
+  one, else the project key, else none. The connection's settings say
+  which is in use ("Using the project's key"), never showing the key.
+- **Without any TMDB key**, setup's "Your server" step asks for one, with
+  a link to get one and the choice to skip; until then, shows match by
+  name from TVmaze, and movies wait in Needs a match.
+- **When TMDB refuses the project key** (revoked, or rate limited for
+  everyone), the connection goes offline with a translated reason and
+  offers adding the owner's own key; scans keep going on what's cached.
+  A new release can carry a new key.
+- **Not secret**: a key in a binary can be read out of it. The project
+  key gets the same care as an owner's at run time (never logged, never
+  sent to apps or other servers), but it isn't counted on to stay
+  private, which is why the owner's key always wins.
+- **Federation never shares keys**: a server uses its own keys, or
+  works from what the home server sends.
+- **Credit**: the web client's About page, the docs and the first-run
+  setup credit TMDB as its terms ask ("This product uses the TMDB API
+  but is not endorsed or certified by TMDB", with its logo), and
+  fanart.tv likewise.
+- **Registered** under the project's name, with TMDB's confirmation that
+  a key may ship in an open source project's builds.
+
+## Fetching
+
+For an identified work, in the library's language and country
+([catalog.md](catalog.md#languages)):
+
+- **Fields** the provider has, written where their current value comes
+  from a source the provider outranks or equals
+  ([catalog.md](catalog.md#where-values-come-from)).
+- **Content ratings** in the library's country, with the provider's
+  others kept for profiles that use another system.
+- **People** with their roles and pictures, merged by provider id
+  ([catalog.md](catalog.md#people)).
+- **Artwork**: each kind's candidates, in the library's language first,
+  then without text, then any; one chosen as [catalog.md](catalog.md#artwork)
+  says, the others listed for the owner to pick from. Pictures are
+  fetched once, by hash, at the size the server serves from.
+- **Collections**: box sets from TMDB where the library makes them (a
+  switch per movie library), series from Audnexus for books.
+- **Other languages** on demand, when a person whose language differs
+  opens the work ([catalog.md](catalog.md#languages)).
+- A first scan fetches the newest works first, so what was just added is
+  ready soonest.
+
+## Refreshing
+
+- **On a schedule** that slows with age ([catalog.md](catalog.md#refreshing)):
+  daily for a show airing now and for works added in the last week; weekly
+  for a show between seasons; monthly for the rest; spread over the day so
+  a big library doesn't refresh at once.
+- **When asked**: a work, a season, a library; and when a match changes.
+- **New episodes** of shows airing now are looked for daily, so they
+  appear in the calendar before their files exist.
+- A refresh that fails keeps what was there and tries again later; it
+  never removes a value the provider no longer has when it came from
+  elsewhere.
+
+## Background work
+
+Work that reads whole files, done when it bothers no one, as Pley's
+library work is. It is the queue's Idle class, or Waiting when someone
+opens a title ([overview.md](overview.md#work-and-the-scheduler)):
+
+| Work | Gives |
+|---|---|
+| Intro and credits markers | From audio fingerprints shared by a show's episodes, where chapters and the owner give none ([playback.md](playback.md#progress-and-markers)) |
+| Seek previews | Sprite sheets for the seek bar, by file fingerprint |
+| Chapter pictures | Cut from the previews |
+| Subtitle extraction | Embedded text tracks as WebVTT, ahead of their first use |
+
+- **When**: it waits while anything plays, and for a minute after; while
+  other programs keep the processors busy; and while first scans and a
+  move from Plex run. What is likely to be watched soon goes first, at any
+  hour: shows played in the last 30 days, works begun and not finished, My
+  List, new episodes of shows people watch, the newest movies. The rest
+  waits for quiet hours, learned from when things play (Pley's rules, with
+  the four quietest hours a day always open), or hours the administrator
+  sets.
+- **How many at once**: one file at a time per hard disk, array or network
+  server, up to four from a solid-state disk, and only while the
+  transcoder has cores and memory free, as Pley's rules say.
+- **What plays comes first**: a title someone opens gets its previews,
+  and a season being watched its markers, at once, whatever the hour.
+- **Metered locations** (buckets, debrid) get no background work unless
+  the owner allows it for that location, since it reads whole files
+  ([sources.md](sources.md#costs-and-limits)); copies on source servers
+  take what their source made, where the pairing shares it.
+
+## Progress
+
+- Each library shows its scan: files found, read, grouped, identified,
+  fetched, with time left once the pace can be told; on the event stream
+  for the web client ([web.md](web.md#home)).
+- Settings → Libraries lists each location's last scan, how it finds
+  changes, whether it's online, and what waits in Needs a match.
+- Background work shows what it is doing and why the rest waits
+  ("Waiting for quiet hours, from 02:00").
+
+## Speed
+
+Measure the first scan on the reference Synology DS920+ with local media on
+spinning disks, an empty catalog and an empty provider cache. Use a fixed
+10,000-file video fixture covering movies and episodes. Its manifest gives
+each file's expected match and core metadata, or marks it as deliberately
+ambiguous or unmatched. A local provider fixture serves fixed responses
+with documented, repeatable latency and rate limits.
+
+Start one wall clock when the scan is requested. Check two milestones:
+
+- **Browsable within 5 minutes.** Every fixture file is represented in
+  the browsable library under a title from its path or available metadata.
+  Probing and matching may still be running.
+- **Identified within 10 minutes of scan start.** For every expected match,
+  the library API returns the manifest's provider ID, title, year or air
+  date, synopsis and, for episodes, the correct show, season and episode.
+  Every expected exception appears in Needs a match. A wrong automatic
+  match fails the check. Artwork downloads and preview generation may
+  finish later.
+
+Each run reports both times, and the time spent in discovery, probing,
+waiting on providers and writing to the database (these overlap). CI
+checks the fixture's outcomes; a smaller check against the live providers
+tests compatibility and reports its own times, apart from the benchmark.
+
+Other scanner targets:
+
+- A later scan of an unchanged library of 50,000 files takes under a
+  minute on a local disk, by comparing sizes and times, without reading
+  files.
+- A new file in a watched location appears within 2 minutes of it being
+  finished.
+
+## Errors
+
+- A file that can't be read or probed is listed with the reason (Settings
+  → Libraries → Files with problems), tried again on the next scan, and
+  never stops the rest.
+- A provider offline or rate limited slows fetching, shown as the
+  connection's health ([integrations.md](integrations.md#health)); scans
+  go on and fetching catches up.
+
+## Limits
+
+- Paths at most 4,096 bytes; a folder's entries listed in pages; symbolic
+  links followed only within the location.
+- NFOs at most 1 MiB, parsed without external entities or DTDs; tags and
+  text fields trimmed to the catalog's lengths.
+- Pictures from sidecars or providers at most 20 MiB, checked by content,
+  stored as JPEG, PNG, WebP or GIF only.
+- Probes bounded by the transcoder's own limits (64 KiB of JSON).
+
+## Security
+
+- The scanner reads only inside a library's locations; a symbolic link or
+  a path in an NFO pointing outside is ignored.
+- Sidecars and tags are untrusted input: parsed with bounded parsers,
+  never run, never shown as HTML.
+- Provider keys are connection secrets
+  ([integrations.md](integrations.md#settings-and-secrets)).
+- The server never writes into media folders.
+
+## Open questions
+
+1. **The identification target.** Ten minutes is confirmed, or changed,
+   from the benchmark's first run on the DS920+, before it gates a
+   release.

@@ -1,0 +1,237 @@
+# Casting
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets CAST-1 to CAST-6 in the [overview](overview.md#casting-cast). Starts
+from Pley's casting (its `cast` and `airplay` modules and the Casting part
+of its API doc), which is brought over.
+
+Playing something on a TV or another device from the web client: on Google
+Cast devices (Chromecast, Google TV, TVs with Cast built in), on AirPlay
+devices (Apple TV, TVs with AirPlay 2, Macs), and on the server's own players
+open elsewhere. The **server** is the sender: it finds the devices, hands
+them the stream and controls them, so casting works from any browser (Chrome
+has no AirPlay, Safari no Cast) and on devices the browser can't see.
+
+Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
+[Who may cast](#who-may-cast) · [Casting a title](#casting-a-title) ·
+[What each device plays](#what-each-device-plays) ·
+[Subtitles](#subtitles) · [AirPlay pairing](#airplay-pairing) ·
+[The cast session](#the-cast-session) · [Live TV](#live-tv) ·
+[Copies on other servers](#copies-on-other-servers) ·
+[Casting from Jellyfin's apps](#casting-from-jellyfins-apps) ·
+[Network](#network) · [Security](#security) · [Open questions](#open-questions)
+
+## Targets
+
+| Target | Found by | Plays |
+|---|---|---|
+| **Google Cast device** | mDNS (`_googlecast._tcp`), or added by address | Movies, episodes, home videos, music, Live TV channels |
+| **AirPlay device** | mDNS (`_airplay._tcp`), or added by address | The same |
+| **The server's own player** elsewhere | Its remote connection ([api.md](api.md#remote-control)), open as a player | The same, as that player's own Play would |
+
+- A TV with both Google Cast and AirPlay is listed once, as a Cast device.
+- A Cast or AirPlay device where one of the server's own players is open
+  (a native app on that TV, later) is listed once, as that player, which
+  plays better than the device's built-in player.
+- AirPlay speakers and receivers too old to pair as HomeKit does aren't
+  listed for video. Music to AirPlay and Cast speakers, and to speaker
+  groups, comes with the music phase.
+- The computer the server runs on isn't listed.
+
+## Finding devices
+
+- The server looks by mDNS on its own network when someone opens the cast
+  menu and its last look is over 30 seconds old, and keeps a device that
+  stops answering for 5 minutes.
+- It tells models apart by their mDNS records and, for Cast devices, the
+  device's local setup API (port 8008), asked once per device; the model
+  decides what the device plays ([below](#what-each-device-plays)).
+- **Added by address**: an administrator can add a device by its IP address,
+  for networks mDNS doesn't cross (VLANs, a Docker bridge network). The
+  server checks it is a Cast or AirPlay device and keeps it.
+- **On or off**: casting to devices is a setting (Settings → Network). Off
+  by default; the first-run setup asks whether to turn it on, explaining
+  that the server will look for TVs on the network. While off, the server
+  doesn't look and lists none. The server's own players are always offered.
+
+## Who may cast
+
+- Devices on the network are the household's: any profile of an account the
+  administrator marks as **home** may cast to them, from wherever it is.
+  Accounts of friends elsewhere aren't home and see no devices, even while
+  on the server's network; a visiting friend casts once their account is
+  marked home. Where a request comes from never decides it, since proxies,
+  VPNs and Docker make that easy to get wrong.
+- In version 1, casting is from the web client. The native apps, later,
+  cast the same way with the `remote` scope.
+- A cast plays as the **caster's profile**: its limits, its progress, its
+  watch state. The device has no profile of its own.
+- The server's own players are listed to profiles of the same account
+  only; casting to another account's player is never offered. Casting to a
+  player on another profile of the same account switches it to the
+  caster's profile only by [Switching profile](accounts.md#switching-profile)'s
+  rules (the caster's PIN where the caster's profile has one and can see
+  more), so a child's TV never becomes a PIN-protected profile's without
+  that PIN.
+
+## Casting a title
+
+`POST /api/v1/cast` with the target, and one of a work (movie, episode,
+home video, track, album, artist, playlist, show or season), or a channel:
+
+- **Where it starts**: the person's resume point, or `start` in
+  milliseconds; a show or season starts at Next Up; an album, artist or
+  playlist plays in order, or shuffled.
+- **Tracks**: the audio and subtitles the person picked on the work's page,
+  else their saved choices.
+- **Which copy and how it plays** is playback's decision
+  ([playback.md](playback.md)), with the device's profile from its model
+  and the network between server and device.
+- The answer comes once the device plays (up to 3 minutes; a cast not
+  playing by then is stopped and answers `cast_failed`), with the session's
+  id. The web client shows progress meanwhile.
+- A new cast to a device ends the one before once the new one plays; one
+  that fails leaves the old playing.
+
+Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
+device the server can't find or a work the profile can't see;
+`not_castable` (422) for what the target doesn't play; `pairing_needed`
+(409) for an AirPlay device that wants a PIN; `cast_unreachable` (503) when
+the server listens on no address the device can reach ([Network](#network));
+`cast_failed` (503).
+
+## What each device plays
+
+Cast and AirPlay devices don't say what they decode, so the server knows
+them by model, as Pley does. Each model is a device profile for playback:
+
+| Devices | Video | Audio | Stream |
+|---|---|---|---|
+| Every Google Cast device | H.264 up to 1080p | Stereo AAC | MP4, or HLS of MPEG-TS |
+| Chromecast Ultra, Chromecast with Google TV (4K), Google TV Streamer | HEVC, up to 4K, HDR10 | AAC, AC-3, E-AC-3 where the TV takes them | HLS of fMP4 |
+| Chromecast with Google TV (HD) | HEVC up to 1080p | AAC | HLS of fMP4 |
+| TVs with Google TV or Android TV built in | HEVC up to 4K, no HDR | AAC | HLS of fMP4 |
+| Apple TV 4K | HEVC, up to 4K, HDR10, HLG, Dolby Vision where the stream keeps it | AAC, AC-3, E-AC-3 up to 5.1 | HLS |
+| Apple TV HD | H.264 up to 1080p | AAC, AC-3, E-AC-3 | HLS of MPEG-TS |
+| Other AirPlay receivers (TVs, Macs) | H.264 up to 1080p | Stereo AAC | HLS of MPEG-TS |
+
+- A device that refuses its stream gets a new one with its kind's basic
+  profile, and its model keeps the basic profile until the server
+  restarts.
+- The table lives in the `cast` crate as data, with a test per model, so a
+  new model is a row.
+
+## Subtitles
+
+- **Google Cast**: text subtitles go beside the stream as WebVTT; picture
+  subtitles are burned in.
+- **AirPlay**: the player shows only subtitles the stream's playlist names,
+  so a text track is put into the HLS playlist, which makes the cast a
+  stream (copied where it can be, not converted); picture subtitles are
+  burned in. When the server can't make a stream (the transcoder down, its
+  limits reached), the file plays without subtitles, and the session says
+  so.
+
+## AirPlay pairing
+
+- An AirPlay device may want a PIN. The cast answers `pairing_needed`; the
+  web client asks the server to have the device show one, the person types
+  it, and the cast is sent again.
+- The pairing is the server's, for every home profile's casts, and stays
+  until an administrator forgets it or the device is unpaired or reset. Its
+  keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).
+- Wrong PINs: 5 in 15 minutes, then `too_many_requests`; a new PIN is shown
+  at most every 3 seconds.
+- A device open to everyone on its network needs no PIN.
+
+## The cast session
+
+A cast is a playback session like any other
+([playback.md](playback.md)), of the caster's profile, on the device:
+
+- **Controls**: play, pause, seek, skip, next and previous, tracks, stop,
+  and volume on Google Cast devices (AirPlay devices keep volume to
+  themselves). Commands sent while the cast loads are passed on once it
+  plays.
+- **Remote control**: the session appears to the account's remotes
+  ([api.md](api.md#remote-control)), so another browser or device of the
+  account can control what is casting.
+- **Progress**: the server asks the device where it is every 5 seconds and
+  keeps the place and watched state as any player's reports would, the last
+  one too however the cast ends.
+- **Ends** when the device stops or finishes, another app takes the device
+  over, someone stops it from a remote, or the device fetches nothing for
+  45 seconds.
+- **Limits**: a cast counts against the profile's streams and the server's
+  conversions like any session; a new cast that would fit only with the
+  device's old one ended ends it first.
+
+## Live TV
+
+- Casting a channel starts a viewer of the caller's, by Live TV's rules
+  ([live.md](live.md#tuning)): it joins a tuner or takes a free connection,
+  and never takes one over. With none free it answers `conflict` with the
+  connections in use; the person can take one over from the web client's
+  player and cast again.
+- The device plays the live stream from its live edge, as H.264 and AAC,
+  which every device takes. No pause or seek on the device; the pause
+  buffer is the web client's.
+- **Next and previous channel** are the server's: the channel after or
+  before in the profile's channel list, in its order
+  ([live.md](live.md#group-order)), round at the ends, cast as a
+  new channel. The old viewer ends as the new one starts, freeing its
+  connection.
+- A connection taken back or taken over stops the device, and the caster's
+  web client says why.
+
+## Copies on other servers
+
+A copy on a source server ([federation.md](federation.md)) plays on a device
+like any other: the server asks for a grant, and the device gets the
+source's address when the device can reach it, else the home server's
+relay. Which is playback's decision; the device never gets a credential.
+
+## Casting from Jellyfin's apps
+
+Jellyfin's apps cast by themselves, without the server's devices:
+
+- **AirPlay** from Swiftfin, Infuse and other Apple apps is the app's own:
+  it hands the device the stream the server gave the app. Nothing more is
+  needed from the server.
+- **Google Cast** from Jellyfin's apps opens Jellyfin's own receiver app on
+  the device, which talks to this server through the Jellyfin-compatible
+  API with the app's token. It works as far as that API answers what the
+  receiver asks; it is among the apps reported by people who use them
+  ([apps tested](jellyfin.md#apps-tested)), since no Chromecast is checked
+  before a release.
+- Those casts show as Jellyfin sessions, with Jellyfin's controls.
+
+## Network
+
+- Devices fetch the stream from the server, so the server must listen on an
+  address they reach. While it listens only on its own computer (behind a
+  reverse proxy there), it doesn't look for devices and casts answer
+  `cast_unreachable`; the cast menu says why.
+- Discovery doesn't cross a Docker bridge network: Docker's host network,
+  or adding devices by address, makes casting work there. The setup and the
+  cast menu say so when the server sees it runs in Docker without the host
+  network.
+- The addresses a device gets are keyed, expiring
+  ([api.md](api.md#media-addresses)), on the server's local address, never
+  carrying a token.
+
+## Security
+
+- Only home profiles see and cast to the household's devices; a friend's
+  account never sees the network's devices.
+- The server talks to devices only on the local network, by the addresses
+  mDNS or an administrator gave; a device's answers are bounded and checked.
+- AirPlay pairing keys are secrets: encrypted with `secret.key`, never in
+  an answer or a log; in backups only encrypted ([ops.md](ops.md#keys)).
+- Casting to another profile's player follows profile switching's rules;
+  a cast never gives a device more than the caster's profile may see.
+- 10 casts a second to one device at most.
+
+## Open questions
+
+None at the moment.

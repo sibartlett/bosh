@@ -1,0 +1,582 @@
+# Overview
+
+Status: **draft**.
+
+What the server is, what it must do, and how its parts fit together. The
+detailed specs say how each part works and name the requirements here that
+they meet. [PLAN.md](../PLAN.md) has the order of work.
+
+Contents: [Goals](#goals) · [Non-goals](#non-goals) ·
+[Media](#media) · [Who it's for](#who-its-for) ·
+[Quality targets](#quality-targets) · [Requirements](#requirements) ·
+[Architecture](#architecture) · [Rules for every part](#rules-for-every-part) ·
+[Why it's built this way](#why-its-built-this-way) · [Glossary](#glossary)
+
+## Goals
+
+A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
+
+1. **Has a lean core with one stable API.** The server makes the decisions
+   (how to play, what a home screen shows), so clients stay thin and anyone
+   can write one. Features beyond the core are extensions.
+2. **Takes files from other servers as sources.** Your NAS, your seedbox and
+   a friend's server feed one library, which your server keeps, with no
+   central service in between.
+3. **Has automation built in.** Wanting a title, finding it, downloading or
+   recording it, and adding it to the library are one flow in one catalog.
+   Version 1 has wanting and recording; requests come from Seerr through
+   the Jellyfin-compatible API until the server has its own, with downloads,
+   after version 1.
+
+## Non-goals
+
+- A hosted service, a central account, or anything that phones home.
+- Hosting for strangers: many unrelated households on one server.
+- A torrent or Usenet client: the server drives existing ones.
+- Bundled or suggested indexers.
+- Photos.
+- Versions the server converts ahead of time ("optimized versions"):
+  converting while playing covers them, without doubling the storage.
+- Clients for every platform from the first release (see
+  [Clients](#clients)).
+
+## Media
+
+| Kind | Release | Notes |
+|---|---|---|
+| Movies | Version 1 | |
+| TV shows | Version 1 | Shows, seasons, episodes, specials |
+| Live TV and DVR | Version 1 | IPTV and tuners, a guide, recordings that become library items |
+| Home videos and other video | Version 1 | Media no provider has, with the owner's metadata |
+| Music | After version 1 (phase 4) | Artists, albums, tracks |
+| Audiobooks | After version 1, with music (phase 4) | Books, chapters, progress |
+| Podcasts | Later | Subscriptions, episodes, downloads |
+
+The catalog is designed for every kind in this table from the start, so a
+kind that arrives later needs screens and metadata, not a new schema.
+
+## Who it's for
+
+One household and its friends: up to 50 accounts, each with
+profiles. An owner who runs it on a NAS, a home server or a seedbox, and is
+comfortable with Docker but shouldn't need to be.
+
+## Quality targets
+
+Checked by benchmarks in CI where they can be, and met on the reference
+machine, a Synology DS920+ (4-core Intel Celeron, 4 GB of memory, spinning
+disks), before each release.
+
+| Target | Value |
+|---|---|
+| Hardware it runs well on | 4-core ARM64 or x86-64, 4 GB of RAM, media on spinning disks |
+| Platforms | Linux (x86-64, ARM64), Windows (x86-64, ARM64), macOS; Docker for x86-64 and ARM64; a Synology package (Intel, DSM 7) |
+| Library size | 100,000 video items, 2,000 live channels with 14 days of guide; 1,000,000 music tracks from phase 4 |
+| Memory | Under 500 MB for the server at that size, idle, transcoder aside |
+| Listings | Any page of any listing in under 100 ms at that size |
+| First scan, browsing | All 10,000 fixture files browsable within 5 minutes of the scan's start, on the reference Synology ([scanner benchmark](scanning.md#speed)) |
+| First scan, identification | Within 10 minutes of the same start, every expected match has the right provider ID and core metadata, and every expected exception is in Needs a match ([scanner benchmark](scanning.md#speed)) |
+| New file | In the library within 2 minutes of being finished (a minute of it settling included) |
+| Streams | 10 at once; transcodes as many as the hardware allows |
+| Start | As quick as it can be: serving within a second where it can, and within 5 seconds at most, migrations aside. Nothing slow (scans, refreshes, connecting to sources and providers) waits before serving |
+| Channel change | Live picture in under 3 seconds on a direct stream |
+
+## Requirements
+
+Numbered so the detailed specs can refer to them. A requirement that changes
+keeps its number; one dropped is marked dropped, not reused.
+
+### General (GEN)
+
+- **GEN-1** Runs entirely on the owner's hardware; needs the internet only
+  for metadata sources, indexers, IPTV and sources the owner adds.
+- **GEN-2** Sends nothing anywhere the owner didn't set up: no telemetry,
+  no update checks unless turned on.
+- **GEN-3** One server binary with the web app built in, plus the
+  transcoder; nothing else to install but FFmpeg.
+- **GEN-4** Every word people read comes from per-language catalogs, never
+  the code: American English until version 1, then the languages chosen
+  for its release, and more as translators add them.
+- **GEN-5** Everything outside the server it reads from or drives (sources,
+  Live TV providers, guides, download clients, indexers, metadata providers,
+  Radarr and Sonarr, subtitle providers, notifiers)
+  is an integration: one shared layer for settings, secrets, health and
+  budgets, and a trait for each role ([integrations.md](integrations.md)).
+
+### Library (LIB)
+
+- **LIB-1** Scans folders and network shares, and watches them for changes.
+- **LIB-2** Identifies files by name, folder, NFO and embedded tags, and
+  fetches metadata from providers (TMDB, TVDB, MusicBrainz and others), in
+  the server's or the person's language.
+- **LIB-3** Local artwork, NFOs and subtitles next to files win over
+  downloaded ones; the server never writes next to media.
+- **LIB-4** Media no provider has gets metadata from its tags, its
+  sidecars, frame grabs and the owner's edits.
+- **LIB-5** A work can have several copies (versions, editions, sources) and
+  extras.
+- **LIB-6** Editing: matches, metadata and artwork, kept when metadata is
+  refreshed.
+- **LIB-7** Collections, playlists, lists, smart collections, and home rows
+  the server composes.
+- **LIB-8** Search across every kind of media.
+- **LIB-9** Moving in from Plex, in version 1: its users as profiles,
+  libraries and their matches, watch state, progress, ratings, collections
+  and playlists, read through Plex's API while it runs.
+- **LIB-10** Moving in from Jellyfin: not planned, sketched for whoever
+  builds and tests it. There is no moving
+  in from Pley: the two servers stay separate.
+
+### Playback (PLAY)
+
+- **PLAY-1** The server decides how a copy plays (direct, remux,
+  transcode) from the device's profile, the copy and the network.
+- **PLAY-2** Automatic quality steps down and up as playback goes, from one
+  set of rules on the server (starting from Pley's QUALITY.md).
+- **PLAY-3** HDR kept where the device shows it, tone mapped where it
+  doesn't; Dolby Vision profiles handled.
+- **PLAY-4** Subtitles: text sent as text, pictures burned in only when the
+  device can't show them; added subtitles.
+- **PLAY-5** Resume, watched state, intro and credits markers, chapters,
+  seek previews.
+- **PLAY-6** Music: gapless, a queue, audio converted only when the device
+  can't play it.
+- **PLAY-7** Hardware transcoding where the computer has it; the transcoder
+  can run on another computer.
+
+### Casting (CAST)
+
+- **CAST-1** The web client casts to Google Cast and AirPlay devices on the
+  server's network, with the server as the sender, so any browser can cast
+  to either ([casting.md](casting.md)).
+- **CAST-2** Movies, episodes, home videos, music and Live TV channels can
+  be cast; what each device gets fits its model.
+- **CAST-3** A cast is a session of the caster's profile, controlled from
+  any of the account's remotes, keeping progress and watched state.
+- **CAST-4** Devices are found by mDNS, or added by address where mDNS
+  doesn't reach; AirPlay devices are paired once, by PIN, for the server.
+- **CAST-5** Only the household's profiles cast to the network's devices.
+- **CAST-6** The server's own players elsewhere are cast targets too.
+
+### Live TV (LIVE)
+
+- **LIVE-1** Channels from IPTV (M3U, Xtream) and tuners (HDHomeRun);
+  guides from XMLTV and the providers' own.
+- **LIVE-2** One Live TV area per server: every provider's feeds of a
+  channel are one channel, with one guide, number and logo; the server picks
+  the feed when someone tunes, and moves viewers to another feed when one
+  fails ([live.md](live.md)).
+- **LIVE-3** Recordings, one-off and by series rule, which become library
+  items (episodes, movies) with metadata, like any other copy.
+- **LIVE-4** Pause and rewind live TV within a buffer.
+- **LIVE-5** Providers' connection limits are respected. A source server
+  can share Live TV with a pairing; its own viewers and recordings always
+  come first, and paired viewers use only the connections they leave free.
+- **LIVE-6** Channel groups and favorites; access per group.
+
+### Automation (AUTO)
+
+Version 1 meets AUTO-6 and AUTO-7, and AUTO-1 as far as Live TV's
+recording rules want airings; requests come from Seerr, through the
+Jellyfin-compatible API (JF-7). The rest (AUTO-1 in full, AUTO-2 to AUTO-5,
+AUTO-8, AUTO-9) come in phase 6.
+
+- **AUTO-1** Any work can be wanted: from search, a list, a request, or a
+  show to keep up to date.
+- **AUTO-2** Searches Torznab and Newznab indexers on a schedule and by RSS;
+  chooses releases by quality profiles and custom formats.
+- **AUTO-3** Downloads through qBittorrent, Transmission, SABnzbd and NZBGet;
+  imports by hard link, copy or move, renaming by template.
+- **AUTO-4** Upgrades a copy while a better release meets the profile.
+- **AUTO-5** Requests with approval, by an administrator or by rules.
+- **AUTO-6** A calendar of episodes, releases and recordings to come.
+- **AUTO-7** Works the same with automation off, for owners who add files
+  by hand.
+- **AUTO-8** Moving in from Radarr, Sonarr and Seerr: monitored titles,
+  quality settings and requests.
+- **AUTO-9** Instead of built-in downloads, wanted works and approved
+  requests can be sent to Radarr or Sonarr, whose progress shows on the
+  work, and what they import is added as it arrives.
+
+### Sources (SRC)
+
+- **SRC-1** Another server can be a source of files; the home server keeps
+  the library, its metadata and people's data ([federation.md](federation.md)).
+- **SRC-2** Pairing without a central service; requests between servers
+  over connections authenticated by each server's key, dialed by key
+  through home routers (iroh), with relays the owner chooses.
+- **SRC-3** The source server's administrator chooses what each pairing
+  shares: whole media types (including libraries added later), single
+  libraries, or both; with rights and limits. Either side ends it at once.
+- **SRC-4** Files on a source play in the home server's library, streamed
+  from the source, converted there when allowed.
+- **SRC-5** A source mode: files, streams and a transcoder, without a
+  library or accounts.
+- **SRC-6** The home server's administrator chooses where each shared
+  library goes (into one of its own libraries of the same kind, or into a
+  library of its own), and which of its people see it, through that
+  library's access.
+- **SRC-7** Every kind of source (local folders, mounted shares, other
+  servers, later object storage, WebDAV, debrid services and SMB) is a
+  backend behind one set of traits; the scanner, playback and automation
+  never touch a backend directly ([sources.md](sources.md)).
+- **SRC-8** A library can have several locations, on different backends.
+- **SRC-9** Backends say what they can do (changes, ranges, writes, direct
+  links, cost), and the server adapts: no full reads of metered sources
+  unless the owner allows them.
+- **SRC-10** A backend's credentials never reach a client, a log or an
+  FFmpeg command line.
+
+### Accounts (ACC)
+
+- **ACC-1** Accounts and profiles, PINs, age limits by rating, by age or
+  following a birthday, and by label.
+- **ACC-2** Passkeys and two-step sign-in in the web client; sessions people
+  can see and end.
+- **ACC-3** Apps sign in with OAuth 2.1 and PKCE, TVs with a device code;
+  each token has scopes.
+- **ACC-4** Administrators, and access to each library and to Live TV set
+  per profile.
+- **ACC-5** Single sign-on through an OpenID Connect provider (Authentik,
+  Authelia and the like), linked to accounts, with the owner never locked
+  out.
+
+### API (API)
+
+- **API-1** One versioned HTTP API, used by every first-party client; changes
+  within a version only add.
+- **API-2** An OpenAPI document generated from the server's types, and client
+  libraries generated from it: TypeScript for the web client in version 1,
+  Kotlin and Swift with the native apps.
+- **API-3** An event stream for changes, playback sessions, automation and
+  sources; remote control over it.
+
+### Extensions (EXT)
+
+- **EXT-1** Extensions use the public API with their own tokens and scopes,
+  and receive events by webhook or the event stream.
+- **EXT-2** Metadata providers and indexer definitions as sandboxed
+  WebAssembly components.
+
+### Jellyfin-compatible API (JF)
+
+In version 1, the web client is the only first-party client; phones, TVs
+and other players connect through a Jellyfin-compatible API, with
+Jellyfin's own apps and the apps built for Jellyfin.
+
+- **JF-1** A Jellyfin-compatible API in version 1, in its own crate, built
+  on the same internal interfaces as the server's own API (catalog,
+  playback, live, accounts), so the server's API never bends to fit
+  Jellyfin's ([jellyfin.md](jellyfin.md)).
+- **JF-2** It covers movies, shows, home videos and Live TV (channels,
+  the guide, recordings and recording rules); music and audiobooks from
+  phase 4. Podcasts aren't offered: Jellyfin has no type for them.
+- **JF-3** Signing in by name and password, and by Quick Connect approved
+  from the web client, so TVs sign in without typing and accounts with
+  two-step sign-in can use apps. Each profile is a Jellyfin user, added to
+  an app by Quick Connect; profiles can also be listed on the apps'
+  sign-in screens, on the local network, when the owner turns it on. Each
+  app gets its own token, which the person can see and end.
+- **JF-4** A Jellyfin app's device profile becomes the server's device
+  profile, so playback decisions are the server's, as for the web client.
+- **JF-5** Watch state, progress, sessions, and remote control of other
+  sessions; discovery on the local network.
+- **JF-6** Tested against Jellyfin's main apps on each platform, listed in
+  [jellyfin.md](jellyfin.md), with what each can't do.
+- **JF-7** Seerr works against it, for requests, until the server has its
+  own.
+
+### Notifications (NOTE)
+
+- **NOTE-1** People are told of new episodes, titles on their list arriving,
+  and their recordings; account owners of security events; administrators of
+  failures and things to act on ([notifications.md](notifications.md)).
+- **NOTE-2** In the web client, by web push and by email in version 1,
+  and through notifier connections (ntfy and Discord first).
+- **NOTE-3** Each person chooses kinds and channels, with quiet hours;
+  notifications are grouped, and routine ones come as a daily summary.
+- **NOTE-4** Nobody is told what another person watches, and no
+  notification carries a secret.
+
+### Plex-compatible API (PLEX)
+
+For tools, not players: Kometa first, then Tautulli and `python-plexapi`
+scripts.
+
+- **PLEX-1** A Plex-compatible API in version 1, in its own crate, on the
+  same internal interfaces as the server's own API, off by default
+  ([plex.md](plex.md)).
+- **PLEX-2** Checked against Plex's published OpenAPI document in CI.
+- **PLEX-3** Kometa works against it: collections from lists, smart
+  collections, labels and categories, overlays, artwork, metadata edits
+  and hubs; tested in CI.
+- **PLEX-4** Activity tools read sessions, history and notifications
+  through it.
+- **PLEX-5** Tool tokens only; no plex.tv, and no playback for Plex's
+  apps, which use the Jellyfin-compatible API's players instead.
+
+### Operations (OPS)
+
+- **OPS-1** Daily backups and one before every schema change; restore by
+  copying a file.
+- **OPS-2** Logs with no secrets or personal data; health and metrics
+  endpoints.
+- **OPS-3** Moving the data folder preserves server state. Copy or remount
+  external media to keep it playable. A move using a backup also requires
+  copying or remounting the recording folders
+  ([ops.md](ops.md#moving-to-another-computer)).
+
+## Architecture
+
+```
+            clients (web, Android, Apple, others; generated libraries)
+                            │  HTTPS: REST + event stream
+┌───────────────────────────▼──────────────────────────────┐
+│ server (core)                                             │
+│  catalog · scanner · metadata · accounts · playback       │
+│  decisions · rows · live TV · automation · sources        │
+│  SQLite (WAL) · blob store · scheduler · events           │
+└───┬──────────┬───────────┬────────────┬─────────┬─────────┘
+    │ HTTP     │ HTTP      │ iroh       │ HTTP    │ API +
+    │          │           │ (QUIC)     │         │ webhooks
+┌───▼──────┐ ┌─▼────────┐ ┌▼─────────┐ ┌▼───────┐ ┌▼──────────┐
+│transcoder│ │indexers, │ │source    │ │IPTV,   │ │extensions │
+│(FFmpeg as│ │download  │ │servers   │ │tuners  │ │           │
+│a program)│ │clients   │ │          │ │        │ │           │
+└──────────┘ └──────────┘ └──────────┘ └────────┘ └───────────┘
+```
+
+### Parts
+
+Each part has a narrow interface, in one Rust workspace. Phases 0 and 1a
+start with these crates: `db`, `context`, `catalog`, `scan`, `metadata`,
+`accounts`, `playback`, `jobs`, `api`, `integrations`, `sources-api`,
+`local`, `transcoder-api` and `transcoder`. A later part starts as a
+module of the crate nearest it, when its phase begins, and becomes a
+crate of its own once its boundary has held through that phase, so
+interfaces settle before they're split.
+
+| Part | Owns | Talks to |
+|---|---|---|
+| `db` | The SQLite connection pool, the one writer, migrations, backups of the file | Nothing; every part with tables uses it |
+| `catalog` | Works, copies, states, collections, people's data, home rows | `db`; the other parts, through its interface |
+| `scan` | Walking folders and shares, watching them, reading tags and sidecars | `catalog`, `transcoder` (probes) |
+| `metadata` | Providers, matching, artwork, the blob store | `catalog`, providers |
+| `accounts` | Accounts, profiles, sessions, apps, tokens, scopes | `catalog` |
+| `playback` | Device profiles, decisions, sessions, Automatic quality | `catalog`, `transcoder`, `sources` |
+| `live` | Channels, guides, tuners, the live buffer, recordings | `catalog`, `transcoder`, `automation` |
+| `automation` | Wanted works, calendar; later requests, indexers, download clients, release choice, import, sending wants to Radarr and Sonarr | `catalog`, `scan`, outside services |
+| `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
+| `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
+| `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
+| role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
+| `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
+| integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); from phase 6 download clients and indexers; later `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
+| `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
+| `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
+| `cast` | Finding Google Cast and AirPlay devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
+| `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
+| `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
+| `transcoder-api` | The protocol's types, shared by the server and the transcoder | Neither part's code |
+| `transcoder` | FFmpeg: probes, HLS, conversions, live channels, seek previews | Only the server, over HTTP ([TRANSCODER.md in Pley](https://github.com/pley-media-server/pley/blob/master/docs/TRANSCODER.md)) |
+
+### Boundaries
+
+- The transcoder is a separate program, the only one that runs FFmpeg, and
+  never links FFmpeg's libraries. The server talks to it only over HTTP.
+  It is fenced in, since FFmpeg parses untrusted files
+  ([playback.md](playback.md#the-transcoder)).
+- **Inside the server**, time comes from a clock each part is given,
+  processor-heavy work runs on one bounded pool apart from the async
+  runtime, and every request carries an id across the server, the
+  transcoder and paired servers ([practices.md](practices.md#rust)).
+- **One server process per data folder**, with no clustering; the data
+  folder's lock enforces it ([ops.md](ops.md#starting-and-stopping)).
+- **One transcoder** in version 1. Its protocol leaves room for several
+  later, with playback choosing one by its free capacity, so another
+  computer could take conversions without a redesign.
+- **Interfaces are at the level of what's asked**, not of tables: "this
+  profile's home rows", "what this profile may see", "start playing this
+  on this device". The part composes the answer once (home rows and
+  next-up in `catalog`, limits in `accounts`, decisions in `playback`),
+  and `api`, `jellyfin` and `plex` only translate it to their formats, so
+  the three APIs never drift apart.
+- **Dependencies go one way**, checked in CI (no cycles, and none of the
+  boundaries below crossed): `live`'s recording rules make wants in
+  `automation`, and the calendar reads them back from `automation`;
+  `automation` never calls `live`.
+- Other servers reach only the sources protocol, never the client API.
+- Extensions reach only the client API, with their tokens' scopes.
+- Download clients, indexers, IPTV providers and metadata providers are
+  outside services: every answer from them is untrusted input.
+
+### Main flows
+
+- **A new file**: `scan` sees it, the transcoder probes it, `metadata`
+  identifies it, `catalog` adds a copy to its work, and the event stream
+  tells clients.
+- **Playing**: a client asks `playback` with its device profile; `playback`
+  picks a copy and decides how; the client streams from the server, the
+  transcoder, or a source server through a grant.
+- **Wanting**: in version 1, Seerr sends a requested title to Radarr or
+  Sonarr, and `scan` sees the file they import. From phase 6, `automation`
+  searches, chooses, sends to a download client and imports through
+  `scan`, or sends the wanted work to a Radarr or Sonarr connection and
+  follows its progress. Either way the work becomes available.
+- **Recording**: a series rule in `automation` wants an airing; `live`
+  records it through the transcoder; the recording is imported as a copy of
+  its episode.
+- **A source**: `scan` asks `sources` for changes in each location; the
+  backend answers from file system events, a change feed or a listing, and
+  `catalog` and `metadata` treat every backend's files alike.
+
+### Data
+
+- SQLite in WAL mode, the only database, now and later: one household and
+  its friends never need a database server, and one SQL dialect keeps
+  every query checked at build time ([practices.md](practices.md#rust)).
+- **Each part owns its tables** and the queries on them (accounts its
+  accounts, `live` its channels and rules, `jobs` its queue); `db` owns
+  only the file, its connections and migrations. A part reads another's
+  data through that part's interface, never its tables, so a schema
+  change stays inside one part.
+- **Writes** go through one writer task, which batches them into short
+  transactions; reads come from a pool of connections, so they never
+  wait on writes. Players' progress reports are held in memory and
+  written every 10 seconds, and at once on pause, stop, seek or the end of
+  a session, so a crash loses at most 10 seconds of a position.
+- Pictures stored once by SHA-256 in a blob store; generated files named by
+  the media's fingerprint.
+- Every id a UUIDv7, so ids never collide across servers.
+- Everything in one data folder: database, the server's two keys
+  (`identity.key`, `secret.key`; [ops.md](ops.md#keys)), blobs, generated files,
+  backups, logs.
+
+### Work and the scheduler
+
+Everything the server does when no one is waiting on a request goes
+through one durable queue: the `jobs` crate, which keeps it in the
+server's database (through `db`'s one writer) and runs it with its
+scheduler: scanning, metadata, background work,
+Live TV's guides and recordings, moving in, backups and clean-up.
+
+- **Jobs are small.** A job is one step for one subject: walking a
+  location, reading a file, identifying a work, fetching its artwork,
+  making a file's seek previews, refreshing a connection's guide,
+  importing a recording. Most take seconds, so priorities take effect
+  between jobs; a long one (a three-hour movie's previews) stops at
+  checkpoints when what it holds is wanted, and goes on later from there.
+- **One of a kind per subject**: queuing a job that's already waiting
+  raises its class where the new one is higher, never adds a second.
+- **Five classes**, in order:
+
+| Class | What | Examples |
+|---|---|---|
+| 1. Waiting | Someone is waiting on it | A title opened (its previews, its season's markers), Refresh metadata, a search in Needs a match, a backup asked for |
+| 2. Live | It has a deadline | Importing a finished recording, a guide refresh before the guide runs out, a recording's conflicts after the guide changes |
+| 3. New | Files that just arrived | Settling, reading, identifying and fetching new files, to meet the new-file target ([Quality targets](#quality-targets)) |
+| 4. Upkeep | Work that keeps things right | First scans, moving in, scheduled refreshes and walks, the daily backup |
+| 5. Idle | Work that can wait for quiet | Background work ([scanning.md](scanning.md#background-work)), clean-up, previews of what isn't likely to be watched |
+
+- **Within a class**, what is likely to be watched soon goes first (as
+  [scanning.md](scanning.md#background-work) says), then the oldest. A
+  job waiting longer than its class allows (an hour for New, a day for
+  Upkeep) moves up one, so nothing waits forever.
+- **Resources.** A job says what it holds while it runs: a disk's slot
+  (one at a time per hard disk, array or network server, up to four per
+  solid-state disk), transcoder slots, a connection's budget
+  ([integrations.md](integrations.md#budgets)), processor time. It starts
+  only when they're free, and the highest class waiting for each
+  resource gets it first, so a slow provider or a busy disk holds up only
+  the jobs that need it.
+- **Playback comes before all of it**: Idle work waits while anything
+  plays and for a minute after; Upkeep and New give way to a stream that
+  needs the disk or the transcoder; Waiting and Live never wait for
+  quiet hours.
+- **The scheduler** queues jobs at their times: walks of locations that
+  list only, metadata refreshes ([scanning.md](scanning.md#refreshing)),
+  guide refreshes ([live.md](live.md#providers)), the daily backup
+  ([ops.md](ops.md#backups)), clean-up ([ops.md](ops.md#disk-space)), the
+  update check where it's on. A run missed while the server was off runs
+  once, a minute after start, so start stays quick.
+- **Failures** are retried with growing delays (a minute, then up to a
+  day), then recorded on their subject (a file with problems, a
+  connection unhealthy) and dropped from the queue. One failing job never
+  stops the others.
+- **Restarts**: a running job starts again from its last checkpoint;
+  jobs are written so running one twice does no harm.
+- **Seen and controlled** in the web client's Activity → Tasks
+  ([web.md](web.md#activity)): what's running, what waits, by class and
+  kind, and why ("waiting for the disk", "waiting for quiet hours, from
+  02:00"); an administrator can pause a kind, run one now (it becomes
+  Waiting) or cancel a job.
+
+### Clients
+
+| Client | Release |
+|---|---|
+| Web (React, TypeScript), built into the server | Version 1 |
+| Jellyfin's apps and apps built for Jellyfin (phones, Android TV, Fire TV, Apple TV, Roku, Kodi, Infuse and others; not Samsung or LG), through the Jellyfin-compatible API | Version 1 |
+| Android, phone and TV (Kotlin, Compose, Media3) | After version 1 |
+| Apple: iPhone, iPad, Apple TV (Swift, SwiftUI) | After version 1 |
+| Samsung and LG TVs, taking Pley's apps as a model (their code only with its authors' permission) | After version 1 |
+
+A conformance suite of recorded answers lets any client check itself.
+
+## Rules for every part
+
+- **The server decides, clients show.** A rule that every client would
+  otherwise repeat lives on the server. Jellyfin's apps keep some decisions
+  of their own (their quality menus, for one); the server decides what they
+  leave to it.
+- **Input from outside is bounded and checked**: sizes, counts, paths,
+  formats. Pictures served only as JPEG, PNG, WebP or GIF.
+- **Secrets stay secret**: never in an API answer, a log, an error or an
+  export.
+- **Every route checks who is asking** and the access for its area.
+- **Licensing**: AGPL-3.0-only. No dependency only available under a
+  copyleft license (GPL, LGPL, AGPL and the like), even ones the AGPL could
+  be combined with, so any crate can be made permissive later (protocol
+  types, the source traits, an extension SDK), code can move to and from
+  Pley, and there's nothing extra to comply with. Copyleft software worth
+  using runs as a separate program behind a protocol, as FFmpeg does. An
+  exception is decided for one library at a time, with the reason in
+  `deny.toml`. The native apps (phase 5) may take another license, decided
+  then, for app stores ([PLAN.md](../PLAN.md#risks)).
+- **American English** is the default language of code and the
+  interface ([practices.md](practices.md#from-pley)).
+- **Words in catalogs**: every word people read is in a catalog, never in
+  the code, so a language is a translation, not a change (GEN-4).
+- **Docs change with the code** they describe.
+
+## Why it's built this way
+
+| From | Kept | Avoided |
+|---|---|---|
+| **Pley** | The transcoder as a separate program over HTTP; SQLite with pictures stored once by hash; generated files named by fingerprint; OAuth 2.1 with scopes; one written spec for quality every app follows; backups before schema changes; translations from day one | Ten native apps each repeating playback rules and screens; a Plex-compatible API that also played media, now only for tools and checked against Plex's published document; a schema grown one migration at a time with ids unique only within one server |
+| **Plex** | The server decides how a file plays; hubs the server composes; easy sharing with friends; remote access that just works | A central account and relay every server depends on; features behind a subscription |
+| **Jellyfin** | Fully self-hosted; a plugin catalog; many clients; Jellyswarrm shows people want one library across servers | Plugins inside the server's process; slow queries on large libraries; an API shaped by its history; no federation in Jellyfin itself, and Jellyswarrm needs admin access to every server |
+| **Radarr, Sonarr, Overseerr** | Quality profiles, custom formats, Torznab and Newznab, download clients by API, calendars, requests | Four databases with their own copies of the same titles, kept in step by webhooks |
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| Work | A movie, show, season, episode, channel's program, artist, album, track, book or podcast episode in the catalog |
+| Copy | A file that is a work or part of one, located by its source and its path or id there |
+| State | Where a work stands on a server: known, wanted, searching, downloading, recording, available, upgrade wanted |
+| Source | Anywhere files live: a local folder, a network share, another server, later S3 or a debrid service; each kind is a backend |
+| Integration | The code for one kind of outside thing: a source, a Live TV provider, a guide, a download client, an indexer, a metadata provider, a notifier |
+| Connection | One configured use of an integration, with its settings and secrets: the NAS's folder, the Xtream subscription, the pairing with a friend's server. "Account" always means a person's account |
+| Role | One kind of work a connection does, with its own traits: `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
+| Backend | An integration with the `Source` role |
+| Location | One root on one backend that a library reads: a folder, a bucket and prefix, a pairing's library |
+| Home server | The server that holds a person's library, accounts and watch state |
+| Source server | A server that shares some of its libraries with a home server |
+| Pairing | The agreement between a home server and a source server: the media types and libraries shared, rights, limits |
+| Grant | A short-lived permission from a source server to stream one file or channel |
+| Provider | An integration with the `LiveProvider` role: an IPTV subscription, a tuner, or a source server sharing its Live TV |
+| Feed | One provider's stream of one channel, in one quality |
+| Channel | What people tune: one or more feeds of the same channel, with one name, number and guide |
+| Device profile | What a client can play: containers, codecs, HDR, subtitles, limits |
+| Owner's own | Media no provider has, whose metadata comes from its owner |

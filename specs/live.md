@@ -1,0 +1,366 @@
+# Live TV
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
+from Pley's Live TV (its `livetv` module and the Live TV part of its API
+doc), and changes how providers combine.
+
+Contents: [Terms](#terms) · [Providers](#providers) · [Channels and
+feeds](#channels-and-feeds) · [The lineup](#the-lineup) · [The
+guide](#the-guide) · [Tuning](#tuning) · [Connections](#connections) ·
+[Pausing and rewinding](#pausing-and-rewinding) · [Recordings](#recordings)
+· [Live TV through sources](#live-tv-through-sources) · [Testing](#testing)
+· [Limits](#limits) · [Open questions](#open-questions)
+
+## Terms
+
+The general terms are in the [overview's glossary](overview.md#glossary).
+This page also uses:
+
+| Term | Meaning |
+|---|---|
+| Provider | Where feeds come from: an IPTV subscription (M3U, Xtream), a tuner (HDHomeRun), or a source server sharing its Live TV |
+| Feed | One provider's stream of one channel, in one quality |
+| Channel | What people see and tune: one or more feeds of the same channel, with one name, number, logo and guide |
+| Connection | Here, one stream a provider sends at a time; providers limit how many. (The configured provider itself, which the glossary calls a connection, is the provider on this page) |
+| Tuner | A running pull of one feed, which every viewer of it shares |
+| Local viewer | Someone watching through this server's own accounts |
+| Paired viewer | Someone watching through a home server this server shares Live TV with |
+
+## Providers
+
+A provider is a connection to an integration with the `LiveProvider` role,
+and usually the `GuideSource` role too ([integrations.md](integrations.md)).
+Settings, secrets, the "Test" button, health and request budgets come from
+the shared layer; the traits here say only how to read lineups and guides
+and how to tune.
+
+```rust
+#[async_trait]
+pub trait LiveProvider: Send + Sync {
+    fn capabilities(&self) -> &LiveCapabilities;
+    /// Every feed the provider lists, divider rows included (marked).
+    async fn lineup(&self) -> Result<Lineup>;
+    /// The connection limit and how many are in use, where the provider says.
+    async fn connections(&self) -> Result<ConnectionStatus>;
+    /// Starts one feed. The connection is held until the lease is dropped.
+    async fn tune(&self, feed: &FeedId, quality: Option<Quality>) -> Result<Tuned>;
+}
+
+pub struct Feed {
+    pub id: FeedId,                // the provider's own, stable across refreshes
+    pub name: String,
+    pub number: Option<String>,
+    pub group: Option<String>,
+    pub logo: Option<Url>,
+    pub guide_id: Option<String>,  // tvg-id, Xtream EPG id, the tuner's guide number
+    pub quality: Option<Quality>,  // from the name or the provider: SD, HD, FHD, 4K
+    pub divider: bool,
+}
+
+pub struct Tuned {
+    pub locator: Locator,          // usually Proxy: provider URLs hold credentials
+    pub lease: Lease,              // dropping it ends the stream and frees the connection
+    pub taken_back: Option<BoxStream<'static, TakenBack>>, // the server provider only
+}
+
+pub struct LiveCapabilities {
+    pub limit_known: bool,         // the provider reports its connection limit
+    pub subscription_status: bool, // active, expired, trial, expiry date
+    pub qualities: bool,           // can be asked for a quality (a source server's transcodes)
+    pub catch_up: bool,            // past programs can be played (later)
+}
+
+#[async_trait]
+pub trait GuideSource: Send + Sync {
+    async fn guide_channels(&self) -> Result<Vec<GuideChannel>>;
+    fn programs(&self, channels: &[GuideChannelId], window: Range<DateTime>)
+        -> BoxStream<'_, Result<Program>>;
+}
+```
+
+| Integration | Roles | Lineup | Connections | Guide |
+|---|---|---|---|---|
+| `m3u` | `LiveProvider` | The playlist | Set by the administrator | An XMLTV address in the playlist, as an `xmltv` connection |
+| `xtream` | `LiveProvider`, `GuideSource` | The API's channels and categories | From the account | The provider's EPG |
+| `hdhomerun` | `LiveProvider`, `GuideSource` | The tuner's lineup, found on the local network | The tuner's count | The tuner's own guide where it has one |
+| `server` | `LiveProvider`, `GuideSource` (a pairing) | The source server's shared channels | What the pairing may use now | The source server's programs |
+| `xmltv` | `GuideSource` | – | – | An XMLTV address or file |
+
+- A provider only reports and frees connections; `live` decides who gets
+  one ([Connections](#connections)).
+- A tuned stream is read through the read proxy
+  ([integrations.md](integrations.md#locators-and-the-read-proxy)), so the
+  transcoder never sees a provider's address or credentials.
+- `live-api` has the conformance suite every provider passes: lineups with
+  dividers and shared ids, a lease freeing its connection, a stream that
+  stops, a limit reached.
+
+Each provider also has, in `live`:
+
+- connection limit, read from the provider where it says
+  (`limit_known`), else set by the administrator (default 1);
+- refresh schedule for its channels and guide, run as Live jobs in the
+  server's queue ([overview.md](overview.md#work-and-the-scheduler));
+- order among providers, used when choosing a feed and ordering groups;
+- a **Sort groups A to Z** switch, for a provider that lists its groups in no
+  sensible order (off by default; [Group order](#group-order));
+- subscription status where the provider gives it (active, expired, trial).
+
+A provider's feeds are read on its schedule. Feeds that never play (no
+answer, a 404, no data) or that are divider rows ("##### UK #####") are
+offline until they play again, as in Pley, and are tried again in the
+background while nothing of that provider is being watched.
+
+## Channels and feeds
+
+There is one Live TV area per server. Every provider's feeds go into it,
+and feeds of the same channel become one channel.
+
+- **Matching.** Feeds are merged into one channel when they point to the
+  same guide channel: the one the administrator set, else the provider's
+  `tvg-id` or Xtream EPG id, else one matched by name in the guide. A feed
+  whose guide channel is uncertain stays a channel of its own.
+- **Ids shared by different channels.** Providers give East and West, or a
+  channel and its +1, one id. Feeds whose names differ by a time-shift
+  marker (`+1`, `East`, `West`, `Pacific`) are never merged automatically.
+- **Variants.** "BBC One HD", "BBC One FHD" and "BBC One 4K" from one
+  provider are feeds of one channel, each with its resolution read from the
+  name and confirmed when it first plays. Variants are always merged; when
+  one is really another channel (a 4K channel that only carries events),
+  the administrator splits it off by hand.
+- **By hand.** The administrator can merge channels, split a feed off, or
+  keep two channels apart for good. These choices are kept by the feeds'
+  provider and ids, and survive every refresh.
+- **One of each.** A channel has one name, number, logo and group, taken
+  from its first feed by provider order unless the administrator set them.
+
+## The lineup
+
+What the administrator sees and edits:
+
+- every channel with its feeds, filtered by provider, group, state (shown,
+  hidden, without a guide, offline) and name;
+- for each channel: name, number, logo, group, guide channel, hidden;
+- for each feed: provider, resolution, state, and whether it is in use.
+
+Hidden channels are nobody's to watch. Groups come from the providers' group
+names, cleaned of region prefixes as Pley does ("UK| Sport" is "Sport",
+region UK), and the administrator can rename, merge or hide them.
+
+Access is per group as well as for Live TV as a whole: a profile can be
+limited to some groups (a kids' profile sees only "Kids").
+
+Favorites are each profile's own: a star on a channel puts it in the
+profile's Favorites, a group of its own at the top of the channel list and
+the guide, kept with the profile's other data
+([catalog.md](catalog.md#peoples-data)).
+
+### Group order
+
+The same everywhere: the web client's channel list and guide, the
+Jellyfin-compatible API's channels, and what a source server shares.
+
+1. **Favorites**, the profile's own, then **Recently watched**, its
+   channels watched in the last 7 days, most recent first.
+2. **The administrators' order**, where they've dragged groups into one
+   (Settings → Live TV); it wins over what follows, and groups it doesn't
+   name come after it in the order below.
+3. **The providers' order**: the groups as the first provider (by the
+   administrators' provider order) lists them, then groups only later
+   providers have, in theirs. Many providers order groups on purpose (their
+   own country first, then sports, news, movies), so this is the default.
+4. **A to Z** within a provider that has **Sort groups A to Z** on: its
+   groups by name, sorted by the rules of the language shown (accents,
+   Chinese), in the places its groups take.
+
+- A merged group takes the place of the first of the groups merged into
+  it; a renamed one keeps its place.
+- **Within a group**, channels go by number, then name.
+- **A source server sharing Live TV** sends its groups in its order; on
+  the home server they're one provider's groups like any other.
+
+## The guide
+
+- Each channel takes its programs from one guide: the administrator's
+  choice, else the first by provider order that has programs for it.
+- Guides are XMLTV (by address or file) or the provider's own (Xtream). A
+  guide address can hold credentials, so it is treated as a secret.
+- Days kept ahead: 1 to 14, default 7.
+- **Programs are matched to works**: a program with a series and episode
+  numbers, or a title and year, is matched to its show and episode or its
+  movie in the catalog, by the metadata providers. Matched programs show
+  the work's artwork and summary, and recordings of them land on the right
+  work.
+
+## Tuning
+
+A viewer asks for a channel; the server picks a feed:
+
+1. A tuner already running for any of the channel's feeds: the viewer joins
+   it. This costs no connection.
+2. Otherwise, the feeds the viewer may use ([Connections](#connections)),
+   in this order:
+   - online before offline or erroring;
+   - the provider with a connection free that this viewer may take;
+   - the quality that fits the device and the network, as Automatic picks
+     among a movie's copies ([playback.md](playback.md));
+   - the administrator's provider order;
+   - for a home server: its own providers before a source server's, whose
+     connections can be taken back ([Live TV through
+     sources](#live-tv-through-sources)).
+3. If no feed has a connection free, the server answers with what is using
+   them, and the viewer may take one over where the rules allow.
+
+When a tuner's feed fails while people watch, the server moves them to the
+next feed of the channel without them asking, keeping their place in the
+pause buffer where it can.
+
+## Connections
+
+Each provider's connections are counted on their own. A tuner holds one
+connection however many people watch it.
+
+### Who comes first
+
+From first to last:
+
+1. **Local recordings** scheduled on this server.
+2. **Local viewers**.
+3. **Paired recordings** (recordings a home server asked for).
+4. **Paired viewers**.
+
+The rules that follow from that order:
+
+- **Paired viewers use only what local ones leave.** When a local viewer or
+  recording needs a connection and every one is in use, a connection held
+  only by paired viewers or paired recordings is taken back, without asking
+  ([Taken back](#taken-back)).
+- **A reserve.** The administrator can keep some of a provider's
+  connections for local use (default 1 when the provider has more than one).
+  Paired viewers never take one of those, even when it is free.
+- **A limit per pairing.** Each pairing sharing Live TV has its own most
+  connections at once (default 1), across all providers.
+- **Joining is always allowed.** A paired viewer can join a tuner that is
+  already running, local or not, since it costs no connection. A local
+  viewer joining a tuner paired viewers started makes it local: it can no
+  longer be taken back for another local viewer.
+- **Paired viewers never take over** a connection from anyone, local or
+  paired. Between pairings, the first to tune keeps the connection.
+- **Who sees it.** When a connection is held by paired viewers, the source
+  server's administrators see which pairing holds it; everyone else sees
+  only that a shared server is using it.
+
+### Taking over, among local viewers
+
+As in Pley: when every connection is held by local viewers, the server says
+which channels hold them and who watches (names only to administrators). A
+viewer may take over a connection only they watch; an administrator may take
+one no other administrator watches. Everyone ended by a take-over is told,
+in words that name the taker only to people in the same home. A recording
+is never taken over.
+
+### Taken back
+
+When a paired viewer's connection is taken back:
+
+- the source server stops that tuner at once, ends the grant, and sends the
+  home server a `live` event ([pairing.md](pairing.md#events)); the home
+  server asks which grants ended, by request;
+- the home server moves its viewers to another feed of the channel it can
+  use (its own providers first) within a few seconds, at the same place in
+  the pause buffer where it can;
+- if there's none, its players stop and say the channel's provider needed
+  the connection, without naming the source server's people.
+
+A paired recording taken back moves to another feed the same way; if there
+is none, the recording keeps what it has, is marked incomplete, and tries
+again every minute until the program ends.
+
+## Pausing and rewinding
+
+Every tuner keeps a buffer, 1 to 60 minutes (default 5), that its viewers
+can pause and rewind within. Joining a running tuner starts at live, with
+the buffer behind it.
+
+## Recordings
+
+- **Rules**: one program, every episode of a series, new episodes only, a
+  movie when it airs; with padding before and after, and how many to keep
+  (all, the latest *n*, or each until the rule's profile has watched it).
+- A rule wants works in automation ([automation.md](automation.md#wants)):
+  the same work can be wanted by two rules, or from phase 6 by a rule and
+  a request, and the first copy to arrive meets them all.
+- A recording uses whichever feed of the channel has a connection free, by
+  the order in [Tuning](#tuning), and moves to another feed if its own fails.
+- A finished recording is imported as a copy of the program's work (an
+  episode or a movie), so it sits beside downloaded copies and plays like
+  them. A program matched to no work becomes a work of its own, with the
+  guide's metadata.
+- **Conflicts.** Each rule has a priority its owner can set (default
+  normal). When recordings need more connections than there are, the
+  higher priority gets one; on a tie, the one that starts first keeps it.
+  The other moves to another airing where the guide has one, else is marked
+  as missed with the reason. Conflicts are worked out as soon as the guide
+  shows them, and listed ahead of time in the schedule, so people can change
+  a priority or a rule before it happens.
+
+## Live TV through sources
+
+A source server can share Live TV with a pairing, as a media type
+([federation.md](federation.md#what-is-shared)).
+
+- **What it shares**: its channels (not its providers), each with its guide
+  channel, name, logo, group, the qualities it has, and its programs for
+  the days ahead. The source server sends programs itself; it never sends a
+  provider's address, a guide's address or any credential.
+- **Which channels**: all, or chosen groups, set by the source server's
+  administrator. Hidden channels are never shared.
+- **On the home server**, each shared channel is a feed from a provider of
+  kind `server`, and is merged into the home server's channels like any
+  other feed. A channel only the source server has becomes a channel of its
+  own.
+- **Watching**: the home server asks for a live grant (`POST
+  /federation/v1/live/grants` with the channel and the quality). The source
+  server applies [Connections](#connections) and answers with a short-lived
+  stream address, or `429 limited` when the pairing may take none
+  ([federation.md](federation.md#errors)). The stream is the source server's
+  own tuner, so the provider sees one connection from the source server,
+  never the home server.
+- **Free connections**: after a `live` event, the home server asks the
+  source server (`GET /federation/v1/live/channels`) which channels a new
+  tuner is possible for now, so it can choose a feed before trying.
+- **The home server's allowance.** The home server uses only what the
+  source server gives the pairing (its limit, after the source's reserve
+  and its own people). It keeps no reserve of its own on a source's
+  channels: its people share the allowance, first to tune first, and a
+  home server that needs certainty for some channels adds a provider of its
+  own.
+- **Recordings** through a source are paired recordings: the home server
+  asks for a grant as for watching, and records on its own side.
+
+## Testing
+
+- Each provider passes `live_api`'s conformance suite
+  ([integrations.md](integrations.md#testing)) against a local fake of its
+  service: an M3U and XMLTV server, an Xtream API, and an HDHomeRun, whose
+  network API is small (`discover.json`, `lineup.json`, stream addresses,
+  tuner status).
+- **HDHomeRun** is also tested against Threadfin, which presents an IPTV
+  playlist as an HDHomeRun on the network, before each release. Real
+  tuners are checked by the people who have them, and the docs say so.
+- Recordings, conflicts and taking connections over are tested with the
+  fakes, with time sped up.
+
+## Limits
+
+- Lineups up to 50,000 feeds a provider, 5,000 groups; listings paged.
+- A provider's playlist at most 64 MiB, a guide at most 512 MiB unpacked.
+- Names, groups and program text trimmed to set lengths; logos and program
+  pictures fetched, checked and served only as JPEG, PNG, WebP or GIF.
+- A source server's shared programs bounded as its channel list is: at most
+  14 days, and at most 200 programs a channel a day.
+
+## Open questions
+
+None at the moment.

@@ -1,0 +1,518 @@
+# Accounts
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
+accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
+apps (its SECURITY.md and the sign-in parts of its API doc), simplified
+where Pley grew rules one case at a time.
+
+Who can use the server, how they sign in, what each of them may see and do,
+and the tokens apps and tools hold. Everything here is the `accounts`
+crate's; the catalog applies the limits in its queries
+([catalog.md](catalog.md#access)).
+
+Contents: [Accounts and profiles](#accounts-and-profiles) · [Roles](#roles)
+· [Limits](#limits) · [First start](#first-start) ·
+[Invitations](#invitations) · [Passwords](#passwords) · [PINs](#pins) ·
+[Passkeys](#passkeys) · [Single sign-on](#single-sign-on) · [Two-step
+sign-in](#two-step-sign-in) · [Sessions](#sessions) · [Switching
+profile](#switching-profile) · [Confirming for
+administration](#confirming-for-administration) · [Apps and
+tools](#apps-and-tools) · [Scopes](#scopes) · [Quick Connect
+approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
+[Disabling and deleting](#disabling-and-deleting) · [Moving in](#moving-in)
+· [Security](#security) · [Open questions](#open-questions)
+
+## Accounts and profiles
+
+- An **account** is a way in: a sign-in name, a password or an identity
+  from a [single sign-on provider](#single-sign-on) (or both), and two-step
+  sign-in where it's on. It belongs to a person or a household.
+- A **profile** is who is watching: a name, a picture, a language, a PIN if
+  it has one, its limits, and its own data (progress, watched, ratings, My
+  List, history, playlists). Every account has a **main profile**, its
+  holder's, and as many more as the household needs (at most 50 in all, a
+  bound only so input stays bounded).
+- Tokens and sessions are for one profile of one account. What someone sees
+  and does is always their profile's.
+- Friends on paired servers have no account here: a pairing shares with a
+  server, not a person ([federation.md](federation.md)).
+- An account is **home** when an administrator marks it so: the household
+  living with the server, as against friends elsewhere. Home accounts' profiles
+  cast to the devices on the server's network ([casting.md](casting.md)).
+  The owner's account is always home.
+
+| | Account | Profile |
+|---|---|---|
+| Sign-in name, password, two-step | Yes | No |
+| Email address (optional, confirmed by a link; for notifications only) | Yes | No |
+| Name, picture, language, PIN | – | Yes |
+| Role, limits | – | Yes |
+| Watch state, lists, history, playlists | – | Yes |
+| Sessions, app tokens | Belong to the account, act as one profile | – |
+
+## Roles
+
+Each profile has one role:
+
+| Role | May |
+|---|---|
+| **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
+| **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
+| **Member** | Use what their limits allow; ask for titles where requests are on (phase 6) |
+
+- Administration asks the account's password again, however the session
+  reached the administrator's profile ([Confirming for
+  administration](#confirming-for-administration)).
+- Administration happens in the web client, and through a token with the
+  `server` scope from the server's own native apps later
+  ([Scopes](#scopes)); never through the Jellyfin-compatible API.
+- The owner can hand ownership to another administrator, from their own
+  session, with their password (and code).
+
+## Limits
+
+Each member profile has limits, set by an administrator (and, for an
+account's other profiles, by its main profile within the main profile's own
+limits):
+
+| Limit | Meaning |
+|---|---|
+| Libraries | Which libraries it sees (all, or some) |
+| Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
+| Labels | Works with these labels hidden, or only works with these labels shown |
+| Live TV | Whether it watches Live TV, which channel groups, whether it records |
+| Requests | From phase 6: whether it may ask for titles, and the approval rules for its requests ([automation.md](automation.md#later-phase-6)) |
+| Streams | How many it plays at once (default 3), and whether away from home |
+| Conversion | Whether its playback may be converted, and its highest quality away from home |
+| Downloads | Whether it may download copies' files as they are (off by default for members; [playback.md](playback.md#downloads)) |
+
+- Limits narrow, never widen: a profile sees a work only when every limit
+  allows it.
+- Limits apply everywhere: listings, search, counts, streams, the event
+  stream, the Jellyfin-compatible API, Live TV's guide. Hidden works
+  answer as if they didn't exist.
+- Only administrators see labels and a profile's limits, so a child doesn't
+  read what a label says.
+- The limits decide what the server shows, not what's on the disks: anyone
+  who can read the media folders sees everything.
+
+### Age limits
+
+From Pley's. A limit is always an age underneath, however it was picked,
+so every rule that reads it compares ages.
+
+- **Three ways to set it**:
+  - **A rating** in a country's system ("12A" in the UK, "PG-13" in the
+    US), shown in that system's names; the server's country by default;
+  - **A plain age** ("12"), for anyone who doesn't think in ratings; a
+    limit no rating of the chosen system has (8 in the US) shows as an
+    age;
+  - **A birthday**: the month and year of birth (never the day). The limit
+    is the profile's age, going up on the first of that month in the
+    server's time zone, and ending at 21. The server checks hourly, so
+    everything reading the limit sees the right age without working it
+    out itself.
+- **Reading a work's rating**: by the country it was given in
+  (`rating_country`; [catalog.md](catalog.md#works)), since some ratings
+  mean different ages in different countries ("A" is for all ages in
+  Denmark and adults in India). A rating without one (typed by hand, a
+  bare NFO value) is read as the server's country's. Pley's table of 29
+  countries' ratings comes over, movies' and TV's apart where they differ
+  (Canada's PG is 10 for a movie and 8 on TV); a country not in it goes by
+  US ratings and the number in the rating.
+- **Seasons and episodes** go by their show; **tracks and albums** are
+  exempt; **audiobooks** go by their rating where they have one, and are
+  otherwise unrated.
+- **Unrated works** are hidden by default, or shown, as the limit says.
+- **Labels** make exceptions: a label shown shows a work above the limit
+  or unrated; a label hidden hides it whatever its rating, and wins over
+  a label shown.
+- **Who sees the birthday**: only administrators (and the account's main
+  profile, for its other profiles). The profile itself, its apps and the
+  Jellyfin-compatible API get only the effect, never the birthday or the
+  limit.
+- **Invitations** carry a fixed limit (a rating or an age); a birthday is
+  set once the person has joined.
+- **Moving in from Plex** turns Plex's managed-user restrictions into an age
+  limit (Plex's presets as plain ages)
+  ([moving-in.md](moving-in.md#people-and-limits)).
+
+## First start
+
+- The first account is made in the web client with a setup code printed in
+  the server's log, whatever address the request seems to come from (Docker,
+  proxies and DNS rebinding can make the internet look local).
+- 5 wrong codes in 15 minutes per address, 1,000 overall; a restart makes a
+  new code.
+- That account's main profile is the owner.
+
+## Invitations
+
+- An administrator makes an invitation: a link with a single-use code,
+  lasting 7 days by default, with the new account's starting role and
+  limits.
+- The person opens it, chooses a sign-in name and password, and lands in
+  their main profile.
+- Invitations can be listed and withdrawn. They aren't sent by email: the
+  administrator passes the link on however they like.
+- An administrator can also make an account directly, with a password the
+  person changes when they first sign in.
+
+## Passwords
+
+As Pley's:
+
+- Hashed with Argon2id; at least 8 characters, not the sign-in name, not a
+  common password.
+- Sign-ins limited to 5 failures in 15 minutes per account from each
+  address, and 50 from all addresses, so someone guessing elsewhere doesn't
+  lock the owner out.
+- An unknown name costs as much to check as a real one, so names can't be
+  found out by timing.
+- Password checks queue, a few at a time, so a flood of sign-ins can't
+  exhaust memory; a check that can't run answers busy and counts against no
+  limit.
+- **Changing the password** (with the current one, and a code where two-step
+  is on) asks whether to sign out everywhere else: other sessions, app
+  grants, Jellyfin tokens and app passwords. Checked by default, with a line
+  saying why ("If someone else might know your old password, sign them
+  out"); left unchecked, everything stays signed in. This session always
+  stays.
+- **A password set for someone else** (an administrator resetting it,
+  `reset-password`) always signs out the account's other sessions, app
+  grants, Jellyfin tokens and app passwords, since the person may have lost
+  control of it.
+- **Tool tokens are never touched by a password change**, whatever API
+  they're for: they don't come from the password, and ending them would
+  break the tools that hold them. The password dialog lists the account's
+  tool tokens, with when each was made and last used, and those made
+  recently are marked, so one someone else made can be found and ended
+  there.
+- `newserver reset-password <name>` on the server's computer sets a new one,
+  reading it from the terminal or standard input, never from the command
+  line.
+
+## PINs
+
+- A profile may have a PIN of 4 to 6 digits, for switching to it and for
+  approving a Quick Connect code for it.
+- 5 wrong PINs in 15 minutes per profile; after 100 wrong in a row, the PIN
+  stops working until it is set again.
+- A PIN is never a way into an account from outside: it only works within a
+  session or Quick Connect approval already signed in to the account.
+
+## Passkeys
+
+The web client signs in with passkeys (WebAuthn) as well as passwords:
+
+- A person adds a passkey in their account (with their password, and a code
+  where two-step is on); up to 10, each named ("MacBook", "iPhone"), listed
+  with when it was added and last used, and removable.
+- **Signing in with a passkey** takes no password and no code: the passkey
+  is something the person has, unlocked by something they are or know, so
+  it counts as both steps. It signs in the account, then the profile picker
+  shows.
+- A passkey also serves as the **second step** after a password, in place
+  of an authenticator code, and meets two-step sign-in when it is required
+  of everyone.
+- The server stores each passkey's public key and counter, never anything
+  that could sign in by itself.
+- **Passkeys need a name and HTTPS**: browsers allow them only on a secure
+  page at a domain name (not an IP address), and a passkey works only on the
+  name it was made on. The web client offers passkeys when it is opened that
+  way, and says why when it isn't ("Open the server at its HTTPS address to
+  use passkeys"). An administrator sets which name passkeys belong to,
+  when the server has more than one.
+- The password stays, for Jellyfin's apps and for when no passkey is at
+  hand; an account can't be passkey-only in version 1.
+
+## Single sign-on
+
+The web client can sign in through an OpenID Connect provider, as most
+homelabs run: Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm
+and the like, and Tailscale's tsidp, which signs people in as their
+Tailscale identity. From phase 1c.
+
+- **One provider**, set up by an administrator in Settings → Users: its
+  issuer address, a client id and secret (a secret of the server, kept
+  with `secret.key`'s; [ops.md](ops.md#keys)), and the button's name
+  ("Sign in with Authentik"). The server finds the rest from the issuer's
+  discovery document, uses the authorization code flow with PKCE, and
+  checks the ID token's issuer, audience, signature, expiry and nonce. The
+  provider must be reached over HTTPS, or HTTP on a private address.
+- **An identity links to an account**; it never stands in for one. An
+  identity is the provider's `sub` for that issuer, never an email address
+  or a name, so an identity can't be taken over by changing them at the
+  provider. An account links in one of three ways:
+  - **an invitation** accepted by signing in through the provider, in
+    place of choosing a password;
+  - **from Account → Sign-in**, signed in already, by signing in through
+    the provider once;
+  - **automatically**, for people in a group the administrator names
+    (from the `groups` claim), as members with the limits the
+    administrator chose for them; off by default. The new account's
+    sign-in name comes from `preferred_username`, made unique.
+- **Administrators by group**, optionally: people in a group the
+  administrator names are administrators, checked at each sign-in, so
+  leaving the group at the provider ends it. The owner is never changed
+  by a group.
+- **A password is optional** for a linked account; one without a password
+  signs in only through the provider, and signs in to Jellyfin's apps with
+  Quick Connect or an app password ([Apps and tools](#apps-and-tools)).
+  **The owner keeps a password** whatever the provider does, and
+  `newserver reset-password` stays the way back in, so a provider that's
+  down or misconfigured never locks out the server.
+- **Two-step**: a sign-in through the provider counts as two-step when the
+  provider says it used a second factor (`amr`), or when the administrator
+  says the provider always asks one; otherwise, where two-step is required,
+  the server asks its own second step after it.
+- **Confirming for administration** through the provider asks it to sign
+  the person in again (`max_age=0`), and counts as confirming
+  ([Confirming for administration](#confirming-for-administration)).
+- **Signing out** ends the server's session; signing out at the provider
+  too is a setting (off by default), by the provider's end-session
+  address.
+- **Turning it off** or removing the provider leaves accounts as they are:
+  those with a password sign in with it; those without one get a password
+  from an administrator or `reset-password`.
+- **Not offered**: signing in by a header a proxy adds (`Remote-User` and
+  the like), since it protects only a browser and can be forged by anyone
+  reaching the server around the proxy (Tailscale Serve's identity
+  headers included); and LDAP, since Quick Connect and app passwords
+  already cover apps that ask for a password. Asking the local Tailscale
+  daemon who owns a connecting device (its LocalAPI) is left for later,
+  if people ask: tsidp covers signing in with Tailscale.
+- Tested in CI against Authelia and Authentik run in Docker: linking by
+  invitation and from the account, the group rules, signing in again for
+  administration, two-step by `amr`, and a Quick Connect approval by an
+  account with no password. tsidp is tested for signing in and linking;
+  Tailscale marks it experimental, so the docs promise no more than it
+  does.
+
+## Two-step sign-in
+
+As Pley's:
+
+- Optional, unless the owner or an administrator requires it of everyone.
+- An authenticator app's codes (TOTP), a passkey ([Passkeys](#passkeys)),
+  and ten recovery codes, each used once.
+- Turning it on takes the password and a first code; off, the password and
+  a code.
+- 5 wrong codes in 15 minutes per account; after 100 in a row, only a
+  recovery code signs in.
+- Authenticator secrets are encrypted with `secret.key`
+  ([ops.md](ops.md#keys)); recovery codes
+  are stored hashed.
+- **Required of everyone**: only an administrator who uses it can turn it
+  on. Accounts without it are signed out everywhere and set it up at their
+  next sign-in, before anything else. It can't be turned off while
+  required, only moved to another authenticator app.
+- Jellyfin's apps can't ask for a code, so accounts with two-step sign-in
+  use them through Quick Connect ([jellyfin.md](jellyfin.md#quick-connect)).
+
+## Sessions
+
+The web client's sign-ins:
+
+- A session token is 256 random bits, stored hashed, kept in an
+  `HttpOnly`, `Secure`, `SameSite=Lax` cookie no script can read
+  ([api.md](api.md#signing-in)).
+- A session lasts 30 days from its last use, and a year at most.
+- Each session is one device: its browser and system, its address, where
+  it was first and last used. The person sees and ends their sessions in
+  the web client; administrators see and end everyone's.
+- A session that ends, whose account is disabled, or that a password change
+  signs out, stops working at once, even one being checked at that moment.
+  Its event stream and remote connection close within 30 seconds.
+
+## Switching profile
+
+Within a session, the person can switch to another profile of the same
+account:
+
+- To a profile that can see or do **no more** than the current one: no PIN
+  needed.
+- To a profile that can see or do **more** (an administrator, a higher age
+  limit, other libraries, fewer hidden labels, Live TV where the current one
+  has none): its PIN, if it has one. Without one, the switch asks nothing.
+- So an administrator profile without a PIN opens from the account's other
+  profiles, to watch as it (its libraries, no age limit, its history and
+  My List); a household that doesn't want that sets a PIN on it. Its
+  administration still asks for the password
+  ([Confirming for administration](#confirming-for-administration)).
+- The profile picker ("Who's watching?") shows the account's profiles at
+  sign-in and whenever the person asks.
+
+Apps that switch profiles (the native apps, later) follow the same rules,
+with the `profiles` scope. A Jellyfin token never switches: each profile is
+its own Jellyfin user ([jellyfin.md](jellyfin.md#profiles-and-users)).
+
+## Confirming for administration
+
+Administration (server settings, libraries, accounts and invitations,
+connections, Live TV's setup, backups, everyone's activity: every route
+with `admin` or `admin_session` access, [api.md](api.md#scopes)) needs
+the account's identity confirmed recently, not only its profile:
+
+- **Confirming**: the account's password, and a code where two-step sign-in
+  is on, one of its passkeys, or signing in again through the single sign-on
+  provider ([Single sign-on](#single-sign-on)). A PIN never confirms: it
+  only switches profiles, and others in the household may know it.
+- **For 30 minutes** from the last use of administration in that session,
+  then it asks again. Signing in with the password or a passkey counts as
+  confirming, so an administrator who just signed in isn't asked twice.
+- **Ends early** when the session switches to another profile and back,
+  or when the account's password changes.
+- **Everyday settings never ask**: the profile's own (language, tracks,
+  notifications, library order), and the account's own pages, which ask
+  for the password where they always do (changing it, two-step, passkeys).
+- **Apps** that switch to an administrator's profile (the native apps,
+  later) confirm the same way before a token with the `server` scope opens
+  anything; a token approved by the administrator's profile itself was
+  confirmed when it was approved.
+- Wrong passwords here count toward the account's sign-in limits
+  ([Passwords](#passwords)).
+
+## Apps and tools
+
+Three kinds of token besides sessions, and app passwords:
+
+| Kind | Made by | Used with | Lasts |
+|---|---|---|---|
+| **App grant** | OAuth 2.1 with PKCE, through the web client's consent page; TVs with a device code | The server's own API: native apps (later), apps by others | Access tokens 1 hour; refresh tokens rotate on use; the grant ends 90 days after last use |
+| **Jellyfin token** | Name and password, or Quick Connect, in a Jellyfin app | The Jellyfin-compatible API only | Until ended, or 180 days after last use |
+| **Tool token** | An administrator, in the web client (Apps and devices → New token), choosing its scopes and API | The server's own API, the Jellyfin-compatible API or the Plex-compatible API ([plex.md](plex.md#tokens)), as chosen | Until ended, or a date set when made |
+| **App password** | Anyone, for their own profile, in the web client (Apps and devices → New app password), named for the app ("Home Assistant") | Typed as the password in a Jellyfin app that asks only for a name and password; it signs in to a Jellyfin token with a Jellyfin app's scopes | Until ended |
+
+- Every token is for one profile, has scopes, is stored hashed, and is
+  listed in [Apps and devices](#apps-and-devices).
+- **Tool tokens are made only by administrators**, for their own profile,
+  and shown once. A tool token can be limited to addresses (an IP address
+  or a network, as Pley's tokens can); a request from elsewhere answers
+  `401`. Tools that need someone else's data (a sync tool for a
+  member's watch state) aren't offered to members; such a member uses a
+  Jellyfin-compatible tool that signs in as them.
+- **App passwords** are for apps that can't do Quick Connect or take a
+  token: 24 random characters in groups, shown once, stored hashed. One
+  works only in the Jellyfin-compatible API's name-and-password sign-in,
+  for the profile it was made for, and stands in for the password and
+  two-step sign-in together, so it is made only by someone fully signed in.
+  Ending it ends the tokens it signed in to. At most 25 per profile;
+  wrong ones count against the same attempt limits as passwords.
+- A token never gains scopes: not by being refreshed, not when its profile
+  becomes an administrator's.
+- "Sign out everywhere", a password change with that box checked, a password
+  set by an administrator or `reset-password`, and requiring two-step of an
+  account without it end the account's sessions, app grants, Jellyfin
+  tokens and app passwords.
+- Tool tokens end one by one in Apps and devices, on the date set when they
+  were made, or when their profile stops being an administrator, the
+  account is disabled, or it is deleted.
+- A profile holds at most 100 tokens of each kind; past that, the least
+  recently used ends.
+- Tokens of one API open nothing on another: a Jellyfin token on
+  `/api/v1` answers `401`, saying which API it's for.
+
+## Scopes
+
+| Scope | Allows | Given to |
+|---|---|---|
+| `library` | See the profile's libraries, works, collections, history | Any |
+| `play` | Play, and keep the profile's progress, watched marks, ratings, track choices | Any |
+| `lists` | Change My List and the profile's playlists | Any |
+| `live` | Watch Live TV, and record where the profile may | Any |
+| `requests` | Ask for titles and follow the profile's requests (phase 6) | Any |
+| `remote` | List and control the account's players, and cast to the household's devices (home accounts; [casting.md](casting.md)) | Any |
+| `profiles` | Switch to the account's other profiles, by the rules above | The server's own native apps |
+| `activity` | See what everyone is playing, and the server's health and metrics (administrators' profiles), or the profile's own playback (others) | Tools; the server's own apps |
+| `manage` | Edit metadata, artwork and collections, and stop playback sessions (administrators' profiles) | Tools |
+| `server` | Administer libraries, accounts, invitations and the dashboard (administrators' profiles) | The server's own native apps, never with a TV's device code |
+
+Jellyfin tokens from apps always have `library`, `play`, `lists`, `live`
+and `remote`; `manage` and `activity` only on tool tokens made for the
+Jellyfin-compatible API.
+
+**Never through a token**, whatever its scopes, only in the web client's own
+session:
+
+- the account's own sign-in name, password, PINs, two-step sign-in,
+  sessions and tokens;
+- the owner's and administrators' roles;
+- anything that holds the server's secrets: its settings, connections'
+  settings and secrets, pairings and sharing, the transcoder's settings,
+  backups.
+
+No answer to a token carries a secret, a server path or another profile's
+data, with two exceptions for administrators' tokens: a Plex `manage` tool
+token sees files' paths, for Kometa's asset folders
+([plex.md](plex.md#kometa)), and an administrator's Jellyfin token lists
+every profile as a user, for Seerr's import ([jellyfin.md](jellyfin.md#seerr)).
+
+## Quick Connect approval
+
+The web client's side of Jellyfin's Quick Connect
+([jellyfin.md](jellyfin.md#quick-connect)):
+
+- `POST /api/v1/quick-connect/lookup` with a code (session only) answers the
+  waiting device: app, device name, where the request came from, when.
+- `POST /api/v1/quick-connect/approve` with the code and a profile of the
+  account (and that profile's PIN, by [Switching profile](#switching-profile)'s
+  rules from the session's profile) approves it; the device then gets a
+  Jellyfin token for that profile.
+- 10 wrong codes in a minute per account locks lookups for 10 minutes.
+- Only a web client session approves: no token, of any scope.
+
+## Apps and devices
+
+One page in the web client lists, for the person's account:
+
+- sessions (browsers), with device, address, place, first and last use;
+- app grants, Jellyfin tokens, app passwords and tool tokens, each with its
+  app, device, profile, scopes, who approved it, first and last use;
+- each can be ended, and "Sign out everywhere" ends all but this session
+  and the tool tokens.
+
+Administrators see every account's in the account's settings, and end them
+there.
+
+## Disabling and deleting
+
+- An administrator can **disable** an account (not the owner's): its
+  sessions and tokens stop at once, and it can't sign in until enabled.
+- **Deleting** an account deletes its profiles and their data: progress,
+  ratings, lists, history, playlists, tokens. Requests it made stay, without
+  its name.
+- **Deleting a profile** deletes its data; the main profile can't be deleted
+  without the account.
+- The person can download their profiles' data (history, ratings, lists) as
+  JSON before deleting.
+
+## Moving in
+
+From Plex in version 1 (LIB-9; Jellyfin is only sketched, LIB-10;
+[moving-in.md](moving-in.md)). Nothing moves
+in from Pley: the two servers stay separate.
+
+- Plex: each Plex Home user becomes a profile of one account; managed users
+  keep their restrictions as limits where they map. Friends the Plex server
+  shares with don't come over; they are invited afresh.
+- Jellyfin, only sketched (moving in from Jellyfin isn't planned): each user
+  becomes an account with one main profile; an administrator can merge
+  accounts into one account's profiles afterward.
+
+## Security
+
+- Everything above that limits attempts counts behind a proxy by each
+  client's address, from proxies the administrator named, never by a
+  forwarded header from anywhere else.
+- Sign-in names, passwords, PINs, codes, tokens and keys never appear in
+  logs, errors or answers.
+- The pages that sign in, approve and manage accounts load nothing from
+  outside the server.
+- A change of role or limits applies to the profile's sessions and tokens
+  at once, on their next request.
+
+## Open questions
+
+None at the moment.

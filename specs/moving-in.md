@@ -1,0 +1,376 @@
+# Moving in
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets LIB-9 in the [overview](overview.md#library-lib), and sketches LIB-10.
+Starts from Pley's Plex import (its `import` module and
+`docs/MOVING_FROM_PLEX.md`), which is brought over and adapted to this
+server's catalog, accounts and sources.
+
+How a household moves in from Plex without starting again: its libraries,
+its people, what everyone watched, and the care it put into its library.
+The server reads a running Plex Media Server through Plex's own API, never
+its database, and never changes anything on Plex, so Plex keeps working
+until the household is ready to turn it off. Moving in from Jellyfin isn't
+planned, only sketched ([below](#from-jellyfin)); nothing moves in from Pley.
+
+Contents: [What comes over](#what-comes-over) ·
+[What stays behind](#what-stays-behind) · [The steps](#the-steps) ·
+[Finding Plex's folders](#finding-plexs-folders) ·
+[Finding Plex's titles](#finding-plexs-titles) ·
+[People and limits](#people-and-limits) ·
+[Watch state and history](#watch-state-and-history) ·
+[Recording rules](#recording-rules) ·
+[The library's care](#the-librarys-care) ·
+[Smart collections and playlists](#smart-collections-and-playlists) ·
+[Progress and the report](#progress-and-the-report) ·
+[Moving in again](#moving-in-again) · [The API](#the-api) ·
+[From Jellyfin](#from-jellyfin) · [Errors](#errors) · [Limits](#limits) ·
+[Security](#security) · [Open questions](#open-questions)
+
+## What comes over
+
+| From Plex | Becomes | Chosen on "What to bring" |
+|---|---|---|
+| Movie, show and music libraries | Libraries: one that already has the files, or a new one made from Plex's folders | Per library |
+| The signed-in Plex account | The administrator moving in, with Plex's name where none is set | Always |
+| Plex Home users | Profiles of the administrator's account, with their pictures, PINs (typed, checked by Plex) and limits | Per person |
+| Watched state, resume points, ratings | People's data on works ([catalog.md](catalog.md#peoples-data)) | Watch history |
+| Each play, with its device | History | Watch history |
+| Collections, with their order and labels | Collections | Collections and playlists |
+| Smart collections | Smart collections, their filters translated ([Smart collections and playlists](#smart-collections-and-playlists)) | Collections and playlists |
+| Each person's playlists, smart ones included | Their playlists | Collections and playlists |
+| Matches Plex made differently | The work matched to Plex's choice, as an override | Matches and edits |
+| Fields edited in Plex (which Plex locks) | Metadata overrides: titles, sort titles, summaries, years, content ratings, genres | Matches and edits |
+| Posters and backgrounds chosen or uploaded in Plex (locked) | The work's artwork, as an override | Matches and edits |
+| Labels | Labels on works, for profiles' label rules | Always, with the libraries |
+| Dates added | A work's date added, when Plex's is earlier | Always |
+| Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)) | Always |
+| DVR recording rules | Live TV recording rules, from phase 2 ([Recording rules](#recording-rules)) | Recording rules |
+
+## What stays behind
+
+- **Photo libraries**: this server has no photos.
+- **Artwork Plex fetched itself**: the server fetches its own, in the
+  household's language; only artwork someone chose in Plex comes over.
+- **Plex's tuners and guides**: they are set up again in Live TV, which
+  then takes Plex's recording rules ([Recording rules](#recording-rules)).
+- **Libraries whose files this server can't reach**: their folders must be
+  readable here, or on a source this server has
+  ([Finding Plex's folders](#finding-plexs-folders)).
+- **Friends** the Plex server shares with, outside its Home: nothing of
+  theirs comes over, not their access nor their plays. The administrator
+  invites them afterward ([accounts.md](accounts.md#invitations)), and
+  they start fresh. Plex accounts don't sign in to this server.
+
+## The steps
+
+On a new server, after the administrator's account and the server's name,
+language and country, the first-run setup asks how to start: **Bring over
+my Plex server**, or start fresh. Later it is under Settings → Libraries →
+Move in from Plex.
+
+1. **Sign in with Plex.** Plex's sign-in page opens in a window (Plex's
+   PIN flow); the administrator allows the server there. A Plex token can
+   be pasted instead, for a server signed in to another way.
+2. **Choose the server.** Only a server the account owns: only its owner
+   can read everyone's history and the Home's restrictions. A server not
+   reachable at the addresses plex.tv gives is chosen by its address.
+3. **Libraries.** Each Plex library shows what it holds and where it goes,
+   following its files ([Finding Plex's folders](#finding-plexs-folders)):
+   *Already here* (its files are in one of this server's libraries),
+   *Check this* (some are, or they are split across libraries; it goes
+   into the one with most), or *New* (a library made from Plex's folders,
+   with Plex's name). Any library can be left out.
+4. **People.** Each Home user, with the profile and limits they'll get. Any
+   can be left out. The administrator's profile may be given a PIN here, so
+   the Home users can't switch to it; it's optional
+   ([accounts.md](accounts.md#switching-profile)). A protected Home user's
+   Plex PIN can be typed for their profile to keep it.
+5. **What to bring.** Watch history, collections and playlists, matches
+   and edits, recording rules: each on at first.
+6. **Move in.** The web client goes to Home, which shows the move's
+   progress ([below](#progress-and-the-report)). Closing the page doesn't
+   stop it.
+
+## Finding Plex's folders
+
+Plex and this server often see the same files at different paths (Plex in
+Docker with `/data/media`, this server with `/media`):
+
+- **Already known**: a Plex folder whose files are in one of this server's
+  locations, checked by a sample of Plex's files by name and size.
+- **Looked for**: otherwise the server looks under `/`, `/mnt`, `/media`,
+  `/srv`, `/Volumes`, the home folder, the folders mounted into its
+  container and the folders inside these, by the end of Plex's path
+  (`media/movies`, then `movies`), and takes a folder only when one of
+  Plex's files is there with the same size. Names compare after Unicode
+  normalization and case folding ([scanning.md](scanning.md#paths)).
+- **Asked**: a folder still not found is asked for ("Plex sees
+  `/data/media/tv`. Where does this server see it?"). One answer says where
+  the others are too: `/data/media/movies` at `/media/movies` puts
+  `/data/media/tv` at `/media/tv`, and the server checks each.
+- **On a source**: a Plex folder whose files this server reaches through
+  another backend (a paired server, later a bucket) is chosen as that
+  location; its titles are then found by their ids
+  ([below](#finding-plexs-titles)), since paths don't carry over.
+- Each folder says, as it changes, whether Plex's files are there.
+
+## Finding Plex's titles
+
+New libraries are scanned first, as any library is
+([catalog.md](catalog.md#grouping-files-into-copies)); the move then finds
+each Plex title among the server's works:
+
+1. **By its file**: the same file name and size, under the mapped folder.
+   This finds most titles, before any metadata is fetched, so what
+   everyone watched is there within minutes, even for a large library.
+2. **By its ids**: TMDB, IMDb or TheTVDB, from Plex's `Guid` tags or the
+   `guid` of Plex's older agents; an episode by its show's ids and its
+   season and number. Titles found this way come over once the server's
+   metadata fetch has identified its own works.
+3. **Never by title alone.** Music is found by its file only.
+
+- With matches and edits brought, Plex's matches are put on the works
+  before the fetch, so the server fetches them by Plex's ids rather than
+  searching by name, and works Plex matched differently take Plex's
+  match.
+- Titles found by their file show Plex's names, years and summaries until
+  the server's own metadata arrives, and keep them when the server finds
+  none.
+- A Plex title with several files (versions, parts) maps to the copies of
+  one work; its edition, where Plex has one, becomes the copies' edition.
+- Titles not found are listed in the report, by library.
+
+## People and limits
+
+- **Home users** become profiles of the administrator's account, before
+  anything else is brought, each with Plex's name and picture (an
+  initial-only picture gives its color). A new profile opens the
+  libraries they could open on Plex; a library here that holds more than
+  Plex shared with them stays closed, and the report says so.
+- **PINs**: the server can't read a Plex PIN. A PIN typed in step 4 is
+  checked by switching to that user on Plex, and becomes the profile's; a
+  user whose PIN Plex asks for and none was typed is skipped, and the
+  report says why.
+- **Restrictions** become [limits](accounts.md#limits), as Pley's import
+  makes them: an age limit from the ratings Plex allows (Plex's managed
+  presets: 5 for Little kid, 11 for Older kid, 14 for Teen), and label
+  rules from Plex's labels ("always shown", "never shown"). A rule that
+  can't be kept becomes the strictest that can, and the report says which.
+
+## Watch state and history
+
+Resume positions are the first thing imported, in phase 1a, for the
+early check of one movie from Plex to the Apple TV and back to the web
+client ([the early resume check](jellyfin.md#the-early-resume-check)).
+
+- **Watched**, **resume points** and **ratings** of each Home user, read
+  as that user (switching to them as the Home's administrator). Plex's
+  ratings (0 to 10) are stored as they are, as every rating here is 1 to
+  10; a 0 is no rating ([catalog.md](catalog.md#peoples-data)).
+- **History**: each Home user's plays, with when and on which device.
+  Friends' plays in the server's history are left out.
+- A resume point goes to the copy the play was on, so it resumes in the
+  right edition ([catalog.md](catalog.md#peoples-data)).
+- Plex refusing one person's data marks theirs incomplete in the report;
+  the move goes on.
+
+## Recording rules
+
+From phase 2, when Live TV exists ([PLAN.md](../PLAN.md#phases)), the
+move brings Plex's DVR recording rules (Plex's recording schedules) as
+[Live TV recording rules](live.md#recordings):
+
+| Plex | Becomes |
+|---|---|
+| Record this airing | A rule for one program |
+| Record the series, all episodes or new only | A series rule, all or new only |
+| Any channel, or one channel | Any channel the program airs on, or that channel |
+| Start early, end late | Padding before and after |
+| Keep all, keep the latest *n*, delete when watched | How many to keep: all, the latest *n*, or until watched ([live.md](live.md#recordings)) |
+| Prefer HD, replace lower resolution | Not kept: the feed is chosen by [Tuning](live.md#tuning)'s order, and a copy already here isn't recorded again unless the rule says so |
+| The library recordings go to | The library recordings go to, as Plex's libraries were mapped |
+
+- **Channels** are matched to this server's by their guide id, then by
+  number and call sign; **programs** by the guide's series id, then by
+  title within the matched channels.
+- **Live TV not set up yet**: the rules are kept, and offered when it is
+  ("Bring 12 recording rules from Plex?").
+- A rule whose channel or program isn't found is listed in the report,
+  never dropped silently.
+- **Recordings Plex already made** are files in its libraries, so they
+  come over as any episode or movie does, with their watched state.
+- **Testing**: Plex's DVR takes anything that answers as an HDHomeRun, so
+  rules are made in Plex against Threadfin (an IPTV-to-HDHomeRun bridge in
+  Docker) with a playlist of free streams and their guide, and moved in;
+  CI checks the translation against Plex's saved answers.
+
+## The library's care
+
+What the household did to its library in Plex, with matches and edits on:
+
+- **Matches**: a movie or show Plex matched to another entry than this
+  server would is matched to Plex's, as an override the owner can clear.
+- **Edits**: fields Plex locks, because someone edited them, come over as
+  overrides: titles, sort titles, original titles, summaries, taglines,
+  years, release dates, content ratings, studios, genres.
+- **Artwork** someone chose or uploaded in Plex (Plex locks the poster or
+  background) comes over as the work's own artwork, stored once by hash,
+  except posters Kometa drew overlays on (its mark in the picture, or its
+  `Overlay` label): those are left behind, so the work shows its own
+  poster until Kometa draws its overlays again, never one on top of
+  another.
+- **Collections** keep their order and labels. Kometa's collections are
+  collections like any; its overlay label stays behind, so it draws its
+  overlays again once pointed at this server's Plex-compatible API
+  ([plex.md](plex.md#kometa)), which takes the same config with a new
+  address and token.
+- **Labels** go on works, so label rules (and Kometa) carry on.
+- **Dates added** move earlier to Plex's, so Recently Added doesn't fill
+  with the whole library.
+- **Markers**: Plex's intro and credits markers go on the copies they were
+  found for, where a copy has none from its chapters or its owner, so
+  "Skip intro" works at once rather than after detection.
+
+## Smart collections and playlists
+
+A Plex smart collection or playlist is a filter: a listing's address with
+its conditions
+(`/library/sections/1/all?type=1&genre=12&unwatched=1&sort=addedAt:desc`).
+The move turns it into a [smart rule](catalog.md#smart-rules):
+
+| Plex | Becomes |
+|---|---|
+| `type` (movie, show, season, episode, artist, album, track) | The kind it lists |
+| Tag fields by id (`genre`, `label`, `collection`, `actor`, `director`, `writer`, `producer`, `studio`, `country`, `network`, `contentRating`) | The same field by name: the ids are read from Plex's lists for that library and matched to this server's genres, labels, people and so on |
+| `title`, `year`, `decade`, `duration`, `resolution`, `hdr`, `audioLanguage`, `subtitleLanguage`, `editionTitle` | The same fields |
+| `addedAt`, `originallyAvailableAt`, `lastViewedAt`, absolute or relative (`>>=-30d`) | Dates, absolute or relative |
+| `rating`, `audienceRating`, `userRating` | Critics', audience's, the viewer's own rating |
+| `unwatched`, `inProgress`, `viewCount` | The viewer's own data, evaluated for each profile |
+| Operators (`=`, `!=`, `==`, `>>=`, `<<=`, contains, doesn't contain) | is, is not, contains, before or after, at least or at most |
+| Advanced filters (`push`, `pop`, `or`) | Nested *all* and *any* groups |
+| `show.`, `season.`, `episode.` prefixes on a show filter | Conditions on the show's seasons or episodes ("shows with an unwatched episode") |
+| `sort`, `limit` | The rule's sort and limit |
+
+- **People and tags** are matched by name and, for people, by their
+  provider ids where Plex gives them; a tag the server doesn't have yet is
+  made (a label), or the condition stays and matches nothing until a work
+  has it (a genre, a person), so it never widens the collection.
+- **What can't be translated** (a field this server doesn't have, an
+  operator it can't express) never becomes a looser rule: that collection
+  comes as an ordinary collection holding what Plex lists in it now, in
+  Plex's order, and the report names it with the parts that couldn't be
+  kept, so the owner can make it smart again by hand.
+- **Smart playlists** come the same way, as their owner's.
+- Each translated rule is checked by listing it here and comparing with
+  what Plex lists, by the works found: a difference beyond titles not
+  found here is noted in the report, so a surprising collection is
+  explained.
+- Collections Kometa keeps as smart collections in Plex come over as
+  smart collections too.
+
+## Progress and the report
+
+- **While it runs**, Home shows the move: which step it's on, how far it
+  has come, each library's scan (files found, then read, with time left
+  once the pace can be told), then the titles found in it, and the steps
+  checked off with what each brought. **Stop** keeps what came over.
+- **When it ends**, Home says how it went, and **See what came over** opens
+  the report for a week: per library, titles found and not found (listed);
+  per person, the profile, its limits and what couldn't be kept, watched
+  titles, resume points, ratings, plays and playlists; collections made,
+  smart ones translated, and those brought as ordinary collections, with
+  why; matches and edits brought; how long each step took.
+- The move runs as Upkeep jobs in the server's queue
+  ([overview.md](overview.md#work-and-the-scheduler)): after a restart it
+  goes on from where it was, and if Plex can't be reached it waits,
+  saying so, until Plex answers or the administrator stops it; **Move in
+  again** picks up a stopped move.
+
+## Moving in again
+
+Running it again brings what is new and nothing twice, and never takes
+anything away:
+
+- Labels are only added; a date added only moves earlier; a work watched
+  here stays watched; a resume point later than Plex's stays.
+- Overrides made here, and matches fixed here, stay.
+- A collection or playlist found again by its title gets the titles it
+  lacks; nothing is reordered or removed.
+- Profiles made by an earlier move are found again; they keep the limits
+  set here, gaining Plex's new labels.
+- Each move starts by signing in to Plex again: the sign-in is kept in
+  memory only, and forgotten when the move ends or the server restarts.
+
+## The API
+
+Administrators only, in the web client's own session
+(`admin_session`; [api.md](api.md#scopes)), never apps:
+
+| Method | Path | What |
+|---|---|---|
+| POST | `/api/v1/moving-in/plex/sign-in` | Starts Plex's PIN flow → `{ code, url }`; or `{ token }` signs in with a token |
+| GET | `/api/v1/moving-in/plex/sign-in` | `{ signed_in }`, asked until true |
+| GET | `/api/v1/moving-in/plex/servers` | The account's servers, owned ones choosable |
+| POST | `/api/v1/moving-in/plex/server` | `{ id }` or `{ address }` → the server chosen |
+| GET | `/api/v1/moving-in/plex/plan` | Libraries with their folders and where they go; Home users with what they'll get |
+| POST | `/api/v1/moving-in/plex/folder` | Checks where this server sees one of Plex's folders |
+| POST | `/api/v1/moving-in/plex/start` | The choices → `202` |
+| GET | `/api/v1/moving-in/plex` | The move's progress, or the last one's report |
+| DELETE | `/api/v1/moving-in/plex` | Stops it, and forgets the sign-in |
+
+Progress also comes on the event stream ([api.md](api.md#events)). The
+shapes follow Pley's (its API doc's Moving from Plex), with this server's
+ids, works and profiles.
+
+## From Jellyfin
+
+Not planned ([PLAN.md](../PLAN.md#version-1)); a sketch for whoever
+builds and tests it. The same steps from a
+Jellyfin server, read through its API with an administrator's API key:
+
+- libraries by their folders, found as above; titles by file, then by the
+  provider ids Jellyfin keeps;
+- each user as an account with one main profile (an administrator can
+  merge accounts into profiles afterward), with their parental rating
+  and tags as limits;
+- each user's played state, resume points, favorites (as My List) and
+  playlists; collections; locked metadata and chosen images.
+
+## Errors
+
+In the API's shape ([api.md](api.md#errors)):
+
+| Code | When |
+|---|---|
+| `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten |
+| `plex_refused` | Plex refused the token |
+| `plex_not_owned` | The server chosen isn't the account's own |
+| `plex_unreachable` | Plex can't be reached at any address (`503`) |
+| `move_running` | A move is already running |
+
+## Limits
+
+- Plex's answers are bounded and checked like any outside input: pages of
+  at most 1,000 items, pictures only as JPEG, PNG, WebP or GIF up to
+  20 MiB, text fields trimmed to the catalog's lengths.
+- Requests to Plex at most 20 a second, two at once, so Plex keeps serving
+  its people while the move runs.
+
+## Security
+
+- The Plex token is kept in memory only, for the move; never stored,
+  logged or shown, and forgotten when the move ends, is stopped, or the
+  server restarts.
+- Nothing is written to Plex: the move only reads, and switching to a Home
+  user is a read of Plex's.
+- Only a server the account owns can be moved in, and only by this
+  server's administrator.
+- PINs typed are checked by Plex and stored as any profile PIN, hashed.
+- Plex's addresses go through `OutsideClient`'s rules
+  ([integrations.md](integrations.md#outside-requests)): plex.tv over HTTPS,
+  the chosen server at the address plex.tv or the administrator gave.
+
+## Open questions
+
+None at the moment.

@@ -1,0 +1,271 @@
+# Practices
+
+Status: **draft**. Expect changes; nothing here is in use yet.
+
+How the server is built, tested, versioned and released. It takes Pley's
+practices ([AGENTS.md in
+Pley](https://github.com/pley-media-server/pley/blob/master/AGENTS.md),
+[RELEASING.md](https://github.com/pley-media-server/pley/blob/master/docs/RELEASING.md))
+as they are, and says here only what's different or new. Once the repository
+exists, this page becomes its `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`
+and `docs/RELEASING.md`.
+
+Contents: [From Pley](#from-pley) · [The repository](#the-repository) ·
+[Rust](#rust) · [The database](#the-database) · [API
+stability](#api-stability) · [Testing](#testing) · [Devices](#devices) ·
+[CI](#ci) · [Versions](#versions) · [Releases](#releases) · [Security
+reports](#security-reports) · [Docs](#docs) · [Review](#review) · [Open
+questions](#open-questions)
+
+## From Pley
+
+Taken unchanged, with Pley's names replaced:
+
+- **Commits**: one logical change each, a subject that starts with the
+  area and says what changed as a user sees it (`server: …`, `web: …`,
+  `docs: …`), a short body saying why. Never attributed to an agent or a
+  tool: no trailers of any kind (`Co-Authored-By`, `Signed-off-by` added
+  by a tool, or others) and no "Generated with …" line, in commits, pull
+  requests or comments.
+- **Branches** `<kind>/<topic>` (`fix`, `feature`, `optimization`,
+  `experiment`, `deployment`), never a name a tool made up.
+- **Pull requests**: a title like a commit subject, a short plain
+  description, screenshots before and after for what people see, marked
+  with a red box and a caption, and shown to whoever asked before they're
+  posted; labels for the kind and every area.
+- **Writing**: American English is the default language for everything:
+  code (names of types, functions, fields, routes, settings, files),
+  comments, docs, commit messages and the interface's English words
+  (color, favorite, center, license, canceled, catalog, -ize). Only a name
+  from outside keeps its own spelling (XMLTV's `<programme>`, an outside
+  API's field). Docs are plain and in the present tense; comments say why.
+  A spelling check runs in CI.
+- **Languages**: every word people read goes in the English catalogs,
+  never the code, from the first commit; dates and numbers go through the
+  language shown. Other languages are added for the version 1 release
+  (GEN-4); from then, each change puts its words in every language as its
+  last step, and the checks fail when a language misses a key.
+- **Notes to the maintainer** (open questions, to-dos, test logs, a
+  person's devices or addresses) only in ignored files
+  (`docs/QUESTIONS.md`, `docs/*.local.md`), never in tracked ones.
+- **Screenshots and recordings** are shown to the user before they go
+  anywhere public.
+- **Licensing checks**: `cargo deny` and Pley's license script for Rust, and
+  the same for the web app's packages ([the overview's
+  rule](overview.md#rules-for-every-part)).
+- **Changelogs**: a line under `## [Unreleased]` saying what changed as a
+  user sees it.
+- Line endings LF, except `.ps1`, `.cmd` and `.bat`; no Prettier.
+
+## The repository
+
+One repository, under the project's own GitHub organization once it has a
+name:
+
+| Path | What |
+|---|---|
+| `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api` |
+| `apps/web` | The web client |
+| `apps/…` | Native apps, from phase 5, each with its own version |
+| `packaging/` | Docker, Windows, Synology, Unraid, systemd, launchd |
+| `docs/` | Docs for people who work on it; these specs move here |
+| `user-docs/` | Docs for people who run it and watch on it |
+| `tests/` | Fixture libraries, fakes, recorded answers, benchmarks |
+
+## Rust
+
+- **Edition 2024**, built with the stable Rust pinned in
+  `rust-toolchain.toml`, moved forward on purpose; the minimum version
+  is that one, since only the project builds the server.
+- **Lints**: `cargo clippy --workspace --all-targets` with warnings as
+  errors in CI; `cargo fmt` at a width of 120.
+- **No `unsafe`**: `unsafe_code = "forbid"` for the workspace, allowed
+  only in a crate that names why (a platform call with no safe wrapper),
+  each block with a comment saying why it's sound.
+- **No panics on input**: nothing from outside (requests, files, providers,
+  paired servers) reaches an `unwrap`, `expect` or an index that can fail.
+  Errors are types in libraries (`thiserror`) and carry context at the
+  edges.
+- **Queries** checked against the schema at build time (`sqlx`, with its
+  offline data committed, so builds need no database).
+- **Logging** with `tracing`, never a secret, token, address with a key in
+  it, or a person's viewing at levels above `debug`
+  ([ops.md](ops.md#logs)).
+- **Time is given, not read**: every part takes a clock (and a source of
+  random numbers) from what starts it, never the system's directly, so
+  tests run the queue, the scheduler, recordings, quiet hours, birthdays
+  and expiry at any time they like, in milliseconds. A lint forbids
+  `SystemTime::now`, `Instant::now` and `chrono`'s equivalents outside the
+  `context` crate.
+- **Nothing blocks the async threads**: hashing, picture resizing, parsing
+  large files and anything else that holds a processor runs on one bounded
+  pool of threads, sized to the processors the server may use, apart from
+  the async runtime's, in the `jobs` crate; the queue's processor resource
+  is a share of that pool
+  ([overview.md](overview.md#work-and-the-scheduler)). Blocking file and
+  database calls go through their async wrappers. Reviews check it, and a
+  test runtime warns when a task holds its thread too long.
+- **Request ids**: each request gets an id where it enters (the API, the
+  Jellyfin- and Plex-compatible APIs, federation, a queued job), carried
+  in a header to the transcoder, the read proxy and paired servers, and
+  on every log line it causes ([ops.md](ops.md#logs)); the `context`
+  crate makes them.
+- **Pictures** are decoded and resized in Rust (`image` and
+  `fast_image_resize`, MIT or Apache-2.0), with their size and dimensions
+  checked before decoding; never libvips (LGPL) or ImageMagick.
+- **Dependencies**: permissive licenses only (`deny.toml`), few and
+  well kept; a new one says why in its commit.
+
+## The database
+
+- **One file, tables by part**: `db` holds the connections, the one
+  writer and the migrations; each part's migrations live with that part
+  and touch only its tables ([overview.md](overview.md#data)).
+- **Migrations** go forward only, numbered, one per change, and run at
+  start after the before-upgrade backup ([ops.md](ops.md#upgrades)).
+- Each is tested on a database made by the previous release, in CI, and
+  timed on one at the target library size; one that takes more than a
+  few seconds there runs its slow part in the background after start, so
+  start stays quick ([the overview's targets](overview.md#quality-targets)).
+- A migration never deletes people's data it can't rebuild; one that
+  drops something says so in the release notes.
+- A patch release never migrates ([Versions](#versions)).
+
+## API stability
+
+- `/api/v1` changes only by adding, as [api.md](api.md#versions) says;
+  the OpenAPI document is made from the code, committed, and CI fails when
+  it changes in a way `v1` doesn't allow.
+- The federation and transcoder protocols follow the same rule, with
+  their own versions ([pairing.md](pairing.md#versions),
+  [ops.md](ops.md#upgrades)).
+- The Jellyfin- and Plex-compatible APIs follow Jellyfin and Plex: their
+  tests ([Testing](#testing)) are what keeps them working.
+
+## Testing
+
+| Layer | What | Where |
+|---|---|---|
+| Unit | Each crate's rules: decisions, matching, scoring, limits, rows | `cargo test`, every change |
+| Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
+| Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
+| Web | Vitest, and Playwright against a running server ([web.md](web.md#testing)) | Every change to the web app or the API |
+| Other tools | Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)) | Every change to those crates, and nightly |
+| Migrations | Upgrading from the previous release's database | Every change to the schema |
+| Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
+| Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested) | By hand: critical ones for every phase and release, secondary ones before a release |
+
+- Outside services are never called in CI: TMDB, providers and IPTV are
+  fakes or recorded answers.
+- A test that fails is fixed, never weakened or skipped to pass; a test
+  that's wrong says why in the commit that changes it.
+- What can't be checked (no device to hand) is said plainly in the pull
+  request and the release notes, never claimed.
+
+## Devices
+
+Checked by hand, in two tiers:
+
+| Tier | Servers | Clients | When |
+|---|---|---|---|
+| Critical | A Synology DS920+ (the package, and the Docker image in Container Manager), the reference machine for the benchmarks; macOS on Apple silicon (the archive, and the Docker image) | Apple TV, iPhone, iPad, Mac | Every phase's "done when" and every release; a release doesn't ship without them |
+| Secondary | Linux and Docker on a Proxmox server; Windows on x86-64 and on ARM64, in virtual machines; Raspberry Pi 4 and Pi 3 | Fire TV | Before a release, as time allows; the release notes say which were checked |
+
+- **Hardware encoding**: Intel Quick Sync on the Synology (in the package,
+  and in Docker with `/dev/dri` passed through) and VideoToolbox on the
+  Mac's archive are critical. Docker on the Mac has no hardware encoder,
+  so it checks the image's software path. NVIDIA and AMD are built and
+  tested in CI and checked by beta testers.
+- **Benchmarks** run nightly in CI for trends, and on the DS920+ before a
+  release: the quality targets are met there
+  ([the overview's targets](overview.md#quality-targets)).
+- Linux needs few hand checks: CI builds and runs it, and the Docker image,
+  on every change.
+
+## CI
+
+- On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
+  run the tests for what changed; the web app's checks; the licenses; the
+  spelling; the OpenAPI document; the translations.
+- On the release branch and nightly: everything above, plus the Docker
+  images for x86-64 and ARM64, the Synology package, the Windows
+  installers, the other tools' tests and the benchmarks.
+- Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
+  only on the release workflow, never reachable from a pull request's
+  build.
+
+## Versions
+
+Semantic versions for the server, one number for the server, the
+transcoder and the web app it embeds:
+
+| Change | Means | Going back |
+|---|---|---|
+| Patch (1.2.3 → 1.2.4) | Fixes only; never a migration | Safe: install the older version |
+| Minor (1.2 → 1.3) | New features; may migrate the database | Restore the backup taken before the upgrade, with the older version |
+| Major (1 → 2) | Something the owner must act on: a platform dropped, a setting removed, backups from old versions no longer read | As for a minor version; the release notes say what to do first |
+
+- **0.x until version 1**: phase 1c's release is the first public one, 0.1;
+  step 1d's pieces and phases 2 and 3 follow as 0.x releases, and version 1
+  of the plan is 1.0.0. Steps 0, 1a and 1b are tagged builds in a private
+  repository. While it's 0.x, a minor version can change anything, and the
+  release notes say what.
+- **Separate from the protocols**: `/api/v1`, `newserver/federation/1`
+  and the transcoder protocol keep their own versions; paired servers and
+  clients check those, never the release number.
+- **Pre-releases**: `1.3.0-beta.1`, on a beta channel.
+- **Native apps** (phase 5) each have their own version and changelog, as
+  Pley's do; only the server's says anything about compatibility.
+
+## Releases
+
+- From a release branch, by a workflow, as Pley's are: the version set in
+  each manifest, the changelog's Unreleased moved under it, a tag, the
+  files built and attached, the notes from the changelog.
+- **Files**: archives for Linux (glibc and static musl), macOS and
+  Windows; Windows installers for x86-64 and ARM64;
+  the Synology package; Docker images tagged `:1.3.2`, `:1.3`, `:1`,
+  `:latest`, and `:beta` for pre-releases.
+- **Signed**: the Windows installer with a code-signing certificate, the
+  archives with checksums and a signature people can check, and the
+  Docker images with provenance.
+- **Notes** say, for each version, whether the schema changes and how
+  long migrating a large library takes ([ops.md](ops.md#upgrades)), what
+  was checked on devices and what wasn't.
+- **Supported**: the latest minor version gets fixes; security fixes go to
+  the one before it too, for three months after a new minor version.
+
+## Security reports
+
+- `SECURITY.md` names a private way to report (GitHub's private reports),
+  what's supported ([Releases](#releases)), and how long to expect for an
+  answer.
+- A fix ships before the details are public, and its notes credit the
+  reporter if they want it.
+- The security model ([the overview's rules](overview.md#rules-for-every-part),
+  each spec's Security section) is written up in `SECURITY.md`, as Pley's
+  is.
+
+## Docs
+
+- **Specs become docs**: when a part is built, its spec moves to `docs/`
+  and describes what is, not what's planned; questions left go to an
+  ignored file.
+- **User docs** in `user-docs/`, for people who run the server and watch
+  on it, in English and, from version 1, the languages chosen for it,
+  updated in the same change as what they describe.
+- **`AGENTS.md`** gives coding agents what Pley's does: the docs to read
+  for each part, the checks for each change, and the rules that must
+  hold.
+
+## Review
+
+- Every change goes through a pull request, with CI passing.
+- While one person works on it, they may merge their own pull requests;
+  a second person's review is asked for on security, the database's
+  schema, and the protocols once there is someone to ask.
+- Squash or rebase, never a merge commit on `master`.
+
+## Open questions
+
+None.

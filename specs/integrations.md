@@ -1,0 +1,288 @@
+# Integrations
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets GEN-5 in the [overview](overview.md#general-gen).
+
+Everything the server reads from or drives outside itself is an
+*integration*: file sources, Live TV providers, guides, download clients,
+indexers, metadata providers, Radarr and Sonarr, subtitle providers and
+notifiers. They differ in what they do, so each kind
+of work is a *role* with traits of its own. What they have in common
+(settings and secrets, testing, health, request budgets, outside requests)
+is one shared layer, specified here, so each integration implements only its
+roles.
+
+Contents: [Terms](#terms) · [Roles](#roles) · [The traits](#the-traits) ·
+[One connection, several roles](#one-connection-several-roles) ·
+[Pairings are connections too](#pairings-are-connections-too) ·
+[Settings and secrets](#settings-and-secrets) · [Health](#health) ·
+[Budgets](#budgets) · [Outside requests](#outside-requests) ·
+[Locators and the read proxy](#locators-and-the-read-proxy) ·
+[Crates](#crates) · [Testing](#testing) ·
+[Integrations outside the core](#integrations-outside-the-core) ·
+[Open questions](#open-questions)
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Integration | The code for one kind of outside thing: `local`, `xtream`, `debrid.real_debrid`, `server`, `tmdb` |
+| Connection | One configured use of an integration: these settings, these secrets. The NAS's folder, the Xtream subscription, the pairing with Alice's server |
+| Role | One kind of work a connection does, with its own traits: `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
+
+A *source backend* ([sources.md](sources.md)) is an integration with the
+`Source` role, and a Live TV *provider* ([live.md](live.md#providers)) one
+with the `LiveProvider` role.
+
+## Roles
+
+| Role | Does | Spec |
+|---|---|---|
+| `Source` | Lists files, finds changes, reads ranges, says how others can read a file; writes where it can | [sources.md](sources.md) |
+| `LiveProvider` | Lists feeds, reports connections, tunes a feed | [live.md](live.md#providers) |
+| `GuideSource` | Lists guide channels, gives programs for a window of time | [live.md](live.md#providers) |
+| `DownloadClient` | Takes a release, reports progress, says where the result is | [automation.md](automation.md#later-phase-6) |
+| `Indexer` | Searches for releases, reads RSS | [automation.md](automation.md#later-phase-6) |
+| `MetadataProvider` | Searches for works, fetches their metadata and artwork | [scanning.md](scanning.md#providers), [catalog.md](catalog.md#metadata) |
+| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 6) | [automation.md](automation.md#later-phase-6) |
+| `SubtitleProvider` | Searches subtitles by a file's fingerprint and languages, and fetches them (after version 1) | [playback.md](playback.md#subtitles) |
+| `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook | [notifications.md](notifications.md#the-notifier-role) |
+
+A role's traits say only how to talk to the outside thing. The rules above
+it stay in the part that owns them: which copy plays (`playback`), who gets a
+Live TV connection (`live`), which release to take (`automation`).
+
+## The traits
+
+```rust
+/// A kind of integration.
+#[async_trait]
+pub trait Integration: Send + Sync + 'static {
+    /// "local", "xtream", "debrid.real_debrid", "server", "tmdb"…
+    fn id(&self) -> &'static str;
+    /// The roles its connections can take.
+    fn roles(&self) -> &'static [Role];
+    /// Its settings as JSON Schema, with secrets marked. The web app draws
+    /// the connection's form from this, in the person's language.
+    fn config_schema(&self) -> schemars::Schema;
+    /// Checks the settings and connects, without saving: also the "Test"
+    /// button. The answer says what was found ("1,240 channels, 3
+    /// connections, expires 2027-03-01").
+    async fn open(&self, ctx: ConnectionContext, config: Config, secrets: Secrets)
+        -> Result<Opened>;
+}
+
+pub struct Opened {
+    pub connection: Arc<dyn Connection>,
+    pub summary: Summary,          // what "Test" shows
+}
+
+/// One configured connection, and the roles it has.
+#[async_trait]
+pub trait Connection: Send + Sync {
+    async fn health(&self) -> Health;
+
+    fn source(&self) -> Option<Arc<dyn Source>> { None }
+    fn live_provider(&self) -> Option<Arc<dyn LiveProvider>> { None }
+    fn guide_source(&self) -> Option<Arc<dyn GuideSource>> { None }
+    fn download_client(&self) -> Option<Arc<dyn DownloadClient>> { None }
+    fn indexer(&self) -> Option<Arc<dyn Indexer>> { None }
+    fn metadata_provider(&self) -> Option<Arc<dyn MetadataProvider>> { None }
+    fn fulfiller(&self) -> Option<Arc<dyn Fulfiller>> { None }
+    fn subtitle_provider(&self) -> Option<Arc<dyn SubtitleProvider>> { None }
+    fn notifier(&self) -> Option<Arc<dyn Notifier>> { None }
+
+    /// Called when settings change or the connection is removed.
+    async fn close(&self) {}
+}
+
+/// What the server lends every connection.
+pub struct ConnectionContext {
+    pub http: OutsideClient,       // [Outside requests](#outside-requests)
+    pub budget: Budget,            // [Budgets](#budgets)
+    pub cache_dir: CacheDir,       // its own folder in the data folder's cache/
+    pub log: Log,                  // secrets redacted
+    pub language: LanguageTag,     // the server's, for what it shows people
+}
+```
+
+- A connection takes only the roles the owner turned on for it, of the ones
+  its integration offers. A role turned off returns `None`.
+- Integrations are compiled in, each a crate behind a Cargo feature, and
+  register in one registry at start.
+
+## One connection, several roles
+
+One connection, one set of credentials, one budget, one health, whatever roles
+it takes:
+
+| Integration | Roles |
+|---|---|
+| `local` | `Source` (with writes) |
+| `object` | `Source` (with writes) |
+| `smb` | `Source` (with writes) |
+| `server` (a pairing) | `Source`, `LiveProvider`, `GuideSource` |
+| `debrid.*` | `Source`, `DownloadClient` |
+| `m3u` | `LiveProvider` |
+| `xtream` | `LiveProvider`, `GuideSource` |
+| `hdhomerun` | `LiveProvider`, `GuideSource` |
+| `xmltv` | `GuideSource` |
+| `qbittorrent`, `transmission`, `sabnzbd`, `nzbget` | `DownloadClient` |
+| `torznab`, `newznab`, `prowlarr` | `Indexer` |
+| `tmdb`, `tvmaze`, `tvdb`, `fanart`, `musicbrainz`, `openlibrary`, `audnexus` | `MetadataProvider` |
+| `radarr`, `sonarr` (phase 6) | `Fulfiller` |
+| `smtp`, `ntfy`, `discord` | `Notifier` |
+
+So a debrid connection's searches can't use up the requests its playback
+needs, and an Xtream connection's guide refresh is counted against the same
+limits as its tuning.
+
+### Pairings are connections too
+
+A pairing with another server ([federation.md](federation.md)) is more than
+a connection: it is an agreement between two servers, made by invitation,
+with keys on both sides and sharing chosen by the source server. But on the
+home server, what a pairing gives is used like anything else from outside,
+so each pairing appears there as a connection of the `server` integration,
+with the roles its sharing allows: `Source` for shared libraries,
+`LiveProvider` and `GuideSource` for shared Live TV. Its health, budget and
+locators come from this layer, and its libraries and channels mix with the
+rest.
+
+- **People see pairings as pairings**: under Servers (your own servers and
+  friends'), where they are invited, accepted, limited and ended, not among
+  Live TV providers or library locations. A pairing's libraries and
+  channels then show in Libraries and Live TV beside the others, marked with
+  the server's name.
+- **On the source server**, a pairing is not a connection: it uses nothing
+  from outside. It appears under Sharing, as who the server shares with and
+  what.
+
+## Settings and secrets
+
+- Settings are JSON, checked against the integration's schema.
+- Secrets (keys, passwords, tokens, and anything else the schema marks) are
+  stored apart, encrypted with `secret.key` ([ops.md](ops.md#keys)), as
+  Pley keeps two-step secrets.
+- Secrets are never returned by the API (an answer says only that one is
+  set), never logged, never in an error people see, and never in an export.
+  A backup holds them only encrypted, with `secret.key` in it only under a
+  passphrase ([ops.md](ops.md#backups)). Editing a connection without
+  sending a secret keeps the saved one.
+- An address that carries credentials (an Xtream stream URL, a guide URL
+  with a key in it) is a secret as a whole.
+
+## Health
+
+```rust
+pub enum Health {
+    Online,
+    Degraded { reason: Reason },   // slow, rate limited, the service account expiring soon
+    Offline  { reason: Reason, since: DateTime },
+}
+```
+
+- `Reason` is a key and values the server translates, never text from the
+  outside service shown as it is.
+- The server checks health on a schedule and when calls fail, and sends a
+  change on the event stream. Administrators see every connection's health in
+  one place, and with each library, Live TV and automation's settings.
+- What each role does while its connection is offline is in its spec (copies
+  shown unavailable, feeds skipped when tuning, downloads waiting).
+
+## Budgets
+
+Each connection has one budget, shared by its roles:
+
+- **Rate**: requests per window, from the integration's defaults, the
+  service's own headers where it sends them, and the owner's settings.
+- **Concurrency**: requests or reads at once.
+- **Priority**: *interactive* calls (playback, tuning, a person's search)
+  go before *background* ones (scans, guide refreshes, automation's
+  searches). Background calls wait while interactive ones need the room.
+- **Back-off**: on `429`, `503` or the service's own "slow down", calls wait
+  as `Retry-After` says, else with growing delays, and the connection shows
+  as degraded meanwhile.
+
+Live TV's connection limits aren't a budget: they are counted and shared
+out by `live` ([live.md](live.md#connections)).
+
+## Outside requests
+
+Integrations make HTTP requests only through `OutsideClient`, which:
+
+- times out (connect and whole request) and bounds every answer's size,
+  per call;
+- sends a generic user agent, never the owner's name or address;
+- follows redirects only to addresses the connection may reach: a connection
+  set up with a public address can't be redirected to the local network
+  or to the server itself; a connection set up with a local address (a
+  tuner, a NAS) may reach the local network;
+- redacts secrets from everything it logs.
+
+Integrations that don't speak HTTP (`local`, `smb`, HDHomeRun discovery)
+use their own I/O, with the same bounds.
+
+## Locators and the read proxy
+
+Files and live streams are both read by others: the server, the
+transcoder, a client. Both roles say how with one type:
+
+```rust
+pub enum Locator {
+    Path(PathBuf),                                // a path this computer can open
+    Url { url: Url, expires: Option<DateTime> },  // an address the reader may fetch itself
+    Proxy,                                        // read through the server's read proxy
+}
+```
+
+- The **read proxy** is an address the transcoder already trusts, with its
+  token: loopback for the managed transcoder, the server's own address for
+  one on another computer ([ops.md](ops.md#what-runs)). The server answers
+  it from the role: a `Source`'s ranges, or a tuned live stream.
+- A locator that holds a secret is always `Proxy` for the transcoder, so
+  no credential appears in an FFmpeg command line, where every account on
+  the computer can read it.
+- A `Url` goes to a client only where the owner allowed direct links for
+  that connection, and only when it holds nothing but a short-lived grant or
+  presigned signature.
+
+## Crates
+
+| Crate | Holds |
+|---|---|
+| `integrations` | `Integration`, `Connection`, `ConnectionContext`, the registry, settings and secrets, health, budgets, `OutsideClient`, `Locator`, the read proxy |
+| `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`), `notify-api` (`Notifier`) | Each role's traits and types, with no logic, so integrations depend only on them |
+| `sources`, `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, release choice, matching |
+| one crate per integration | Its implementation, behind a Cargo feature |
+
+Crates are named from the integration's id, with `-` for `.` and `_`
+(`debrid-real-debrid`).
+
+An integration crate depends on `integrations` and the role crates it
+implements, never on the parts with the rules. So a new integration can't
+reach into the catalog, and the rules can change without touching it.
+
+## Testing
+
+- Each role has a conformance suite in its `-api` crate
+  (`sources_api::conformance`, `live_api::conformance`…), run against every
+  integration with that role, using recorded answers or a local fake of the
+  service.
+- `integrations` tests the shared layer: secrets never appear in API
+  answers, logs or errors; budgets hold under load; redirects to forbidden
+  addresses fail.
+- An integration is done when it passes its roles' suites.
+
+## Integrations outside the core
+
+Later, the same roles can be offered to extensions
+([overview](overview.md#extensions-ext)): as programs speaking a small HTTP
+protocol that mirrors the role traits, adapted by a `remote` integration in
+the core; or as WebAssembly components with only the network access they are
+granted. The traits use no types that only make sense in one process, so
+either can implement them unchanged.
+
+## Open questions
+
+None at the moment.

@@ -1,0 +1,490 @@
+# Jellyfin-compatible API
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
+Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
+Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
+remote control, discovery, and copies on other servers.
+
+In version 1, phones, TVs and other players connect through this API, with
+Jellyfin's own apps and the apps built for Jellyfin. The server answers as a
+Jellyfin server would, for what its apps use, by the server's own rules.
+
+Contents: [Shape](#shape) · [Reaching it](#reaching-it) · [Signing
+in](#signing-in) · [Quick Connect](#quick-connect) · [Profiles and
+users](#profiles-and-users) · [Profiles on the sign-in
+screen](#profiles-on-the-sign-in-screen) · [Ids](#ids) · [What maps to
+what](#what-maps-to-what) · [Playing](#playing) · [Live TV](#live-tv) ·
+[Watch state](#watch-state) · [Sessions and remote
+control](#sessions-and-remote-control) · [Discovery](#discovery) ·
+[Collections, playlists and editing](#collections-playlists-and-editing) ·
+[Activity monitors](#activity-monitors) · [Home Assistant](#home-assistant)
+· [Seerr](#seerr) · [Not offered](#not-offered) · [Security](#security) ·
+[Apps tested](#apps-tested) · [Open questions](#open-questions)
+
+## Shape
+
+- The `jellyfin` crate is built on the same internal interfaces as the
+  server's own API (`catalog`, `playback`, `live`, `accounts`), never on the
+  `api` crate. A Jellyfin route translates Jellyfin's request into the
+  server's terms and the answer back; the rules are the server's.
+- The server's own API never takes a field or a behavior only because
+  Jellyfin has it. Where Jellyfin needs something the server lacks, this
+  crate makes it from what the server has, or doesn't offer it
+  ([Not offered](#not-offered)).
+- It reports itself as `Jellyfin Server` at the version Jellyfin's current
+  apps accept (`/System/Info/Public`), kept current as they move; apps
+  check it, and some take no server older than a recent version.
+- Answers are JSON in Jellyfin's names and casing; paths and query
+  parameters are read in any case, lists repeated or joined by commas, as
+  Jellyfin reads them.
+
+## Reaching it
+
+- **On the server's port**: a path only Jellyfin's API has (`/Items`,
+  `/Users`, `/Videos`, `/Audio`, `/Shows`, `/LiveTv`, `/LiveStreams`,
+  `/Sessions`, `/System`, `/QuickConnect`, `/UserViews`, `/socket`, and
+  every other family of its API) goes to it. The server's own API is under
+  `/api/v1` and the web client at `/`, so paths don't meet; a path both
+  could claim goes to Jellyfin's only with a Jellyfin app's
+  `Authorization: MediaBrowser …` header or token.
+- **On a port of its own**, optionally (8096 by default, Jellyfin's), for
+  apps and tools that assume it. Off unless turned on.
+- Answers are never pages: they carry `Content-Security-Policy:
+  default-src 'none'; frame-ancestors 'none'; sandbox`,
+  `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
+
+## Signing in
+
+Four ways, each giving the app a token of its own:
+
+| Way | For |
+|---|---|
+| Name and password (`POST /Users/AuthenticateByName`) | Accounts without two-step sign-in, on apps that ask for them |
+| Name and an app password ([accounts.md](accounts.md#apps-and-tools)) | Apps that ask only for a name and password (Home Assistant), for any account, two-step included |
+| Quick Connect ([below](#quick-connect)) | Any account, two-step included; TVs, where typing is slow |
+| A token made in the web client (Apps and devices → New token) | Tools and scripts: activity monitors, sync tools |
+
+- **Tokens** are Jellyfin tokens
+  ([accounts.md](accounts.md#apps-and-tools)): named after the app and
+  device its `Authorization` header gives ("Findroid on Pixel 8"), listed in
+  the web client's Apps and devices, and ended there. A token has scopes:
+  `library`, `play`, `lists`, `live` and `remote` always
+  ([accounts.md](accounts.md#scopes)); `manage` (collections and metadata,
+  administrators only) and `activity` (everyone's playback, administrators
+  only) only on tokens made in the web client.
+- **Name and password** go through the server's own sign-in checks: attempt
+  limits per name and address, disabled accounts refused. An account with
+  two-step sign-in is refused with a message that says to use Quick Connect
+  or an app password; so is every account while the server requires two-step
+  sign-in, and an account that signs in only through single sign-on
+  ([accounts.md](accounts.md#single-sign-on)), which has no password to
+  give. An app password is taken in place of the password, for the profile
+  it was made for, two-step or not. The body must be JSON, as Jellyfin's is,
+  so another site's page can't send it without asking first.
+- Apps send the token as Jellyfin's do: in `Authorization: MediaBrowser
+  …, Token="…"` (also `Emby`, and as `X-Emby-Authorization`), in
+  `X-Emby-Token` or `X-MediaBrowser-Token`, or as `api_key` or `ApiKey` in
+  the query.
+- Nothing administers the server through this API, whatever the token.
+
+## Quick Connect
+
+Jellyfin's own Quick Connect, so apps that offer it work unchanged.
+
+1. The app asks for a code: `POST /QuickConnect/Initiate`, with its
+   `Authorization` header naming the app and device. The answer has a
+   six-digit `Code` to show and a `Secret` the app keeps.
+2. The person opens **Quick Connect** in the web client, signed in (two-step
+   included), and types the code. The page shows the app, the device and
+   where the request came from (the local network, or the address's
+   country), and asks which profile to sign in
+   ([Profiles and users](#profiles-and-users)); a profile with a PIN asks
+   for it. Approving calls the server's own API, not Jellyfin's.
+3. The app polls `GET /QuickConnect/Connect?Secret=…` until `Authenticated`
+   is true, then signs in with `POST /Users/AuthenticateWithQuickConnect`
+   and its secret, and gets its token.
+
+Rules:
+
+- A code lasts 10 minutes and is used once; a secret only signs in the
+  device that started it.
+- Codes are 6 digits, so approving is limited: 10 wrong codes in a
+  minute for a person locks Quick Connect for them for 10 minutes. Starting
+  codes is limited per address.
+- A code can only be approved by someone signed in, so guessing one gets
+  nothing; the risk is someone being talked into approving another's code,
+  which the page's warning and the device's details are there to stop.
+- `GET /QuickConnect/Enabled` says whether it is on. On by default; the
+  administrator can turn it off.
+- Other apps signed in through this API can't approve codes
+  (`POST /QuickConnect/Authorize` answers `403`): only the web client,
+  where the person is fully signed in, can.
+
+## Profiles and users
+
+Jellyfin has users; the server has accounts with profiles. Each profile is a
+Jellyfin user to the apps:
+
+- A token is for one profile: its watch state, its limits, its lists.
+- **Quick Connect** asks which profile, so any profile can be added to a
+  device this way. Jellyfin's apps keep several users on one device and
+  switch between them, so a household adds each profile once and then
+  switches in the app, with nothing to type.
+- **Name and password** sign in the account's main profile, unless the name
+  is a profile's as the sign-in screen lists it (below).
+- `/Users/Me` is the token's profile, and `/Users` lists only it, except
+  to an administrator's token, which lists every profile (for Seerr's
+  import; [Seerr](#seerr)). A user id
+  in a path (`/Users/{id}/Items`) must be the token's.
+
+### Profiles on the sign-in screen
+
+Jellyfin's apps can show a server's users on their sign-in screen, as faces
+to pick. The server can list profiles there, Plex-style:
+
+- **Off by default.** The administrator turns it on for the server; then
+  each account chooses which of its profiles are listed (all by default),
+  and can hide them all.
+- **Only on the local network.** `/Users/Public` lists profiles only to
+  requests from the local network (a reverse proxy's forwarded address is
+  believed only from proxies the administrator named); from anywhere else
+  it lists no one, so no names show before signing in.
+- **What shows**: each listed profile's name and picture. Where two
+  accounts have a profile of the same name, the account's name is added
+  ("Kids · Alice").
+- **Picking a face still signs in.** The app asks for a password: the
+  account's password signs in that profile, with the name as listed. A
+  profile with a PIN, and every profile of an account with two-step
+  sign-in, can't sign in by password; the app's Quick Connect button does
+  it, and the web client asks which profile.
+- Listing profiles gives no access to them: the same attempt limits apply
+  as to any password sign-in, per listed name and per address.
+
+## Ids
+
+- **Works, collections, playlists, people, channels and programs**: the
+  catalog's UUIDv7, written as Jellyfin writes ids (32 lowercase
+  hexadecimal characters), and read with dashes or capitals too. They're
+  unique across servers already, and every request checks access, so
+  nothing is gained by hiding them.
+- **Media sources** (`MediaSourceId`) are 32 hexadecimal characters too,
+  made per sign-in and keyed with the server's key, because players open
+  streams, subtitles and seek previews with them alone, without a token. A
+  media source id works only while its sign-in does, from where its token
+  may be used, for what its profile may see. They are GUID-shaped, unlike
+  Pley's 64-character ones, because Jellyfin for Android TV reads them as
+  GUIDs.
+- **HLS streams** are reached by their session's id (128 random bits),
+  while the token that started them works.
+- **Pictures** answer without a token for an id the server gave out, and
+  with a token only for what its profile may see.
+- Files are shown by name alone (`Path: "/Heat (1995).mkv"`), never where
+  they are.
+
+## What maps to what
+
+| The server | Jellyfin |
+|---|---|
+| Library `movies`, `shows`, `music`, `videos` | View (`CollectionFolder`) with `CollectionType` `movies`, `tvshows`, `music`, `homevideos` |
+| Library `audiobooks` | When they arrive: `books`, with `AudioBook` items |
+| Library `podcasts` | Not offered: Jellyfin has no podcast type, so podcasts are only in the web client and, later, the native apps |
+| Movie, show, season, episode | `Movie`, `Series`, `Season`, `Episode` |
+| Artist, album, track | `MusicArtist`, `MusicAlbum`, `Audio` |
+| Video group, video | `Folder`, `Video` |
+| Extra | `LocalTrailers` (trailers), `SpecialFeatures` (the rest), each with its own watch state |
+| A work's copies | Its `MediaSources`, named by edition and, for copies on another server, the server ("4K · Alice's server"), best first by the server's choice |
+| Collection | `BoxSet` |
+| Playlist | `Playlist`, each entry with its own `PlaylistItemId` |
+| My List | Favorites (`IsFavorite`) |
+| Rating (1 to 10) | `UserData.Likes`: a like is 10, a dislike 2; a rating from the web client reads as a like at 7 and above |
+| Continue Watching, Next Up | `/UserItems/Resume`, `/Shows/NextUp` |
+| The calendar's coming episodes | `/Shows/Upcoming` ([automation.md](automation.md#the-calendar)) |
+| A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
+| Credits | `People`, and `Person` items |
+| Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
+| Seek previews | `Trickplay`, sheets at the one width the server makes |
+| Channel, program, recording | `TvChannel`, `Program`, `Recording` ([Live TV](#live-tv)) |
+| Recording rule | `SeriesTimer`; a single recording, `Timer` |
+
+Browsing, search and listings (`/Items` with its filters and sorts,
+`/Items/Latest`, `/Shows/{id}/Episodes`, `/Search/Hints`, `/Genres`,
+`/Persons` and the rest Pley answers) run on the catalog's listings and
+their indexes, paged by `StartIndex` and `Limit` over the catalog's keyset
+pages.
+
+## Playing
+
+`/Items/{id}/PlaybackInfo` is the server's playback decision
+([playback.md](playback.md)):
+
+- The app's `DeviceProfile` becomes a device profile: `DirectPlayProfiles`
+  as what it plays, its first HLS `TranscodingProfile` as what it takes
+  converted, its codec profiles as limits (profiles, levels, bit depth,
+  size, dynamic ranges, applied as their conditions say). An app that sends
+  no profile (players built on mpv or ExoPlayer) is taken to play files as
+  they are.
+- `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
+  `AudioStreamIndex` and `SubtitleStreamIndex` with `SubtitleMethod=Encode`
+  apply. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
+  which apps send when they retry after an error, are honored and written
+  into the `TranscodingUrl`, where jellyfin-web looks for them.
+- What plays as it is gets `SupportsDirectPlay`; the rest gets a
+  `TranscodingUrl` to an HLS stream from the transcoder
+  (`/Videos/{id}/master.m3u8`, `/Audio/{id}/master.m3u8`), its multivariant
+  playlist naming what it carries.
+- HDR stays HDR where the profile shows the range, else is tone mapped;
+  Dolby Vision is kept where the app lists `DOVI` profiles, else plays as
+  its base layer or is converted, as Pley does.
+- Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
+  `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
+  is, where the profile's limits allow downloads
+  ([playback.md](playback.md#downloads)). Text subtitles are served as
+  WebVTT or SubRip at their `DeliveryUrl`.
+- **Copies on another server**: the app talks only to this server. Its
+  stream is relayed, or, where the app follows redirects on a stream
+  request, redirected to the source server's grant
+  ([federation.md](federation.md#playback)). Each app's behavior is
+  recorded in [Apps tested](#apps-tested).
+- Automatic quality ([playback.md](playback.md)) isn't offered: Jellyfin's
+  apps choose their own bitrate, and the server converts to what they ask.
+
+## Live TV
+
+Jellyfin's Live TV API, over the server's one Live TV area
+([live.md](live.md)):
+
+| Jellyfin | The server |
+|---|---|
+| `GET /LiveTv/Info`, `/LiveTv/GuideInfo` | Live TV on or off for the profile, the guide's days |
+| `GET /LiveTv/Channels`, `/LiveTv/Channels/{id}` | Channels the profile may see (its groups, not hidden), with number, logo, favorite, now and next |
+| `GET|POST /LiveTv/Programs`, `/LiveTv/Programs/Recommended`, `/LiveTv/Programs/{id}` | The guide, by channels and time; programs matched to works carry the work's artwork and say if the profile has seen it |
+| `PlaybackInfo` on a channel, `POST /LiveStreams/Open`, `/LiveStreams/Close` | Tuning ([live.md](live.md#tuning)): a media source with `IsInfiniteStream` and `RequiresOpening`; opening it tunes or joins a tuner, closing it leaves |
+| `GET /LiveTv/Recordings`, `/LiveTv/Recordings/{id}`, `DELETE` | Recordings: copies with `origin: recorded`, which are also in their show or movie library |
+| `GET|POST /LiveTv/Timers`, `/LiveTv/Timers/{id}`, `DELETE`, `/LiveTv/Timers/Defaults` | Single recordings |
+| `GET|POST /LiveTv/SeriesTimers`, `/LiveTv/SeriesTimers/{id}`, `DELETE` | Recording rules, with padding, new episodes only, how many to keep, and priority where the app sends it |
+
+- **Zapping**: a device holds one tuner. Tuning another channel from the
+  same `DeviceId` leaves the last, so channel changes don't hold two
+  connections.
+- **The pause buffer** is offered as the live HLS playlist's window, so
+  apps that let people pause and rewind live TV can, within it.
+- **No connection free**: `PlaybackInfo` and `/LiveStreams/Open` answer with
+  Jellyfin's playback error, and the socket sends a `DisplayMessage` saying
+  every connection is in use. Taking over a connection isn't offered here
+  (Jellyfin's API has no way to ask); people take over from the web client.
+- **Taken over or taken back**: the device's socket gets `Playstate`
+  `Stop`, then a `DisplayMessage` with the server's words, which name
+  others only as [live.md](live.md#taking-over-among-local-viewers) allows.
+- Channel groups have no place in Jellyfin's Live TV; they still limit what
+  each profile sees, channels come in the group order
+  ([live.md](live.md#group-order)), and favorites carry over.
+- Recording conflicts are worked out by the server; `Timers` show a
+  recording that will be missed with its status.
+
+## Watch state
+
+As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
+
+- Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
+  place and the watched state, and show as sessions in the web client.
+- `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and
+  `PlaybackPositionTicks` where they differ, with keys in any case and
+  numbers as text, as sync tools send them.
+- `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating` and
+  their `/Users/{id}/…` forms.
+
+## Sessions and remote control
+
+- `/socket` keeps an app told of changes to the libraries it may see
+  (`LibraryChanged`), its profile's watch state (`UserDataChanged`), and
+  commands for it (`Playstate`, `GeneralCommand`, `DisplayMessage`). It
+  checks the token every 30 seconds and closes when it ends.
+- **The web client controls Jellyfin apps**: a Jellyfin app's playback is a
+  session the web client can pause, seek, skip, change tracks of and stop,
+  once the app said it takes media control (`SupportsMediaControl` in
+  `/Sessions/Capabilities`) and while its socket is open.
+- **Jellyfin apps control other sessions** of the same account:
+  `GET /Sessions` lists them (the web client's players and other Jellyfin
+  apps), and `POST /Sessions/{id}/Playing`, `/Playing/{command}`,
+  `/Command` and `/Message` send play, pause, seek, stop, next and track
+  changes, by the same rules as the server's own remote control. Sessions
+  of other accounts are never listed or reachable.
+
+## Discovery
+
+Jellyfin's apps look for servers on the local network by UDP broadcast on
+port 7359 ("who is JellyfinServer?"). The server answers with its address,
+id and name:
+
+- only to addresses on the local network;
+- on by default, and the administrator can turn it off;
+- at most a few answers a second, so it can't be used to flood.
+
+## Collections, playlists and editing
+
+As Pley does it:
+
+- Playlists are their owner profile's alone; making one public or shared
+  answers `400`. Entries have their own ids; smart playlists aren't
+  edited.
+- Collections are a library's, made and changed only with a `manage`
+  token.
+- Metadata and pictures are edited only with a `manage` token, each edit
+  saved as an `owner` value, so refreshes keep it
+  ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
+  answer `400`, naming them.
+- Titles are never deleted through this API.
+
+## Activity monitors
+
+Tracearr and other monitors that speak Jellyfin's API connect with a token
+made in the web client with `activity`: `GET /Sessions` lists everyone's
+playback (who, device, title, place, paused, how it plays), and `/Users/Me`
+says the token is an administrator, because monitors take only an
+administrator's key. The token still can't change or administer anything.
+Players' addresses aren't given out.
+
+## Home Assistant
+
+Home Assistant's own Jellyfin integration works with the server as it is,
+so people get it without installing anything:
+
+- **What it gives**: a media player for each controllable session of the
+  account (the web client's players, Jellyfin apps, casts), with play,
+  pause, seek, stop, volume and playing a chosen title; a sensor counting
+  active sessions; and browsing the libraries in Home Assistant's media
+  browser, to play titles on its other players (speakers, Cast devices).
+- **Signing in**: its form asks for the server's address, a name and a
+  password. The account's own password works for an account without
+  two-step sign-in; otherwise, or by choice, an app password made for
+  Home Assistant, which can be ended on its own.
+- **Whose sessions**: those of the account it signed in as, as for any
+  Jellyfin app ([Sessions](#sessions-and-remote-control)), so it should
+  sign in as the household's account to see the household's TVs.
+- **What it calls**: `/System/Info`, `/Users/AuthenticateByName`,
+  `/Sessions` (polled), the session commands, `/Users/{id}/Views` and
+  `/Users/{id}/Items` for browsing, item images, and stream addresses for
+  its media browser (`/Videos/{id}/stream?static=true` and
+  `/Audio/{id}/universal`), which carry the token as `api_key`, since it
+  hands them to other players. That token has a Jellyfin app's scopes,
+  so a leaked address opens that profile's libraries and playback and
+  nothing administrative, and ending the app password ends it.
+- It is tested in CI ([Apps tested](#apps-tested)).
+
+## Seerr
+
+Until the server has requests of its own (phase 6), people ask for titles
+in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
+Seerr shows what's available from the library, takes requests with its
+own approvals and limits, sends them to Radarr and Sonarr, and tells people
+when a title arrives.
+
+- **Setting it up**: Seerr signs in as an administrator by name and
+  password (an app password where two-step sign-in is on), and keeps a
+  tool token made for the Jellyfin-compatible API for its syncs.
+- **People** sign in to Seerr with their own name and password (or an app
+  password); Seerr imports the server's users, which are profiles
+  ([Profiles and users](#profiles-and-users)).
+- **What it reads**: `/System/Info`, `/Users`, `/Library/VirtualFolders`,
+  and the libraries' movies, shows, seasons and episodes from `/Items`
+  with their `ProviderIds` (TMDB, TheTVDB, IMDb), which is how it knows a
+  title is already there; recently added items for its quick sync.
+- **What it can't see**: works a profile's limits hide are hidden from
+  Seerr too, by the profile it signed in as; an administrator's token sees
+  every library.
+- It is tested in CI ([Apps tested](#apps-tested)).
+
+## Not offered
+
+- Administration: the dashboard, changing users and libraries, plugins,
+  scheduled tasks, logs. (Libraries are listed read-only, at
+  `/Library/VirtualFolders`, for Seerr.) `/Plugins` and `/Packages` list none.
+- jellyfin-web itself: the server's own web client takes its place.
+- Jellyfin's Samsung (Tizen) and LG (webOS) apps. They are jellyfin-web in
+  a wrapper, so they would need the server to serve jellyfin-web and answer
+  its much wider API. Those TVs wait for native apps in phase 5; until
+  then, people use the web client in the TV's browser, or cast to the TV
+  ([casting.md](casting.md)).
+- SyncPlay (watching together).
+- Lyrics, instant mixes, theme songs and videos, intros before a title.
+- Downloads converted for a device: `/Items/{id}/Download` hands over the
+  file as it is.
+- Taking over a Live TV connection from a Jellyfin app.
+- Jellyfin's grouping of libraries into views.
+- Podcasts.
+
+## Security
+
+- Every route checks the token and the profile's access in the catalog's
+  queries, as the server's own API does; nothing is filtered after.
+- Media source ids and HLS session ids are bearer secrets: random or
+  keyed, 128 bits, bound to a sign-in, and ended with it.
+- Quick Connect: short-lived single-use codes, limited approvals, approval
+  only from the web client with the device shown.
+- No secret, no server path, no player address and no other profile's data
+  in any answer.
+- Discovery answers only the local network.
+- Every input is bounded: query sizes, list lengths, body sizes, pictures
+  uploaded (at most 25 MiB, re-encoded).
+
+## Apps tested
+
+Apps are checked at three levels. A release says which apps were checked at
+which level, and what each can't do is recorded here.
+
+**On devices**, before each release, through signing in (password and
+Quick Connect), browsing, playing (direct and converted, HDR where the
+device shows it), resuming, Live TV and remote control:
+
+| Platform | Apps |
+|---|---|
+| Apple TV | Swiftfin, Infuse |
+| iPhone, iPad | Swiftfin, Infuse, Streamyfin, Finamp |
+| Mac | Jellyfin Media Player, Infuse, Feishin |
+| Fire TV (secondary, [practices.md](practices.md#devices)) | Jellyfin for Android TV; Kodi with JellyCon |
+
+Jellyfin for Android TV is the same app on Android TV and Google TV, so Fire
+TV stands for those too, apart from what differs in the devices' players.
+
+### The early resume check
+
+In phase 1a, as soon as one movie plays in the browser, a first slice of
+this API is checked on the reference Synology and a real Apple TV, in
+Swiftfin or Infuse ([PLAN.md](../PLAN.md#phases)): a movie partly watched
+in Plex, its file scanned and its position imported for one profile
+([moving-in.md](moving-in.md#watch-state-and-history)), resumes on the
+Apple TV at that position; stopped later in the movie, it resumes in the
+web client at the new position. The app and version used are noted in the
+release's checks. Phase 1b widens this to the apps and devices above and
+the month with Plex turned off.
+
+The Live TV check includes a channel with no connection free: which of
+Jellyfin's playback errors each app shows sensibly, and whether it shows
+the `DisplayMessage` ([Live TV](#live-tv)). The answer for each app is
+recorded here, and the error the server sends is chosen to suit most of
+them.
+
+**On emulators and in CI**, for each change to this crate where they apply:
+
+- Android phone apps (Jellyfin for Android, Findroid, Streamyfin) in the
+  Android emulator;
+- Jellyfin's Kotlin and TypeScript SDKs reading every answer into their
+  models, in CI;
+- Tracearr and WatchState against a test server;
+- Seerr against a test server: setup as an administrator, importing users,
+  a full and a recent sync finding a movie and a show's seasons by their
+  TMDB and TheTVDB ids, and a person signing in;
+- Home Assistant's Jellyfin integration, in Home Assistant run in Docker,
+  configured against a test server: signing in with a password and an app
+  password, its media players following and controlling a session, its
+  sensor, browsing, and a title played from its media browser.
+
+**Reported by people who use them**, not checked before a release:
+Jellyfin for Roku, Jellyfin's Google Cast
+receiver, Symfonium, Plezy, Fladder,
+and anything else. The docs say plainly which apps were checked and how.
+
+## Open questions
+
+None.

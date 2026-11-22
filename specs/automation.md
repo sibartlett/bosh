@@ -1,0 +1,188 @@
+# Automation
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Version 1 meets AUTO-6 and AUTO-7 in the
+[overview](overview.md#automation-auto), and AUTO-1 as far as Live TV's
+recording rules want airings. The rest (requests, built-in downloads,
+Radarr and Sonarr connections, moving in from them and from Seerr) is
+phase 6, outlined at the end and specified when that phase starts.
+
+Wanting a work and seeing what's coming. In version 1 that is wanted works
+(which Live TV's recording rules make), following shows, and the
+calendar. Requests come from Seerr until phase 6
+([jellyfin.md](jellyfin.md#seerr)).
+
+Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
+[The calendar](#the-calendar) · [Automation off](#automation-off) ·
+[The API](#the-api) · [Later: phase 6](#later-phase-6) ·
+[Errors](#errors) · [Limits](#limits) · [Security](#security) ·
+[Open questions](#open-questions)
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Want | A record that a work should have a copy here: the work, why, for which library, by whom, and its state |
+| Met | A want whose work has gained a copy that satisfies it |
+| Following | A profile's interest in a show, which decides its calendar and its new-episode notifications |
+| Calendar entry | An episode airing, a recording scheduled, or (phase 6) a release, on a day |
+
+## Wants
+
+The catalog stores wants on works
+([catalog.md](catalog.md#availability-and-wants)); this part makes and
+changes them.
+
+| Field | Meaning |
+|---|---|
+| `work` | A movie or an episode (a show or season is wanted through its episodes) |
+| `reason` | `recording` (a Live TV rule) in version 1; `request`, `manual`, `list` from phase 6 |
+| `rule` | The recording rule or, later, the request or list that made it |
+| `library` | Where its copy goes |
+| `by` | The profile that made the rule or asked |
+| `state` | `wanted`, `recording`, `met`, `missed`; from phase 6 also `searching`, `downloading`, `importing`, `upgrade_wanted` |
+| `since`, `until` | When it was made; when it stops being wanted (a recording rule's airing ends) |
+
+- **Recording rules make wants** ([live.md](live.md#recordings)): a rule
+  for a series wants each episode the guide shows it will air (new ones
+  only, if the rule says so); a rule for one program or a movie wants
+  that work. Each want follows its airing: `wanted` until it starts,
+  `recording` while it records, then `met` with the recording's copy, or
+  `missed` with the reason (a conflict, a feed that failed).
+- **Several wants, one work**: a work can be wanted by two rules, or (from
+  phase 6) by a rule and a request. The first copy that arrives, by any
+  means (a recording, a file added by hand, a copy on a paired server),
+  meets every want of that work.
+- **A copy already here**: a series rule doesn't want episodes the
+  library already has, unless the rule says to record them anyway (a
+  better quality, a version with an audience's own subtitles).
+- **Wants and works**: a wanted work is kept while wanted, even with no
+  copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
+  kept 30 days for the calendar's and the work's history, then goes.
+- **Shown on the work**: its page says what wants it and when ("Records
+  Tuesday at 21:00 on BBC One"), and listings can filter by state.
+
+## Following
+
+A profile follows a show, so the calendar and notifications speak of the
+shows it cares about, not the whole library:
+
+- **Automatically** when the profile watched an episode in the last 60
+  days, or has the show in My List.
+- **By hand**: Follow and Unfollow on a show's page; an unfollow wins over
+  the automatic rule until the profile follows again.
+- **Recording rules** follow their show for the profile that made them.
+- Kept with the profile's other data ([catalog.md](catalog.md#peoples-data)).
+  [notifications.md](notifications.md#for-everyone)'s `new_episodes` goes
+  by the shows a profile follows.
+
+## The calendar
+
+AUTO-6. What's coming, by day, in the profile's time zone:
+
+| Entry | Version 1 | From |
+|---|---|---|
+| Episodes airing | Yes (phase 1d) | The providers' air dates and times, in the network's time zone, refreshed daily for shows airing now ([scanning.md](scanning.md#refreshing)) |
+| Recordings scheduled | Yes (phase 2) | Recording rules' wants, with their channel, time and any conflict ([live.md](live.md#recordings)) |
+| Movie releases | Phase 6 | Wanted movies' theatrical, digital and disc dates for the server's country, from TMDB |
+
+- **Whose**: a profile sees the shows it follows and its own recordings;
+  administrators can switch to everything in the library, and every
+  recording.
+- **State on each entry**: available (the episode is already here),
+  coming, recording scheduled, recording conflict, missed, or not in the
+  library yet.
+- **Limits** apply: an episode of a show the profile can't see isn't on
+  its calendar.
+- **Views**: by week (the default) and by month in the web client
+  ([web.md](web.md#requests-and-the-calendar)), with a list for phones.
+- **A calendar feed**: each profile can turn on an iCalendar address
+  (keyed, like media addresses: [api.md](api.md#media-addresses)) to add
+  its calendar to a phone's or computer's calendar app; turning it off or
+  making a new one ends the old address. Entries carry titles and times
+  only.
+- **Jellyfin's apps**: `/Shows/Upcoming` answers the profile's coming
+  episodes ([jellyfin.md](jellyfin.md#what-maps-to-what)).
+
+## Automation off
+
+AUTO-7. Nothing in the server depends on automation:
+
+- With no recording rules (and, from phase 6, no requests, downloads or
+  Radarr and Sonarr connections), there are no wants, and the library is
+  exactly what's in its folders and sources.
+- The calendar still shows the episodes of shows the library has, and
+  following still works: they come from metadata, not from wants.
+- From phase 6, automation's settings and screens appear only once a
+  download client, indexer, or Radarr or Sonarr connection is added, or
+  requests are turned on.
+
+## The API
+
+| Method | Path | What |
+|---|---|---|
+| `GET` | `/api/v1/wanted` | Wants: the profile's own, or everyone's for administrators; filtered by state, reason and library |
+| `GET` | `/api/v1/calendar?from=&to=` | Calendar entries in a range (at most 92 days), the profile's or, for administrators, `all=true` |
+| `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
+| `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
+| `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
+
+- Wants change by the rules that make them (a recording rule in
+  `/live/…`, later a request), never directly.
+- Events: `want_changed` for the profile's wants (and everyone's for
+  administrators), and `calendar_changed` when the profile's coming week
+  changes ([api.md](api.md#events)).
+
+## Later: phase 6
+
+Specified when phase 6 starts; recorded here so version 1 leaves room:
+
+- **Requests**: Discover (TMDB's trending, popular and upcoming), asking
+  for a movie or a show's seasons, approval by administrators or by rules,
+  limits per profile (the Requests limit, [accounts.md](accounts.md#limits)),
+  and notifications ([notifications.md](notifications.md#for-everyone)).
+  A request makes a want with `reason: request`.
+- **Built-in downloads**: quality profiles and custom formats, Torznab and
+  Newznab indexers, qBittorrent, Transmission, SABnzbd and NZBGet, release
+  choice, import by hard link, copy or move into an import target
+  ([sources.md](sources.md#writing-files)), renaming by template, and
+  upgrades. No indexers bundled and no defaults that point anywhere.
+- **Radarr and Sonarr instead** (AUTO-9): connections with the
+  `Fulfiller` role ([integrations.md](integrations.md#roles)) that take
+  wants and report progress until the file arrives.
+- **Moving in** (AUTO-8): Radarr's and Sonarr's monitored titles and
+  quality settings, and Seerr's requests with who asked and their states.
+- **Lists**: wants from outside lists (IMDb, Trakt), if Kometa through
+  the Plex-compatible API doesn't already cover them
+  ([plex.md](plex.md#kometa)).
+- **Movie releases** on the calendar.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `not_found` | 404 | A work, want or feed the profile can't see |
+| `invalid` | 422 | A range over 92 days, or `follow` on what isn't a show |
+| `forbidden` | 403 | `all=true` from someone not an administrator |
+
+## Limits
+
+- Calendar ranges: 92 days; at most 5,000 entries per answer.
+- Calendar feed: the next 30 days and the last 7, refreshed hourly; one
+  address per profile.
+- Wants kept after they're met or missed: 30 days.
+
+## Security
+
+- Wants, following and the calendar follow the profile's access and
+  limits, in the catalog's queries.
+- A calendar feed's address opens only that profile's calendar, carries
+  titles and times only (no addresses, no other profiles), and ends when
+  the profile signs out everywhere or makes a new one.
+- Nobody sees another profile's recordings or follows, except
+  administrators, who see recordings (they use the server's connections)
+  but not follows.
+
+## Open questions
+
+None.

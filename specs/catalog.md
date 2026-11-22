@@ -1,0 +1,601 @@
+# Catalog
+
+Status: **draft**. Expect changes; nothing here is implemented yet.
+Meets LIB-1 to LIB-8, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
+in the [overview](overview.md#requirements).
+
+The catalog is what the server knows: works of every kind, the files that
+are copies of them, where those files are, their metadata and artwork, and
+people's data about them. Everything else (scanning, metadata, playback,
+Live TV, automation, sources) reads and writes it through the `catalog`
+crate's interface; nothing else touches its tables.
+
+Contents: [Principles](#principles) · [Libraries](#libraries) ·
+[Works](#works) · [Files and copies](#files-and-copies) ·
+[Availability and wants](#availability-and-wants) ·
+[Identity and ids](#identity-and-ids) · [Metadata](#metadata) ·
+[Artwork](#artwork) · [People](#people) · [People's data](#peoples-data) ·
+[Collections and playlists](#collections-and-playlists) ·
+[Home and rows](#home-and-rows) · [More like this](#more-like-this) ·
+[Live TV in the catalog](#live-tv-in-the-catalog) · [Search](#search) ·
+[Changes](#changes) · [Access](#access) · [Storage](#storage) ·
+[Open questions](#open-questions)
+
+## Principles
+
+- **A work is what it is, not where it is.** A movie is one work however
+  many files, editions or servers it has.
+- **Works can exist without files**: wanted, recorded later, in someone's
+  list, watched before the file was deleted, or a show's episode not yet
+  aired.
+- **People's data belongs to works**, so it survives a file being replaced,
+  upgraded or moved to another source.
+- **Every kind of media is designed in now** (movies, shows, Live TV, home
+  videos, music, audiobooks, podcasts), so a kind that ships later adds
+  screens and metadata, not tables.
+- **Every id is a UUIDv7**, unique across servers.
+- **Edits win**: what the owner sets by hand survives every refresh.
+
+## Libraries
+
+A library is how the owner organizes and shares: a name, a kind, its
+locations, its settings, and who may see it.
+
+| Kind | Works in it |
+|---|---|
+| `movies` | Movies |
+| `shows` | Shows, seasons, episodes |
+| `music` | Artists, albums, tracks |
+| `audiobooks` | Books |
+| `podcasts` | Podcasts, podcast episodes |
+| `videos` | Home videos and other video, in groups |
+
+- **Locations**: one or more, each a connection's `Source` and a root in it
+  ([sources.md](sources.md)). Locations on any backends mix (SRC-8).
+- **Settings**: metadata language and country, which providers, whether
+  to make seek previews and intro markers, import target for automation;
+  `.strm` files on or off, and for them whether local addresses are
+  allowed, whether players may fetch them directly, and whether background
+  work reads them ([scanning.md](scanning.md#strm-files)).
+- A work belongs to a library when one of its copies is in one of the
+  library's locations, or automation wants it into that library. So a movie
+  with a 4K copy in "Movies 4K" and an HD copy in "Movies" is one work, in
+  both libraries.
+- Live TV isn't a library: it is one area per server
+  ([live.md](live.md#channels-and-feeds)), and its recordings go into a
+  `shows` or `movies` library.
+
+## Works
+
+### Kinds
+
+| Kind | Parent | Notes |
+|---|---|---|
+| `movie` | – | |
+| `show` | – | |
+| `season` | `show` | Number 0 is specials |
+| `episode` | `season` | |
+| `artist` | – | A music artist or group, not a person ([People](#people)) |
+| `album` | `artist` | The album artist; tracks may credit others |
+| `track` | `album` | Disc and track number |
+| `book` | – | An audiobook; authors and narrators are credits; series as a collection |
+| `podcast` | – | |
+| `podcast_episode` | `podcast` | |
+| `video_group` | `video_group` or – | A home video's group: an event, a year, a folder |
+| `video` | `video_group` or – | A home video or other clip |
+| `extra` | any | A trailer, featurette, deleted scene, behind the scenes, interview; its type says which. A work of its own, with its own metadata, artwork, progress and watched state, listed under its parent, as Pley's extras are |
+
+The hierarchy is fixed per kind; a work's parent is always of the kind the
+table says. `root` is the top of its tree (the show, artist, podcast), kept
+on every work for listings.
+
+### Fields
+
+Every work has the common fields; kinds add their own:
+
+| Field | Kinds | Meaning |
+|---|---|---|
+| `id`, `kind`, `parent`, `root` | all | |
+| `title`, `sort_title`, `original_title` | all | In the library's language ([Metadata](#metadata)) |
+| `summary`, `tagline` | all | |
+| `date` | all | Release, first air, recording or shooting date |
+| `year` | all | From `date`, or alone when only the year is known |
+| `index` | `season`, `episode`, `track`, `podcast_episode` | Its number in its parent |
+| `disc` | `track` | |
+| `numbering` | `episode` | Its numbers in each order: aired, DVD, absolute ([Show orders](#show-orders)) |
+| `runtime` | all that play | Expected, from metadata; a copy has its own |
+| `content_rating`, `rating_country` | all | For age limits (ACC-1) |
+| `genres`, `labels` | all | Labels are the owner's, for rules and collections |
+| `studios`, `networks`, `countries`, `languages` | `movie`, `show` | |
+| `status` | `show`, `podcast` | Continuing, ended, canceled |
+| `extra_type` | `extra` | |
+| `origin` | all | `provider` (matched online), `owners_own`, or `unidentified` |
+| `added` | all | When the work first had a copy here (from a source server, when it reached this server); moved earlier by moving in from Plex |
+
+Text that only shows and is never filtered or sorted on (long cast notes,
+provider-specific fields) is kept in a `details` JSON value per work, so a
+new field from a provider needs no migration.
+
+### Show orders
+
+TVDB and others number episodes in several orders. Each episode keeps its
+numbers in every order the provider gives (`aired`, `dvd`, `absolute`), and
+each show has the order it is shown and matched in (default `aired`), set by
+the owner. Seasons are made for the show's order. Anime and other shows
+where files use absolute numbers match by `absolute` whatever the order
+shown.
+
+## Files and copies
+
+### Files
+
+A file is a media file in a location, as a `Source` reported it:
+
+| Field | Meaning |
+|---|---|
+| `id` | The catalog's id |
+| `location`, `path` | Where: the location and the path in it ([sources.md](sources.md#the-traits)) |
+| `source_file` | The source's own id where it has one (a source server's file id) |
+| `size`, `modified`, `version` | As the source reports them |
+| `fingerprint` | Size plus a checksum of its first and last 64 KiB (the OpenSubtitles hash); none for a `.strm` file |
+| `probe` | The transcoder's probe result, whole, as JSON |
+| `media` | What listings filter and sort on, from the probe: duration, container, video codec, width, height, HDR format, Dolby Vision profile, audio codecs, channels and languages, subtitle languages, bitrate |
+| `sidecars` | NFOs, artwork and subtitles next to it |
+| `address` | For a `.strm` file: the address it holds and its headers, kept as a secret, and whether it answers ranges (learned at the first play) ([scanning.md](scanning.md#strm-files)) |
+| `change_seq` | For the change feed a source server offers ([federation.md](federation.md#the-change-feed)) |
+| `missing_since` | Set when the source no longer has it; cleared if it returns |
+
+### Copies
+
+A copy is a playable version of a work:
+
+| Field | Meaning |
+|---|---|
+| `id`, `work` | |
+| `edition` | The owner's or the file's label: "Director's Cut", "Extended", "4K Remaster" |
+| `origin` | `scanned`, `downloaded`, `recorded` |
+| `parts` | The files it plays, in order, each with an optional start and end time |
+
+Parts cover the cases one file per copy doesn't:
+
+- **A movie on two files** (CD1, CD2): one copy, two parts.
+- **An audiobook in one file per chapter**: one copy, many parts.
+- **A double episode in one file**: two copies (one per episode), each a
+  part of the same file, with start and end times where chapters say. With
+  no chapters, both copies are the whole file: playing either plays it, and
+  finishing it marks both episodes watched.
+- **An album as one file with a cue sheet**: one copy per track, each a
+  part of that file with its times.
+
+A copy's `media` and `duration` come from its parts. When its files change,
+the copy is checked again; when all its files are gone, the copy goes.
+
+### Grouping files into copies
+
+Which files are copies of one work, and their editions, follow the naming
+people already use for Plex and Jellyfin:
+
+- **Several files in a movie's folder**, or beside each other with the same
+  title and year, are copies of that movie, unless they are parts
+  (`CD1`, `part2`, `disc 1`) or extras (in an extras folder, or named
+  `-trailer`, `-featurette`…), as Pley reads them.
+- **The edition** comes from, in order: the owner's label; an NFO's
+  `<edition>`; Plex's `{edition-Director's Cut}`; Jellyfin's
+  `Heat (1995) - Director's Cut.mkv` (the words after ` - ` when they
+  aren't a resolution or source such as `1080p`, `4K`, `BluRay`). Without
+  one, the copy has no edition. Labels are compared ignoring case and
+  spaces, so "Director's Cut" and "directors cut" are one edition.
+- **The same work elsewhere**: files matched to the same external id, in
+  other folders, libraries, locations or source servers, are copies of one
+  work; so are files with the same fingerprint and size, whatever their
+  match.
+- **By hand**: the owner can split a copy off into a work of its own, merge
+  copies into one work, or set a copy's edition. These are overrides, kept
+  whatever later scans find.
+- Episodes work the same way: several files for one episode are copies of
+  it, a 4K and a 1080p alike.
+
+### Duplicates
+
+Administrators see a **Duplicates** list (Settings → Libraries): works with
+more than one copy of the same edition and resolution, largest first, with
+each copy's location, size and quality. It only shows: deleting a file is
+the owner's, done where the file is. Copies on source servers are listed
+but marked, since they aren't the home server's to remove.
+
+The server makes no copies of its own (no pre-converted "optimized
+versions"): converting while playing covers what they're for, and they
+would double the storage.
+
+### Choosing among copies
+
+Which copy plays is playback's decision
+([playback.md](playback.md)): from the device, the network, where the copy
+is (local first), its quality, and the person's last choice for that work.
+The catalog keeps each person's chosen edition per work.
+
+## Availability and wants
+
+A work's state on this server comes from two places:
+
+- **Copies**: a work is *available* when it has a copy whose files are in
+  reachable locations the person may see. *Unavailable* when its only
+  copies are on sources that are offline. Availability is kept as a count on
+  each work, updated as copies and sources change, so listings filter on it
+  without joins.
+- **Wants**, owned by automation ([automation.md](automation.md#wants)):
+  *wanted*, *recording*, *met*, *missed*, and from phase 6 *searching*,
+  *downloading*, *importing*, *upgrade wanted*, each with its target
+  library, who asked and why. The catalog stores them; automation
+  changes them. In version 1 only Live TV's recording rules want works;
+  from phase 6, requests, downloads and Radarr and Sonarr connections do
+  too.
+
+A show or artist is available when any of its children are; listings say how
+many (12 of 24 episodes).
+
+### When works go
+
+A work with no copies is kept while any of these holds: it is wanted; its
+children are kept; someone has data for it (progress, a rating, a list, a
+watch in history); it is a show's episode from metadata (so missing episodes
+show). Otherwise it goes 30 days after its last copy (the owner can set
+1 day to never), so a file moved between disks or briefly offline doesn't
+lose its edits.
+
+## Identity and ids
+
+- **Catalog ids**: UUIDv7 for every row a client or another server sees:
+  works, copies, files, libraries, collections, people.
+- **External ids**: each work keeps every provider id it has (`tmdb`,
+  `tvdb`, `imdb`, `musicbrainz`, `isbn`, `asin`, `podcast_guid`, `itunes`),
+  unique per provider and kind. Two works with the same external id are the
+  same work: matching merges them.
+- **Merging and splitting**: the owner can merge two works (a movie matched
+  twice) and split a copy off into a work of its own. A split stays split
+  through refreshes, kept by the copy's files.
+- **Across servers**: works match by external ids; `owners_own` works by
+  their files' fingerprints ([federation.md](federation.md)).
+- **Aliases**: other titles a work is known by (from providers, in other
+  languages, and the owner's), for matching and search.
+
+## Metadata
+
+### Where values come from
+
+Each field has a value and where it came from:
+
+| Source | Wins over |
+|---|---|
+| `owner` | Everything: an edit made by hand, and a lock on the field |
+| `local` | Sidecars next to the file: NFO, local artwork |
+| `embedded` | Tags in the file: title, date, chapters, cover art |
+| `provider` | A metadata provider |
+| `generated` | Frame grabs, titles from file names |
+
+A refresh rewrites only fields whose current value came from a source it
+outranks or equals. The owner can lock a field without changing it, and
+unlock one to take the providers' value again.
+
+### Languages
+
+- Each library has a metadata language and country; works are fetched in
+  them.
+- Text in other languages (titles, summaries, taglines) is fetched when a
+  person whose language differs opens the work, kept per language, and
+  shown to them; listings use the library's language until a person's has
+  been fetched, then theirs.
+- `owners_own` works are in the language the owner wrote them.
+
+### Refreshing
+
+Works are refreshed from providers on a schedule that slows with age
+(daily for a show airing now, monthly for an old movie), when a person asks,
+and when a match changes. A refresh never removes a value the provider no
+longer has if the value came from elsewhere.
+
+## Artwork
+
+- Pictures are stored once in the blob store by SHA-256, as in Pley; the
+  catalog refers to them by hash.
+- Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
+  (an episode's still), `banner`, `disc`, `square` (album and podcast
+  covers), each with its source and language.
+- One of each kind is chosen: the owner's choice, else local artwork, else
+  embedded, else the provider's best in the library's language, else a
+  generated frame grab.
+- Generated pictures (frame grabs, seek previews, chapter pictures) are
+  named by the file's fingerprint, not stored per work, so they follow a
+  file that moves.
+
+## People
+
+- A **person** is someone credited: actors, directors, writers, producers,
+  composers, authors, narrators, hosts. With external ids, a photo, a
+  biography, dates, in the blob store and the library's language as works
+  are.
+- A **credit** links a person to a work: role (`cast`, `director`,
+  `writer`, `author`, `narrator`, `host`, `composer`, …), character for
+  cast, and order.
+- A music **artist** is a work, not a person, since it holds albums and is
+  browsed like a show, and groups and bands fit it. An artist that is also
+  a credited person (a singer who acts) can be linked to that person, by
+  matching external ids (MusicBrainz and Wikidata) or by the owner; the
+  artist's page and the person's then link to each other.
+
+## People's data
+
+Kept per profile, on works, never on copies or files:
+
+| Data | Meaning |
+|---|---|
+| Progress | Position in milliseconds, the copy and edition it was in, when; one per edition (copies with no edition share one); for audiobooks and podcasts, the position in the whole work across its parts |
+| Watched | Watched or not, times watched, last watched |
+| History | One row per play: the work, copy, device, when, how long, how it played |
+| Rating | The person's own, stored as 1 to 10 for every kind; shown as five stars, half stars allowed, for music, books and podcasts, and as 10 points for the rest. The API and imports use 1 to 10 |
+| My List | Works saved to watch, in the order added |
+| Edition | The edition last chosen, per work |
+| Tracks | Audio and subtitle choices, per show or per work |
+| Hidden | Works or shows hidden from Continue Watching |
+| Favorite channels | Live TV channels starred, for the guide and Live TV now ([live.md](live.md#the-lineup)) |
+| Channels watched | Live TV channels the profile watched, when and for how long, for Recently watched and Live TV now ([live.md](live.md#group-order)) |
+| Library order | The profile's own order of the libraries it sees, or none to follow the shared order |
+| Libraries hidden | Libraries left out of the profile's Home and navigation, still open to it |
+| Following | Shows followed by hand, or unfollowed, over the automatic rule ([automation.md](automation.md#following)) |
+| Calendar feed | The key of the profile's iCalendar address, if it has one ([automation.md](automation.md#the-calendar)) |
+
+- **Library order and hiding**: administrators set the shared order of
+  libraries; a profile can reorder the ones it sees for itself, and go
+  back to the shared order. A library it can't see is never in its list,
+  and one added later goes last until it reorders again. A hidden library
+  leaves its Home (its Continue Watching and its rows) and its navigation,
+  but stays reachable from search, links and Settings, and its works
+  still show in search; it changes what's shown, never access. Home's own
+  row order stays shared ([Home and rows](#home-and-rows)).
+- **Resuming by edition**: a work keeps a resume point for each edition
+  watched, since 1:30:00 into an extended cut isn't the same scene as in
+  the theatrical one. Continue Watching resumes the edition last watched;
+  choosing another edition resumes where that one was left, or starts it.
+  Watched state is the work's, whichever edition finished it.
+- **Resuming on another copy** of the same edition: when the copies'
+  durations differ by less than 2 %, the same position; otherwise the same
+  share of the duration, taken back by up to 10 seconds.
+- **Watched** is set at 90 % of the duration, or past the credits marker
+  where there is one.
+- A show's progress is its episodes'; Continue Watching and Next Up come
+  from them.
+- Removing a profile removes its data; it is never shared with a source
+  server ([federation.md](federation.md)).
+
+## Collections and playlists
+
+- **Collections**: works grouped by the owner (manual) or by a rule
+  (smart: genre, label, year, rating, credit, any field listings filter
+  on), shown in a library, with categories and pinned rows as Pley has
+  them. Box sets from providers (TMDB collections) and book series are
+  collections the server makes, each with its source; a movie library
+  can turn TMDB's off ("Make collections from TMDB") to leave them to
+  Kometa ([plex.md](plex.md#kometa)).
+- **Playlists**: ordered lists of works a person makes, mostly music; may
+  hold works of several kinds; can be smart.
+- Both refer to works, so they keep working when copies change.
+
+### Smart rules
+
+A smart collection or playlist is a rule the server evaluates when it is
+listed, so its works follow the library:
+
+- **Conditions** on any field listings filter on: title, year and decade,
+  dates (released, added, last watched) absolute or relative ("in the last
+  30 days"), genre, label, collection, studio, network, country, credits
+  (actor, director, writer, producer), content rating, ratings (critics',
+  audience's, the person's own), duration, resolution, HDR, edition, audio
+  and subtitle languages; with is, is not, contains, before, after,
+  between.
+- **The viewer's own data**: unwatched, in progress, watched, times
+  watched, last watched, rated, in My List. These are evaluated for the
+  profile looking, so one collection shows each person their own.
+- **Groups**: conditions joined by *all* or *any*, nested, so "(drama or
+  thriller) and unwatched" can be said.
+- **The kind it lists** (movies, shows, seasons, episodes, artists, albums,
+  tracks), a **sort**, and an optional **limit** ("the 20 most recently
+  added").
+- Rules are kept as data (JSON, versioned), checked when saved, and
+  evaluated by the same query code as listings, with the profile's limits
+  applied as always.
+
+## Home and rows
+
+Home and each library's home are lists of rows the server composes
+([api.md](api.md#screens-the-server-composes)), so every client and the
+Jellyfin-compatible API show the same. From Pley's rows, where most rows
+are collections.
+
+**Home**, in this order, empty rows left out:
+
+| Row | Holds |
+|---|---|
+| Continue Watching | Movies and episodes part way through, and each recently watched show's next episode ([Next up](#next-up)), the most recent first |
+| Continue Listening | Audiobooks part way through (phase 4) |
+| My List | The profile's list, its 20 newest |
+| Live TV now | What's on the profile's favorite channels, then the channels it watches most, where it may watch Live TV |
+| The administrators' rows | Collections put on Home, in the order administrators chose ([Pinned rows](#pinned-rows)) |
+
+**A library's home**: Continue Watching for that library, then the
+collections put on that library's home, in their order.
+
+### Built-in collections
+
+Each movie and show library starts with four smart collections in the
+Highlights category, which administrators change, rename, hide or delete
+like any other (and can make again):
+
+| Collection | Rule | Starts on |
+|---|---|---|
+| Recently Added | Newest first by when the work arrived (a show by its newest episode's), copies from source servers by when they reached this server | Home, and the library's home |
+| Recently Released | Released in the last year, newest first (a show by its newest episode's air date) | The library's home |
+| Top Rated | The providers' audience rating, highest first, with at least 100 votes | The library's home |
+| Top Unwatched | Top Rated, unwatched by the viewer | Nowhere, until moved |
+
+Music and audiobook libraries have Recently Added only. Built-in names
+are in each profile's language until an administrator renames them.
+
+### Pinned rows
+
+- Administrators put any collection on Home or on its library's home, and
+  order the rows; the order is the same for everyone.
+- On Home, collections with the same title in several libraries are one
+  row ("Recently Added" across Movies and Movies 4K), each work once,
+  newest first where they share an order, else one collection after the
+  other. A built-in Recently Added left untouched is a row of its own,
+  "Recently Added in <library>".
+- A row shows its first 30 works the viewer may see, and opens the whole
+  collection.
+
+### Next up
+
+From Pley's rules:
+
+- A show's next episode is the one after the episode watched most
+  recently, when that one is unwatched.
+- **A rewatch goes on in order**: when the episode watched most recently
+  was being seen again, next up is the one after it, seen or not, so going
+  through a show again skips nothing.
+- **Otherwise** (a gap filled, one favorite seen again), the first
+  unwatched episode after where the person had gotten to.
+- A seen episode stopped part way stays out of Continue Watching (it plays
+  from its start), and can still be next up.
+- **Removing** a movie or a show from Continue Watching hides it until the
+  person plays it again (the `Hidden` data above); progress and watched
+  marks stay.
+
+### Rows and changes
+
+- Rows follow the viewer's limits and access like every listing; a row
+  left empty for someone isn't shown to them.
+- A change that alters a profile's rows (progress, a new arrival, a
+  collection edited) sends `home_changed` to that profile's event stream,
+  at most once every 10 seconds, so clients fetch Home again rather than
+  polling.
+- The Jellyfin-compatible API answers its own home screen from the same
+  rows: Resume and Next Up from Continue Watching, Latest from Recently
+  Added ([jellyfin.md](jellyfin.md#what-maps-to-what)).
+
+## More like this
+
+A work's page lists up to 20 works like it (60 on request), of the same
+library and kind, best first, scored as Pley does: sharing a collection
+(sequels, box sets) counts most, then directors and creators, the
+top-billed cast, genres, and a release within a few years. Movies and
+shows only; music and books follow with their phase. Limits apply; the
+score runs in one query on the indexes credits and genres already have.
+
+## Live TV in the catalog
+
+- **Channels, feeds and programs** are Live TV's own tables, not works
+  ([live.md](live.md)): they change by the hour and come and go with
+  providers.
+- A **program** links to the work it is (an episode or a movie) where it
+  was matched ([live.md](live.md#the-guide)), so the guide can show "you've
+  seen this" and series rules can find airings.
+- A **recording** becomes a copy (`origin: recorded`) of that work, or of
+  a work made from the guide when nothing matched (an `episode` of a show
+  made from the program's series title, or a `movie`).
+
+## Search
+
+From Pley's search, which finds what people mean through slips.
+
+- **What it searches**: titles, sort and original titles, aliases,
+  people's names and characters, collection names, and Live TV channels
+  by name, number and what's on, for those who may watch Live TV.
+- **Words in any order**, each word of the query matching the start of a
+  word in the name; case, accents, apostrophes and punctuation aside. A
+  year at the end ("alien 1979") keeps titles of that year or one either
+  side, unless no title has the other words, when it's a word of the title
+  ("blade runner 2049").
+- **Ranking**, in each kind: a name that is the whole query (a sort title
+  counts, so "office" is the whole of "The Office"), then names that begin
+  with it, then a word of the name onwards, then the rest; among equals,
+  movies, shows, artists and books before their episodes, albums and
+  tracks, then what the person watched and what is available. People: the
+  most credited first. A channel's number typed in full counts as its
+  whole name.
+- **Slips**: a word that nothing has stands for the closest words that
+  exist, the query's other words choosing between them:
+  - one letter added, dropped, changed or two swapped from 4 letters, two
+    from 8, never the first letter ("matirx", "kaenu");
+  - words written together or apart ("spiderman", "rentaboat"), and an
+    apostrophe left out ("captains log");
+  - numbers and words under 4 letters only as typed;
+  - when that finds nothing, names alike enough (most of their letters in
+    the same order: "sppjder man").
+
+  What slips find comes after what the query finds as typed, the closest
+  first.
+- **Chinese and Japanese**, written without spaces, are matched by
+  characters (FTS5's trigram tokenizer on those names); slips don't apply
+  to them.
+- **How**: an FTS5 index for words as typed, and an index of every word of
+  every name and its pieces for slips, kept in memory, rebuilt from the
+  catalog's changes ([Changes](#changes)) at most every 30 seconds, never
+  written to the database or backups. It's built in the background after
+  start, so start never waits for it; until it's ready, search finds words
+  as typed only, through FTS5. At the [target library
+  size](overview.md#quality-targets), it stays within the memory target, and
+  a search answers in under 100 ms.
+- **Results** come grouped by kind (titles, then Live TV, then people),
+  each kind up to a limit (40 by default, 200 at most), with access and
+  limits applied in the query.
+- **Listings** filter and sort on every listing field; the API offers the
+  ones each kind supports ([api.md](api.md)).
+
+## Changes
+
+Every change to works, copies, collections and people's data takes the next
+number of one catalog counter (`catalog_seq`), so that:
+
+- the event stream can tell clients what changed since the number they
+  last saw, and a client that was away can catch up rather than reload;
+- the federation change feed is built on the files' own `change_seq`;
+- people's data changes are numbered per profile, so a client syncs only
+  its profile's.
+
+## Access
+
+- A person sees a work when they may see a library it belongs to and their
+  profile's limits allow it (age rating, labels, Live TV groups).
+- They see only the copies in libraries they may see: a work in "Movies"
+  and "Movies 4K" offers someone with access to "Movies" only the HD copy.
+- Access is checked in the catalog's queries, not after them, so counts,
+  pages and search never include what a person may not see.
+
+## Storage
+
+- SQLite in WAL mode; migrations with sqlx, each preceded by a checked
+  backup (OPS-1).
+- Tables for what listings filter, sort and join on; JSON values for what
+  only shows (`details`, `probe`, `sidecars`).
+- **Listings are designed with their indexes**: every listing the API
+  offers has an index for its sort, and pages by keyset (the last row's
+  sort values), never by offset. A benchmark library at the
+  [quality targets](overview.md#quality-targets) runs in CI.
+- Counts that listings show (episodes available, unwatched) are kept on
+  the works, updated with the changes that affect them.
+- **Sorting by language**: text sorts by the rules of the language
+  shown, never by bytes: accents, each language's order, and pinyin or
+  stroke order for Chinese. Each language's collation, from ICU4X
+  (Unicode-3.0), is registered with SQLite on every connection, and the
+  indexes and keyset pages of text sorts use the one for the request's
+  language; a language with no collation of its own uses the root one.
+  ICU4X's data for every language is built in, so adding a language to
+  the interface needs no change here. `sort_title` is made without a
+  leading article in the title's language ("The", "Le", "Los"), unless
+  the owner or a provider set it.
+- The schema is written whole for this spec before phase 0's first
+  migration, and reviewed against Pley's 66 migrations as a list of what a
+  media server ends up needing.
+
+## Open questions
+
+None at the moment.
