@@ -378,7 +378,7 @@ so people get it without installing anything:
 
 ## Seerr
 
-Until the server has requests of its own (phase 7), people ask for titles
+Until the server has requests of its own (phase 8), people ask for titles
 in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
 Seerr shows what's available from the library, takes requests with its
 own approvals and limits, sends them to Radarr and Sonarr, and tells people
@@ -402,7 +402,7 @@ when a title arrives.
 ## SyncPlay
 
 Jellyfin's SyncPlay is the server's watching together
-([playback.md](playback.md#watching-together)), from phase 1d: a group made
+([playback.md](playback.md#watching-together)), from phase 1e: a group made
 in a Jellyfin app is the same group the web client sees, and either can
 join the other's.
 
@@ -419,8 +419,8 @@ join the other's.
   an app without it plays alone. As known at the time of writing, the apps
   built on Jellyfin's web client have it (Jellyfin Media Player, and
   Jellyfin for Android and for iOS), and Swiftfin and Infuse don't, so on
-  an Apple TV watching together waits for the native app (phase 5). Phase
-  1d checks each app in the table.
+  an Apple TV watching together waits for the native app (phase 6). Phase
+  1e checks each app in the table.
 
 ## Not offered
 
@@ -430,7 +430,7 @@ join the other's.
 - jellyfin-web itself: the server's own web client takes its place.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. They are jellyfin-web in
   a wrapper, so they would need the server to serve jellyfin-web and answer
-  its much wider API. Those TVs wait for native apps in phase 5; until
+  its much wider API. Those TVs wait for native apps in phase 6b; until
   then, people use the web client in the TV's browser, or cast to the TV
   ([casting.md](casting.md)).
 - Lyrics, instant mixes, theme songs and videos, intros before a title.
@@ -483,7 +483,7 @@ in Plex, its file scanned and its position imported for one profile
 ([moving-in.md](moving-in.md#watch-state-and-history)), resumes on the
 Apple TV at that position; stopped later in the movie, it resumes in the
 web client at the new position. The app and version used are noted in the
-release's checks. Phase 1b widens this to the apps and devices above and
+release's checks. Phase 1c widens this to the apps and devices above and
 the month with Plex turned off.
 
 The Live TV check includes a channel with no connection free: which of

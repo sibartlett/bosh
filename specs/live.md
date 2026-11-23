@@ -201,7 +201,7 @@ An antenna's channels have no guide of their own worth having: an
 HDHomeRun gives a few hours, and XMLTV for antenna lineups usually means
 running a grabber by hand. Schedules Direct, a paid, non-profit service
 built for this, sells the guide data TV makers use, for the US, Canada
-and other countries it lists. From phase 2:
+and other countries it lists. From phase 3:
 
 - **The connection** holds the owner's Schedules Direct name and password
   (kept as secrets; the service takes a hash of the password, never the
@@ -322,7 +322,7 @@ the buffer behind it.
   movie when it airs; with padding before and after, and how many to keep
   (all, the latest *n*, or each until the rule's profile has watched it).
 - A rule wants works in automation ([automation.md](automation.md#wants)):
-  the same work can be wanted by two rules, or from phase 6 by a rule and
+  the same work can be wanted by two rules, or from phase 7 by a rule and
   someone's own want, and the first copy to arrive meets them all.
 - A recording uses whichever feed of the channel has a connection free, by
   the order in [Tuning](#tuning), and moves to another feed if its own fails.

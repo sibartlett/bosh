@@ -209,7 +209,7 @@ Two places, each for its own kind of setting:
   runs.
 - **Where**: `backups/` in the data folder, or another folder (a NAS
   share mounted on the server's computer). A second copy elsewhere (a
-  source backend: a bucket, a WebDAV folder) comes with phase 8's
+  source backend: a bucket, a WebDAV folder) comes with phase 9's
   `object` backend.
 - **Not in backups**, because they're made or fetched again: downloaded
   artwork, generated files, the cache, subtitles converted from the media,
@@ -367,7 +367,7 @@ The checks behind the last:
   folder ([Disk space](#disk-space));
 - each connection's health ([integrations.md](integrations.md#health)):
   sources, Live TV providers, guides, metadata providers, notifiers, and
-  Radarr and Sonarr from phase 6;
+  Radarr and Sonarr from phase 7;
 - each pairing, and the relay when it's on;
 - the update check, when it's on.
 

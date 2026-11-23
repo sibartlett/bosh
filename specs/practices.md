@@ -66,7 +66,7 @@ name:
 |---|---|
 | `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api` |
 | `apps/web` | The web client |
-| `apps/…` | Native apps, from phase 5, each with its own version |
+| `apps/…` | Native apps, from phase 6, each with its own version |
 | `packaging/` | Docker, Windows, Synology, Unraid, systemd, launchd |
 | `docs/` | Docs for people who work on it; these specs move here |
 | `user-docs/` | Docs for people who run it and watch on it |
@@ -205,16 +205,16 @@ transcoder and the web app it embeds:
 | Minor (1.2 → 1.3) | New features; may migrate the database | Restore the backup taken before the upgrade, with the older version |
 | Major (1 → 2) | Something the owner must act on: a platform dropped, a setting removed, backups from old versions no longer read | As for a minor version; the release notes say what to do first |
 
-- **0.x until version 1**: phase 1c's release is the first public one, 0.1;
-  step 1d's pieces and phases 2 and 3 follow as 0.x releases, and version 1
-  of the plan is 1.0.0. Steps 0, 1a and 1b are tagged builds in a private
+- **0.x until version 1**: phase 1d's release is the first public one, 0.1;
+  step 1e's pieces and phases 2 to 4 follow as 0.x releases, and version 1
+  of the plan is 1.0.0. Steps 0 to 1c are tagged builds in a private
   repository. While it's 0.x, a minor version can change anything, and the
   release notes say what.
 - **Separate from the protocols**: `/api/v1`, `newserver/federation/1`
   and the transcoder protocol keep their own versions; paired servers and
   clients check those, never the release number.
 - **Pre-releases**: `1.3.0-beta.1`, on a beta channel.
-- **Native apps** (phase 5) each have their own version and changelog, as
+- **Native apps** (phase 6) each have their own version and changelog, as
   Pley's do; only the server's says anything about compatibility.
 
 ## Releases

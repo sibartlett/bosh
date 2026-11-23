@@ -234,13 +234,13 @@ A work's state on this server comes from two places:
   with "Movies" offline, someone who sees "Movies 4K" still has the movie
   and someone who sees only "Movies" doesn't.
 - **Wants**, owned by automation ([automation.md](automation.md#wants)):
-  *wanted*, *recording*, *met*, *missed*, from phase 6 *searching*,
+  *wanted*, *recording*, *met*, *missed*, from phase 7 *searching*,
   *downloading* and *importing* as Radarr or Sonarr report them, and
   *upgrade wanted* if built-in downloads are taken on, each with its target
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
-  from phase 6, people's own wants and Radarr and Sonarr connections do
-  too, requests from phase 7, and downloads would if taken on.
+  from phase 7, people's own wants and Radarr and Sonarr connections do
+  too, requests from phase 8, and downloads would if taken on.
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
@@ -308,7 +308,7 @@ longer has if the value came from elsewhere.
 
 ### Where to watch
 
-From phase 1d, a movie or show's page can say where else it streams in
+From phase 1e, a movie or show's page can say where else it streams in
 the person's country: on which services by subscription, free with ads,
 or to rent or buy. It helps most for a work with no copy here (in My List,
 wanted, watched before its file went), and shows for every work unless
@@ -451,7 +451,7 @@ are collections.
 | Row | Holds |
 |---|---|
 | Continue Watching | Movies and episodes part way through, and each recently watched show's next episode ([Next up](#next-up)), the most recent first |
-| Continue Listening | Audiobooks part way through (phase 4) |
+| Continue Listening | Audiobooks part way through (phase 5) |
 | My List | The profile's list, its 20 newest |
 | Live TV now | What's on the profile's favorite channels, then the channels it watches most, where it may watch Live TV |
 | The administrators' rows | Collections put on Home, in the order administrators chose ([Pinned rows](#pinned-rows)) |

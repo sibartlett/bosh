@@ -90,12 +90,12 @@ fetch `https://<away address>/.well-known/away-check?nonce=…`, which the
 server answers with the nonce signed by its identity key
 ([pairing.md](pairing.md#server-identity)):
 
-- **Who checks**: a phone, from phase 1c: the guide shows a QR code of
+- **Who checks**: a phone, from phase 1d: the guide shows a QR code of
   the away address, and opening it on a phone on mobile data loads the
   check page from there, which checks the signature and reports back
   through the same address, needing no one else. Or a paired server ("Ask
   *Bob* to check", as [pairing.md](pairing.md#players-and-sources) has
-  it), from phase 3. Or, if it's taken on, the away relay's check, which any server may ask for once a minute whether or
+  it), from phase 2. Or, if it's taken on, the away relay's check, which any server may ask for once a minute whether or
   not it uses the relay. Asking sends the relay the address and the nonce,
   nothing else, and the setup says so.
 - **What it says**: reached or not; the certificate valid for the address;
@@ -157,12 +157,12 @@ internet. That is what accounts.md is built for, and the setup says so:
   lock out another. The relay's own tests are in
   [considered/away-relay.md](considered/away-relay.md#testing).
 - **On devices**: Swiftfin and Infuse on an iPhone on a mobile network,
-  through Tailscale Funnel, as part of phase 1c's done-when.
+  through Tailscale Funnel, as part of phase 1d's done-when.
 
 ## Open questions
 
 - **Funnel with PROXY protocol.** Tailscale's docs show PROXY protocol on
   Serve's TCP forwarding and link it from Funnel's page; the Tailscale
-  guide confirms it works through Funnel when it's written in phase 1c,
+  guide confirms it works through Funnel when it's written in phase 1d,
   and until then a Funnel's clients count as outside ones sharing one
   address.

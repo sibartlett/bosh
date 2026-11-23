@@ -427,7 +427,7 @@ them:
 - **Added to Pley's**, each a new request in `transcoder-api`:
   - reading by `Locator`, through the read proxy (above), from phase 1a;
   - whole-file conversions written to a folder, with progress, for
-    [converted downloads](#converted-downloads), from phase 1d;
+    [converted downloads](#converted-downloads), from phase 1e;
   - if DLNA is taken on, one continuous MPEG-TS stream that starts at a
     position, for TVs that play no HLS
     ([casting.md](casting.md#dlna-tvs));
@@ -554,9 +554,9 @@ in recordings found from the transcoder's measurements and marked as
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
-profiles of a household on their own devices. From phase 1d, in the web
+profiles of a household on their own devices. From phase 1e, in the web
 client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
-and in the native apps from phase 5. Groups across accounts (a movie
+and in the native apps from phase 6. Groups across accounts (a movie
 night with friends) are [under consideration](../PLAN.md#under-consideration).
 
 - **A group** is started from the cast and remote menu ("Play together"):
@@ -605,7 +605,7 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   no one playing. A player whose session ends leaves the group.
 - **Not together**: Live TV channels, and Cast, AirPlay and DLNA devices,
   whose own players can't be held to the group's clock. The server's own
-  apps on those devices (the native Apple TV app, from phase 5) can join.
+  apps on those devices (the native Apple TV app, from phase 6) can join.
 - **API**: `/api/v1/together/…` starts, joins and leaves groups; the
   group's commands and its "play at" messages go over the remote socket,
   which is already both ways, among the account's own players.
@@ -628,7 +628,7 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
 
 ### Converted downloads
 
-From phase 1d, in the web client: "Download smaller" on a work's page
+From phase 1e, in the web client: "Download smaller" on a work's page
 makes a copy small enough to keep on a laptop or phone, for a flight or a
 weak connection, where the profile's limits allow both downloads and
 conversion ([accounts.md](accounts.md#limits)).
@@ -677,7 +677,7 @@ conversion ([accounts.md](accounts.md#limits)).
   tracks), `GET` the profile's own with their progress, `DELETE` one;
   `conversion_changed` on the event stream.
 - **Not in backups**, being made again on request.
-- **Later, with the native apps** (phase 5): downloads the app keeps and
+- **Later, with the native apps** (phase 6): downloads the app keeps and
   manages itself, expiry on the device, and progress made offline sent
   back. They use the same conversions.
 

@@ -44,7 +44,7 @@ with the `LiveProvider` role.
 | `DownloadClient` | Takes a release, reports progress, says where the result is | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
 | `Indexer` | Searches for releases, reads RSS | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
 | `MetadataProvider` | Searches for works, fetches their metadata and artwork | [scanning.md](scanning.md#providers), [catalog.md](catalog.md#metadata) |
-| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 6) | [automation.md](automation.md#phase-6-radarr-and-sonarr) |
+| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 7) | [automation.md](automation.md#phase-7-radarr-and-sonarr) |
 | `SubtitleProvider` | Searches subtitles by a file's fingerprint and languages, and fetches them (after version 1) | [playback.md](playback.md#subtitles) |
 | `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook | [notifications.md](notifications.md#the-notifier-role) |
 
@@ -130,7 +130,7 @@ it takes:
 | `qbittorrent`, `transmission`, `sabnzbd`, `nzbget` | `DownloadClient` |
 | `torznab`, `newznab`, `prowlarr` | `Indexer` |
 | `tmdb`, `tvmaze`, `tvdb`, `fanart`, `musicbrainz`, `openlibrary`, `audnexus` | `MetadataProvider` |
-| `radarr`, `sonarr` (phase 6) | `Fulfiller` |
+| `radarr`, `sonarr` (phase 7) | `Fulfiller` |
 | `smtp`, `ntfy`, `discord` | `Notifier` |
 
 So a debrid connection's searches can't use up the requests its playback

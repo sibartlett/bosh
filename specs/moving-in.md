@@ -45,7 +45,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
 | Dates added | A work's date added, when Plex's is earlier | Always |
 | Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)) | Always |
-| DVR recording rules | Live TV recording rules, from phase 2 ([Recording rules](#recording-rules)) | Recording rules |
+| DVR recording rules | Live TV recording rules, from phase 3 ([Recording rules](#recording-rules)) | Recording rules |
 
 ## What stays behind
 
@@ -177,7 +177,7 @@ client ([the early resume check](jellyfin.md#the-early-resume-check)).
 
 ## Recording rules
 
-From phase 2, when Live TV exists ([PLAN.md](../PLAN.md#phases)), the
+From phase 3, when Live TV exists ([PLAN.md](../PLAN.md#phases)), the
 move brings Plex's DVR recording rules (Plex's recording schedules) as
 [Live TV recording rules](live.md#recordings):
 

@@ -37,7 +37,7 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request approved, declined or ready to watch (phase 7) | On |
+| `requests` | A request approved, declined or ready to watch (phase 8) | On |
 | `download_ready` | A converted download the profile asked for is ready, or failed, with why ([playback.md](playback.md#converted-downloads)) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -100,10 +100,10 @@ themselves, except where marked:
 
 | Channel | What | Phase |
 |---|---|---|
-| **The web client** | A bell with the list, unread first, kept 30 days; always on | 1c |
-| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1c |
-| **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1c |
-| **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1c |
+| **The web client** | A bell with the list, unread first, kept 30 days; always on | 1d |
+| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d |
+| **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1d |
+| **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1d |
 | Telegram, Pushover, Gotify, webhooks | Notifier connections | 7, with extensions |
 
 - **Jellyfin's apps** show no server notifications, so people who use
@@ -190,7 +190,7 @@ pub trait Notifier: Send + Sync {
 
 - A connection with the role ([integrations.md](integrations.md#roles)),
   so settings, secrets, the "Test" button, health and budgets come from the
-  shared layer. `smtp`, `ntfy` and `discord` in phase 1c.
+  shared layer. `smtp`, `ntfy` and `discord` in phase 1d.
 - **Targets** belong to a person (their ntfy topic, their Discord
   webhook) or to administrators as a group (the household's Discord
   channel). A person's target is set by them under Account →
@@ -219,14 +219,15 @@ pub trait Notifier: Send + Sync {
 
 ## Phases
 
-- **Phase 1c**: every channel (the web client, web push, email, ntfy and
+- **Phase 1d**: every channel (the web client, web push, email, ntfy and
   Discord); the everyday kinds of the library, security, and
   administrators' kinds for backups, disks, libraries (`move_finished`
   among them), connections, playback, accounts and updates. Until then, a
   move from Plex shows its report on its own screen.
-- **Phase 2**: recordings and Live TV kinds, and `subscription_expiring`.
-- **Phase 3**: servers' kinds.
-- **Phase 7**: requests.
+- **Phase 2**: servers' kinds, for your own servers.
+- **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
+- **Phase 4**: the kinds for friends' servers.
+- **Phase 8**: requests.
 - **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors

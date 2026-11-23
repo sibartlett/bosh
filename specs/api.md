@@ -255,8 +255,8 @@ Families of events: library and work changes, people's data (per profile,
 with `home_changed` when its rows change;
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
-`calendar_changed`; Radarr and Sonarr progress from phase 6; requests from
-phase 7;
+`calendar_changed`; Radarr and Sonarr progress from phase 7; requests from
+phase 8;
 [automation.md](automation.md#the-api)), sources (health, scans), moving in
 (progress, finished), server (starting, updates, settings, tasks), and
 `notification` for each new one
@@ -354,7 +354,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 7 | [automation.md](automation.md#the-api) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 8 | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…` | [sources.md](sources.md), [federation.md](federation.md) |

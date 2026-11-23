@@ -59,7 +59,7 @@ Each profile has one role:
 |---|---|
 | **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
 | **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
-| **Member** | Use what their limits allow; want titles (phase 6), and ask for them (phase 7) |
+| **Member** | Use what their limits allow; want titles (phase 7), and ask for them (phase 8) |
 
 - Administration asks the account's password again, however the session
   reached the administrator's profile ([Confirming for
@@ -82,7 +82,7 @@ limits):
 | Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
 | Labels | Works with these labels hidden, or only works with these labels shown |
 | Live TV | Whether it watches Live TV, which channel groups, whether it records |
-| Wanting | From phase 6: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-6-radarr-and-sonarr)); from phase 7, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-7-requests)) |
+| Wanting | From phase 7: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-7-radarr-and-sonarr)); from phase 8, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-8-requests)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
@@ -215,7 +215,7 @@ once they arrive.
 The web client can sign in through an OpenID Connect provider, as most
 homelabs run: Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm
 and the like, and Tailscale's tsidp, which signs people in as their
-Tailscale identity. From phase 1c.
+Tailscale identity. From phase 1d.
 
 - **One provider**, set up by an administrator in Settings → Users: its
   issuer address, a client id and secret (a secret of the server, kept
@@ -405,7 +405,7 @@ Three kinds of token besides sessions, and app passwords:
 | `play` | Play, and keep the profile's progress, watched marks, ratings, track choices | Any |
 | `lists` | Change My List and the profile's playlists | Any |
 | `live` | Watch Live TV, and record where the profile may | Any |
-| `requests` | Want titles (phase 6), and ask for them and follow the profile's requests (phase 7) | Any |
+| `requests` | Want titles (phase 7), and ask for them and follow the profile's requests (phase 8) | Any |
 | `remote` | List and control the account's players, and cast to the household's devices (home accounts; [casting.md](casting.md)) | Any |
 | `profiles` | Switch to the account's other profiles, by the rules above | The server's own native apps |
 | `activity` | See what everyone is playing, and the server's health and metrics (administrators' profiles), or the profile's own playback (others) | Tools; the server's own apps |
