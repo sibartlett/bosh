@@ -1,0 +1,232 @@
+//! The catalog's schema (crates/db/migrations), applied to a new database:
+//! it holds together, its keys and cascades do what the comments say, and
+//! search's indexes follow the names.
+
+#![allow(clippy::unwrap_used)]
+
+use db::{Db, Schema};
+use sqlx::{Sqlite, Transaction};
+
+fn id(n: u8) -> Vec<u8> {
+    let mut id = vec![0; 16];
+    id[15] = n;
+    id
+}
+
+async fn exec(tx: &mut Transaction<'static, Sqlite>, sql: &'static str, ids: &[u8]) {
+    let mut query = sqlx::query(sql);
+    for n in ids {
+        query = query.bind(id(*n));
+    }
+    query.execute(&mut **tx).await.unwrap();
+}
+
+async fn migrated() -> (tempfile::TempDir, Db) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    assert_eq!(db.schema().await.unwrap(), Schema::New);
+    db.migrate().await.unwrap();
+    assert_eq!(db.schema().await.unwrap(), Schema::Current);
+    (dir, db)
+}
+
+#[tokio::test]
+async fn a_show_with_an_episode_on_two_files_holds_together() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    exec(
+        &mut tx,
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+                   VALUES (?, 'TV', 'shows', 0, 'en', 'US', 0, 1)",
+        &[1],
+    )
+    .await;
+    exec(
+        &mut tx,
+        "INSERT INTO locations (id, library_id, connection_id, root, position)
+                   VALUES (?, ?, ?, 'TV', 0)",
+        &[2, 1, 3],
+    )
+    .await;
+    // A show, its season and an episode; the show is its own root.
+    exec(
+        &mut tx,
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+                   VALUES (?1, 'show', ?1, 'en', 'The Office', 'Office', 'provider', 1)",
+        &[10],
+    )
+    .await;
+    exec(
+        &mut tx,
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+                   VALUES (?, 'season', ?, ?, 'en', 'Season 1', 'Season 1', 1, 'provider', 1)",
+        &[11, 10, 10],
+    )
+    .await;
+    exec(
+        &mut tx,
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+                   VALUES (?, 'episode', ?, ?, 'en', 'Pilot', 'Pilot', 1, 'provider', 1)",
+        &[12, 11, 10],
+    )
+    .await;
+    exec(&mut tx, "INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tvdb', 'show', '73244', ?)", &[10])
+        .await;
+    exec(&mut tx, "INSERT INTO episode_numbers (work_id, \"order\", season, number) VALUES (?, 'aired', 1, 1)", &[12])
+        .await;
+    // One copy on two files.
+    for (file, path) in [(20, "TV/The Office/S01E01 part1.mkv"), (21, "TV/The Office/S01E01 part2.mkv")] {
+        sqlx::query("INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?, ?, ?, 1, 1, 0)")
+            .bind(id(file))
+            .bind(id(2))
+            .bind(path)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    exec(&mut tx, "INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?, ?, 'scanned', 0, 1)", &[30, 12])
+        .await;
+    exec(&mut tx, "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 0, ?2), (?1, 1, ?3)", &[30, 20, 21])
+        .await;
+    exec(
+        &mut tx,
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable)
+                   VALUES (?, ?, ?, ?, 'episode', 1, 1)",
+        &[1, 12, 11, 10],
+    )
+    .await;
+    // A profile's progress: the profile is another part's, so not a key.
+    exec(
+        &mut tx,
+        "INSERT INTO progress (profile_id, work_id, position, updated, seq) VALUES (?, ?, 60000, 0, 1)",
+        &[90, 12],
+    )
+    .await;
+    tx.commit().await.unwrap();
+
+    let broken: Vec<(String,)> =
+        sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(db.read()).await.unwrap();
+    assert!(broken.is_empty(), "{broken:?}");
+
+    // The same provider id can't name a second work of its kind, but the
+    // same number of another kind (a TVDB episode id) is another id.
+    let mut tx = db.write().await.unwrap();
+    let again =
+        sqlx::query("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tvdb', 'show', '73244', ?)")
+            .bind(id(11))
+            .execute(&mut *tx)
+            .await;
+    assert!(again.is_err());
+    drop(tx);
+    let mut tx = db.write().await.unwrap();
+    exec(
+        &mut tx,
+        "INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tvdb', 'episode', '73244', ?)",
+        &[12],
+    )
+    .await;
+    tx.commit().await.unwrap();
+
+    // A parent goes only after its children.
+    let mut tx = db.write().await.unwrap();
+    assert!(sqlx::query("DELETE FROM works WHERE id = ?").bind(id(11)).execute(&mut *tx).await.is_err());
+    drop(tx);
+
+    // A work with copies can't go; its files going takes the parts with them.
+    let mut tx = db.write().await.unwrap();
+    assert!(sqlx::query("DELETE FROM works WHERE id = ?").bind(id(12)).execute(&mut *tx).await.is_err());
+    drop(tx);
+    let mut tx = db.write().await.unwrap();
+    exec(&mut tx, "DELETE FROM locations WHERE id = ?", &[2]).await;
+    tx.commit().await.unwrap();
+    // Progress outlives the copy it was in.
+    let mut tx = db.write().await.unwrap();
+    exec(&mut tx, "UPDATE progress SET copy_id = ?", &[30]).await;
+    exec(&mut tx, "DELETE FROM copies WHERE id = ?", &[30]).await;
+    tx.commit().await.unwrap();
+    let copy: Option<Vec<u8>> = sqlx::query_scalar("SELECT copy_id FROM progress").fetch_one(db.read()).await.unwrap();
+    assert_eq!(copy, None);
+    let (files, parts): (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM files), (SELECT count(*) FROM copy_parts)")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+    assert_eq!((files, parts), (0, 0));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn search_follows_the_names() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    for (rowid, name) in [(1, "Amélie"), (2, "千と千尋の神隠し"), (3, "Blade Runner")] {
+        sqlx::query("INSERT INTO search_names (rowid, kind, id, name) VALUES (?, 'work', ?, ?)")
+            .bind(rowid)
+            .bind(id(rowid as u8))
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE search_names SET name = 'Blade Runner 2049' WHERE rowid = 3").execute(&mut *tx).await.unwrap();
+    // A REPLACE takes the old name out of the indexes too.
+    sqlx::query("INSERT OR REPLACE INTO search_names (rowid, kind, id, name) VALUES (2, 'work', ?, '東京物語')")
+        .bind(id(2))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM search_names WHERE rowid = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let read = db.read().clone();
+    let words = |q: &'static str| {
+        let read = read.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT rowid FROM search_words WHERE search_words MATCH ? ORDER BY rowid")
+                .bind(q)
+                .fetch_all(&read)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(words("blade 2049").await, [3], "the new name");
+    assert_eq!(words("runn*").await, [3], "word starts");
+    assert!(words("amelie").await.is_empty(), "removed");
+    let chars = |q: &'static str| {
+        let read = read.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT rowid FROM search_chars WHERE search_chars MATCH ?")
+                .bind(q)
+                .fetch_all(&read)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(chars("東京物").await, [2], "the replacing name");
+    assert!(chars("千尋の").await.is_empty(), "the replaced name is gone");
+    for index in ["search_words", "search_chars"] {
+        let check = format!("INSERT INTO {index} ({index}) VALUES ('integrity-check')");
+        let mut tx = db.write().await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(check)).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    db.close().await;
+}
+
+#[tokio::test]
+async fn accents_are_found_without_them() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("INSERT INTO search_names (kind, id, name) VALUES ('work', ?, 'Amélie')")
+        .bind(id(1))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let found: i64 = sqlx::query_scalar("SELECT count(*) FROM search_words WHERE search_words MATCH 'amelie'")
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+    assert_eq!(found, 1);
+    db.close().await;
+}

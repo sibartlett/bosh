@@ -97,6 +97,9 @@ impl Db {
             .busy_timeout(BUSY_WAIT)
             .foreign_keys(true)
             .pragma("temp_store", "memory")
+            // So a REPLACE fires the delete triggers of the row it replaces,
+            // which keep search's indexes (the catalog's migration).
+            .pragma("recursive_triggers", "ON")
             // Statements are logged by the parts that make them, if at all.
             .disable_statement_logging();
         // The writer first: it makes the file and its WAL, which read-only
@@ -201,7 +204,7 @@ mod tests {
 
     use super::*;
 
-    /// The crate's own migrations (none yet).
+    /// The crate's own migrations.
     async fn open(dir: &tempfile::TempDir) -> Db {
         Db::open_with(&dir.path().join("bosh.db"), 2, &MIGRATOR).await.unwrap()
     }
@@ -238,6 +241,28 @@ mod tests {
         // Back to the first version: refused, not run on a schema it doesn't know.
         let db = Db::open_with(&path, 2, v1).await.unwrap();
         assert!(matches!(db.schema().await, Err(DbError::Newer(2))));
+        db.close().await;
+    }
+
+    /// Search needs FTS5, with its trigram tokenizer for Chinese and
+    /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
+    #[tokio::test]
+    async fn fts5_and_its_trigram_tokenizer_are_built_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("CREATE VIRTUAL TABLE words USING fts5(name)").execute(&mut *tx).await.unwrap();
+        sqlx::query("CREATE VIRTUAL TABLE chars USING fts5(name, tokenize = 'trigram')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO chars VALUES ('千と千尋の神隠し')").execute(&mut *tx).await.unwrap();
+        let found: i64 = sqlx::query_scalar("SELECT count(*) FROM chars WHERE chars MATCH '千尋の'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(found, 1);
+        drop(tx);
         db.close().await;
     }
 
