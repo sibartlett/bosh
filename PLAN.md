@@ -192,15 +192,16 @@ the schema (redesigned for global ids, sources and every kind of media).
   every request between servers. It is kept behind one crate,
   `federation-transport`, so it could be replaced without changing the
   protocol; the relay is ours to run either way.
-- **iroh's speed is unmeasured for this use.** Direct paths should carry
-  media easily, but relayed paths, and QUIC's encryption on CPUs without
-  AES instructions (a Raspberry Pi 4), may not. Phase 0 measures it,
-  before the sources phase depends on it: on the Synology and the Mac
-  first, then a Raspberry Pi 4 and Linux on Proxmox; direct, over
-  Tailscale and through the server's own relay; how many 20 and 80 Mbps
-  streams each carries, and the CPU each stream costs. Results short of
-  that change the defaults or the transport before phase 2. The method
-  is in [pairing.md](specs/pairing.md#measuring-the-transport).
+- **iroh's cost.** The first round of measurements (on the Synology, a
+  Raspberry Pi 4 and Linux on Proxmox) met the minimums easily, and
+  between homes iroh held up better than TLS. But it costs several times
+  TLS's CPU per megabit (about a fifth of a Synology core per 100 Mbps),
+  and one connection runs on about one core. On CPUs without AES
+  instructions it needs ChaCha20 to keep up. Still open: whether to
+  restate the CPU threshold, several connections at once, hard NATs and
+  blocked UDP, and Tailscale. The method is in
+  [pairing.md](specs/pairing.md#measuring-the-transport), the results in
+  [bench-results](bench-results/2026-11-23-iroh.md).
 - **Copies elsewhere relayed to players.** Players don't speak iroh, so
   without a source's player address the home server relays, using its
   upload for people watching away from home.
