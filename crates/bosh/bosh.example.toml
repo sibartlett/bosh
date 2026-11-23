@@ -1,0 +1,13 @@
+# bosh.toml: what's set before the database opens. Put it in the data
+# folder; everything else is changed in Settings. Flags (`bosh --help`) and
+# environment variables (BOSH_LISTEN, BOSH_LOG, BOSH_LOG_FORMAT) win over
+# it. The data folder itself is set by --data-dir or BOSH_DATA_DIR.
+
+# Where to listen: an address and port, or a port alone for every address.
+# listen = "2674"
+
+# Log levels: one for everything, or per area as well ("info,scan=debug").
+# log = "info"
+
+# "text" for people, "json" for collectors.
+# log_format = "text"

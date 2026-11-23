@@ -1,35 +1,121 @@
 //! The `bosh` program: the server, and its commands
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
-//! Phase 0 starts here: only `--version` works so far.
+//! So far `bosh run` takes the data folder, makes its keys, starts the logs
+//! and waits to be stopped; the server's parts come next.
+
+mod config;
+mod data;
+mod logging;
 
 use std::process::ExitCode;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use clap::{Parser, Subcommand};
+use config::{Config, ConfigError, Flags};
+use context::Context;
+use data::{DataError, DataFolder};
+
+#[derive(Parser, Debug)]
+#[command(name = "bosh", version, about = "The Bosh media server")]
+struct Cli {
+    #[command(flatten)]
+    flags: Flags,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Run the server (what `bosh` alone does)
+    Run,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum RunError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error(transparent)]
+    Data(#[from] DataError),
+    #[error(transparent)]
+    Levels(#[from] logging::LevelsError),
+    #[error("can't start the async runtime: {0}")]
+    Runtime(#[source] std::io::Error),
+}
 
 fn main() -> ExitCode {
-    // `args_os`, as `args` panics on an argument that isn't valid Unicode.
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let Some(args) = args.iter().map(|a| a.to_str()).collect::<Option<Vec<_>>>() else {
-        eprintln!("bosh: an argument isn't valid Unicode; try `bosh --help`");
-        return ExitCode::from(2);
+    let cli = Cli::parse();
+    let result = match cli.command.unwrap_or(Command::Run) {
+        Command::Run => run(&cli.flags),
     };
-    match args.as_slice() {
-        ["--version" | "-V"] => {
-            println!("bosh {VERSION}");
-            ExitCode::SUCCESS
-        }
-        ["--help" | "-h"] => {
-            println!("bosh {VERSION}\n\nUsage: bosh [run]\n       bosh --version");
-            ExitCode::SUCCESS
-        }
-        [] | ["run"] => {
-            eprintln!("bosh {VERSION}: the server isn't built yet");
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            // Once logging has started, it writes to standard error too.
+            if tracing::dispatcher::has_been_set() {
+                tracing::error!("{err}");
+            } else {
+                eprintln!("bosh: {err}");
+            }
             ExitCode::FAILURE
         }
-        [other, ..] => {
-            eprintln!("bosh: unknown command `{other}`; try `bosh --help`");
-            ExitCode::from(2)
+    }
+}
+
+fn run(flags: &Flags) -> Result<(), RunError> {
+    let config = Config::resolve(flags)?;
+    let filter = logging::filter(&config.log)?;
+    // Locked before anything is written, so a second copy leaves the first's
+    // files, its log included, alone.
+    let folder = DataFolder::lock(&config.data_dir)?;
+    logging::init(filter, config.log_format, &logging::log_file(folder.path()));
+    let context = Context::system();
+    let _keys = folder.keys(context.random())?;
+
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
+    runtime.block_on(async {
+        // Listened for before saying it started, so a stop from then on is
+        // never the system's default (ending the process at once).
+        let stop = stop_signal();
+        tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), "Bosh started");
+        stop.await;
+    });
+    tracing::info!("Bosh stopped");
+    Ok(())
+}
+
+/// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service
+/// stop, `docker stop`). The handlers are in place when this returns.
+#[cfg(unix)]
+fn stop_signal() -> impl Future<Output = ()> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let term = signal(SignalKind::terminate());
+    let int = signal(SignalKind::interrupt());
+    async move {
+        match (term, int) {
+            (Ok(mut term), Ok(mut int)) => {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
+            }
+            (term, int) => {
+                let err = term.err().or(int.err()).map(|err| err.to_string()).unwrap_or_default();
+                tracing::warn!("can't listen for SIGTERM or SIGINT ({err}); trying Ctrl-C alone");
+                ctrl_c().await;
+            }
         }
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_signal() -> impl Future<Output = ()> {
+    ctrl_c()
+}
+
+/// Ctrl-C; never, if it can't be listened for.
+async fn ctrl_c() {
+    if let Err(err) = tokio::signal::ctrl_c().await {
+        tracing::warn!("can't listen for Ctrl-C: {err}");
+        std::future::pending::<()>().await;
     }
 }
