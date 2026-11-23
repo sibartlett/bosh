@@ -1,11 +1,12 @@
 //! The `bosh` program: the server, and its commands
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
-//! So far `bosh run` takes the data folder, makes its keys, starts the logs
-//! and waits to be stopped; the server's parts come next.
+//! So far `bosh run` takes the data folder, makes its keys, starts the logs,
+//! opens the database and waits to be stopped; the server's parts come next.
 
 mod config;
 mod data;
+mod database;
 mod logging;
 
 use std::process::ExitCode;
@@ -38,6 +39,8 @@ enum RunError {
     Data(#[from] DataError),
     #[error(transparent)]
     Levels(#[from] logging::LevelsError),
+    #[error(transparent)]
+    Database(#[from] database::OpenError),
     #[error("can't start the async runtime: {0}")]
     Runtime(#[source] std::io::Error),
 }
@@ -73,14 +76,26 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
     runtime.block_on(async {
-        // Listened for before saying it started, so a stop from then on is
-        // never the system's default (ending the process at once).
+        // Listened for before anything slow, so a stop from then on is never
+        // the system's default (ending the process at once).
         let stop = stop_signal();
+        tokio::pin!(stop);
+        // A migration or the backup before it can take a while on a large
+        // library; a stop meanwhile ends it there (each migration is a
+        // transaction, and the backup a partial file until it's whole).
+        let db = tokio::select! {
+            db = database::open(folder.path(), context.clock()) => db?,
+            () = &mut stop => {
+                tracing::info!("Bosh stopped before it started");
+                return Ok(());
+            }
+        };
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), "Bosh started");
         stop.await;
-    });
-    tracing::info!("Bosh stopped");
-    Ok(())
+        db.close().await;
+        tracing::info!("Bosh stopped");
+        Ok(())
+    })
 }
 
 /// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service

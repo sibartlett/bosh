@@ -49,10 +49,12 @@ pub struct DataFolder {
 }
 
 impl DataFolder {
-    /// Make the folder if it's missing (0700 on Unix) and lock it, or say
-    /// which process holds it.
+    /// Make the folder if it's missing, keep it to the server's account
+    /// (0700 on Unix, an existing folder too: the database and backups rely
+    /// on it), and lock it, or say which process holds it.
     pub fn lock(path: &Path) -> Result<Self, DataError> {
         create_private_dir(path).map_err(|err| DataError::Create(path.to_owned(), err))?;
+        make_dir_private(path).map_err(|err| DataError::Create(path.to_owned(), err))?;
         let lock_path = path.join(LOCK_FILE);
         let mut file = OpenOptions::new()
             .read(true)
@@ -163,13 +165,13 @@ fn sync_dir(_path: &Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn create_private_dir(path: &Path) -> io::Result<()> {
+pub fn create_private_dir(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
 #[cfg(not(unix))]
-fn create_private_dir(path: &Path) -> io::Result<()> {
+pub fn create_private_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
@@ -187,6 +189,34 @@ fn private_file(path: &Path) -> io::Result<File> {
 fn private_file(path: &Path) -> io::Result<File> {
     let _ = std::fs::remove_file(path);
     OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Let only this account into the folder `path` (0700 on Unix).
+#[cfg(unix)]
+fn make_dir_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if std::fs::metadata(path)?.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn make_dir_private(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+/// Let only this account read and write `path` (0600 on Unix; on Windows
+/// the folder's inherited permissions keep it private).
+#[cfg(unix)]
+pub fn make_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+pub fn make_private(_path: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// Whether accounts other than its owner can read or write the file.
@@ -235,6 +265,10 @@ mod tests {
         folder.keys(&SeededRandom::new(1)).unwrap();
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&data), 0o700);
+        drop(folder);
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _folder = DataFolder::lock(&data).unwrap();
+        assert_eq!(mode(&data), 0o700, "an existing folder is made private too");
         assert_eq!(mode(&data.join(IDENTITY_KEY)), 0o600);
         assert_eq!(mode(&data.join(SECRET_KEY)), 0o600);
     }
