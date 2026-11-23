@@ -1,0 +1,20 @@
+[package]
+name = "transcoder-api"
+description = "Wire protocol types shared by the Bosh server and the Bosh transcoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# From Pley's packages/transcoder-api (commit 3eb451cce): the protocol's
+# types, and neither side's code.
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

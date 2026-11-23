@@ -429,7 +429,7 @@ interfaces settle before they're split.
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
 | `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
 | `transcoder-api` | The protocol's types, shared by the server and the transcoder | Neither part's code |
-| `transcoder` | FFmpeg: probes, HLS, conversions, live channels, seek previews | Only the server, over HTTP ([TRANSCODER.md in Pley](https://github.com/pley-media-server/pley/blob/master/docs/TRANSCODER.md)) |
+| `transcoder` | FFmpeg: probes, HLS, conversions, live channels, seek previews | Only the server, over HTTP ([TRANSCODER.md](../docs/TRANSCODER.md)) |
 
 ### Boundaries
 
