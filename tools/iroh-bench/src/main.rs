@@ -8,12 +8,19 @@
 //! after another: an 8-byte big-endian length, answered by that many bytes.
 //! The length `u64::MAX` asks instead for the server's CPU time so far, in
 //! microseconds, so a step can report what it cost the server.
+//!
+//! Every result names the cipher suite its connection used (`cipher_used`).
+//! rustls reports it for TLS over TCP; iroh doesn't, so its QUIC packet keys
+//! are counted per suite instead ([`Counted`]).
 
 use std::{
     net::SocketAddr,
     path::PathBuf,
     str::FromStr,
-    sync::Arc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -31,9 +38,14 @@ use tokio::{
 use tokio_rustls::{
     TlsAcceptor, TlsConnector,
     rustls::{
-        self, ClientConfig, ServerConfig,
-        crypto::CryptoProvider,
+        self, CipherSuite, CipherSuiteCommon, ClientConfig, ServerConfig, SupportedCipherSuite,
+        Tls13CipherSuite,
+        crypto::{
+            CryptoProvider,
+            cipher::{AeadKey, Iv},
+        },
         pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName},
+        quic,
     },
 };
 
@@ -85,6 +97,11 @@ enum Command {
         /// A label copied into every result line.
         #[arg(long, default_value = "")]
         label: String,
+        /// iroh, bulk and ramp: separate connections, each from its own endpoint (as
+        /// several servers pulling from one source), with the streams or players
+        /// shared out among them in turn. TLS already opens one per stream.
+        #[arg(long, default_value_t = 1)]
+        connections: usize,
         #[command(flatten)]
         net: NetArgs,
         #[command(subcommand)]
@@ -103,6 +120,10 @@ struct NetArgs {
     /// Preferred cipher, on both transports.
     #[arg(long, value_enum, default_value_t = Cipher::Default)]
     cipher: Cipher,
+    /// iroh: a PEM CA certificate to trust for the relay's QUIC address discovery,
+    /// for a relay of our own with a certificate from a private CA.
+    #[arg(long)]
+    relay_ca: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, ValueEnum, Serialize, PartialEq)]
@@ -175,6 +196,7 @@ async fn main() -> Result<()> {
             id,
             remote_relay,
             label,
+            connections,
             net,
             mode,
         } => {
@@ -185,7 +207,7 @@ async fn main() -> Result<()> {
                 remote_relay,
                 net,
             };
-            fetch(target, label, mode).await
+            fetch(target, label, connections, mode).await
         }
     }
 }
@@ -213,7 +235,90 @@ fn provider(cipher: Cipher) -> CryptoProvider {
             p.cipher_suites = vec![TLS13_CHACHA20_POLY1305_SHA256, TLS13_AES_128_GCM_SHA256]
         }
     }
+    p.cipher_suites = p.cipher_suites.into_iter().map(counted).collect();
     p
+}
+
+/// A suite's QUIC algorithm, counting the packet keys made with it.
+///
+/// QUIC's initial packets always use AES-128-GCM, whatever is negotiated; the
+/// handshake's and the data's keys use the negotiated suite. So the suite in
+/// use is the one other than AES-128-GCM with keys made, or AES-128-GCM if
+/// there is none.
+struct Counted {
+    suite: CipherSuite,
+    inner: &'static dyn quic::Algorithm,
+    keys: AtomicU64,
+}
+
+static COUNTED: Mutex<Vec<&'static Counted>> = Mutex::new(Vec::new());
+
+impl quic::Algorithm for Counted {
+    fn packet_key(&self, key: AeadKey, iv: Iv) -> Box<dyn quic::PacketKey> {
+        self.keys.fetch_add(1, Ordering::Relaxed);
+        self.inner.packet_key(key, iv)
+    }
+    fn header_protection_key(&self, key: AeadKey) -> Box<dyn quic::HeaderProtectionKey> {
+        self.inner.header_protection_key(key)
+    }
+    fn aead_key_len(&self) -> usize {
+        self.inner.aead_key_len()
+    }
+    fn fips(&self) -> bool {
+        self.inner.fips()
+    }
+}
+
+/// Wraps a suite's QUIC algorithm in a [`Counted`]. The bench makes a handful
+/// of providers per run, so leaking them is fine.
+fn counted(s: SupportedCipherSuite) -> SupportedCipherSuite {
+    let SupportedCipherSuite::Tls13(t) = s else {
+        return s;
+    };
+    let Some(inner) = t.quic else { return s };
+    let c: &'static Counted = Box::leak(Box::new(Counted {
+        suite: t.common.suite,
+        inner,
+        keys: AtomicU64::new(0),
+    }));
+    COUNTED.lock().unwrap().push(c);
+    SupportedCipherSuite::Tls13(Box::leak(Box::new(Tls13CipherSuite {
+        common: CipherSuiteCommon {
+            suite: t.common.suite,
+            hash_provider: t.common.hash_provider,
+            confidentiality_limit: t.common.confidentiality_limit,
+        },
+        hkdf_provider: t.hkdf_provider,
+        aead_alg: t.aead_alg,
+        quic: Some(c),
+    })))
+}
+
+/// The suites iroh made data keys with in this process, as "+"-joined names.
+fn iroh_suites() -> String {
+    let mut used: Vec<CipherSuite> = Vec::new();
+    for c in COUNTED.lock().unwrap().iter() {
+        if c.keys.load(Ordering::Relaxed) > 0 && !used.contains(&c.suite) {
+            used.push(c.suite);
+        }
+    }
+    if used.len() > 1 {
+        used.retain(|&s| s != CipherSuite::TLS13_AES_128_GCM_SHA256);
+    }
+    suite_names(&used)
+}
+
+fn suite_names(suites: &[CipherSuite]) -> String {
+    suites
+        .iter()
+        .map(|s| match s {
+            CipherSuite::TLS13_AES_128_GCM_SHA256 => "aes128".to_string(),
+            CipherSuite::TLS13_AES_256_GCM_SHA384 => "aes256".to_string(),
+            CipherSuite::TLS13_CHACHA20_POLY1305_SHA256 => "chacha".to_string(),
+            other => format!("{other:?}"),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn relay_mode(relay: &str) -> Result<RelayMode> {
@@ -231,6 +336,13 @@ async fn endpoint(net: &NetArgs, port: u16, key: SecretKey) -> Result<Endpoint> 
         .relay_mode(relay_mode(&net.relay)?)
         .alpns(vec![ALPN.to_vec()])
         .clear_ip_transports();
+    if let Some(path) = &net.relay_ca {
+        use rustls::pki_types::pem::PemObject;
+        let roots = CertificateDer::pem_file_iter(path)
+            .with_context(|| format!("reading {}", path.display()))?
+            .collect::<Result<Vec<_>, _>>()?;
+        b = b.ca_tls_config(iroh::tls::CaTlsConfig::custom_roots(roots));
+    }
     if !net.relay_only {
         b = b
             .bind_addr(SocketAddr::from(([0, 0, 0, 0], port)))
@@ -360,11 +472,13 @@ enum Conn {
 }
 
 impl Conn {
-    async fn open(&self) -> Result<(Reader, Writer)> {
+    /// Opens a stream, with the suite TLS over TCP negotiated for it (iroh's is
+    /// per process, from [`iroh_suites`]).
+    async fn open(&self) -> Result<(Reader, Writer, Option<String>)> {
         Ok(match self {
             Conn::Iroh(c) => {
                 let (s, r) = c.open_bi().await?;
-                (Box::new(r), Box::new(s))
+                (Box::new(r), Box::new(s), None)
             }
             Conn::Tls(addr, cfg) => {
                 let tcp = TcpStream::connect(addr).await?;
@@ -372,8 +486,13 @@ impl Conn {
                 let tls = TlsConnector::from(cfg.clone())
                     .connect(ServerName::try_from("bench")?, tcp)
                     .await?;
+                let suite = tls
+                    .get_ref()
+                    .1
+                    .negotiated_cipher_suite()
+                    .map(|s| suite_names(&[s.suite()]));
                 let (r, w) = tokio::io::split(tls);
-                (Box::new(r), Box::new(w))
+                (Box::new(r), Box::new(w), suite)
             }
         })
     }
@@ -404,16 +523,23 @@ struct Stream {
     r: Reader,
     w: Writer,
     buf: Vec<u8>,
+    suite: Option<String>,
 }
 
 impl Stream {
     async fn open(conn: &Conn) -> Result<Self> {
-        let (r, w) = conn.open().await?;
+        let (r, w, suite) = conn.open().await?;
         Ok(Self {
             r,
             w,
             buf: vec![0; 256 * 1024],
+            suite,
         })
+    }
+
+    /// The cipher suite this stream's connection used.
+    fn cipher_used(&self) -> String {
+        self.suite.clone().unwrap_or_else(iroh_suites)
     }
 
     async fn get(&mut self, len: u64) -> Result<()> {
@@ -476,17 +602,50 @@ async fn connect(t: &Target, ep: Option<&Endpoint>) -> Result<Conn> {
     }
 }
 
-async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
-    let ep = match t.transport {
-        Transport::Iroh => Some(endpoint(&t.net, 0, SecretKey::generate()).await?),
-        Transport::Tls => None,
-    };
+/// One connection per endpoint for iroh; one TLS "connection" (its config) for TLS.
+async fn connect_all(t: &Target, n: usize) -> Result<(Vec<Endpoint>, Vec<Conn>)> {
+    let mut eps = Vec::new();
+    let mut conns = Vec::new();
+    match t.transport {
+        Transport::Tls => conns.push(connect(t, None).await?),
+        Transport::Iroh => {
+            for _ in 0..n {
+                let ep = endpoint(&t.net, 0, SecretKey::generate()).await?;
+                conns.push(connect(t, Some(&ep)).await?);
+                eps.push(ep);
+            }
+        }
+    }
+    for c in &conns {
+        settle(c).await;
+    }
+    Ok((eps, conns))
+}
+
+/// The first connection's path and round trip, and how many of them all are direct.
+fn paths(conns: &[Conn]) -> serde_json::Value {
+    let (path, rtt) = conns[0].path();
+    let direct = conns.iter().filter(|c| c.path().0 == "direct").count();
+    serde_json::json!({ "path": path, "rtt_ms": rtt, "direct_connections": direct })
+}
+
+async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Result<()> {
+    if connections == 0 {
+        bail!("--connections must be at least 1");
+    }
+    if connections > 1 && t.transport == Transport::Tls {
+        bail!("--connections is for iroh; TLS already opens one connection per stream");
+    }
+    if connections > 1 && matches!(mode, Mode::Setup { .. }) {
+        bail!("--connections is for bulk and ramp");
+    }
     let base = serde_json::json!({
         "label": label,
         "transport": t.transport,
         "cipher": t.net.cipher,
         "relay": t.net.relay,
         "relay_only": t.net.relay_only,
+        "connections": connections,
     });
     let emit = |kind: &str, v: serde_json::Value| {
         let mut out = base.clone();
@@ -497,8 +656,13 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
         println!("{out}");
     };
 
+    let mut eps = Vec::new();
     match mode {
         Mode::Setup { count } => {
+            let ep = match t.transport {
+                Transport::Iroh => Some(endpoint(&t.net, 0, SecretKey::generate()).await?),
+                Transport::Tls => None,
+            };
             for i in 0..count {
                 let start = Instant::now();
                 let conn = connect(&t, ep.as_ref()).await?;
@@ -525,6 +689,7 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
                         "direct_after_ms": to_direct,
                         "path": path,
                         "rtt_ms": rtt,
+                        "cipher_used": s.cipher_used(),
                     }),
                 );
                 if let Conn::Iroh(c) = &conn {
@@ -532,16 +697,17 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
                 }
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
+            eps.extend(ep);
         }
         Mode::Bulk { streams, secs } => {
-            let conn = connect(&t, ep.as_ref()).await?;
-            let mut ctl = Stream::open(&conn).await?;
-            settle(&conn).await;
+            let (e, conns) = connect_all(&t, connections).await?;
+            eps = e;
+            let mut ctl = Stream::open(&conns[0]).await?;
             let (s0, c0, t0) = (ctl.server_cpu().await?, cpu_micros(), Instant::now());
             let deadline = t0 + Duration::from_secs(secs);
             let mut tasks = Vec::new();
-            for _ in 0..streams {
-                let conn = conn.clone();
+            for i in 0..streams {
+                let conn = conns[i % conns.len()].clone();
                 tasks.push(tokio::spawn(async move {
                     let mut s = Stream::open(&conn).await?;
                     let mut bytes = 0u64;
@@ -558,19 +724,18 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
             }
             let wall = t0.elapsed().as_secs_f64();
             let (s1, c1) = (ctl.server_cpu().await?, cpu_micros());
-            let (path, rtt) = conn.path();
-            emit(
-                "bulk",
-                serde_json::json!({
-                    "streams": streams,
-                    "secs": wall,
-                    "mbps": bytes as f64 * 8.0 / wall / 1e6,
-                    "server_cpu_pct": (s1 - s0) as f64 / 1e4 / wall,
-                    "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
-                    "path": path,
-                    "rtt_ms": rtt,
-                }),
-            );
+            let mut v = serde_json::json!({
+                "streams": streams,
+                "secs": wall,
+                "mbps": bytes as f64 * 8.0 / wall / 1e6,
+                "server_cpu_pct": (s1 - s0) as f64 / 1e4 / wall,
+                "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
+                "cipher_used": ctl.cipher_used(),
+            });
+            v.as_object_mut()
+                .unwrap()
+                .extend(paths(&conns).as_object().unwrap().clone());
+            emit("bulk", v);
         }
         Mode::Ramp {
             rate_mbps,
@@ -579,16 +744,16 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
             chunk_secs,
             ahead_secs,
         } => {
-            let conn = connect(&t, ep.as_ref()).await?;
-            let mut ctl = Stream::open(&conn).await?;
-            settle(&conn).await;
+            let (e, conns) = connect_all(&t, connections).await?;
+            eps = e;
+            let mut ctl = Stream::open(&conns[0]).await?;
             let mut best = 0;
             for &players in &steps {
                 let (s0, c0, t0) = (ctl.server_cpu().await?, cpu_micros(), Instant::now());
                 let deadline = t0 + Duration::from_secs(step_secs);
                 let mut tasks = Vec::new();
-                for _ in 0..players {
-                    let conn = conn.clone();
+                for i in 0..players {
+                    let conn = conns[i % conns.len()].clone();
                     tasks.push(tokio::spawn(async move {
                         play(&conn, rate_mbps, chunk_secs, ahead_secs, deadline).await
                     }));
@@ -603,24 +768,23 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
                 }
                 let wall = t0.elapsed().as_secs_f64();
                 let (s1, c1) = (ctl.server_cpu().await?, cpu_micros());
-                let (path, rtt) = conn.path();
                 let ok = sum.stalls == 0;
-                emit(
-                    "ramp",
-                    serde_json::json!({
-                        "rate_mbps": rate_mbps,
-                        "players": players,
-                        "ok": ok,
-                        "stalls": sum.stalls,
-                        "stalled_secs": sum.stalled_secs,
-                        "worst_startup_secs": sum.startup_secs,
-                        "mbps": sum.bytes as f64 * 8.0 / wall / 1e6,
-                        "server_cpu_pct": (s1 - s0) as f64 / 1e4 / wall,
-                        "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
-                        "path": path,
-                        "rtt_ms": rtt,
-                    }),
-                );
+                let mut v = serde_json::json!({
+                    "rate_mbps": rate_mbps,
+                    "players": players,
+                    "ok": ok,
+                    "stalls": sum.stalls,
+                    "stalled_secs": sum.stalled_secs,
+                    "worst_startup_secs": sum.startup_secs,
+                    "mbps": sum.bytes as f64 * 8.0 / wall / 1e6,
+                    "server_cpu_pct": (s1 - s0) as f64 / 1e4 / wall,
+                    "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
+                    "cipher_used": ctl.cipher_used(),
+                });
+                v.as_object_mut()
+                    .unwrap()
+                    .extend(paths(&conns).as_object().unwrap().clone());
+                emit("ramp", v);
                 if !ok {
                     break;
                 }
@@ -633,7 +797,7 @@ async fn fetch(t: Target, label: String, mode: Mode) -> Result<()> {
             );
         }
     }
-    if let Some(ep) = ep {
+    for ep in eps {
         ep.close().await;
     }
     Ok(())

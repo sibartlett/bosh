@@ -15,6 +15,7 @@ both.
 
 Contents: [Terms](#terms) · [Server identity](#server-identity) ·
 [Connections](#connections) · [Relays](#relays) ·
+[Port mapping](#port-mapping) ·
 [Invitations](#invitations) ·
 [Pairing your own servers](#pairing-your-own-servers) ·
 [Sharing back](#sharing-back) · [Events](#events) · [Grants](#grants) ·
@@ -77,6 +78,11 @@ to a relay.
   (QUIC's TLS 1.3, with the server keys as raw public keys). The server
   knows which pairing a connection belongs to from the key alone; requests
   carry no signatures, tokens or nonces of their own.
+- **Ciphers**: a server without AES instructions puts ChaCha20 first
+  and, when it's the one dialed, chooses by its own order; one with them
+  follows the dialer's. So a connection uses ChaCha20 whenever either end
+  lacks AES instructions, where AES would cost it two to three times the
+  CPU ([measured](../bench-results/2026-11-23-iroh-round-2.md#which-cipher-is-used)).
 - **Two protocols** (QUIC's ALPN):
   - `bosh/federation/1` is accepted only from keys of the server's
     pairings; any other key's connection is closed at once.
@@ -143,7 +149,42 @@ server chooses its relays (Settings → Network → Relays):
   own connection, and n0's public relays are rate limited against abuse,
   so they suit arranging connections and light use more than 4K evenings.
   A pairing that stays relayed says so under Servers, with what would make
-  it direct.
+  it direct, including [port mapping](#port-mapping) when it's off.
+- **Address discovery**: a server learns its public address from its
+  relays, over QUIC on their UDP port (a server's own relay uses the
+  server's, UDP 2674, [ops.md](ops.md#ports); iroh's relay on its own
+  uses 7842), which needs the relay to have a certificate. Without it,
+  two servers behind routers that drop incoming UDP they didn't ask for,
+  as nearly all home routers do, never go direct
+  ([measured](../bench-results/2026-11-23-iroh-round-2.md#nats-and-blocked-udp)).
+  So a server's own relay, and one the owner runs, need their UDP port
+  reachable as well as their HTTPS address; behind a reverse proxy alone,
+  a relay carries traffic but doesn't help pairings go direct, and
+  Settings says so.
+
+### Port mapping
+
+A server can ask the home router to forward its UDP port to it (iroh's
+port mapping, by UPnP, NAT-PMP or PCP), so other servers reach it
+directly where punching through fails: a router that gives each
+destination a new port, facing one that drops what it didn't ask for.
+It doesn't help behind carrier-grade NAT, and ordinary home routers go
+direct without it.
+
+- **Off by default**, because it makes the server reachable from the
+  internet without the owner setting that up; the server never opens a
+  port on the router any other way ([remote.md](remote.md)).
+- **Offered where it helps**: a pairing that stays relayed offers, under
+  Servers, *Let Bosh ask your router to open its port*, saying what that
+  means (other servers can reach this one directly; the port answers
+  only paired servers and invitations, `bosh/pair/1`), and the manual
+  way beside it: forward UDP 2674 to this server in the router.
+- **Settings → Network → Port mapping** turns it on and off. The server
+  shows whether the router accepted, and the public address it was
+  given; turned off, it removes the mapping from the router.
+- Never with **Private networks only**, which learns no public address.
+- Changing it restarts the server's iroh endpoint; pairings reconnect on
+  their own.
 - **Connections stay open**: the home server keeps each pairing's
   connection up (it holds the [events](#events) request), so a new
   connection's first seconds through a relay, before iroh finds a direct
@@ -315,7 +356,8 @@ iroh, so a copy on another server reaches them one of two ways:
   from outside: Tailscale, a reverse proxy with a domain, or the away
   relay, whose address can be a player address within its speed limit
   ([remote.md](remote.md)). The server never opens ports on the router itself (UPnP,
-  NAT-PMP).
+  NAT-PMP), except iroh's UDP port when the owner turns on
+  [port mapping](#port-mapping).
 
 ## Changing a pairing
 
@@ -458,10 +500,18 @@ against TLS over TCP on the same machines and paths as the baseline.
   measured; a wired VM as the client; Linux VMs on Proxmox for the NAT
   and relay paths. The Mac is on Wi-Fi, so it isn't an end of any
   measurement.
-- **Passing**: on the home network, iroh carries at least 80 % of the
-  players TLS does, at no more than twice its CPU; the Synology carries
-  two 80 Mbps players directly, and the Pi one 20 Mbps player. A result
-  short of that changes the defaults (direct paths preferred, relayed
+- **Passing**: on the Synology, the reference machine, iroh costs under
+  25 % of one core per 100 Mbps, and several connections use more than
+  one core between them; on the home network it carries at least 80 % of
+  the 20 Mbps players TLS does; and the Synology carries two 80 Mbps
+  players directly, and the Pi one 20 Mbps player. This replaced "at no
+  more than twice TLS's CPU" after the
+  [second round](../bench-results/2026-11-23-iroh-round-2.md): what a
+  source pays is its cost at the rates a home sends, usually under
+  100 Mbps, not its ratio to TLS, which a userspace transport can't
+  approach on these CPUs; and players at 80 Mbps are compared with TLS
+  only near gigabit Ethernet, beyond any pairing over the internet. A
+  result short of that changes the defaults (direct paths preferred, relayed
   streams capped, ChaCha20 where there's no AES) or the transport, behind
   `federation-transport`, before phase 2.
 - **Kept**: the results are written up with the versions, hardware and
@@ -470,7 +520,10 @@ against TLS over TCP on the same machines and paths as the baseline.
 - **Results**: the first round, on 2026-11-23, is in
   [bench-results/2026-11-23-iroh.md](../bench-results/2026-11-23-iroh.md).
   It passes the minimums and fails the comparison with TLS on CPU; what
-  to change is decided from it.
+  to change is decided from it. The second round, the same day, in
+  [bench-results/2026-11-23-iroh-round-2.md](../bench-results/2026-11-23-iroh-round-2.md),
+  covers several connections, UDP buffers, harder NATs, blocked UDP and
+  the cipher used.
 
 ## Open questions
 

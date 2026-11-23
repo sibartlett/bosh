@@ -37,7 +37,7 @@ overview it meets.
 | [moving-in.md](specs/moving-in.md) | Moving in from Plex (libraries, people and limits, watch state, collections and smart collections, matches, edits, chosen artwork, markers, recording rules), moving in again; Jellyfin sketched, not planned | Draft |
 | [federation.md](specs/federation.md) | Other servers as sources: pairing scope, the change feed, identification | Draft |
 | [remote.md](specs/remote.md) | Reaching the server from away: the ways (Tailscale, Funnel, a reverse proxy, and the away relay, under consideration), their guides, the check from outside, being on the internet | Draft |
-| [pairing.md](specs/pairing.md) | Server keys and ids, connections over iroh, relays, invitations, pairing your own servers, sharing back, events, grants, players and sources, ending, versions | Draft |
+| [pairing.md](specs/pairing.md) | Server keys and ids, connections over iroh, relays, port mapping, invitations, pairing your own servers, sharing back, events, grants, players and sources, ending, versions | Draft |
 | [jellyfin.md](specs/jellyfin.md) | The Jellyfin-compatible API: what it maps, sign-in and Quick Connect, profiles as users, playback, Live TV, remote control, discovery, the apps tested | Draft |
 | [plex.md](specs/plex.md) | The Plex-compatible API for tools: Kometa, Tautulli, `python-plexapi`; tokens, integer keys, editing, filters, collections and hubs, sessions and notifications, checked against Plex's OpenAPI document | Draft |
 | [considered/](specs/considered/) | Designs for items under consideration, kept so a decision to take one on starts from something: the away relay, DLNA, ad breaks, passkeys | Under consideration |
@@ -55,7 +55,7 @@ languages come with the version 1 release.
 | 1c. Leaving Plex | The rest of moving in from Plex (users as profiles, libraries and matches, watch state, progress, ratings, collections and smart collections, playlists, edits, artwork, markers); the rest of the Jellyfin-compatible API, for all of 1a and 1b, with Jellyfin tokens, Quick Connect, remote control and discovery, checked with Swiftfin and Infuse on Apple TV, iPhone and iPad, and Infuse and Jellyfin Media Player on the Mac, and Jellyfin for Android TV on Fire TV (a secondary check); casting titles to AirPlay devices; tool tokens, and the Plex-compatible API for tools with Kometa tested | A household moves off Plex, keeps its place in every show, and watches on it on the Apple TV for a month with Plex turned off, served from the Synology; Kometa runs its collections and overlays against it |
 | 1d. Ready for others | The first public release: the Docker image and the Synology package, and a getting-started guide in the user docs; two-step sign-in, and single sign-on through OpenID Connect, tested against Authelia, Authentik and tsidp; app passwords; notifications in the web client, by web push, email, ntfy and Discord, with following shows, which new-episode notifications go by; reaching the server from away: the guides for Tailscale, Funnel and a reverse proxy, and the check from outside ([remote.md](specs/remote.md)) | 0.1 is released and installs on the Synology, by its package and in Docker, and a phone on mobile data plays from it through Tailscale Funnel after the guide's check |
 | 1e. Tools and extras | Each shipped as its own 0.x release when ready: Tautulli tested against the Plex-compatible API; requests through Seerr and Home Assistant, each tested against the Jellyfin-compatible API; casting to Google Cast devices; watching together across an account's own devices, in the web client and through Jellyfin's SyncPlay; converted downloads in the web client; where to watch on a work's page; the calendar of episodes to come; subtitles found on OpenSubtitles from the player ([playback.md](specs/playback.md#subtitles)); `.strm` files; Android phone apps checked in the emulator | A title requested in Seerr arrives through Sonarr and plays, and Home Assistant shows and controls a session; a laptop's web client and Jellyfin Media Player on the same account play a movie together and stay within 100 ms through a pause and a seek, with one resume point written; a season downloads smaller and plays offline on a laptop |
-| 2. Your own servers | The `server` backend between servers under one owner: server keys, `own` pairings made from the home server ([pairing.md](specs/pairing.md#pairing-your-own-servers)), grants with every right, source mode, the change feed, owner's metadata, relaying, and pairings' notifications ([federation.md](specs/federation.md)) | A movie on the Mac plays on the Apple TV from the Synology's library, with the Synology as the home server and the Mac as a source |
+| 2. Your own servers | The `server` backend between servers under one owner: server keys, `own` pairings made from the home server ([pairing.md](specs/pairing.md#pairing-your-own-servers)), grants with every right, source mode, the change feed, owner's metadata, relaying, port mapping as an opt-in, and pairings' notifications ([federation.md](specs/federation.md)) | A movie on the Mac plays on the Apple TV from the Synology's library, with the Synology as the home server and the Mac as a source |
 | 3. Live TV | IPTV and HDHomeRun, providers combined into one channel list, feed choice, guides (XMLTV, the providers' own, and Schedules Direct) with programs matched to works, the live buffer, recordings by rule imported as library items, with their notifications; recordings on the calendar; Plex's DVR recording rules brought when moving in; HDHomeRun tested against Threadfin and a fake; Live TV in the Jellyfin-compatible API; casting channels; Live TV shared with your own paired servers' viewers, after local ones | A recorded episode appears in its show beside downloaded ones and plays, and a channel plays on the Apple TV (in Swiftfin or Infuse where they show Jellyfin's Live TV, else in the web client on the Mac) |
 | 4. Friends' servers | `friend` pairings with servers under another owner: invitation links, grants with chosen rights and limits, what each side sees, sharing back, changing and ending a pairing ([pairing.md](specs/pairing.md#invitations)), and Live TV shared with friends' viewers after local ones | A show shared by a server under another owner plays (one on Proxmox set up as a friend's, and a real friend's in the beta) |
 | Version 1 release | A beta with real households; the Windows installers, the Unraid template and the release archives, and every release file signed ([practices.md](specs/practices.md#releases)); the secondary platforms checked ([practices.md](specs/practices.md#devices)); the interface and the user docs translated into the languages chosen, and the user docs complete; a security review; the benchmarks meeting the quality targets ([overview.md](specs/overview.md#quality-targets)) | 1.0.0 is released, after a beta with no known bug that loses data or breaks a pairing |
@@ -196,12 +196,19 @@ the schema (redesigned for global ids, sources and every kind of media).
   Raspberry Pi 4 and Linux on Proxmox) met the minimums easily, and
   between homes iroh held up better than TLS. But it costs several times
   TLS's CPU per megabit (about a fifth of a Synology core per 100 Mbps),
-  and one connection runs on about one core. On CPUs without AES
-  instructions it needs ChaCha20 to keep up. Still open: whether to
-  restate the CPU threshold, several connections at once, hard NATs and
-  blocked UDP, and Tailscale. The method is in
+  and one connection runs on about one core, though several connections
+  use several cores. On CPUs without AES instructions it needs ChaCha20,
+  which both ends must agree on. A second round found that direct paths
+  between homes need the relay's address discovery
+  ([pairing.md](specs/pairing.md#relays)). The pass mark is now a cost
+  per 100 Mbps on the Synology, which iroh meets. Still open: real NATs
+  between homes, and Tailscale. Port
+  mapping is an opt-in, off by default
+  ([pairing.md](specs/pairing.md#port-mapping)); the phase 4 beta shows
+  whether it helps. The method is in
   [pairing.md](specs/pairing.md#measuring-the-transport), the results in
-  [bench-results](bench-results/2026-11-23-iroh.md).
+  [bench-results](bench-results/2026-11-23-iroh.md) and its
+  [second round](bench-results/2026-11-23-iroh-round-2.md).
 - **Copies elsewhere relayed to players.** Players don't speak iroh, so
   without a source's player address the home server relays, using its
   upload for people watching away from home.

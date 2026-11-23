@@ -43,7 +43,10 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   page and the hint for adding the server to a Jellyfin app show. The others stay as they are: a household on Tailscale can also
   have the relay for friends.
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
-  [pairing.md](pairing.md#players-and-sources) says.
+  [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP
+  port for pairings when the owner turns on
+  [port mapping](pairing.md#port-mapping). Port mapping never opens the
+  TCP port, so it is never a way of reaching the server from away.
 
 ## Setting it up
 

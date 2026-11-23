@@ -125,16 +125,20 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
 def show(r):
     k = r["kind"]
     tag = f"{r['transport']:4} {r.get('path','')}"
+    if r.get("connections", 1) > 1:
+        tag += f" x{r['connections']} ({r.get('direct_connections', '?')} direct)"
+    if r.get("cipher_used"):
+        tag += f" {r['cipher_used']}"
     if k == "bulk":
-        print(f"  bulk  {tag:12} {r['streams']} streams  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%  client {r['client_cpu_pct']:5.0f}%")
+        print(f"  bulk  {tag:20} {r['streams']} streams  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%  client {r['client_cpu_pct']:5.0f}%")
     elif k == "ramp":
         ok = "ok   " if r["ok"] else "STALL"
-        print(f"  ramp  {tag:12} {r['rate_mbps']:.0f} Mbps x {r['players']:2}  {ok}  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%")
+        print(f"  ramp  {tag:20} {r['rate_mbps']:.0f} Mbps x {r['players']:2}  {ok}  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%")
     elif k == "ramp_result":
         print(f"  => {r['transport']} carries {r['most_players']} players at {r['rate_mbps']:.0f} Mbps")
     elif k == "setup":
         d = r.get("direct_after_ms")
-        print(f"  setup {tag:12} first byte {r['first_byte_ms']:7.1f} ms" + (f"  direct after {d:.0f} ms" if d else ""))
+        print(f"  setup {tag:20} first byte {r['first_byte_ms']:7.1f} ms" + (f"  direct after {d:.0f} ms" if d else ""))
 
 
 SUITE = [
