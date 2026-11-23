@@ -1,3 +1,4 @@
 /target
 /bench-results/raw
 /tools/iroh-bench/hosts.json
+__pycache__/
