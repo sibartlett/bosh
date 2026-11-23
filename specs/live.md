@@ -322,12 +322,12 @@ the buffer behind it.
   (all, the latest *n*, or each until the rule's profile has watched it).
 - A rule wants works in automation ([automation.md](automation.md#wants)):
   the same work can be wanted by two rules, or from phase 6 by a rule and
-  a request, and the first copy to arrive meets them all.
+  someone's own want, and the first copy to arrive meets them all.
 - A recording uses whichever feed of the channel has a connection free, by
   the order in [Tuning](#tuning), and moves to another feed if its own fails.
 - A finished recording is imported as a copy of the program's work (an
   episode or a movie), so it sits beside downloaded copies and plays like
-  them. From phase 12, its ad breaks are marked
+  them. Under consideration, its ad breaks would be marked
   ([playback.md](playback.md#ad-breaks)); channels can be marked ad-free,
   so their recordings aren't searched for breaks. A program matched to no work becomes a work of its own, with the
   guide's metadata.

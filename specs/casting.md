@@ -3,8 +3,8 @@
 Status: **draft**. Expect changes; nothing here is implemented yet.
 Meets CAST-1 to CAST-7 in the [overview](overview.md#casting-cast). Starts
 from Pley's casting (its `cast` and `airplay` modules and the Casting part
-of its API doc), which is brought over; DLNA TVs are new, after version 1
-(phase 11).
+of its API doc), which is brought over; DLNA TVs are new, and under
+consideration ([PLAN.md](../PLAN.md#under-consideration)).
 
 Playing something on a TV or another device from the web client: on Google
 Cast devices (Chromecast, Google TV, TVs with Cast built in), on AirPlay
@@ -31,7 +31,7 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 |---|---|---|
 | **Google Cast device** | mDNS (`_googlecast._tcp`), or added by address | Movies, episodes, home videos, music, Live TV channels |
 | **AirPlay device** | mDNS (`_airplay._tcp`), or added by address | The same |
-| **DLNA TV** (a UPnP media renderer), from phase 11 | SSDP (`urn:schemas-upnp-org:device:MediaRenderer:1`), or added by address | Movies, episodes, home videos, Live TV channels; music with the music phase |
+| **DLNA TV** (a UPnP media renderer), under consideration | SSDP (`urn:schemas-upnp-org:device:MediaRenderer:1`), or added by address | Movies, episodes, home videos, Live TV channels; music with the music phase |
 | **The server's own player** elsewhere | Its remote connection ([api.md](api.md#remote-control)), open as a player | The same, as that player's own Play would |
 
 - A TV with both Google Cast and AirPlay is listed once, as a Cast device;
@@ -166,7 +166,8 @@ them by model, as Pley does. Each model is a device profile for playback:
 
 ## DLNA TVs
 
-After version 1, in phase 11 ([PLAN.md](../PLAN.md#phases)).
+Under consideration ([PLAN.md](../PLAN.md#under-consideration)): not
+committed, and specified only if it's taken on.
 
 
 - **Control** is UPnP's: `AVTransport` to hand the TV the stream, play,
@@ -283,7 +284,7 @@ Jellyfin's apps cast by themselves, without the server's devices:
 
 ## TVs browsing the server (later)
 
-After version 1, in phase 11 after DLNA casting: the server as a DLNA media
+Under consideration, after DLNA casting: the server as a DLNA media
 server, so a TV can browse the library from its own menus. Outlined here;
 specified when the phase starts. Jellyfin moved its DLNA server out of its
 core into a plugin because of the upkeep, so it stays apart here too: its
@@ -304,7 +305,7 @@ own crate, `dlna`, off by default.
 - **Progress** is a guess, since a TV reports nothing: the place it last
   fetched from, and watched past 90 %, written as the profile's like any
   player's.
-- **Security**: one more listener and one more parser, so phase 11 comes
+- **Security**: one more listener and one more parser, so taking it on comes
   with its own review: bounded requests, XML without DTDs, and no answer
   that names anything outside the device's profile.
 
@@ -317,4 +318,4 @@ own crate, `dlna`, off by default.
   only those, over plain HTTP on its local address while DLNA casting is
   on. The second makes DLNA work everywhere, at the cost of a second
   listener and keys that cross the local network in the clear. Decided
-  before phase 11.
+  before DLNA is taken on.

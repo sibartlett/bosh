@@ -87,7 +87,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 | TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
 | UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
 | mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
-| SSDP (UDP 1900, multicast) | From phase 11: searching for DLNA TVs ([casting.md](casting.md#finding-devices)), searches sent and their answers read, nothing listened for; then answering TVs' searches ([casting.md](casting.md#tvs-browsing-the-server-later)) | With casting |
+| SSDP (UDP 1900, multicast) | If DLNA is taken on: searching for DLNA TVs ([casting.md](casting.md#finding-devices)), searches sent and their answers read, nothing listened for; then answering TVs' searches ([casting.md](casting.md#tvs-browsing-the-server-later)) | With casting |
 
 - **HTTP or HTTPS** on its TCP port. The server serves HTTPS itself from
   a certificate and key the owner points it at (in the configuration
@@ -97,7 +97,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   certificates ([pairing.md](pairing.md#players-and-sources)); the docs
   give Caddy, nginx, Traefik and Tailscale Serve setups, with the paths
   the relay and the event stream need (`/relay`, long-lived connections,
-  no buffering). Passkeys, from phase 13, need HTTPS one
+  no buffering). Passkeys, if taken on, need HTTPS one
   way or another ([accounts.md](accounts.md#passkeys)). Getting certificates itself
   (ACME) comes after version 1: for an away relay's address with the
   relay ([remote.md](remote.md#the-away-relay)), and for other addresses.
@@ -152,7 +152,7 @@ Two places, each for its own kind of setting:
   files by fingerprint, files by location and relative path, so the data
   folder and the media can move or be mounted elsewhere.
 - **The media is only read**, except where the owner chose otherwise: a
-  library folder chosen for recordings, or (phase 6) an import target
+  library folder chosen for recordings, or, if built-in downloads are taken on, an import target
   ([sources.md](sources.md#writing-files)). The server never writes next to
   media anywhere else.
 - `transcode/` can live elsewhere (a fast disk, a RAM disk) with
@@ -208,7 +208,7 @@ Two places, each for its own kind of setting:
   runs.
 - **Where**: `backups/` in the data folder, or another folder (a NAS
   share mounted on the server's computer). A second copy elsewhere (a
-  source backend: a bucket, a WebDAV folder) comes with phase 8's
+  source backend: a bucket, a WebDAV folder) comes with phase 7's
   `object` backend.
 - **Not in backups**, because they're made or fetched again: downloaded
   artwork, generated files, the cache, subtitles converted from the media,

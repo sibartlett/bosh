@@ -18,15 +18,18 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
 
 1. **Has a lean core with one stable API.** The server makes the decisions
    (how to play, what a home screen shows), so clients stay thin and anyone
-   can write one. Features beyond the core are extensions.
+   can write one. Features beyond the core can be built outside it, on
+   that API with its own tokens and scopes; an extension system of its
+   own is under consideration.
 2. **Takes files from other servers as sources.** Your NAS, your seedbox and
    a friend's server feed one library, which your server keeps, with no
    central service in between.
-3. **Has automation built in.** Wanting a title, finding it, downloading or
-   recording it, and adding it to the library are one flow in one catalog.
-   Version 1 has wanting and recording; requests come from Seerr through
-   the Jellyfin-compatible API until the server has its own, with downloads,
-   after version 1.
+3. **Has wanting and recording built in.** Wanting a title, getting it
+   and adding it to the library are one flow in one catalog. Version 1
+   has recording; phase 6 wants any title and sends it to Radarr or
+   Sonarr, showing their progress; phase 8 brings requests into the
+   server, which come from Seerr through the Jellyfin-compatible API until
+   then. Downloads of the server's own are under consideration.
 
 ## Non-goals
 
@@ -55,7 +58,7 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
 | Home videos and other video | Version 1 | Media no provider has, with the owner's metadata |
 | Music | After version 1 (phase 4) | Artists, albums, tracks |
 | Audiobooks | After version 1, with music (phase 4) | Books, chapters, progress |
-| Podcasts | Later | Subscriptions, episodes, downloads |
+| Podcasts | Under consideration | Subscriptions, episodes, downloads |
 
 The catalog is designed for every kind in this table from the start, so a
 kind that arrives later needs screens and metadata, not a new schema.
@@ -152,9 +155,11 @@ keeps its number; one dropped is marked dropped, not reused.
   can't play it.
 - **PLAY-7** Hardware transcoding where the computer has it; the transcoder
   can run on another computer.
-- **PLAY-8** Watching together: people invited to a group watch one title
-  at the same moment, each on their own device with their own copy and
-  quality, in the web client and through Jellyfin's SyncPlay.
+- **PLAY-8** Watching together: several devices of one account play one
+  title at the same moment, each with its own copy and quality, progress
+  written once per profile, in the web client, through Jellyfin's
+  SyncPlay and in the native apps. Groups across accounts are under
+  consideration.
 - **PLAY-9** Downloads: a copy's file as it is, or converted smaller to
   keep, from the web client; kept on the server a week, never as a
   version of the library.
@@ -162,7 +167,7 @@ keeps its number; one dropped is marked dropped, not reused.
 ### Casting (CAST)
 
 - **CAST-1** The web client casts to Google Cast and AirPlay devices on the
-  server's network, and after version 1 (phase 11) to DLNA TVs, with the
+  server's network, and, under consideration, to DLNA TVs, with the
   server as the sender, so any browser can cast to any of them
   ([casting.md](casting.md)).
 - **CAST-2** Movies, episodes, home videos, music and Live TV channels can
@@ -173,7 +178,7 @@ keeps its number; one dropped is marked dropped, not reused.
   they don't reach; AirPlay devices are paired once, by PIN, for the server.
 - **CAST-5** Only the household's profiles cast to the network's devices.
 - **CAST-6** The server's own players elsewhere are cast targets too.
-- **CAST-7** After version 1 (phase 11): TVs browse the server as a DLNA
+- **CAST-7** Under consideration: TVs browse the server as a DLNA
   media server, each TV given one profile by an administrator, on the
   local network only.
 
@@ -186,9 +191,8 @@ keeps its number; one dropped is marked dropped, not reused.
   the feed when someone tunes, and moves viewers to another feed when one
   fails ([live.md](live.md)).
 - **LIVE-3** Recordings, one-off and by series rule, which become library
-  items (episodes, movies) with metadata, like any other copy; after
-  version 1 (phase 12), with their ad breaks marked to skip, never cut
-  out.
+  items (episodes, movies) with metadata, like any other copy. Under
+  consideration: their ad breaks marked to skip, never cut out.
 - **LIVE-4** Pause and rewind live TV within a buffer.
 - **LIVE-5** Providers' connection limits are respected. A source server
   can share Live TV with a pairing; its own viewers and recordings always
@@ -199,11 +203,12 @@ keeps its number; one dropped is marked dropped, not reused.
 
 Version 1 meets AUTO-6 and AUTO-7, and AUTO-1 as far as Live TV's
 recording rules want airings; requests come from Seerr, through the
-Jellyfin-compatible API (JF-7). The rest (AUTO-1 in full, AUTO-2 to AUTO-5,
-AUTO-8, AUTO-9) come in phase 6.
+Jellyfin-compatible API (JF-7). Phase 6 meets AUTO-1 in full and AUTO-9;
+phase 8 meets AUTO-5 and AUTO-8's Seerr half. AUTO-2 to AUTO-4 and the
+rest of AUTO-8 are [under consideration](../PLAN.md#under-consideration).
 
-- **AUTO-1** Any work can be wanted: from search, a list, a request, or a
-  show to keep up to date.
+- **AUTO-1** Any work can be wanted: from its page or search, a show to
+  keep up to date, a request (phase 8), and, if they're taken on, a list.
 - **AUTO-2** Searches Torznab and Newznab indexers on a schedule and by RSS;
   chooses releases by quality profiles and custom formats.
 - **AUTO-3** Downloads through qBittorrent, Transmission, SABnzbd and NZBGet;
@@ -213,10 +218,10 @@ AUTO-8, AUTO-9) come in phase 6.
 - **AUTO-6** A calendar of episodes, releases and recordings to come.
 - **AUTO-7** Works the same with automation off, for owners who add files
   by hand.
-- **AUTO-8** Moving in from Radarr, Sonarr and Seerr: monitored titles,
-  quality settings and requests.
-- **AUTO-9** Instead of built-in downloads, wanted works and approved
-  requests can be sent to Radarr or Sonarr, whose progress shows on the
+- **AUTO-8** Moving in from Seerr (its requests, who asked, their states;
+  phase 8), and from Radarr and Sonarr (monitored titles, quality
+  settings) if built-in downloads are taken on.
+- **AUTO-9** Wanted works, approved requests among them, can be sent to Radarr or Sonarr, whose progress shows on the
   work, and what they import is added as it arrives.
 
 ### Sources (SRC)
@@ -257,22 +262,22 @@ AUTO-8, AUTO-9) come in phase 6.
 - **REACH-2** A check from outside, by a phone off the home network, a
   paired server or the away relay, says whether the away address works, for the right server, and
   how fast; again daily while one is set.
-- **REACH-3** After version 1 (phase 10): an away relay, the project's or
+- **REACH-3** Under consideration: an away relay, the project's or
   one the owner runs, gives a server an HTTPS address with no port forward, domain or VPN, passing
   connections on still encrypted, with a certificate only the server
   holds.
-- **REACH-4** The server watches Certificate Transparency logs for its
+- **REACH-4** With the away relay: the server watches Certificate Transparency logs for its
   relay address and tells administrators of a certificate it didn't ask
   for.
-- **REACH-5** The relay keeps only what limits and abuse need, for a
+- **REACH-5** With the away relay: it keeps only what limits and abuse need, for a
   short, published time; turning it on says what it sees.
 
 ### Accounts (ACC)
 
 - **ACC-1** Accounts and profiles, PINs, age limits by rating, by age or
   following a birthday, and by label.
-- **ACC-2** Two-step sign-in in the web client, and passkeys after
-  version 1 (phase 13); sessions people can see and end.
+- **ACC-2** Two-step sign-in in the web client, with passkeys under
+  consideration; sessions people can see and end.
 - **ACC-3** Apps sign in with OAuth 2.1 and PKCE, TVs with a device code;
   each token has scopes.
 - **ACC-4** Administrators, and access to each library and to Live TV set
@@ -292,6 +297,8 @@ AUTO-8, AUTO-9) come in phase 6.
   sources; remote control over it.
 
 ### Extensions (EXT)
+
+Both [under consideration](../PLAN.md#under-consideration).
 
 - **EXT-1** Extensions use the public API with their own tokens and scopes,
   and receive events by webhook or the event stream.
@@ -412,7 +419,7 @@ interfaces settle before they're split.
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
 | `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
-| integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); from phase 6 download clients and indexers; later `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
+| integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); download clients and indexers if built-in downloads are taken on; from phase 7 `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
 | `newserver-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
@@ -463,9 +470,10 @@ interfaces settle before they're split.
   transcoder, or a source server through a grant.
 - **Wanting**: in version 1, Seerr sends a requested title to Radarr or
   Sonarr, and `scan` sees the file they import. From phase 6, `automation`
-  searches, chooses, sends to a download client and imports through
-  `scan`, or sends the wanted work to a Radarr or Sonarr connection and
-  follows its progress. Either way the work becomes available.
+  sends a wanted work to a Radarr or Sonarr connection and follows its
+  progress, and `scan` sees what they import. Built-in downloads, if
+  taken on, would search, choose, send to a download client and import
+  through `scan`. Either way the work becomes available.
 - **Recording**: a series rule in `automation` wants an airing; `live`
   records it through the transcoder; the recording is imported as a copy of
   its episode.

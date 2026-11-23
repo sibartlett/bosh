@@ -41,10 +41,10 @@ with the `LiveProvider` role.
 | `Source` | Lists files, finds changes, reads ranges, says how others can read a file; writes where it can | [sources.md](sources.md) |
 | `LiveProvider` | Lists feeds, reports connections, tunes a feed | [live.md](live.md#providers) |
 | `GuideSource` | Lists guide channels, gives programs for a window of time | [live.md](live.md#providers) |
-| `DownloadClient` | Takes a release, reports progress, says where the result is | [automation.md](automation.md#later-phase-6) |
-| `Indexer` | Searches for releases, reads RSS | [automation.md](automation.md#later-phase-6) |
+| `DownloadClient` | Takes a release, reports progress, says where the result is | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
+| `Indexer` | Searches for releases, reads RSS | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
 | `MetadataProvider` | Searches for works, fetches their metadata and artwork | [scanning.md](scanning.md#providers), [catalog.md](catalog.md#metadata) |
-| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 6) | [automation.md](automation.md#later-phase-6) |
+| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 6) | [automation.md](automation.md#phase-6-radarr-and-sonarr) |
 | `SubtitleProvider` | Searches subtitles by a file's fingerprint and languages, and fetches them (after version 1) | [playback.md](playback.md#subtitles) |
 | `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook | [notifications.md](notifications.md#the-notifier-role) |
 

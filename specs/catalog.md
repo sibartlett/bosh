@@ -234,12 +234,13 @@ A work's state on this server comes from two places:
   with "Movies" offline, someone who sees "Movies 4K" still has the movie
   and someone who sees only "Movies" doesn't.
 - **Wants**, owned by automation ([automation.md](automation.md#wants)):
-  *wanted*, *recording*, *met*, *missed*, and from phase 6 *searching*,
-  *downloading*, *importing*, *upgrade wanted*, each with its target
+  *wanted*, *recording*, *met*, *missed*, from phase 6 *searching*,
+  *downloading* and *importing* as Radarr or Sonarr report them, and
+  *upgrade wanted* if built-in downloads are taken on, each with its target
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
-  from phase 6, requests, downloads and Radarr and Sonarr connections do
-  too.
+  from phase 6, people's own wants and Radarr and Sonarr connections do
+  too, requests from phase 8, and downloads would if taken on.
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available

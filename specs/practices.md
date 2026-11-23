@@ -169,7 +169,7 @@ Checked by hand, in two tiers:
 | Tier | Servers | Clients | When |
 |---|---|---|---|
 | Critical | A Synology DS920+ (the package, and the Docker image in Container Manager), the reference machine for the benchmarks; macOS on Apple silicon (the archive, and the Docker image) | Apple TV, iPhone, iPad, Mac | Every phase's "done when" and every release; a release doesn't ship without them |
-| Secondary | Linux and Docker on a Proxmox server; Windows on x86-64 and on ARM64, in virtual machines; Raspberry Pi 4 and Pi 3 | Fire TV; a Samsung or LG TV as a DLNA cast target (from phase 11) | Before a release, as time allows; the release notes say which were checked |
+| Secondary | Linux and Docker on a Proxmox server; Windows on x86-64 and on ARM64, in virtual machines; Raspberry Pi 4 and Pi 3 | Fire TV; a Samsung or LG TV as a DLNA cast target, if DLNA is taken on | Before a release, as time allows; the release notes say which were checked |
 
 - **Hardware encoding**: Intel Quick Sync on the Synology (in the package,
   and in Docker with `/dev/dri` passed through) and VideoToolbox on the

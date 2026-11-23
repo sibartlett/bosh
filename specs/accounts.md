@@ -59,7 +59,7 @@ Each profile has one role:
 |---|---|
 | **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
 | **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
-| **Member** | Use what their limits allow; ask for titles where requests are on (phase 6) |
+| **Member** | Use what their limits allow; want titles (phase 6), and ask for them (phase 8) |
 
 - Administration asks the account's password again, however the session
   reached the administrator's profile ([Confirming for
@@ -82,7 +82,7 @@ limits):
 | Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
 | Labels | Works with these labels hidden, or only works with these labels shown |
 | Live TV | Whether it watches Live TV, which channel groups, whether it records |
-| Requests | From phase 6: whether it may ask for titles, and the approval rules for its requests ([automation.md](automation.md#later-phase-6)) |
+| Wanting | From phase 6: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-6-radarr-and-sonarr)); from phase 8, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-8-requests)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
@@ -204,10 +204,10 @@ As Pley's:
 
 ## Passkeys
 
-After version 1, in phase 13 ([PLAN.md](../PLAN.md#phases)). Until then
+Under consideration ([PLAN.md](../PLAN.md#under-consideration)). Until then
 the web client signs in with a password, an authenticator code as the
 second step, or single sign-on, and what this page says of passkeys
-elsewhere applies once they arrive. Before the phase starts, the WebAuthn
+elsewhere applies once they arrive. Before they're taken on, the WebAuthn
 library's license is checked against the copyleft rule
 ([overview.md](overview.md#rules-for-every-part)).
 
@@ -429,7 +429,7 @@ Three kinds of token besides sessions, and app passwords:
 | `play` | Play, and keep the profile's progress, watched marks, ratings, track choices | Any |
 | `lists` | Change My List and the profile's playlists | Any |
 | `live` | Watch Live TV, and record where the profile may | Any |
-| `requests` | Ask for titles and follow the profile's requests (phase 6) | Any |
+| `requests` | Want titles (phase 6), and ask for them and follow the profile's requests (phase 8) | Any |
 | `remote` | List and control the account's players, and cast to the household's devices (home accounts; [casting.md](casting.md)) | Any |
 | `profiles` | Switch to the account's other profiles, by the rules above | The server's own native apps |
 | `activity` | See what everyone is playing, and the server's health and metrics (administrators' profiles), or the profile's own playback (others) | Tools; the server's own apps |

@@ -206,7 +206,7 @@ to pick. The server can list profiles there, Plex-style:
 | A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
-| Ad breaks (phase 12) | `/MediaSegments/{id}`: `Commercial` |
+| Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
 | Seek previews | `Trickplay`, sheets at the one width the server makes |
 | Channel, program, recording | `TvChannel`, `Program`, `Recording` ([Live TV](#live-tv)) |
 | Recording rule | `SeriesTimer`; a single recording, `Timer` |
@@ -378,7 +378,7 @@ so people get it without installing anything:
 
 ## Seerr
 
-Until the server has requests of its own (phase 6), people ask for titles
+Until the server has requests of its own (phase 8), people ask for titles
 in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
 Seerr shows what's available from the library, takes requests with its
 own approvals and limits, sends them to Radarr and Sonarr, and tells people
@@ -406,10 +406,8 @@ Jellyfin's SyncPlay is the server's watching together
 in a Jellyfin app is the same group the web client sees, and either can
 join the other's.
 
-- `GET /SyncPlay/List` lists only the groups the profile's account was
-  invited to; `/SyncPlay/New` starts one, and a Jellyfin app, which can't
-  invite, starts it open to the profile's own account until someone
-  invites others from the web client.
+- `GET /SyncPlay/List` lists only the groups of the profile's own
+  account; `/SyncPlay/New` starts one, open to the account's players.
 - `/SyncPlay/Join`, `/Leave`, `/Pause`, `/Unpause`, `/Seek`, `/Buffering`,
   `/Ready`, `/Ping`, `/SetNewQueue`, `/NextItem` and `/PreviousItem` map
   to the group's commands; `GET /GetUtcTime` is the server's clock.

@@ -84,7 +84,7 @@ server answers with the nonce signed by its identity key
   check page from there, which checks the signature and reports back
   through the same address, needing no one else. Or a paired server ("Ask
   *Bob* to check", as [pairing.md](pairing.md#players-and-sources) has
-  it), from phase 3. Or, from phase 10, the away relay's check, which any server may ask for once a minute whether or
+  it), from phase 3. Or, if it's taken on, the away relay's check, which any server may ask for once a minute whether or
   not it uses the relay. Asking sends the relay the address and the nonce,
   nothing else, and the setup says so.
 - **What it says**: reached or not; the certificate valid for the address;
@@ -110,7 +110,7 @@ server answers with the nonce signed by its identity key
 
 ## The away relay
 
-After version 1, in phase 10 ([PLAN.md](../PLAN.md#phases)). Off unless
+Under consideration ([PLAN.md](../PLAN.md#under-consideration)). Off unless
 the owner turns it on. Until then, the other ways and their guides cover
 reaching the server from away.
 
@@ -164,7 +164,7 @@ reaching the server from away.
   health. The docs say this plainly, and that a reverse proxy with a
   domain of one's own, or Tailscale, avoids it.
 - **What players get**: an ordinary HTTPS address. It works in browsers
-  (web push included, and passkeys from phase 13), in Jellyfin's apps and Infuse, and as
+  (web push included, and passkeys if taken on), in Jellyfin's apps and Infuse, and as
   a source server's player address
   ([pairing.md](pairing.md#players-and-sources)). Players never see the
   home's own address.
@@ -230,12 +230,12 @@ internet. That is what accounts.md is built for, and the setup says so:
   one, and wrong passwords from one client don't lock out another.
 - **On devices**: Swiftfin and Infuse on an iPhone on a mobile network,
   through the project's relay and through Tailscale Funnel, as part of
-  phase 10's done-when.
+  its done-when.
 
 ## Open questions
 
 - **Paying for the project's relay.** Carrying video costs money. Decided
-  before phase 10: who runs it, how it's paid for (donations, a paid
+  before it's taken on: who runs it, how it's paid for (donations, a paid
   higher limit, or both), and the starting limits.
 - **The Public Suffix List.** Applied for as soon as the name and domain
   are chosen; the list's review takes weeks to months, so it gates opening

@@ -37,9 +37,8 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request approved, declined or ready to watch (phase 6) | On |
+| `requests` | A request approved, declined or ready to watch (phase 8) | On |
 | `download_ready` | A converted download the profile asked for is ready, or failed, with why ([playback.md](playback.md#converted-downloads)) | On |
-| `together_invite` | Someone invited the profile's account to watch together, while the group lasts ([playback.md](playback.md#watching-together)) | On |
 
 - What the profile's limits hide never causes a notification: a new
   episode of a show above its age limit, or in a library it can't see,
@@ -199,7 +198,7 @@ pub trait Notifier: Send + Sync {
 - A notifier that keeps failing goes offline
   ([integrations.md](integrations.md#health)), and its notifications stay in
   the web client.
-- Extensions in phase 7 add notifiers as WebAssembly components, and
+- Extensions, if taken on, add notifiers as WebAssembly components, and
   webhooks carry every notification as JSON for anything else.
 
 ## The API
@@ -227,8 +226,8 @@ pub trait Notifier: Send + Sync {
   move from Plex shows its report on its own screen.
 - **Phase 2**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 3**: servers' kinds.
-- **Phase 6**: requests.
-- **Phase 7**: more notifiers and webhooks, as extensions.
+- **Phase 8**: requests.
+- **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors
 

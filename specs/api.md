@@ -255,7 +255,8 @@ Families of events: library and work changes, people's data (per profile,
 with `home_changed` when its rows change;
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
-`calendar_changed`; downloading and requests from phase 6;
+`calendar_changed`; Radarr and Sonarr progress from phase 6; requests from
+phase 8;
 [automation.md](automation.md#the-api)), sources (health, scans), moving in
 (progress, finished), server (starting, updates, settings, tasks), and
 `notification` for each new one
@@ -270,10 +271,9 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   reports its state; a remote lists the account's players and sends
   commands (play this, pause, seek, next, tracks, stop, volume).
 - Only players of the same account are listed and reachable; another
-  account's never. Watching together crosses accounts on a channel of its
-  own, with only the group's commands for the group's sessions
-  ([playback.md](playback.md#watching-together)); it never opens remote
-  control of another account's players.
+  account's never. Watching together groups the account's own players
+  ([playback.md](playback.md#watching-together)), so it stays within this
+  rule.
 - Jellyfin apps' sessions appear here as players, and the web client
   controls them through this
   ([jellyfin.md](jellyfin.md#sessions-and-remote-control)).
@@ -354,7 +354,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 6 | [automation.md](automation.md#the-api) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 8 | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…` | [sources.md](sources.md), [federation.md](federation.md) |

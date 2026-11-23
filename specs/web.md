@@ -48,7 +48,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 ## Shape
 
 - **Navigation**: Home, each library the profile sees, Live TV (where it may
-  watch), Requests (where it may ask, from phase 6), and Search; the
+  watch), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the profile switcher and Account; administrators
   also see Settings and Activity.
 - **The top bar** holds search, the cast button (when there's somewhere to
@@ -68,7 +68,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 - **Sign-in page**: name and password, or the single sign-on provider's
   button where one is set up ([accounts.md](accounts.md#single-sign-on)),
-  then two-step where it's on. From phase 13, a passkey where the browser
+  then two-step where it's on. If passkeys are taken on, a passkey where the browser
   and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
   message when passkeys can't work at this address, saying to open the
   server at its HTTPS address.
@@ -91,8 +91,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)), with where to find it for
    Docker, a service and a desktop start.
-2. **The owner's account**: name, password; from phase 13, a passkey
-   offered where it can work.
+2. **The owner's account**: name, password; if passkeys are taken
+   on, a passkey offered where it can work.
 3. **Your server**: its name, language and country (for ratings and
    providers' regions), found from the browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
@@ -210,7 +210,7 @@ reports what it sees and does what the server answers.
   (for videos too), and next and previous in a show or playlist.
 - **Skip intro** and **Next episode** at the markers; Up Next at the
   credits, counting down, with the choice to stay.
-- **Ad breaks** (phase 12): "Skip ad break" at each marked break of a recording, or
+- **Ad breaks** (under consideration): "Skip ad break" at each marked break of a recording, or
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
   ([playback.md](playback.md#ad-breaks)).
@@ -277,13 +277,17 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
 ## Requests and the calendar
 
-Requests come in phase 6; until then people ask in Seerr
+Requests come in phase 8; until then people ask in Seerr
 ([jellyfin.md](jellyfin.md#seerr)), and the calendar is in version 1.
 
-- **Asking**: from search or a work's page, a profile allowed to ask
+- **Wanting** (phase 6): "Want" on a work's page or in search, for a
+  profile allowed to ([accounts.md](accounts.md#limits)), sends it to
+  Radarr or Sonarr; the work's page shows their progress until it
+  arrives ([automation.md](automation.md#phase-6-radarr-and-sonarr)).
+- **Asking** (phase 8): from search or a work's page, a profile allowed to ask
   ([accounts.md](accounts.md#limits)) requests a title; a show by season or
   all of it.
-- **Requests page**: the profile's requests and their state (waiting for
+- **Requests page** (phase 8): the profile's requests and their state (waiting for
   approval, approved, searching, downloading through Radarr or Sonarr,
   available); for administrators, everyone's, to approve or decline, and
   the approval rules.
@@ -299,7 +303,7 @@ Requests come in phase 6; until then people ask in Seerr
 
 - **The cast button** lists what the profile may cast to: the account's
   other players, and the household's Cast and AirPlay devices (and DLNA
-  TVs from phase 11) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
+  TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
   what plays there, from where it is.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
@@ -308,11 +312,11 @@ Requests come in phase 6; until then people ask in Seerr
   web client shows it as a bar with its controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
-- **Watching together**: "Watch together" in the player and on a work's
-  page starts a group and invites accounts by name; an invitation shows in
-  the bell, and joining opens the player at the group's place. The player
-  shows who's in the group, who it waits for, and who has control
-  ([playback.md](playback.md#watching-together)).
+- **Playing together**: "Play together" in the cast menu ticks several of
+  the account's players to play the title in sync; an open player can
+  join a running group from its own menu. The player shows the group's
+  devices, which it waits for, and which has sound, with a tap to mute or
+  unmute each ([playback.md](playback.md#watching-together)).
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
   browser" from another device starts here.
@@ -366,7 +370,7 @@ connection's settings from its integration's schema;
 | Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
-| Requests (phase 6) | Whether requests are on, the Radarr and Sonarr connections, approval rules |
+| Automation (phase 6) | The Radarr and Sonarr connections; from phase 8, whether requests are on and their approval rules |
 | Notifications | The notifier connections for everyone (email's SMTP, ntfy, Discord) and administrators' shared targets ([notifications.md](notifications.md#the-notifier-role)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
 | Logs | The server's log, filtered, with secrets already removed |
@@ -467,7 +471,7 @@ For administrators, confirmed as for [Administration](#administration).
   device profile's corrections, the player's reports, the rule builder).
 - **End to end**: Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
-  every change: setup, signing in (password, two-step, and from phase 13 a
+  every change: setup, signing in (password, two-step, and, if passkeys are taken on, a
   passkey with a virtual authenticator), browsing, playing direct and converted, a step
   down in Automatic with the network slowed, subtitles, Live TV against
   the fakes ([live.md](live.md#testing)), a move from Plex against saved

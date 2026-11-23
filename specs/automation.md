@@ -3,18 +3,23 @@
 Status: **draft**. Expect changes; nothing here is implemented yet.
 Version 1 meets AUTO-6 and AUTO-7 in the
 [overview](overview.md#automation-auto), and AUTO-1 as far as Live TV's
-recording rules want airings. The rest (requests, built-in downloads,
-Radarr and Sonarr connections, moving in from them and from Seerr) is
-phase 6, outlined at the end and specified when that phase starts.
+recording rules want airings. Phase 6 adds wanting any work and Radarr
+and Sonarr connections, outlined at the end and specified when that phase
+starts; phase 8 adds requests and moving in from Seerr, outlined after it.
+Built-in downloads and moving in from Radarr and Sonarr are
+[under consideration](../PLAN.md#under-consideration), outlined last so
+the design leaves room.
 
 Wanting a work and seeing what's coming. In version 1 that is wanted works
 (which Live TV's recording rules make), following shows, and the
-calendar. Requests come from Seerr until phase 6
+calendar. Requests come from Seerr until phase 8
 ([jellyfin.md](jellyfin.md#seerr)).
 
 Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 [The calendar](#the-calendar) · [Automation off](#automation-off) ·
-[The API](#the-api) · [Later: phase 6](#later-phase-6) ·
+[The API](#the-api) · [Phase 6: Radarr and Sonarr](#phase-6-radarr-and-sonarr) ·
+[Phase 8: Requests](#phase-8-requests) ·
+[Under consideration](#under-consideration) ·
 [Errors](#errors) · [Limits](#limits) · [Security](#security) ·
 [Open questions](#open-questions)
 
@@ -25,7 +30,7 @@ Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 | Want | A record that a work should have a copy here: the work, why, for which library, by whom, and its state |
 | Met | A want whose work has gained a copy that satisfies it |
 | Following | A profile's interest in a show, which decides its calendar and its new-episode notifications |
-| Calendar entry | An episode airing, a recording scheduled, or (phase 6) a release, on a day |
+| Calendar entry | An episode airing, a recording scheduled, or (phase 6) a movie's release, on a day |
 
 ## Wants
 
@@ -36,11 +41,11 @@ changes them.
 | Field | Meaning |
 |---|---|
 | `work` | A movie or an episode (a show or season is wanted through its episodes) |
-| `reason` | `recording` (a Live TV rule) in version 1; `request`, `manual`, `list` from phase 6 |
-| `rule` | The recording rule or, later, the request or list that made it |
+| `reason` | `recording` (a Live TV rule) in version 1; `manual` and `fulfiller` (a Radarr or Sonarr monitored title) from phase 6; `request` from phase 8; `list` if lists are taken on |
+| `rule` | The recording rule, or later the connection, request or list, that made it |
 | `library` | Where its copy goes |
 | `by` | The profile that made the rule or asked |
-| `state` | `wanted`, `recording`, `met`, `missed`; from phase 6 also `searching`, `downloading`, `importing`, `upgrade_wanted` |
+| `state` | `wanted`, `recording`, `met`, `missed`; from phase 6 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them; `upgrade_wanted` if built-in downloads are taken on |
 | `since`, `until` | When it was made; when it stops being wanted (a recording rule's airing ends) |
 
 - **Recording rules make wants** ([live.md](live.md#recordings)): a rule
@@ -50,7 +55,7 @@ changes them.
   `recording` while it records, then `met` with the recording's copy, or
   `missed` with the reason (a conflict, a feed that failed).
 - **Several wants, one work**: a work can be wanted by two rules, or (from
-  phase 6) by a rule and a request. The first copy that arrives, by any
+  phase 6) by a rule and someone's own want. The first copy that arrives, by any
   means (a recording, a file added by hand, a copy on a paired server),
   meets every want of that work.
 - **A copy already here**: a series rule doesn't want episodes the
@@ -108,14 +113,13 @@ AUTO-6. What's coming, by day, in the profile's time zone:
 
 AUTO-7. Nothing in the server depends on automation:
 
-- With no recording rules (and, from phase 6, no requests, downloads or
-  Radarr and Sonarr connections), there are no wants, and the library is
+- With no recording rules (and, from phase 6, no wants made by hand and
+  no Radarr or Sonarr connections), there are no wants, and the library is
   exactly what's in its folders and sources.
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 6, automation's settings and screens appear only once a
-  download client, indexer, or Radarr or Sonarr connection is added, or
-  requests are turned on.
+  Radarr or Sonarr connection is added.
 
 ## The API
 
@@ -128,34 +132,61 @@ AUTO-7. Nothing in the server depends on automation:
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
 
 - Wants change by the rules that make them (a recording rule in
-  `/live/…`, later a request), never directly.
+  `/live/…`, from phase 6 a person's Want on a work), never directly.
 - Events: `want_changed` for the profile's wants (and everyone's for
   administrators), and `calendar_changed` when the profile's coming week
   changes ([api.md](api.md#events)).
 
-## Later: phase 6
+## Phase 6: Radarr and Sonarr
 
 Specified when phase 6 starts; recorded here so version 1 leaves room:
 
-- **Requests**: Discover (TMDB's trending, popular and upcoming), asking
-  for a movie or a show's seasons, approval by administrators or by rules,
-  limits per profile (the Requests limit, [accounts.md](accounts.md#limits)),
-  and notifications ([notifications.md](notifications.md#for-everyone)).
-  A request makes a want with `reason: request`.
+- **Wanting any work** (AUTO-1): "Want" on a movie's or episode's page,
+  or a show's for its coming episodes, from search too, for profiles whose
+  limits allow it; the want goes to the library's Radarr or Sonarr
+  connection. A `manual` want, removed by whoever made it or an
+  administrator.
+- **Radarr and Sonarr** (AUTO-9): connections with the
+  `Fulfiller` role ([integrations.md](integrations.md#roles)) that take
+  wants and report progress until the file arrives; what they import is
+  added as it arrives, through `scan`. Their monitored titles show as
+  `fulfiller` wants, so the calendar and the work's page know what's
+  coming either way.
+- **Movie releases** on the calendar.
+
+## Phase 8: Requests
+
+Specified when phase 8 starts; recorded here so version 1 leaves room:
+
+- **Requests** (AUTO-5): Discover (TMDB's trending, popular and
+  upcoming), asking for a movie or a show's seasons, approval by
+  administrators or by rules, limits per profile (the Wanting limit,
+  [accounts.md](accounts.md#limits)), and notifications
+  ([notifications.md](notifications.md#for-everyone)). An approved
+  request makes a want with `reason: request`, sent to Radarr or Sonarr
+  as any want is in phase 6.
+- **Moving in from Seerr** (AUTO-8's Seerr half): its requests, who asked
+  (matched to profiles by the Jellyfin user ids Seerr kept), and their
+  states, so nothing a household asked for is lost when Seerr is turned
+  off.
+- **Seerr can stay**: the Jellyfin-compatible API keeps answering it, for
+  households that prefer it.
+
+## Under consideration
+
+Not committed ([PLAN.md](../PLAN.md#under-consideration)); recorded here
+so the design leaves room:
+
 - **Built-in downloads**: quality profiles and custom formats, Torznab and
   Newznab indexers, qBittorrent, Transmission, SABnzbd and NZBGet, release
   choice, import by hard link, copy or move into an import target
   ([sources.md](sources.md#writing-files)), renaming by template, and
   upgrades. No indexers bundled and no defaults that point anywhere.
-- **Radarr and Sonarr instead** (AUTO-9): connections with the
-  `Fulfiller` role ([integrations.md](integrations.md#roles)) that take
-  wants and report progress until the file arrives.
-- **Moving in** (AUTO-8): Radarr's and Sonarr's monitored titles and
-  quality settings, and Seerr's requests with who asked and their states.
+- **Moving in from Radarr and Sonarr** (AUTO-8's other half): their
+  monitored titles and quality settings.
 - **Lists**: wants from outside lists (IMDb, Trakt), if Kometa through
   the Plex-compatible API doesn't already cover them
   ([plex.md](plex.md#kometa)).
-- **Movie releases** on the calendar.
 
 ## Errors
 

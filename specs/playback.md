@@ -364,7 +364,8 @@ them:
 - **Limits**, checked before a session starts:
   - the profile's streams (default 3), and whether away from home
     ([accounts.md](accounts.md#limits)); a session the device replaces
-    doesn't count;
+    doesn't count, and the profile's devices in one group for watching
+    together count as one ([below](#watching-together));
   - the server's conversions: all streams the transcoder makes (remux,
     audio and transcode) by `max_streams`, those converting video by
     `max_video_transcodes` within it. A direct play counts against
@@ -523,7 +524,7 @@ by the same decision, with these differences:
   Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),
   or set by the owner. The decision gives them; players offer "Skip intro" and
   "Next episode" at the credits.
-- **Ad breaks**: markers of their own on recordings, from phase 12
+- **Ad breaks**: markers of their own on recordings, under consideration
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
@@ -534,7 +535,8 @@ by the same decision, with these differences:
 
 ### Ad breaks
 
-After version 1, in phase 12 ([PLAN.md](../PLAN.md#phases)).
+Under consideration ([PLAN.md](../PLAN.md#under-consideration)): not
+committed, and specified only if it's taken on.
 
 
 Recordings from commercial channels carry their ads. The server finds the
@@ -564,56 +566,63 @@ press of a button, a wrong cut costs the program.
 
 ## Watching together
 
-People on the server watch one title at the same moment, each on their own
-device: a movie night across houses, or two screens in one. From phase 1d,
-in the web client and through Jellyfin's SyncPlay
-([jellyfin.md](jellyfin.md#syncplay)).
+Several devices of one account play one title at the same moment: a
+laptop and a TV in different rooms, a phone beside a screen, or two
+profiles of a household on their own devices. From phase 1d, in the web
+client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
+and in the native apps from phase 5. Groups across accounts (a movie
+night with friends) are [under consideration](../PLAN.md#under-consideration).
 
-- **A group** is started from the player or a work's page by a profile,
-  which invites accounts on the server; each invited account's profiles
-  see the group and may join it. The group's title is shown only to those
-  invited, never to anyone else (NOTE-4). A group has at most 10 members.
-- **Joining** checks the member's own access and limits, as playing would:
-  a work the member can't see answers `not_found`, and a member's streams
-  and conversions count against their own limits and the server's, as any
-  session's. When the group moves to a work a member can't see, that
-  member leaves the group and is told only that the next title won't play
-  for them.
-- **Each member plays as usual**: their own copy, tracks, quality and
-  Automatic steps, from their own device's profile. The group shares only
-  the title, the place, playing or paused, and what comes next. Each
-  member's progress and watched state are their own, from their own
-  reports.
-- **Control**: any member can play, pause, seek and move to the next
-  title, unless whoever started the group keeps control to themselves.
-  The group's queue is the next episode, or a playlist the group was
-  started from.
+- **A group** is started from the cast and remote menu ("Play together"):
+  the person ticks the account's players to include, which the remote
+  socket already lists ([api.md](api.md#remote-control)), and each starts
+  the title in sync. A player of the account can also join a running
+  group from its own menu. No invitation is needed: they're the account's
+  own players. At most 10 in a group.
+- **Profiles**: a group's players can be on different profiles of the
+  account. Each plays as its own profile, with its own access and limits,
+  as playing would: a player whose profile can't see the work answers
+  `not_found` and stays out, and when the group moves to a work a profile
+  can't see, that profile's players leave the group, told only that the
+  next title won't play for them.
+- **Each player plays as usual**: its own copy, tracks, quality and
+  Automatic steps, from its own device's profile. The group shares only
+  the title, the place, playing or paused, and what comes next.
+- **Progress is written once per profile**: the group's place is that
+  profile's resume point and watched state, written as one session's
+  would be, however many of its devices are in the group, so their
+  reports never race.
+- **Streams**: a profile's devices in one group count as one stream
+  against its limit, being one person watching one thing; each still
+  counts against the server's conversions where it converts
+  ([Sessions](#sessions)).
+- **Sound**: devices in one room echo, so a group starts with only the
+  device that started it playing sound; the others are muted, and one tap
+  unmutes any of them.
+- **Control**: any player in the group, or any remote of the account, can
+  play, pause, seek and move to the next title. The group's queue is the
+  next episode, or a playlist the group was started from.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
   at server time T", with T far enough ahead (at least 500 ms, more where a
-  member's reports show more delay) for every member to be ready. On play,
-  a seek or a join, the group waits for every member to say it's ready,
-  up to 10 seconds, then plays without the late ones, who catch up when
-  they're ready. A member that buffers mid-play holds the group up to 10
+  player's reports show more delay) for every player to be ready. On play,
+  a seek or a join, the group waits for every player to say it's ready,
+  up to 10 seconds, then plays without the late ones, which catch up when
+  they're ready. A player that buffers mid-play holds the group up to 10
   seconds, then is left to catch up.
 - **Drift**: players report their place with their usual reports. A
-  member more than 100 ms and less than 2 seconds off plays slightly
+  player more than 100 ms and less than 2 seconds off plays slightly
   faster or slower (at most 5 %) until it's back within 100 ms; more than
   2 seconds off, it seeks.
-- **Ends** when its last member leaves, or after 15 minutes paused with
-  no one playing. A member whose session ends leaves the group.
-- **Not together**: Live TV channels and casts to devices (a device's own
-  player can't be held to the group's clock). Groups across paired
-  servers come after version 1.
-- **API**: `/api/v1/together/…` starts, invites, joins and leaves groups.
-  The group's commands and its "play at" messages go over the remote
-  socket ([api.md](api.md#remote-control)), which is already both ways,
-  on a channel of their own, apart from remote control: it carries only
-  the group's commands (play, pause, seek, next, ready, buffering) and
-  only to members' sessions in that group. Being in a group never lists
-  or reaches another account's players or other sessions, and a member's
-  group session can't be told to play anything but the group's title.
+- **Ends** when its last player leaves, or after 15 minutes paused with
+  no one playing. A player whose session ends leaves the group.
+- **Not together**: Live TV channels, and Cast, AirPlay and DLNA devices,
+  whose own players can't be held to the group's clock. The server's own
+  apps on those devices (the native Apple TV app, from phase 5) can join.
+- **API**: `/api/v1/together/…` starts, joins and leaves groups; the
+  group's commands and its "play at" messages go over the remote socket,
+  which is already both ways, among the account's own players.
 
 ## Downloads
 
