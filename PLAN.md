@@ -36,10 +36,11 @@ overview it meets.
 | [casting.md](specs/casting.md) | Casting to Google Cast, AirPlay and DLNA devices from the web client, with the server as sender; device models, pairing, Live TV casting; DLNA TVs as cast targets and browsing the server (under consideration) | Draft |
 | [moving-in.md](specs/moving-in.md) | Moving in from Plex (libraries, people and limits, watch state, collections and smart collections, matches, edits, chosen artwork, markers, recording rules), moving in again; Jellyfin sketched, not planned | Draft |
 | [federation.md](specs/federation.md) | Other servers as sources: pairing scope, the change feed, identification | Draft |
-| [remote.md](specs/remote.md) | Reaching the server from away: the ways (Tailscale, Funnel, a reverse proxy, and the away relay, under consideration), their guides, the check from outside, the away relay (end to end, certificates, limits, what it keeps), being on the internet | Draft |
+| [remote.md](specs/remote.md) | Reaching the server from away: the ways (Tailscale, Funnel, a reverse proxy, and the away relay, under consideration), their guides, the check from outside, being on the internet | Draft |
 | [pairing.md](specs/pairing.md) | Server keys and ids, connections over iroh, relays, invitations, pairing your own servers, sharing back, events, grants, players and sources, ending, versions | Draft |
 | [jellyfin.md](specs/jellyfin.md) | The Jellyfin-compatible API: what it maps, sign-in and Quick Connect, profiles as users, playback, Live TV, remote control, discovery, the apps tested | Draft |
 | [plex.md](specs/plex.md) | The Plex-compatible API for tools: Kometa, Tautulli, `python-plexapi`; tokens, integer keys, editing, filters, collections and hubs, sessions and notifications, checked against Plex's OpenAPI document | Draft |
+| [considered/](specs/considered/) | Designs for items under consideration, kept so a decision to take one on starts from something: the away relay, DLNA, ad breaks, passkeys | Under consideration |
 
 ## Phases
 
@@ -77,10 +78,10 @@ stays unless there's a reason to remove it.
 | Watching together across accounts | Groups with other accounts on the server, by invitation, seeing only what each may see ([playback.md](specs/playback.md#watching-together)) | Movie nights with friends | Phase 1d's groups within an account proving the sync; the privacy rules for who sees what a group plays |
 | Extensions | Webhooks and extension tokens (EXT-1), WebAssembly providers and indexer definitions (EXT-2), subtitle providers (OpenSubtitles first), more notifiers (Telegram, Pushover, Gotify) | Features beyond the core, outside it | The public API settling after version 1 |
 | Podcasts | Subscriptions as wanted works, episodes downloaded, how many to keep | The last kind in the catalog | Built-in downloads, or a simpler fetcher of its own |
-| Away relay | Reaching the server from away with no setup ([remote.md](specs/remote.md#the-away-relay)) | The gap people leaving Plex feel most | Who runs and pays for it; its domain on the Public Suffix List |
-| DLNA | DLNA TVs as cast targets, then TVs browsing the server ([casting.md](specs/casting.md#dlna-tvs)) | TVs with no app | The plain-HTTP question; the transcoder's single-stream output |
-| Ad breaks | Ad breaks in recordings, marked to skip, never cut ([playback.md](specs/playback.md#ad-breaks)) | Recordings from commercial channels | The transcoder's measurements; a hand-marked test set |
-| Passkeys | Signing in with passkeys, and as the second step ([accounts.md](specs/accounts.md#passkeys)) | Phishing-resistant sign-in for servers on the internet | The WebAuthn library's license |
+| Away relay | Reaching the server from away with no setup ([considered/away-relay.md](specs/considered/away-relay.md)) | The gap people leaving Plex feel most | Who runs and pays for it; its domain on the Public Suffix List |
+| DLNA | DLNA TVs as cast targets, then TVs browsing the server ([considered/dlna.md](specs/considered/dlna.md)) | TVs with no app | The plain-HTTP question; the transcoder's single-stream output |
+| Ad breaks | Ad breaks in recordings, marked to skip, never cut ([considered/ad-breaks.md](specs/considered/ad-breaks.md)) | Recordings from commercial channels | The transcoder's measurements; a hand-marked test set |
+| Passkeys | Signing in with passkeys, and as the second step ([considered/passkeys.md](specs/considered/passkeys.md)) | Phishing-resistant sign-in for servers on the internet | A `deny.toml` exception for webauthn-rs (MPL-2.0), or another library |
 
 ## Version 1
 
@@ -160,7 +161,7 @@ the schema (redesigned for global ids, sources and every kind of media).
   it costs money for every byte it carries, needs an abuse contact and a
   privacy notice, and needs its domain on the Public Suffix List before it
   can take more than a few dozen new servers a week. Who runs and pays
-  for it is decided before it's taken on ([remote.md](specs/remote.md#open-questions));
+  for it is decided before it's taken on ([considered/away-relay.md](specs/considered/away-relay.md#open-questions));
   everything else works without it.
 
 - **Scope.** Version 1 holds two large ideas (one library from many
