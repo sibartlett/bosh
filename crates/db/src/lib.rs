@@ -1,0 +1,321 @@
+//! The database ([overview.md](../../../specs/overview.md#data)): one SQLite
+//! file in WAL mode, the only database.
+//!
+//! - **Reads** come from a pool of read-only connections, which never wait
+//!   on the writer: WAL lets them run while it writes.
+//! - **Writes** go through one connection, so they never contend for
+//!   SQLite's write lock. A part's write operations take a transaction from
+//!   [`Db::write`] rather than opening their own, so one short transaction
+//!   can call several parts' interfaces, and commit all or none. Nothing
+//!   waits on the network, a disk read or the transcoder inside one: whoever
+//!   holds the writer holds up every other write.
+//! - **Each part owns its tables** and the queries on them; this crate owns
+//!   only the file, its connections and the migrations.
+//!
+//! Opening doesn't migrate: the program first copies a database that
+//! migrations would change ([`Db::copy_to`], the before-upgrade backup),
+//! then calls [`Db::migrate`].
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{ConnectOptions, Sqlite, Transaction};
+
+/// The schema, brought up to date by [`Db::migrate`].
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// How long a write waits for the writer before it fails.
+const WRITER_WAIT: Duration = Duration::from_secs(60);
+/// How long a read waits for a free connection before it fails.
+const READER_WAIT: Duration = Duration::from_secs(30);
+/// Page caches, in KiB (negative, as SQLite takes them): the writer's
+/// larger, the readers' small, as there can be 16 of them (about 160 MB in
+/// all at most, within what a 1 GB Raspberry Pi can spare).
+const WRITER_CACHE: &str = "-32768";
+const READER_CACHE: &str = "-8192";
+/// How long SQLite itself waits on a lock held by another process (the
+/// command line's commands, beside a running server).
+const BUSY_WAIT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("can't open the database {0}: {1}")]
+    Open(PathBuf, #[source] sqlx::Error),
+    #[error("the database's schema can't be brought up to date: {0}")]
+    Migrate(#[source] MigrateError),
+    #[error(
+        "the database was changed by a newer version of Bosh (its step {0} is unknown to this one): \
+         use that version, or restore the backup made before it upgraded"
+    )]
+    Newer(i64),
+    #[error("can't copy the database to {0}: {1}")]
+    Copy(PathBuf, #[source] sqlx::Error),
+    #[error("the copy of the database at {0} is damaged: {1}")]
+    CopyDamaged(PathBuf, String),
+    #[error(transparent)]
+    Sql(#[from] sqlx::Error),
+}
+
+/// The database, cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Db {
+    read: SqlitePool,
+    write: SqlitePool,
+    migrator: &'static Migrator,
+}
+
+/// What [`Db::migrate`] would do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    /// A database made just now, or never migrated: nothing in it to keep.
+    New,
+    /// Up to date.
+    Current,
+    /// Made by an older version: migrating will change it.
+    Older,
+}
+
+impl Db {
+    /// Open the database at `path`, made if it's missing, with as many
+    /// readers as the computer has processors (4 to 16).
+    pub async fn open(path: &Path) -> Result<Self, DbError> {
+        let readers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, 16);
+        Self::open_with(path, u32::try_from(readers).unwrap_or(4), &MIGRATOR).await
+    }
+
+    async fn open_with(path: &Path, readers: u32, migrator: &'static Migrator) -> Result<Self, DbError> {
+        let fail = |err| DbError::Open(path.to_owned(), err);
+        let base = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            // In WAL mode, NORMAL loses no commit to a crash of the server,
+            // only to a power cut since the last checkpoint.
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(BUSY_WAIT)
+            .foreign_keys(true)
+            .pragma("temp_store", "memory")
+            // Statements are logged by the parts that make them, if at all.
+            .disable_statement_logging();
+        // The writer first: it makes the file and its WAL, which read-only
+        // connections can't.
+        let write = SqlitePoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .acquire_timeout(WRITER_WAIT)
+            .idle_timeout(None)
+            .max_lifetime(None)
+            .connect_with(base.clone().pragma("cache_size", WRITER_CACHE))
+            .await
+            .map_err(fail)?;
+        let read = SqlitePoolOptions::new()
+            .max_connections(readers)
+            .acquire_timeout(READER_WAIT)
+            .connect_with(base.read_only(true).pragma("cache_size", READER_CACHE))
+            .await
+            .map_err(fail)?;
+        Ok(Self { read, write, migrator })
+    }
+
+    /// The readers, for queries.
+    pub fn read(&self) -> &SqlitePool {
+        &self.read
+    }
+
+    /// A transaction on the writer, waiting for it if another holds it.
+    /// Dropped without [`Transaction::commit`], it rolls back.
+    ///
+    /// It takes SQLite's write lock at once (`BEGIN IMMEDIATE`): a deferred
+    /// one that read first would fail, not wait, if a command beside the
+    /// server wrote before its own first write.
+    pub async fn write(&self) -> Result<Transaction<'static, Sqlite>, DbError> {
+        Ok(self.write.begin_with("BEGIN IMMEDIATE").await?)
+    }
+
+    /// Whether migrating would change the database.
+    pub async fn schema(&self) -> Result<Schema, DbError> {
+        let applied = self.applied().await?;
+        if let Some(newer) = applied.iter().find(|version| self.migrator.iter().all(|m| m.version != **version)) {
+            return Err(DbError::Newer(*newer));
+        }
+        let pending = self.migrator.iter().any(|m| m.migration_type.is_up_migration() && !applied.contains(&m.version));
+        Ok(match (applied.is_empty(), pending) {
+            (true, _) => Schema::New,
+            (false, false) => Schema::Current,
+            (false, true) => Schema::Older,
+        })
+    }
+
+    /// The migrations applied so far.
+    async fn applied(&self) -> Result<Vec<i64>, DbError> {
+        let migrated: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations')",
+        )
+        .fetch_one(&self.write)
+        .await?;
+        if !migrated {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+            .fetch_all(&self.write)
+            .await?)
+    }
+
+    /// Bring the schema up to date. Refuses a database a newer version
+    /// changed, rather than running on a schema it doesn't know.
+    pub async fn migrate(&self) -> Result<(), DbError> {
+        self.schema().await?;
+        self.migrator.run(&self.write).await.map_err(DbError::Migrate)
+    }
+
+    /// Copy the database to `to` (a new file) while it's in use, then check
+    /// the copy, so a copy that's kept is one that can be restored.
+    pub async fn copy_to(&self, to: &Path) -> Result<(), DbError> {
+        let fail = |err| DbError::Copy(to.to_owned(), err);
+        let Some(target) = to.to_str() else {
+            return Err(fail(sqlx::Error::Configuration("the path isn't valid Unicode".into())));
+        };
+        sqlx::query("VACUUM INTO ?").bind(target).execute(&self.write).await.map_err(fail)?;
+        let mut copy = SqliteConnectOptions::new().filename(to).read_only(true).connect().await.map_err(fail)?;
+        let check: Vec<String> =
+            sqlx::query_scalar("PRAGMA integrity_check").fetch_all(&mut copy).await.map_err(fail)?;
+        if check != ["ok"] {
+            return Err(DbError::CopyDamaged(to.to_owned(), check.join("; ")));
+        }
+        Ok(())
+    }
+
+    /// Close every connection, letting SQLite fold the WAL back into the
+    /// file. Writes already begun finish first.
+    pub async fn close(&self) {
+        self.write.close().await;
+        self.read.close().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Row;
+
+    use super::*;
+
+    /// The crate's own migrations (none yet).
+    async fn open(dir: &tempfile::TempDir) -> Db {
+        Db::open_with(&dir.path().join("bosh.db"), 2, &MIGRATOR).await.unwrap()
+    }
+
+    /// Migrations from `steps` (name, SQL), as a release would carry them.
+    async fn migrator(dir: &Path, steps: &[(&str, &str)]) -> &'static Migrator {
+        std::fs::create_dir_all(dir).unwrap();
+        for (name, sql) in steps {
+            std::fs::write(dir.join(name), sql).unwrap();
+        }
+        Box::leak(Box::new(Migrator::new(dir).await.unwrap()))
+    }
+
+    #[tokio::test]
+    async fn new_then_current_then_older_after_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let first = [("1_catalog_works.sql", "CREATE TABLE works (id BLOB PRIMARY KEY);")];
+        let v1 = migrator(&dir.path().join("v1"), &first).await;
+        let db = Db::open_with(&path, 2, v1).await.unwrap();
+        assert_eq!(db.schema().await.unwrap(), Schema::New);
+        db.migrate().await.unwrap();
+        assert_eq!(db.schema().await.unwrap(), Schema::Current);
+        db.close().await;
+
+        let second = [first[0], ("2_catalog_titles.sql", "ALTER TABLE works ADD COLUMN title TEXT;")];
+        let v2 = migrator(&dir.path().join("v2"), &second).await;
+        let db = Db::open_with(&path, 2, v2).await.unwrap();
+        assert_eq!(db.schema().await.unwrap(), Schema::Older);
+        db.migrate().await.unwrap();
+        sqlx::query("SELECT title FROM works").fetch_all(db.read()).await.unwrap();
+        db.close().await;
+
+        // Back to the first version: refused, not run on a schema it doesn't know.
+        let db = Db::open_with(&path, 2, v1).await.unwrap();
+        assert!(matches!(db.schema().await, Err(DbError::Newer(2))));
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn connections_are_set_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode").fetch_one(db.read()).await.unwrap();
+        assert_eq!(mode, "wal");
+        let keys: bool = sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(db.read()).await.unwrap();
+        assert!(keys);
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn readers_cant_write_and_the_writer_commits_or_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("CREATE TABLE t (n INTEGER)").execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (1)").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (2)").execute(&mut *tx).await.unwrap();
+        drop(tx);
+
+        let rows = sqlx::query("SELECT n FROM t").fetch_all(db.read()).await.unwrap();
+        assert_eq!(rows.iter().map(|r| r.get::<i64, _>(0)).collect::<Vec<_>>(), [1], "the dropped one rolled back");
+        assert!(sqlx::query("INSERT INTO t VALUES (3)").execute(db.read()).await.is_err(), "readers are read-only");
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn reads_go_on_while_a_write_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("CREATE TABLE t (n INTEGER)").execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (1)").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (2)").execute(&mut *tx).await.unwrap();
+        let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM t").fetch_one(db.read()).await.unwrap();
+        assert_eq!(seen, 1, "a reader sees what's committed, without waiting");
+        tx.commit().await.unwrap();
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn the_writer_is_one_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let first = db.write().await.unwrap();
+        let second = tokio::time::timeout(Duration::from_millis(100), db.write()).await;
+        assert!(second.is_err(), "the second waits while the first is open");
+        drop(first);
+        db.write().await.unwrap();
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_copy_is_checked_and_holds_what_was_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("CREATE TABLE t (n INTEGER)").execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO t VALUES (7)").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let to = dir.path().join("copy.db");
+        db.copy_to(&to).await.unwrap();
+        let copy = Db::open_with(&to, 1, &MIGRATOR).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT n FROM t").fetch_one(copy.read()).await.unwrap();
+        assert_eq!(n, 7);
+        assert!(db.copy_to(&to).await.is_err(), "never over an existing file");
+        db.close().await;
+    }
+}
