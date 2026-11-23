@@ -193,6 +193,12 @@ Checked by hand, in two tiers:
 - Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
   only on the release workflow, never reachable from a pull request's
   build.
+- **While the repository is private**, to save Actions minutes: checks
+  run on pull requests only, not on pushes to `main`, and macOS runs only
+  by hand, since the work is checked on a Mac before each pull request. A
+  branch is brought up to date with `main` before it merges when `main`
+  has moved since its checks ran. Both come back when the repository goes
+  public, in phase 1d.
 
 ## Versions
 

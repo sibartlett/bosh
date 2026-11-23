@@ -1,17 +1,15 @@
 name: Repository
 
 # What belongs to no single part: the workflows themselves, and the
-# spelling of the docs (specs/practices.md#from-pley).
+# spelling of the docs (specs/practices.md#from-pley). Pull requests only
+# while the repository is private, as in server.yml.
 on:
-  push:
-    branches: [main]
-    paths: &paths
+  pull_request:
+    paths:
       - .github/workflows/**
       - scripts/check-spelling.mjs
       - package.json
       - "**/*.md"
-  pull_request:
-    paths: *paths
   workflow_dispatch:
 
 permissions:

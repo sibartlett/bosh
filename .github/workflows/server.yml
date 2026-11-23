@@ -3,10 +3,15 @@ name: Server
 # The server's crates, on every platform it runs on
 # (specs/practices.md#ci): formatting, lints and licenses once, the tests on
 # each platform.
+#
+# While the repository is private, to save Actions minutes: pull requests
+# only, not pushes to main, and macOS only when run by hand (Actions ->
+# Server -> Run workflow), since the work is checked on a Mac before each
+# pull request. Pushes to main and macOS on pull requests come back when
+# the repository goes public, in phase 1d (PLAN.md).
 on:
-  push:
-    branches: [main]
-    paths: &paths
+  pull_request:
+    paths:
       - crates/**
       - tools/**
       - Cargo.toml
@@ -16,15 +21,13 @@ on:
       - clippy.toml
       - deny.toml
       - .github/workflows/server.yml
-  pull_request:
-    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # A new push to a pull request replaces its running checks; main runs them all.
+  # A new push to a pull request replaces its running checks.
   group: server-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -61,7 +64,6 @@ jobs:
         include:
           - { name: linux-x86_64, os: ubuntu-latest }
           - { name: linux-arm64, os: ubuntu-24.04-arm }
-          - { name: macos-arm64, os: macos-latest }
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
@@ -77,4 +79,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The server's crates (the workspace's default members); the bench
       # tool runs on Linux and macOS only, and is linted above.
+      - run: cargo test --locked
+
+  # Its own job, as a matrix entry can't depend on how the run started.
+  test-macos:
+    name: Tests (macos-arm64)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked
