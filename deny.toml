@@ -1,0 +1,51 @@
+# cargo-deny configuration (https://github.com/EmbarkStudios/cargo-deny).
+#   cargo deny check licenses bans sources
+#   cargo deny check advisories
+# Third-party crates must be permissively licensed: no crate available only
+# under a copyleft license, nor weak copyleft such as the MPL, so any crate
+# can be made permissive later (specs/overview.md#rules-for-every-part). An
+# exception is decided for one crate at a time, with its reason here. Our
+# own crates are unpublished (`publish = false`) and skipped.
+
+[graph]
+all-features = false
+exclude-dev = true
+
+[licenses]
+confidence-threshold = 0.9
+# The list is for crates to come; licenses no crate uses yet aren't a warning.
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[advisories]
+# Known vulnerabilities fail the check; unmaintained crates only when a
+# server crate depends on them directly.
+unmaintained = "workspace"
+yanked = "warn"

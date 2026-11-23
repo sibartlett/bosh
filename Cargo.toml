@@ -1,11 +1,33 @@
 [workspace]
 resolver = "3"
-members = ["tools/iroh-bench"]
+members = ["crates/*", "tools/iroh-bench"]
+# `cargo build` and `cargo test` cover the server's crates; the bench tool
+# (Linux and macOS only) is built on purpose, with `-p iroh-bench`.
+default-members = ["crates/*"]
 
 [workspace.package]
+version = "0.0.0"
 edition = "2024"
+rust-version = "1.99"
 license = "AGPL-3.0-only"
 publish = false
+
+[workspace.dependencies]
+context = { path = "crates/context" }
+getrandom = "0.4.3"
+uuid = { version = "1.29.2", default-features = false, features = ["std"] }
+
+# Each server crate opts in with `[lints] workspace = true`
+# (specs/practices.md#rust).
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Nothing from outside may reach a panic; tests may unwrap (clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+# Time and randomness come from `context` (clippy.toml lists the calls).
+disallowed_methods = "deny"
 
 [profile.release]
 lto = "thin"

@@ -1,0 +1,19 @@
+# LF in the repository and in working trees on every platform (shell
+# scripts must stay LF to run on Linux and macOS).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.gif binary
+*.woff2 binary
+*.zip binary
+*.gz binary
