@@ -1,0 +1,20 @@
+[package]
+name = "iroh-bench"
+version = "0.1.0"
+description = "Measures iroh against HTTPS over TCP for media-like streams (phase 0)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.9", features = ["derive"] }
+iroh = { version = "1.5", default-features = false, features = ["tls-ring", "fast-apple-datapath"] }
+libc = "0.2.191"
+mimalloc = { version = "0.1.52", default-features = false }
+rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "logging", "tls12"] }

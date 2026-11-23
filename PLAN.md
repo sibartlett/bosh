@@ -199,7 +199,8 @@ the schema (redesigned for global ids, sources and every kind of media).
   first, then a Raspberry Pi 4 and Linux on Proxmox; direct, over
   Tailscale and through the server's own relay; how many 20 and 80 Mbps
   streams each carries, and the CPU each stream costs. Results short of
-  that change the defaults or the transport before phase 2.
+  that change the defaults or the transport before phase 2. The method
+  is in [pairing.md](specs/pairing.md#measuring-the-transport).
 - **Copies elsewhere relayed to players.** Players don't speak iroh, so
   without a source's player address the home server relays, using its
   upload for people watching away from home.

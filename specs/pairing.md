@@ -22,6 +22,7 @@ Contents: [Terms](#terms) · [Server identity](#server-identity) ·
 [Changing a pairing](#changing-a-pairing) · [Ending](#ending) ·
 [Versions](#versions) · [Source mode](#source-mode) · [Errors](#errors) ·
 [Limits](#limits) · [Security](#security) ·
+[Measuring the transport](#measuring-the-transport) ·
 [Open questions](#open-questions)
 
 ## Terms
@@ -420,6 +421,52 @@ The server's usual `{ "code", "message" }`, with
   doesn't want that turns it off.
 - Everything a source sends is untrusted input, bounded as
   [federation.md](federation.md#limits) says.
+
+## Measuring the transport
+
+Phase 0 measures iroh before the sources phase depends on it
+([PLAN.md](../PLAN.md#risks)), with `tools/iroh-bench` in the workspace,
+against TLS over TCP on the same machines and paths as the baseline.
+
+- **The program**: `iroh-bench serve` on the machine measured answers both
+  transports with one protocol: a stream carries requests one after
+  another, each a length answered by that many bytes, and one request
+  that returns the server's CPU time so far. `iroh-bench fetch` on the
+  other end prints one JSON line per result. Both use the same crypto
+  provider (ring, as iroh does) and mimalloc, so neither is held back by
+  musl's allocator. `run.py` beside it copies the binaries, starts the
+  server, runs the client and appends every result to
+  `bench-results/raw/`.
+- **What it measures**:
+  - **Bulk**: one and four streams fetching as fast as they can; Mbps,
+    and the CPU each end spends, as a share of one core.
+  - **Players**: paced players at 20 Mbps (a 1080p remux) and 80 Mbps (a
+    4K remux), each fetching 6-second chunks up to 18 seconds ahead of
+    playback, added a step at a time for 30 seconds each, until a chunk
+    arrives after its playing time (a stall). The result is the most
+    players with no stall, and the server's CPU at each step.
+  - **Setup**: time from dialing to the first byte, and for iroh, how
+    long until the connection runs on a direct path.
+- **The paths**: direct on the home network; across a NAT (a VM behind
+  the Proxmox host's masquerade, reached only by punching through it,
+  with a relay to coordinate); through a relay only, with direct paths
+  turned off; and each of these with latency, loss and an upload cap
+  added by `tc netem`, to stand for a friend across town.
+- **The machines**: the Synology DS920+ (Celeron J4125, Linux 4.4, so
+  no UDP segmentation offload) and a Raspberry Pi 4 (no AES
+  instructions, run with AES-GCM and with ChaCha20) as the servers
+  measured; a wired VM as the client; Linux VMs on Proxmox for the NAT
+  and relay paths. The Mac is on Wi-Fi, so it isn't an end of any
+  measurement.
+- **Passing**: on the home network, iroh carries at least 80 % of the
+  players TLS does, at no more than twice its CPU; the Synology carries
+  two 80 Mbps players directly, and the Pi one 20 Mbps player. A result
+  short of that changes the defaults (direct paths preferred, relayed
+  streams capped, ChaCha20 where there's no AES) or the transport, behind
+  `federation-transport`, before phase 2.
+- **Kept**: the results are written up with the versions, hardware and
+  paths, and the program stays in the workspace and runs again whenever
+  iroh is upgraded.
 
 ## Open questions
 
