@@ -38,9 +38,9 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
 | **A reverse proxy with a domain** | Caddy, nginx or Traefik in front of the server, with a domain pointed at the home's address and a port forward | Owners who already run one | A domain, a port forward, a home address that can be reached (not behind carrier-grade NAT) |
 | **The away relay** | Turns it on | Everyone else: no router, domain or VPN | The relay sees who connects and how much; the project's relay limits speed ([below](#the-away-relay)) |
 
-- One away address at a time, which is what invitations, emails, Quick
-  Connect's page and the hint for adding the server to a Jellyfin app
-  show. The others stay as they are: a household on Tailscale can also
+- One away address at a time, which is what invitations, the links in
+  emails, web push and notifier messages (ntfy, Discord), Quick Connect's
+  page and the hint for adding the server to a Jellyfin app show. The others stay as they are: a household on Tailscale can also
   have the relay for friends.
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says.
@@ -57,6 +57,17 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   through a proxy, as [ops.md](ops.md#ports) says), and the check at the
   end. The guides find what they can: Tailscale's address when the server
   sees its interface, Docker's network mode, the address the browser used.
+- **A proxy on the server's own computer** (Tailscale Serve and Funnel,
+  or Caddy or nginx beside the server) hands it every connection from the
+  computer itself, which would look local: Jellyfin's public profile list
+  would show names to the internet
+  ([jellyfin.md](jellyfin.md#profiles-on-the-sign-in-screen)), and every
+  outside client would share one address for sign-in limits
+  ([accounts.md](accounts.md#security)). So the guide names that proxy as
+  trusted, and the server takes each client's address from the forwarded
+  header the proxy adds. While an away address is set, a connection from
+  the server's own computer counts as local only when it comes from no
+  named proxy, or from a named one whose forwarded address is local.
 - **Before going on the internet**, the guide shows what changes
   ([Being on the internet](#being-on-the-internet)) and offers two-step
   sign-in for administrators.
@@ -78,7 +89,9 @@ server answers with the nonce signed by its identity key
   nothing else, and the setup says so.
 - **What it says**: reached or not; the certificate valid for the address;
   the right server (the signature); the path (direct, or through which
-  relay); the round trip; and the speed of a 10 MB download. A failure
+  relay); the round trip; the speed of a 10 MB download; and that the
+  away address doesn't take outside requests for local ones:
+  `/Users/Public` lists no one from there. A failure
   names the step: the name doesn't resolve, nothing answers, the
   certificate is wrong, another server answered, too slow for 1080p.
 - **Again daily** while an away address is set, by a paired server or the
@@ -86,9 +99,14 @@ server answers with the nonce signed by its identity key
   network changes. Health shows the last result
   ([ops.md](ops.md#health)); `away_unreachable` tells administrators after
   two failures in a row ([notifications.md](notifications.md#for-administrators)).
-- The relay's check fetches only public addresses, follows no redirects,
-  reads at most the 10 MB it asks for, and counts nothing it was given as
-  true unless the server's signature is right.
+- **The relay's check can't be turned on anyone else.** Anyone can make an
+  iroh key, so a limit per asking key alone would let many keys use the
+  relay to flood a site. The relay first fetches only the small signed
+  answer, at most 4 KiB; it runs the 10 MB speed test only once the
+  signature proves the address is the asking server's, and only against
+  that server's own check address. It also limits checks per address
+  checked (a few an hour), whoever asks, fetches only public addresses,
+  and follows no redirects.
 
 ## The away relay
 
@@ -120,6 +138,16 @@ reaching the server from away.
   encrypted, along a stream of the server's iroh connection. It never
   ends the TLS. Port 80 only redirects to HTTPS. A name with no server
   connected is closed.
+- **The client's address**: the server sees relayed connections arrive
+  on its own iroh stream, not from the client, so the relay starts each
+  stream with the client's address in a PROXY protocol v2 header. The
+  server believes that header only on streams from its away relay, never
+  on its TCP port. A relayed connection is never local, whatever the
+  header says: the Jellyfin public profile list shows no one on it
+  ([jellyfin.md](jellyfin.md#profiles-on-the-sign-in-screen)), and sign-in
+  limits count each relayed client by its own address
+  ([accounts.md](accounts.md#security)), so one person guessing can't
+  lock out everyone else who comes through the relay.
 - **The certificate**: the server gets its own from Let's Encrypt for its
   relay address, by the TLS-ALPN-01 challenge, which reaches it through
   the relay like any connection. The key is kept encrypted with
@@ -136,7 +164,7 @@ reaching the server from away.
   health. The docs say this plainly, and that a reverse proxy with a
   domain of one's own, or Tailscale, avoids it.
 - **What players get**: an ordinary HTTPS address. It works in browsers
-  (passkeys and web push included), in Jellyfin's apps and Infuse, and as
+  (web push included, and passkeys from phase 13), in Jellyfin's apps and Infuse, and as
   a source server's player address
   ([pairing.md](pairing.md#players-and-sources)). Players never see the
   home's own address.
@@ -195,7 +223,11 @@ internet. That is what accounts.md is built for, and the setup says so:
   joins, gets a certificate through the relay, and a Jellyfin client
   signs in and plays through the relay address; the relay restarts and
   the server reconnects; the certificate renews; a name with no server is
-  closed; a check against an answer not signed by the server fails.
+  closed; a check against an answer not signed by the server fails, and
+  reads no more than the signed answer's 4 KiB; many keys asking to check
+  one address are refused past the per-address limit; through the relay,
+  the server sees each client's own address, `/Users/Public` lists no
+  one, and wrong passwords from one client don't lock out another.
 - **On devices**: Swiftfin and Infuse on an iPhone on a mobile network,
   through the project's relay and through Tailscale Funnel, as part of
   phase 10's done-when.

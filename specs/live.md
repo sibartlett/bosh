@@ -327,8 +327,8 @@ the buffer behind it.
   the order in [Tuning](#tuning), and moves to another feed if its own fails.
 - A finished recording is imported as a copy of the program's work (an
   episode or a movie), so it sits beside downloaded copies and plays like
-  them, with its ad breaks marked
-  ([playback.md](playback.md#ad-breaks)). Channels can be marked ad-free,
+  them. From phase 12, its ad breaks are marked
+  ([playback.md](playback.md#ad-breaks)); channels can be marked ad-free,
   so their recordings aren't searched for breaks. A program matched to no work becomes a work of its own, with the
   guide's metadata.
 - **Conflicts.** Each rule has a priority its owner can set (default

@@ -66,12 +66,12 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 ## Signing in
 
-- **Sign-in page**: name and password, a passkey where the browser and
-  address allow it ([accounts.md](accounts.md#passkeys)), or the single
-  sign-on provider's button where one is set up
-  ([accounts.md](accounts.md#single-sign-on)), then two-step where it's on.
-  A plain message when passkeys can't work at this address, saying to open
-  the server at its HTTPS address.
+- **Sign-in page**: name and password, or the single sign-on provider's
+  button where one is set up ([accounts.md](accounts.md#single-sign-on)),
+  then two-step where it's on. From phase 13, a passkey where the browser
+  and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
+  message when passkeys can't work at this address, saying to open the
+  server at its HTTPS address.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
@@ -91,8 +91,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)), with where to find it for
    Docker, a service and a desktop start.
-2. **The owner's account**: name, password; a passkey offered where it can
-   work.
+2. **The owner's account**: name, password; from phase 13, a passkey
+   offered where it can work.
 3. **Your server**: its name, language and country (for ratings and
    providers' regions), found from the browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
@@ -210,7 +210,7 @@ reports what it sees and does what the server answers.
   (for videos too), and next and previous in a show or playlist.
 - **Skip intro** and **Next episode** at the markers; Up Next at the
   credits, counting down, with the choice to stay.
-- **Ad breaks**: "Skip ad break" at each marked break of a recording, or
+- **Ad breaks** (phase 12): "Skip ad break" at each marked break of a recording, or
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
   ([playback.md](playback.md#ad-breaks)).
@@ -298,8 +298,8 @@ Requests come in phase 6; until then people ask in Seerr
 ## Casting and remote control
 
 - **The cast button** lists what the profile may cast to: the account's
-  other players, and the household's Cast, AirPlay and DLNA devices for
-  home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
+  other players, and the household's Cast and AirPlay devices (and DLNA
+  TVs from phase 11) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
   what plays there, from where it is.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
@@ -467,8 +467,8 @@ For administrators, confirmed as for [Administration](#administration).
   device profile's corrections, the player's reports, the rule builder).
 - **End to end**: Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
-  every change: setup, signing in (password, two-step, passkey with a
-  virtual authenticator), browsing, playing direct and converted, a step
+  every change: setup, signing in (password, two-step, and from phase 13 a
+  passkey with a virtual authenticator), browsing, playing direct and converted, a step
   down in Automatic with the network slowed, subtitles, Live TV against
   the fakes ([live.md](live.md#testing)), a move from Plex against saved
   answers, and the axe checks.

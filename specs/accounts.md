@@ -204,6 +204,13 @@ As Pley's:
 
 ## Passkeys
 
+After version 1, in phase 13 ([PLAN.md](../PLAN.md#phases)). Until then
+the web client signs in with a password, an authenticator code as the
+second step, or single sign-on, and what this page says of passkeys
+elsewhere applies once they arrive. Before the phase starts, the WebAuthn
+library's license is checked against the copyleft rule
+([overview.md](overview.md#rules-for-every-part)).
+
 The web client signs in with passkeys (WebAuthn) as well as passwords:
 
 - A person adds a passkey in their account (with their password, and a code
@@ -225,7 +232,7 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   use passkeys"). An administrator sets which name passkeys belong to,
   when the server has more than one.
 - The password stays, for Jellyfin's apps and for when no passkey is at
-  hand; an account can't be passkey-only in version 1.
+  hand; an account can't be passkey-only.
 
 ## Single sign-on
 

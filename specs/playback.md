@@ -523,7 +523,7 @@ by the same decision, with these differences:
   Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),
   or set by the owner. The decision gives them; players offer "Skip intro" and
   "Next episode" at the credits.
-- **Ad breaks**: markers of their own on recordings, from phase 2
+- **Ad breaks**: markers of their own on recordings, from phase 12
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
@@ -533,6 +533,9 @@ by the same decision, with these differences:
   (`previews`), made in the background for each file once, by fingerprint.
 
 ### Ad breaks
+
+After version 1, in phase 12 ([PLAN.md](../PLAN.md#phases)).
+
 
 Recordings from commercial channels carry their ads. The server finds the
 breaks and marks them, and never cuts the file: a wrong mark costs a
@@ -603,9 +606,14 @@ in the web client and through Jellyfin's SyncPlay
 - **Not together**: Live TV channels and casts to devices (a device's own
   player can't be held to the group's clock). Groups across paired
   servers come after version 1.
-- **API**: `/api/v1/together/…` starts, invites, joins and leaves groups;
-  the group's commands and its "play at" messages go over the remote socket
-  ([api.md](api.md#remote-control)), which is already both ways.
+- **API**: `/api/v1/together/…` starts, invites, joins and leaves groups.
+  The group's commands and its "play at" messages go over the remote
+  socket ([api.md](api.md#remote-control)), which is already both ways,
+  on a channel of their own, apart from remote control: it carries only
+  the group's commands (play, pause, seek, next, ready, buffering) and
+  only to members' sessions in that group. Being in a group never lists
+  or reaches another account's players or other sessions, and a member's
+  group session can't be told to play anything but the group's title.
 
 ## Downloads
 
@@ -637,10 +645,15 @@ conversion ([accounts.md](accounts.md#limits)).
   work's page: a text subtitle goes in as a track (`mov_text`), a picture
   subtitle is burned in. A show's season or a playlist can be asked for
   at once, as one conversion per episode.
-- **How**: each is a job in the Waiting class, since someone asked
-  ([overview.md](overview.md#work-and-the-scheduler)), that holds a video
-  conversion slot. It stops at a checkpoint when a stream needs the slot,
-  so playback always comes first, and goes on from there. The transcoder
+- **How**: each is a job that holds a video conversion slot. Only the
+  first a person asks for, of what they asked for at once, is in the
+  Waiting class ([overview.md](overview.md#work-and-the-scheduler)); the
+  rest of a season or playlist are Upkeep, so a season doesn't crowd out
+  what people sit waiting for (a title's previews, someone else's first
+  download). Conversions take turns across people, one each in turn,
+  oldest asked first. One download conversion runs at a time by default
+  (Settings → Playback). Each stops at a checkpoint when a stream needs
+  its slot, so playback always comes first, and goes on from there. The transcoder
   makes the file in its work folder; the server takes it, over HTTP when
   the transcoder is on another computer, into `conversions/` in the data
   folder ([ops.md](ops.md#the-data-folder)).

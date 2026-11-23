@@ -361,7 +361,7 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 | Work | Gives |
 |---|---|
 | Intro and credits markers | From audio fingerprints shared by a show's episodes, where chapters and the owner give none ([playback.md](playback.md#progress-and-markers)) |
-| Ad breaks | For recordings and libraries that turn it on, from black frames, silences and the channel's logo; recordings' in the New class, as soon as they're imported ([playback.md](playback.md#ad-breaks)) |
+| Ad breaks (phase 12) | For recordings and libraries that turn it on, from black frames, silences and the channel's logo; recordings' in the New class, as soon as they're imported ([playback.md](playback.md#ad-breaks)) |
 | Seek previews | Sprite sheets for the seek bar, by file fingerprint |
 | Chapter pictures | Cut from the previews |
 | Subtitle extraction | Embedded text tracks as WebVTT, ahead of their first use |

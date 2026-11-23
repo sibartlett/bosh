@@ -161,10 +161,10 @@ keeps its number; one dropped is marked dropped, not reused.
 
 ### Casting (CAST)
 
-- **CAST-1** The web client casts to Google Cast, AirPlay and DLNA devices
-  on the server's network, with the server as the sender, so any browser
-  can cast to any of them ([casting.md](casting.md)). DLNA TVs stand in
-  for Samsung and LG apps until the native ones.
+- **CAST-1** The web client casts to Google Cast and AirPlay devices on the
+  server's network, and after version 1 (phase 11) to DLNA TVs, with the
+  server as the sender, so any browser can cast to any of them
+  ([casting.md](casting.md)).
 - **CAST-2** Movies, episodes, home videos, music and Live TV channels can
   be cast; what each device gets fits its model.
 - **CAST-3** A cast is a session of the caster's profile, controlled from
@@ -173,7 +173,7 @@ keeps its number; one dropped is marked dropped, not reused.
   they don't reach; AirPlay devices are paired once, by PIN, for the server.
 - **CAST-5** Only the household's profiles cast to the network's devices.
 - **CAST-6** The server's own players elsewhere are cast targets too.
-- **CAST-7** After version 1 (phase 7): TVs browse the server as a DLNA
+- **CAST-7** After version 1 (phase 11): TVs browse the server as a DLNA
   media server, each TV given one profile by an administrator, on the
   local network only.
 
@@ -186,8 +186,9 @@ keeps its number; one dropped is marked dropped, not reused.
   the feed when someone tunes, and moves viewers to another feed when one
   fails ([live.md](live.md)).
 - **LIVE-3** Recordings, one-off and by series rule, which become library
-  items (episodes, movies) with metadata, like any other copy, with their
-  ad breaks marked to skip, never cut out.
+  items (episodes, movies) with metadata, like any other copy; after
+  version 1 (phase 12), with their ad breaks marked to skip, never cut
+  out.
 - **LIVE-4** Pause and rewind live TV within a buffer.
 - **LIVE-5** Providers' connection limits are respected. A source server
   can share Live TV with a pairing; its own viewers and recordings always
@@ -270,8 +271,8 @@ AUTO-8, AUTO-9) come in phase 6.
 
 - **ACC-1** Accounts and profiles, PINs, age limits by rating, by age or
   following a birthday, and by label.
-- **ACC-2** Passkeys and two-step sign-in in the web client; sessions people
-  can see and end.
+- **ACC-2** Two-step sign-in in the web client, and passkeys after
+  version 1 (phase 13); sessions people can see and end.
 - **ACC-3** Apps sign in with OAuth 2.1 and PKCE, TVs with a device code;
   each token has scopes.
 - **ACC-4** Administrators, and access to each library and to Live TV set

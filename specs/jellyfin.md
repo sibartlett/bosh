@@ -206,7 +206,7 @@ to pick. The server can list profiles there, Plex-style:
 | A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
-| Ad breaks | `/MediaSegments/{id}`: `Commercial` |
+| Ad breaks (phase 12) | `/MediaSegments/{id}`: `Commercial` |
 | Seek previews | `Trickplay`, sheets at the one width the server makes |
 | Channel, program, recording | `TvChannel`, `Program`, `Recording` ([Live TV](#live-tv)) |
 | Recording rule | `SeriesTimer`; a single recording, `Timer` |

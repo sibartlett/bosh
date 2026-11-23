@@ -132,7 +132,10 @@ people, only the names they chose for the pairing when they play.
 - **Waiting for a choice**: until the administrator confirms where a
   shared library goes (a new pairing's first libraries too), its files are
   still read from the feed and kept, in a home library of its own that no
-  one may see, and nothing is matched or fetched for them. Confirming moves
+  one may see, and nothing is matched or fetched for them. Administrators
+  see it only in Settings → Libraries, with its files' names, sizes and
+  count, so they can look before choosing; it shows in no one's browsing,
+  search, home or counts, theirs included, and no one can play from it. Confirming moves
   it where the administrator chose, as moving a library does (below), and
   queues their matching and fetching. No file is read again and none is
   missed, however long the choice takes and whatever restarts in between.

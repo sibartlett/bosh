@@ -270,7 +270,10 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   reports its state; a remote lists the account's players and sends
   commands (play this, pause, seek, next, tracks, stop, volume).
 - Only players of the same account are listed and reachable; another
-  account's never.
+  account's never. Watching together crosses accounts on a channel of its
+  own, with only the group's commands for the group's sessions
+  ([playback.md](playback.md#watching-together)); it never opens remote
+  control of another account's players.
 - Jellyfin apps' sessions appear here as players, and the web client
   controls them through this
   ([jellyfin.md](jellyfin.md#sessions-and-remote-control)).
