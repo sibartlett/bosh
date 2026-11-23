@@ -51,7 +51,8 @@ fn a_second_server_on_the_same_data_folder_stops_at_once() {
     first.wait().unwrap();
     assert_eq!(second.status.code(), Some(1));
     let message = stderr(&second);
-    assert!(message.contains(&format!("another Bosh (process {}) uses the data folder", first.id())), "{message}");
+    let holder = if cfg!(windows) { String::new() } else { format!(" (process {})", first.id()) };
+    assert!(message.contains(&format!("another Bosh{holder} uses the data folder")), "{message}");
     let log = std::fs::read_to_string(data.join("logs").join("bosh.log")).unwrap();
     assert_eq!(log.matches("Bosh started").count(), 1, "the second wrote nothing to the first's log");
 }

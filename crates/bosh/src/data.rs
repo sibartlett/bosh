@@ -70,7 +70,8 @@ impl DataFolder {
             }
             Err(TryLockError::Error(err)) => return Err(DataError::Open(lock_path, err)),
         }
-        // Who holds it, for the message above; only informative.
+        // Who holds it, for the message above; only informative. Windows
+        // locks the whole file, so there no other process can read it.
         let _ = file.set_len(0).and_then(|()| write!(file, "{}", std::process::id()));
         Ok(Self { path: path.to_owned(), _lock: file })
     }
@@ -214,7 +215,11 @@ mod tests {
         let err = DataFolder::lock(&data).unwrap_err();
         assert_eq!(
             err.to_string(),
-            format!("another Bosh (process {}) uses the data folder {}", std::process::id(), data.display())
+            if cfg!(windows) {
+                format!("another Bosh uses the data folder {}", data.display())
+            } else {
+                format!("another Bosh (process {}) uses the data folder {}", std::process::id(), data.display())
+            }
         );
         drop(first);
         DataFolder::lock(&data).expect("let go with its holder");
