@@ -1,8 +1,8 @@
 name: Server
 
 # The server's crates, on every platform it runs on
-# (specs/practices.md#ci): formatting, lints and licenses once, the tests on
-# each platform.
+# (specs/practices.md#ci): formatting, lints, licenses and the crates'
+# boundaries once, the tests on each platform.
 #
 # While the repository is private, to save Actions minutes: pull requests
 # only, not pushes to main, and macOS only when run by hand (Actions ->
@@ -20,6 +20,8 @@ on:
       - rustfmt.toml
       - clippy.toml
       - deny.toml
+      - scripts/check-boundaries.mjs
+      - package.json
       - .github/workflows/server.yml
   workflow_dispatch:
 
@@ -58,6 +60,11 @@ jobs:
         with:
           command: check licenses bans sources
           arguments: --workspace
+      # Which crate may depend on which (specs/overview.md#boundaries).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun scripts/check-boundaries.mjs
 
   test:
     name: Tests (${{ matrix.name }})

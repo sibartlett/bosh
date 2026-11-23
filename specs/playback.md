@@ -414,8 +414,8 @@ them:
   MPEG-TS or fMP4 segments of about 6 seconds, as the profile prefers; a
   multivariant playlist naming the codecs, and the sizes where adaptive. The
   transcoder makes segments on demand, from where the player is, and
-  restarts at a seek; the layout is Pley's ([TRANSCODER.md in
-  Pley](https://github.com/pley-media-server/pley/blob/master/docs/TRANSCODER.md#how-hls-jobs-work)).
+  restarts at a seek; the layout is the
+  transcoder's ([TRANSCODER.md](../docs/TRANSCODER.md#how-hls-jobs-work)).
 - **Copies of several parts** play as one timeline: a stream joins the
   parts (and cuts a part's start and end) in the transcoder; a direct
   play of several files is offered only to players that play a list

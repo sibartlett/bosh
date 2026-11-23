@@ -1,0 +1,59 @@
+[package]
+name = "transcoder"
+description = "Bosh transcoder: FFmpeg-based media engine (probing, HLS transcoding, HDR/Dolby Vision tone mapping) for the Bosh media server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# From Pley's apps/transcoder (commit 3eb451cce). A separate program, which
+# the server only speaks to over HTTP, and the only one that runs FFmpeg
+# (specs/overview.md#boundaries); the server's crates never depend on it
+# (scripts/check-boundaries.mjs).
+#
+# It doesn't take the workspace's lints yet: as brought from Pley, it uses
+# `unsafe` for platform calls with no safe wrapper (Windows job objects,
+# Linux's parent-death signal, each with a comment on why it's sound), reads
+# the system's clock itself, and unwraps where Pley allowed. Moving it onto
+# `context` and the lints is later work.
+
+[[bin]]
+name = "bosh-transcoder"
+path = "src/main.rs"
+
+[dependencies]
+transcoder-api = { path = "../transcoder-api" }
+
+anyhow = "1"
+axum = "0.8"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+futures = "0.3"
+hex = "0.4"
+parking_lot = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+
+# Ties ffmpeg's lifetime to the transcoder's (job object / parent-death signal).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+# The icon and version information on Windows (build.rs).
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+tempfile = "3.20"
+# Paused time in tests.
+tokio = { version = "1", features = ["test-util"] }
