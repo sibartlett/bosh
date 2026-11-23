@@ -86,7 +86,7 @@ def results_file():
     return d / f"{datetime.date.today()}.jsonl"
 
 
-def fetch(server_name, client_name, info, fetch_args, label):
+def fetch(server_name, client_name, info, fetch_args, label, extra=()):
     hs = hosts()
     s, c = hs[server_name], hs[client_name]
     ip = s.get("bench_ip", s["ip"])
@@ -94,13 +94,15 @@ def fetch(server_name, client_name, info, fetch_args, label):
     target = []
     if transport == "iroh":
         target = ["--id", info["id"]]
-        if "--relay-only" not in fetch_args:
+        if info.get("relay"):
+            target += ["--remote-relay", info["relay"]]
+        if "--relay-only" not in fetch_args and "--relay-only" not in extra:
             target += ["--addr", f"{ip}:7700"]
     else:
         target = ["--addr", f"{ip}:7701"]
     args = fetch_args[:]
     mode_at = next(i for i, a in enumerate(args) if a in ("bulk", "ramp", "setup"))
-    args[mode_at:mode_at] = target + ["--label", label]
+    args[mode_at:mode_at] = target + ["--label", label, *extra]
     before = {"server": temperature(s), "client": temperature(c)}
     out, err = ssh(c, "./iroh-bench fetch " + " ".join(shlex.quote(a) for a in args), check=False, stderr=True)
     after = {"server": temperature(s), "client": temperature(c)}
@@ -160,13 +162,16 @@ def main():
         q.add_argument("client")
         q.add_argument("--serve-args", default="", help="extra arguments for `serve`")
         q.add_argument("--label", default="")
+        q.add_argument("--fetch-args", default="", help="extra arguments for every `fetch`")
         q.add_argument("rest", nargs=argparse.REMAINDER)
     a = p.parse_args()
-    if a.cmd != "deploy" and "--" in a.rest:
-        # argparse leaves options after the positionals in `rest`; take ours back out.
-        cut = a.rest.index("--")
-        a = p.parse_args([a.cmd, *a.rest[:cut], a.server, a.client, "--", *a.rest[cut + 1:]])
-        a.rest = [x for x in a.rest if x != "--"]
+    if a.cmd != "deploy":
+        # argparse.REMAINDER keeps any options given after the positionals; take ours back out.
+        cut = a.rest.index("--") if "--" in a.rest else len(a.rest)
+        opts, tail = a.rest[:cut], a.rest[cut + 1:]
+        if opts:
+            a = p.parse_args([a.cmd, *opts, a.server, a.client])
+        a.rest = tail
     if a.cmd == "deploy":
         return deploy(a.hosts)
     hs = hosts()
@@ -175,9 +180,9 @@ def main():
     info = start_server(s, a.serve_args)
     print(f"server {a.server}: id {info['id'][:10]}…, {info['cpus']} cpus, iroh at {info['iroh_addrs']}")
     try:
-        runs = SUITE if a.cmd == "suite" else [[x for x in a.rest if x != "--"]]
+        runs = SUITE if a.cmd == "suite" else [a.rest]
         for args in runs:
-            fetch(a.server, a.client, info, args, label)
+            fetch(a.server, a.client, info, args, label, shlex.split(a.fetch_args))
     finally:
         stop_server(s)
 

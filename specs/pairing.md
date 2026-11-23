@@ -467,6 +467,10 @@ against TLS over TCP on the same machines and paths as the baseline.
 - **Kept**: the results are written up with the versions, hardware and
   paths, and the program stays in the workspace and runs again whenever
   iroh is upgraded.
+- **Results**: the first round, on 2026-11-23, is in
+  [bench-results/2026-11-23-iroh.md](../bench-results/2026-11-23-iroh.md).
+  It passes the minimums and fails the comparison with TLS on CPU; what
+  to change is decided from it.
 
 ## Open questions
 

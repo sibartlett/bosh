@@ -79,6 +79,9 @@ enum Command {
         /// iroh: the server's endpoint id.
         #[arg(long)]
         id: Option<EndpointId>,
+        /// iroh: the relay the server is reachable through, as its `serve` line reports.
+        #[arg(long)]
+        remote_relay: Option<RelayUrl>,
         /// A label copied into every result line.
         #[arg(long, default_value = "")]
         label: String,
@@ -170,6 +173,7 @@ async fn main() -> Result<()> {
             transport,
             addr,
             id,
+            remote_relay,
             label,
             net,
             mode,
@@ -178,6 +182,7 @@ async fn main() -> Result<()> {
                 transport,
                 addrs: addr,
                 id,
+                remote_relay,
                 net,
             };
             fetch(target, label, mode).await
@@ -341,6 +346,7 @@ struct Target {
     transport: Transport,
     addrs: Vec<SocketAddr>,
     id: Option<EndpointId>,
+    remote_relay: Option<RelayUrl>,
     net: NetArgs,
 }
 
@@ -454,6 +460,12 @@ async fn connect(t: &Target, ep: Option<&Endpoint>) -> Result<Conn> {
                 t.addrs.iter().map(|a| TransportAddr::Ip(*a)).collect();
             if let RelayMode::Custom(map) = relay_mode(&t.net.relay)? {
                 addrs.extend(map.urls::<Vec<_>>().into_iter().map(TransportAddr::Relay));
+            }
+            if let Some(url) = &t.remote_relay {
+                let relay = TransportAddr::Relay(url.clone());
+                if !addrs.contains(&relay) {
+                    addrs.push(relay);
+                }
             }
             let conn = ep
                 .connect(EndpointAddr::from_parts(id, addrs), ALPN)
