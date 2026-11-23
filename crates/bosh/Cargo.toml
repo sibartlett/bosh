@@ -11,5 +11,19 @@ publish.workspace = true
 name = "bosh"
 path = "src/main.rs"
 
+[dependencies]
+clap.workspace = true
+context.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true

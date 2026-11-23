@@ -1,0 +1,237 @@
+//! What's set before the database opens ([ops.md](../../../specs/ops.md#configuration)):
+//! flags win over environment variables (`BOSH_…`), which win over
+//! `bosh.toml` in the data folder. Everything else is in the database,
+//! changed in Settings.
+
+use std::ffi::OsString;
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// The server's TCP port (and iroh's UDP port): "BOSH" on a phone keypad.
+pub const DEFAULT_PORT: u16 = 2674;
+
+/// The config file's name, in the data folder.
+pub const FILE_NAME: &str = "bosh.toml";
+
+/// The options every command takes, from flags or the environment.
+#[derive(clap::Args, Debug, Default, Clone)]
+pub struct Flags {
+    /// The data folder [default: ~/.local/share/bosh on Linux,
+    /// ~/Library/Application Support/bosh on macOS, %LOCALAPPDATA%\bosh on Windows]
+    #[arg(long, env = "BOSH_DATA_DIR", value_name = "FOLDER", global = true)]
+    pub data_dir: Option<PathBuf>,
+
+    /// Where to listen: an address and port, or a port alone [default: every address, port 2674]
+    #[arg(long, env = "BOSH_LISTEN", value_name = "ADDRESS", global = true)]
+    pub listen: Option<String>,
+
+    /// Log levels: one for everything (`info`), or per area as well (`info,scan=debug`) [default: info]
+    #[arg(long, env = "BOSH_LOG", value_name = "LEVELS", global = true)]
+    pub log: Option<String>,
+
+    /// How log lines are written [default: text]
+    #[arg(long, env = "BOSH_LOG_FORMAT", value_enum, global = true)]
+    pub log_format: Option<LogFormat>,
+}
+
+/// How log lines are written.
+#[derive(clap::ValueEnum, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    /// One line per event, for people.
+    #[default]
+    Text,
+    /// JSON lines, for collectors.
+    Json,
+}
+
+/// `bosh.toml`. The data folder isn't in it: it's where the file is.
+#[derive(Deserialize, Debug, Default)]
+#[serde(deny_unknown_fields)]
+struct File {
+    listen: Option<String>,
+    log: Option<String>,
+    log_format: Option<LogFormat>,
+}
+
+/// The configuration the server runs with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub listen: SocketAddr,
+    /// Log levels, in `EnvFilter`'s syntax; checked when logging starts.
+    pub log: String,
+    pub log_format: LogFormat,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("this system has no default data folder: give one with --data-dir or BOSH_DATA_DIR")]
+    NoDataDir,
+    #[error("can't find the current folder, to make {0} absolute: {1}")]
+    Relative(PathBuf, #[source] io::Error),
+    #[error("can't read {0}: {1}")]
+    Read(PathBuf, #[source] io::Error),
+    #[error("{0}: {1}")]
+    Parse(PathBuf, #[source] Box<toml::de::Error>),
+    #[error(
+        "`{0}` isn't an address to listen on: give an address and port (`192.168.1.10:2674`, `[::]:2674`) or a port (`2674`)"
+    )]
+    Listen(String),
+}
+
+impl Config {
+    /// The configuration from `flags` (which clap fills from the
+    /// environment too) and the data folder's config file.
+    pub fn resolve(flags: &Flags) -> Result<Self, ConfigError> {
+        let data_dir = match &flags.data_dir {
+            Some(dir) => absolute(dir)?,
+            None => default_data_dir(&|name| std::env::var_os(name)).ok_or(ConfigError::NoDataDir)?,
+        };
+        let file = read_file(&data_dir.join(FILE_NAME))?;
+        let listen = match flags.listen.as_deref().or(file.listen.as_deref()) {
+            Some(value) => parse_listen(value)?,
+            None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT),
+        };
+        Ok(Self {
+            data_dir,
+            listen,
+            log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
+            log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
+        })
+    }
+}
+
+/// The platform's folder for an account's own data, with `bosh` in it
+/// (the service's folder is set by its unit or installer). Only absolute
+/// paths count, as the XDG specification says.
+fn default_data_dir(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let absolute = |name: &str| var(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    let base = if cfg!(windows) {
+        absolute("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        absolute("HOME")?.join("Library").join("Application Support")
+    } else {
+        absolute("XDG_DATA_HOME").or_else(|| Some(absolute("HOME")?.join(".local").join("share")))?
+    };
+    Some(base.join("bosh"))
+}
+
+fn absolute(path: &Path) -> Result<PathBuf, ConfigError> {
+    std::path::absolute(path).map_err(|err| ConfigError::Relative(path.to_owned(), err))
+}
+
+/// The config file, or nothing set when there's none.
+fn read_file(path: &Path) -> Result<File, ConfigError> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(File::default()),
+        Err(err) => return Err(ConfigError::Read(path.to_owned(), err)),
+    };
+    toml::from_str(&text).map_err(|err| ConfigError::Parse(path.to_owned(), Box::new(err)))
+}
+
+/// `address:port`, `[v6 address]:port`, or a port alone (every address).
+fn parse_listen(value: &str) -> Result<SocketAddr, ConfigError> {
+    let value = value.trim();
+    if let Ok(port) = value.parse::<u16>() {
+        return Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port));
+    }
+    value.parse().map_err(|_| ConfigError::Listen(value.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flags(dir: &Path) -> Flags {
+        Flags { data_dir: Some(dir.to_owned()), ..Flags::default() }
+    }
+
+    #[test]
+    fn defaults_without_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.data_dir, dir.path());
+        assert_eq!(config.listen, "0.0.0.0:2674".parse().unwrap());
+        assert_eq!(config.log, "info");
+        assert_eq!(config.log_format, LogFormat::Text);
+    }
+
+    #[test]
+    fn the_file_fills_in_what_flags_leave() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "listen = \"8000\"\nlog = \"debug\"\nlog_format = \"json\"\n")
+            .unwrap();
+        let config = Config::resolve(&Flags { log: Some("warn".into()), ..flags(dir.path()) }).unwrap();
+        assert_eq!(config.listen, "0.0.0.0:8000".parse().unwrap());
+        assert_eq!(config.log, "warn", "a flag wins over the file");
+        assert_eq!(config.log_format, LogFormat::Json);
+    }
+
+    #[test]
+    fn an_unknown_key_in_the_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "data_dir = \"/elsewhere\"\n").unwrap();
+        let err = Config::resolve(&flags(dir.path())).unwrap_err();
+        assert!(matches!(err, ConfigError::Parse(..)), "{err}");
+        assert!(err.to_string().contains("data_dir"), "{err}");
+    }
+
+    #[test]
+    fn the_default_data_folder() {
+        let vars = |pairs: &'static [(&str, &str)]| {
+            move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v))
+        };
+        if cfg!(windows) {
+            let found = default_data_dir(&vars(&[("LOCALAPPDATA", r"C:\Users\a\AppData\Local")]));
+            assert_eq!(found, Some(PathBuf::from(r"C:\Users\a\AppData\Local\bosh")));
+        } else if cfg!(target_os = "macos") {
+            let found = default_data_dir(&vars(&[("HOME", "/Users/a")]));
+            assert_eq!(found, Some(PathBuf::from("/Users/a/Library/Application Support/bosh")));
+        } else {
+            let found = default_data_dir(&vars(&[("HOME", "/home/a")]));
+            assert_eq!(found, Some(PathBuf::from("/home/a/.local/share/bosh")));
+            let found = default_data_dir(&vars(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "/data")]));
+            assert_eq!(found, Some(PathBuf::from("/data/bosh")));
+            let found = default_data_dir(&vars(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "relative")]));
+            assert_eq!(found, Some(PathBuf::from("/home/a/.local/share/bosh")));
+        }
+        assert_eq!(default_data_dir(&vars(&[])), None);
+    }
+
+    #[test]
+    fn the_example_file_is_valid() {
+        let example: File = toml::from_str(include_str!("../bosh.example.toml")).unwrap();
+        assert!(example.listen.is_none(), "every option in it is commented out");
+        let uncommented: String = include_str!("../bosh.example.toml")
+            .lines()
+            .filter_map(|line| line.strip_prefix("# ").filter(|rest| rest.contains(" = ")))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let all: File = toml::from_str(&uncommented).unwrap();
+        assert_eq!(parse_listen(all.listen.as_deref().unwrap()).unwrap().port(), DEFAULT_PORT);
+        assert_eq!(all.log.as_deref(), Some("info"));
+        assert_eq!(all.log_format, Some(LogFormat::Text));
+    }
+
+    #[test]
+    fn listen_forms() {
+        assert_eq!(parse_listen("2675").unwrap(), "0.0.0.0:2675".parse().unwrap());
+        assert_eq!(parse_listen(" 127.0.0.1:80 ").unwrap(), "127.0.0.1:80".parse().unwrap());
+        assert_eq!(parse_listen("[::1]:2674").unwrap(), "[::1]:2674".parse().unwrap());
+        for bad in ["", "localhost:2674", ":2674", "70000", "::1"] {
+            assert!(matches!(parse_listen(bad), Err(ConfigError::Listen(_))), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_relative_data_folder_is_made_absolute() {
+        let config = Config::resolve(&Flags { data_dir: Some("no-such-folder".into()), ..Flags::default() }).unwrap();
+        assert!(config.data_dir.is_absolute());
+        assert!(config.data_dir.ends_with("no-such-folder"));
+    }
+}

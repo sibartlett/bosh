@@ -16,6 +16,14 @@ publish = false
 context = { path = "crates/context" }
 getrandom = "0.4.3"
 uuid = { version = "1.29.2", default-features = false, features = ["std"] }
+clap = { version = "4.6.9", features = ["derive", "env"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = "1.54.1"
+toml = "1.2.2"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 
 # Each server crate opts in with `[lints] workspace = true`
 # (specs/practices.md#rust).
