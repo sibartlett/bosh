@@ -423,7 +423,7 @@ interfaces settle before they're split.
 | integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); download clients and indexers if built-in downloads are taken on; from phase 9 `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
-| `newserver-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
+| `bosh-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
 | `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |

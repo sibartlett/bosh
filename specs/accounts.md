@@ -190,7 +190,7 @@ As Pley's:
   tool tokens, with when each was made and last used, and those made
   recently are marked, so one someone else made can be found and ended
   there.
-- `newserver reset-password <name>` on the server's computer sets a new one,
+- `bosh reset-password <name>` on the server's computer sets a new one,
   reading it from the terminal or standard input, never from the command
   line.
 
@@ -245,7 +245,7 @@ Tailscale identity. From phase 1d.
   signs in only through the provider, and signs in to Jellyfin's apps with
   Quick Connect or an app password ([Apps and tools](#apps-and-tools)).
   **The owner keeps a password** whatever the provider does, and
-  `newserver reset-password` stays the way back in, so a provider that's
+  `bosh reset-password` stays the way back in, so a provider that's
   down or misconfigured never locks out the server.
 - **Two-step**: a sign-in through the provider counts as two-step when the
   provider says it used a second factor (`amr`), or when the administrator

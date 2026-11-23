@@ -78,9 +78,9 @@ to a relay.
   knows which pairing a connection belongs to from the key alone; requests
   carry no signatures, tokens or nonces of their own.
 - **Two protocols** (QUIC's ALPN):
-  - `newserver/federation/1` is accepted only from keys of the server's
+  - `bosh/federation/1` is accepted only from keys of the server's
     pairings; any other key's connection is closed at once.
-  - `newserver/pair/1` is accepted from any key, for `hello` and `pair`
+  - `bosh/pair/1` is accepted from any key, for `hello` and `pair`
     only ([Invitations](#invitations)), with tight limits.
 - **Requests** keep HTTP's shape: each is an HTTP/1.1 exchange on a QUIC
   stream of its own, with the paths, methods, headers and status codes
@@ -165,13 +165,13 @@ share:
    days, the administrator's choice).
 2. **The link** carries the source's server id, its relays and direct
    addresses, and a secret of 256 random bits:
-   `https://newserver.invalid/pair#v1.<server id>.<relays>.<addresses>.<secret>`
+   `https://bosh.invalid/pair#v1.<server id>.<relays>.<addresses>.<secret>`
    (the host part only makes it a link; everything is after `#`, which is
    never sent anywhere). It is also shown as a QR code. The administrator
    sends it by whatever they trust.
 3. **Accepting it**: the home server's administrator pastes the link under
    Servers → Add a server. The home server dials the source by its server
-   id on `newserver/pair/1` and calls `pair` with its name and a proof: an
+   id on `bosh/pair/1` and calls `pair` with its name and a proof: an
    HMAC-SHA-256 of both server ids under the secret, so the secret itself
    never travels.
 4. **The source checks** the invitation is unused and in time, and the
@@ -181,7 +181,7 @@ share:
    the link named, so a server in between can't pose as the source; and
    it lacks the secret, so it can't pose as the home server.
 6. Both sides show the new pairing with the other's name and fingerprint,
-   and connect on `newserver/federation/1` from then on. The home server
+   and connect on `bosh/federation/1` from then on. The home server
    reads what is shared ([federation.md](federation.md#what-is-shared))
    and its administrator chooses where each library goes.
 
@@ -189,7 +189,7 @@ share:
   withdrawn invitation answers `invitation_invalid`, without saying which,
   and the source's administrator sees the attempt.
 - 5 wrong proofs for one invitation withdraw it.
-- `hello` on `newserver/pair/1` answers any key with the server's id,
+- `hello` on `bosh/pair/1` answers any key with the server's id,
   name, version and the protocol versions and features it speaks, so a
   link can be checked before pairing; nothing about its pairings.
 
@@ -347,7 +347,7 @@ iroh, so a copy on another server reaches them one of two ways:
 
 ## Versions
 
-- The protocol is versioned twice: in its ALPN (`newserver/federation/1`)
+- The protocol is versioned twice: in its ALPN (`bosh/federation/1`)
   and its paths (`/federation/v1/…`). A version changes only by adding
   (new routes, optional fields, events); each side ignores what it doesn't
   know.
@@ -386,7 +386,7 @@ The server's usual `{ "code", "message" }`, with
 
 ## Limits
 
-- `newserver/pair/1`: 10 connections a minute per address, 100 a day in
+- `bosh/pair/1`: 10 connections a minute per address, 100 a day in
   all; `pair` answered at most once a second.
 - Requests: 50 a second per pairing, beyond the change feed's own paging;
   bodies at most 1 MiB except where federation says more; 100 streams

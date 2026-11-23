@@ -1,7 +1,7 @@
 # Plan
 
-Working name: none yet (see [Open questions](#open-questions)). Its ids and
-binaries use `newserver` until it has a name.
+Working name: **Bosh** (binaries and ids `bosh`), until the final name
+is chosen (see [Open questions](#open-questions)).
 
 The order of work for a new self-hosted media server, in Rust, under the
 AGPL-3.0-only, that learns from Pley, Plex and Jellyfin. What it is and must
@@ -243,7 +243,8 @@ the schema (redesigned for global ids, sources and every kind of media).
    over) is decided before the release step. Nothing in the design
    depends on the answer: words are in catalogs per language, and
    sorting covers every language ([catalog.md](specs/catalog.md#storage)).
-2. **The name.** Needed by phase 1d's release, the first public one: for
+2. **The name.** Bosh is the working name; the final one is needed by
+   phase 1d's release, the first public one: for
    the public repository, packages and domain, the project's own GitHub
    organization (it doesn't live under pley-media-server), and registering
    the TMDB and fanart.tv project keys, with TMDB's confirmation that a

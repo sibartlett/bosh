@@ -210,7 +210,7 @@ transcoder and the web app it embeds:
   of the plan is 1.0.0. Steps 0 to 1c are tagged builds in a private
   repository. While it's 0.x, a minor version can change anything, and the
   release notes say what.
-- **Separate from the protocols**: `/api/v1`, `newserver/federation/1`
+- **Separate from the protocols**: `/api/v1`, `bosh/federation/1`
   and the transcoder protocol keep their own versions; paired servers and
   clients check those, never the release number.
 - **Pre-releases**: `1.3.0-beta.1`, on a beta channel.

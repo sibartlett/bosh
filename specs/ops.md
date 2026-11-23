@@ -39,8 +39,8 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 | Program | What | Runs as |
 |---|---|---|
-| `newserver` | The server: API, web client, Jellyfin- and Plex-compatible APIs, scanning, Live TV, iroh (and its relay, when on), casting | The owner's service account |
-| `newserver-transcoder` | FFmpeg's only caller: probes, streams, conversions, previews ([playback.md](playback.md#the-transcoder)) | Started by the server, or on its own |
+| `bosh` | The server: API, web client, Jellyfin- and Plex-compatible APIs, scanning, Live TV, iroh (and its relay, when on), casting | The owner's service account |
+| `bosh-transcoder` | FFmpeg's only caller: probes, streams, conversions, previews ([playback.md](playback.md#the-transcoder)) | Started by the server, or on its own |
 | `ffmpeg`, `ffprobe` | Run by the transcoder as programs, never linked | The transcoder's account |
 
 - **Managed by default**: the server starts the transcoder beside it,
@@ -81,8 +81,8 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 | Port | For | Default |
 |---|---|---|
-| One TCP port | The web client, the API, the Jellyfin-compatible API, streams | Chosen with the name |
-| One UDP port | iroh: pairings, and the relay's address discovery when the relay is on | Chosen with the name, the TCP port's number |
+| TCP 2674 | The web client, the API, the Jellyfin-compatible API, streams | On |
+| UDP 2674 | iroh: pairings, and the relay's address discovery when the relay is on | On |
 | A local PROXY port | Connections from Tailscale Serve or Funnel on the same computer, each starting with a PROXY protocol v2 header giving the client's address ([remote.md](remote.md#setting-it-up)); listens on the computer itself only, and believes the header only there | Off; the Tailscale guide turns it on |
 | TCP 8096 | The Jellyfin-compatible API on Jellyfin's own port, for apps that assume it ([jellyfin.md](jellyfin.md#reaching-it)) | Off |
 | TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
@@ -113,8 +113,8 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 Two places, each for its own kind of setting:
 
-- **The config file** (`newserver.toml` in the data folder), flags and
-  environment variables (`NEWSERVER_…`), for what's needed before the
+- **The config file** (`bosh.toml` in the data folder), flags and
+  environment variables (`BOSH_…`), for what's needed before the
   database opens or what an owner sets once from outside: the data folder,
   the port and address to listen on, the HTTPS certificate and key, the
   transcode folder, FFmpeg's paths, the log level. Flags win over
@@ -122,19 +122,19 @@ Two places, each for its own kind of setting:
 - **The database**, for everything else, changed in Settings. Nothing is
   set in both places: a setting the file holds shows in Settings as
   "Set in the config file", read-only.
-- `newserver --help` and `newserver.example.toml` list every option.
-- Default data folders, as Pley's: `~/.local/share/newserver` on Linux
-  (`/var/lib/newserver` for the service), `~/Library/Application
-  Support/newserver` on macOS, `%LOCALAPPDATA%\newserver` on Windows
-  (`%ProgramData%\newserver` for the service), `/config` in Docker.
+- `bosh --help` and `bosh.example.toml` list every option.
+- Default data folders, as Pley's: `~/.local/share/bosh` on Linux
+  (`/var/lib/bosh` for the service), `~/Library/Application
+  Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows
+  (`%ProgramData%\bosh` for the service), `/config` in Docker.
 
 ## The data folder
 
 ```
 <data>/
-  newserver.toml        the config file, if any
-  newserver.db          the database (SQLite, WAL: also -wal, -shm)
-  newserver.lock        held while the server runs: one server per data folder
+  bosh.toml        the config file, if any
+  bosh.db          the database (SQLite, WAL: also -wal, -shm)
+  bosh.lock        held while the server runs: one server per data folder
   identity.key          the server's Ed25519 key: its server id and iroh identity
   secret.key            encrypts the secrets kept in the database
   blobs/ab/<sha256>     pictures, stored once by hash: downloaded, uploaded, embedded
@@ -186,8 +186,8 @@ Two places, each for its own kind of setting:
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.
 - **On demand**: Settings → Backups → Back up now, or
-  `newserver backup`.
-- **One file** (`newserver-YYYY-MM-DD-HHMM.backup`), a SQLite database
+  `bosh backup`.
+- **One file** (`bosh-YYYY-MM-DD-HHMM.backup`), a SQLite database
   itself, so restoring is copying a file (OPS-1).
 - In Settings → Backups, the owner enters the backup passphrase twice.
   The server derives a key with Argon2id and encrypts `identity.key` and
@@ -231,12 +231,12 @@ Two places, each for its own kind of setting:
   passphrase if it holds keys, makes a backup of the present state, and
   restarts on the restored one.
 - **By hand**, with the server stopped: copy the backup to
-  `newserver.db` (removing `-wal` and `-shm`), and start. The server sees
+  `bosh.db` (removing `-wal` and `-shm`), and start. The server sees
   a backup, takes the uploaded pictures out of it into `blobs/`, and, if
   the key files are missing and the backup holds keys, asks for the
   passphrase in the web client before anything else (with the setup code
   from the log, as at first start).
-- **From the command line**: `newserver restore <file>`, which does the
+- **From the command line**: `bosh restore <file>`, which does the
   same and asks for the passphrase.
 - **A backup from a newer version** isn't restored; one from an older
   version is migrated, as an upgrade is.
@@ -322,7 +322,7 @@ Then:
 ## Logs
 
 - **Where**: standard error, always (so Docker, systemd and Windows'
-  event log keep them), and `logs/newserver.log` and
+  event log keep them), and `logs/bosh.log` and
   `logs/transcoder.log`, each kept as 4 files of 10 MB.
 - **Format**: one line per event, readable by people; JSON lines with
   `--log-format json` for collectors. Every line a request causes carries
@@ -432,19 +432,19 @@ As Pley's: after scans that removed something, once a day, and on demand
 
 | Command | Does |
 |---|---|
-| `newserver` (or `newserver run`) | Runs the server |
-| `newserver backup [--to <folder>]` | Makes a backup, the server running or not |
-| `newserver restore <file>` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
-| `newserver check` | Checks the database's integrity and the data folder's files, and says what's wrong |
-| `newserver reset-password <name>` | Sets a new password for an account, and ends its sessions, app grants, Jellyfin tokens and app passwords ([accounts.md](accounts.md#passwords)) |
-| `newserver reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |
-| `newserver setup-code` | Prints a new setup code, only while no owner account exists |
-| `newserver support-bundle` | Writes a support bundle |
-| `newserver --version` | The version, and the transcoder protocol version it takes |
+| `bosh` (or `bosh run`) | Runs the server |
+| `bosh backup [--to <folder>]` | Makes a backup, the server running or not |
+| `bosh restore <file>` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
+| `bosh check` | Checks the database's integrity and the data folder's files, and says what's wrong |
+| `bosh reset-password <name>` | Sets a new password for an account, and ends its sessions, app grants, Jellyfin tokens and app passwords ([accounts.md](accounts.md#passwords)) |
+| `bosh reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |
+| `bosh setup-code` | Prints a new setup code, only while no owner account exists |
+| `bosh support-bundle` | Writes a support bundle |
+| `bosh --version` | The version, and the transcoder protocol version it takes |
 
 - Commands that change the database need the server stopped, or go
   through the running server when it's up; they take the same lock.
-- In Docker: `docker exec -it <container> newserver …`.
+- In Docker: `docker exec -it <container> bosh …`.
 
 ## Support bundles
 
@@ -474,7 +474,7 @@ check when it's on (GEN-2).
   faster than once every 10 seconds.
 - A damaged database found at start (integrity check failing): the
   server doesn't start, and the message names the newest good backup and
-  `newserver restore`.
+  `bosh restore`.
 - A missing `secret.key` with secrets in the database: the server starts,
   marks those connections as needing their secrets again, and tells
   administrators; it never makes a new key silently over old secrets.
@@ -527,6 +527,9 @@ check when it's on (GEN-2).
 
 ## Open questions
 
-1. **The default ports**: chosen with the name, avoiding ones media
-   servers and their companions already use (Plex 32400, Jellyfin 8096,
-   Emby 8096, Pley 7539, Radarr 7878, Sonarr 8989).
+None at present. The default ports were settled with the working name:
+2674 (B-O-S-H on a phone's keypad), for TCP and UDP. It's clear of the
+ports media servers and their companions use (Plex 32400, Jellyfin 8096,
+Emby 8096, Pley 7539, Radarr 7878, Sonarr 8989) and of the Synology's
+own, and below every system's range for outgoing ports. IANA registers it
+to "ewnn", which nothing common uses.

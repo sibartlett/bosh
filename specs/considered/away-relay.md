@@ -10,7 +10,7 @@ Off unless the owner turns it on.
 - **What it is**: a service that gives a server an address on the internet
   with a certificate browsers trust, with no port forward, domain or VPN.
   The project runs one, at a domain chosen with the name; the program,
-  `newserver-relay`, is in the repository under the same license, for
+  `bosh-relay`, is in the repository under the same license, for
   anyone to run. A server uses one away relay at a time, the project's or
   one the owner adds by address and key.
 - **What it sees**: which addresses connect to the server, when, and how
@@ -95,7 +95,7 @@ Off unless the owner turns it on.
 
 ## Testing
 
-In CI: `newserver-relay` with Pebble as the ACME server; a server
+In CI: `bosh-relay` with Pebble as the ACME server; a server
 joins, gets a certificate through the relay, and a Jellyfin client
 signs in and plays through the relay address; the relay restarts and
 the server reconnects; the certificate renews; a name with no server is

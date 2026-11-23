@@ -41,7 +41,7 @@ use tokio_rustls::{
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const ALPN: &[u8] = b"newserver/bench/1";
+const ALPN: &[u8] = b"bosh/bench/1";
 const CPU_REQUEST: u64 = u64::MAX;
 const BLOCK: usize = 1 << 20;
 static DATA: [u8; BLOCK] = [0xA5; BLOCK];

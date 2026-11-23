@@ -291,8 +291,8 @@ also count against an account, which is the owner's own:
 [playback.md](playback.md#subtitles).)
 
 - **Baked in at build time, never in the repository.** The build reads
-  `NEWSERVER_TMDB_KEY`, `NEWSERVER_FANART_KEY` and
-  `NEWSERVER_OPENSUBTITLES_KEY` if they're set
+  `BOSH_TMDB_KEY`, `BOSH_FANART_KEY` and
+  `BOSH_OPENSUBTITLES_KEY` if they're set
   (`option_env!`); the release workflow sets them from the repository's
   secrets. A build without them (from source, a fork, a distribution's
   package) works the same, and simply has no project key.
