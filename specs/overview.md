@@ -27,7 +27,7 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
 3. **Has wanting and recording built in.** Wanting a title, getting it
    and adding it to the library are one flow in one catalog. Version 1
    has recording; phase 6 wants any title and sends it to Radarr or
-   Sonarr, showing their progress; phase 8 brings requests into the
+   Sonarr, showing their progress; phase 7 brings requests into the
    server, which come from Seerr through the Jellyfin-compatible API until
    then. Downloads of the server's own are under consideration.
 
@@ -204,11 +204,11 @@ keeps its number; one dropped is marked dropped, not reused.
 Version 1 meets AUTO-6 and AUTO-7, and AUTO-1 as far as Live TV's
 recording rules want airings; requests come from Seerr, through the
 Jellyfin-compatible API (JF-7). Phase 6 meets AUTO-1 in full and AUTO-9;
-phase 8 meets AUTO-5 and AUTO-8's Seerr half. AUTO-2 to AUTO-4 and the
+phase 7 meets AUTO-5 and AUTO-8's Seerr half. AUTO-2 to AUTO-4 and the
 rest of AUTO-8 are [under consideration](../PLAN.md#under-consideration).
 
 - **AUTO-1** Any work can be wanted: from its page or search, a show to
-  keep up to date, a request (phase 8), and, if they're taken on, a list.
+  keep up to date, a request (phase 7), and, if they're taken on, a list.
 - **AUTO-2** Searches Torznab and Newznab indexers on a schedule and by RSS;
   chooses releases by quality profiles and custom formats.
 - **AUTO-3** Downloads through qBittorrent, Transmission, SABnzbd and NZBGet;
@@ -219,7 +219,7 @@ rest of AUTO-8 are [under consideration](../PLAN.md#under-consideration).
 - **AUTO-7** Works the same with automation off, for owners who add files
   by hand.
 - **AUTO-8** Moving in from Seerr (its requests, who asked, their states;
-  phase 8), and from Radarr and Sonarr (monitored titles, quality
+  phase 7), and from Radarr and Sonarr (monitored titles, quality
   settings) if built-in downloads are taken on.
 - **AUTO-9** Wanted works, approved requests among them, can be sent to Radarr or Sonarr, whose progress shows on the
   work, and what they import is added as it arrives.
@@ -419,7 +419,7 @@ interfaces settle before they're split.
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
 | `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
-| integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); download clients and indexers if built-in downloads are taken on; from phase 7 `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
+| integration crates | One each: `local`, `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv`, metadata providers (`tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); download clients and indexers if built-in downloads are taken on; from phase 8 `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
 | `newserver-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |

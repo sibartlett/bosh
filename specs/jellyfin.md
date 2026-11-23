@@ -378,7 +378,7 @@ so people get it without installing anything:
 
 ## Seerr
 
-Until the server has requests of its own (phase 8), people ask for titles
+Until the server has requests of its own (phase 7), people ask for titles
 in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
 Seerr shows what's available from the library, takes requests with its
 own approvals and limits, sends them to Radarr and Sonarr, and tells people
@@ -416,7 +416,11 @@ join the other's.
 - Speeding up or slowing down to keep together is the app's: Jellyfin's
   apps do it themselves from the group's commands.
 - Which apps offer SyncPlay is recorded in [Apps tested](#apps-tested);
-  an app without it plays alone.
+  an app without it plays alone. As known at the time of writing, the apps
+  built on Jellyfin's web client have it (Jellyfin Media Player, and
+  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't, so on
+  an Apple TV watching together waits for the native app (phase 5). Phase
+  1d checks each app in the table.
 
 ## Not offered
 

@@ -83,6 +83,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 |---|---|---|
 | One TCP port | The web client, the API, the Jellyfin-compatible API, streams | Chosen with the name |
 | One UDP port | iroh: pairings, and the relay's address discovery when the relay is on | Chosen with the name, the TCP port's number |
+| A local PROXY port | Connections from Tailscale Serve or Funnel on the same computer, each starting with a PROXY protocol v2 header giving the client's address ([remote.md](remote.md#setting-it-up)); listens on the computer itself only, and believes the header only there | Off; the Tailscale guide turns it on |
 | TCP 8096 | The Jellyfin-compatible API on Jellyfin's own port, for apps that assume it ([jellyfin.md](jellyfin.md#reaching-it)) | Off |
 | TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
 | UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
@@ -208,7 +209,7 @@ Two places, each for its own kind of setting:
   runs.
 - **Where**: `backups/` in the data folder, or another folder (a NAS
   share mounted on the server's computer). A second copy elsewhere (a
-  source backend: a bucket, a WebDAV folder) comes with phase 7's
+  source backend: a bucket, a WebDAV folder) comes with phase 8's
   `object` backend.
 - **Not in backups**, because they're made or fetched again: downloaded
   artwork, generated files, the cache, subtitles converted from the media,

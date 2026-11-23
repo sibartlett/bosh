@@ -240,7 +240,7 @@ A work's state on this server comes from two places:
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
   from phase 6, people's own wants and Radarr and Sonarr connections do
-  too, requests from phase 8, and downloads would if taken on.
+  too, requests from phase 7, and downloads would if taken on.
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available

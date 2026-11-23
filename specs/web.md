@@ -48,7 +48,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 ## Shape
 
 - **Navigation**: Home, each library the profile sees, Live TV (where it may
-  watch), Requests (where it may ask, from phase 8), and Search; the
+  watch), Requests (where it may ask, from phase 7), and Search; the
   profile's picture opens the profile switcher and Account; administrators
   also see Settings and Activity.
 - **The top bar** holds search, the cast button (when there's somewhere to
@@ -277,17 +277,17 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
 ## Requests and the calendar
 
-Requests come in phase 8; until then people ask in Seerr
+Requests come in phase 7; until then people ask in Seerr
 ([jellyfin.md](jellyfin.md#seerr)), and the calendar is in version 1.
 
 - **Wanting** (phase 6): "Want" on a work's page or in search, for a
   profile allowed to ([accounts.md](accounts.md#limits)), sends it to
   Radarr or Sonarr; the work's page shows their progress until it
   arrives ([automation.md](automation.md#phase-6-radarr-and-sonarr)).
-- **Asking** (phase 8): from search or a work's page, a profile allowed to ask
+- **Asking** (phase 7): from search or a work's page, a profile allowed to ask
   ([accounts.md](accounts.md#limits)) requests a title; a show by season or
   all of it.
-- **Requests page** (phase 8): the profile's requests and their state (waiting for
+- **Requests page** (phase 7): the profile's requests and their state (waiting for
   approval, approved, searching, downloading through Radarr or Sonarr,
   available); for administrators, everyone's, to approve or decline, and
   the approval rules.
@@ -370,7 +370,7 @@ connection's settings from its integration's schema;
 | Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
-| Automation (phase 6) | The Radarr and Sonarr connections; from phase 8, whether requests are on and their approval rules |
+| Automation (phase 6) | The Radarr and Sonarr connections; from phase 7, whether requests are on and their approval rules |
 | Notifications | The notifier connections for everyone (email's SMTP, ntfy, Discord) and administrators' shared targets ([notifications.md](notifications.md#the-notifier-role)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
 | Logs | The server's log, filtered, with secrets already removed |

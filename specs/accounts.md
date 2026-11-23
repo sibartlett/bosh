@@ -59,7 +59,7 @@ Each profile has one role:
 |---|---|
 | **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
 | **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
-| **Member** | Use what their limits allow; want titles (phase 6), and ask for them (phase 8) |
+| **Member** | Use what their limits allow; want titles (phase 6), and ask for them (phase 7) |
 
 - Administration asks the account's password again, however the session
   reached the administrator's profile ([Confirming for
@@ -82,7 +82,7 @@ limits):
 | Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
 | Labels | Works with these labels hidden, or only works with these labels shown |
 | Live TV | Whether it watches Live TV, which channel groups, whether it records |
-| Wanting | From phase 6: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-6-radarr-and-sonarr)); from phase 8, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-8-requests)) |
+| Wanting | From phase 6: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-6-radarr-and-sonarr)); from phase 7, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-7-requests)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
@@ -207,9 +207,10 @@ As Pley's:
 Under consideration ([PLAN.md](../PLAN.md#under-consideration)). Until then
 the web client signs in with a password, an authenticator code as the
 second step, or single sign-on, and what this page says of passkeys
-elsewhere applies once they arrive. Before they're taken on, the WebAuthn
-library's license is checked against the copyleft rule
-([overview.md](overview.md#rules-for-every-part)).
+elsewhere applies once they arrive. The likely library, webauthn-rs, is
+MPL-2.0, a copyleft license on its own files, so the copyleft rule
+([overview.md](overview.md#rules-for-every-part)) means either an exception
+for it in `deny.toml`, decided with the phase, or another library.
 
 The web client signs in with passkeys (WebAuthn) as well as passwords:
 
@@ -429,7 +430,7 @@ Three kinds of token besides sessions, and app passwords:
 | `play` | Play, and keep the profile's progress, watched marks, ratings, track choices | Any |
 | `lists` | Change My List and the profile's playlists | Any |
 | `live` | Watch Live TV, and record where the profile may | Any |
-| `requests` | Want titles (phase 6), and ask for them and follow the profile's requests (phase 8) | Any |
+| `requests` | Want titles (phase 6), and ask for them and follow the profile's requests (phase 7) | Any |
 | `remote` | List and control the account's players, and cast to the household's devices (home accounts; [casting.md](casting.md)) | Any |
 | `profiles` | Switch to the account's other profiles, by the rules above | The server's own native apps |
 | `activity` | See what everyone is playing, and the server's health and metrics (administrators' profiles), or the profile's own playback (others) | Tools; the server's own apps |
@@ -511,8 +512,10 @@ in from Pley: the two servers stay separate.
 ## Security
 
 - Everything above that limits attempts counts behind a proxy by each
-  client's address, from proxies the administrator named, never by a
-  forwarded header from anywhere else.
+  client's address, from proxies the administrator named (by their
+  forwarded header, or PROXY protocol on the local PROXY port,
+  [remote.md](remote.md#setting-it-up)), never by a forwarded header from
+  anywhere else.
 - Sign-in names, passwords, PINs, codes, tokens and keys never appear in
   logs, errors or answers.
 - The pages that sign in, approve and manage accounts load nothing from

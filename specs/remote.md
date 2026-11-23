@@ -63,11 +63,22 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   would show names to the internet
   ([jellyfin.md](jellyfin.md#profiles-on-the-sign-in-screen)), and every
   outside client would share one address for sign-in limits
-  ([accounts.md](accounts.md#security)). So the guide names that proxy as
-  trusted, and the server takes each client's address from the forwarded
-  header the proxy adds. While an away address is set, a connection from
-  the server's own computer counts as local only when it comes from no
-  named proxy, or from a named one whose forwarded address is local.
+  ([accounts.md](accounts.md#security)). So the server has to learn each
+  client's own address from the proxy, in one of two ways:
+  - **A forwarded header**, from Caddy, nginx or Traefik: the guide names
+    that proxy as trusted, and the server reads the header it adds.
+  - **PROXY protocol**, from Tailscale: Serve's HTTP proxy adds no
+    forwarded header (its docs list only Tailscale's identity headers), so
+    the guide sets Serve, and Funnel on top of it, to forward TLS-ended TCP
+    with PROXY protocol v2 (`--tls-terminated-tcp` with
+    `--proxy-protocol=2`) to the server's PROXY port, which listens only
+    on the computer itself ([ops.md](ops.md#ports)).
+
+  While an away address is set, a connection from the server's own
+  computer counts as local only when it comes from no named proxy, or
+  from a named one whose forwarded address is local. A named proxy that
+  gives no address makes its clients outside ones, sharing one address
+  for limits, and the guide's check says so.
 - **Before going on the internet**, the guide shows what changes
   ([Being on the internet](#being-on-the-internet)) and offers two-step
   sign-in for administrators.
@@ -240,3 +251,8 @@ internet. That is what accounts.md is built for, and the setup says so:
 - **The Public Suffix List.** Applied for as soon as the name and domain
   are chosen; the list's review takes weeks to months, so it gates opening
   the project's relay to everyone, not building it.
+- **Funnel with PROXY protocol.** Tailscale's docs show PROXY protocol on
+  Serve's TCP forwarding and link it from Funnel's page; the Tailscale
+  guide confirms it works through Funnel when it's written in phase 1c,
+  and until then a Funnel's clients count as outside ones sharing one
+  address.

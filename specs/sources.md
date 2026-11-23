@@ -25,9 +25,9 @@ Contents: [Backends](#backends) · [The traits](#the-traits) ·
 |---|---|---|
 | `local` | A folder on this computer, including a network share the system mounts (SMB, NFS) | Phase 1a |
 | `server` | Another server, through a pairing ([federation.md](federation.md)) | Phase 3 |
-| `object` | Object storage and WebDAV through the `object_store` crate (Apache-2.0): S3-compatible buckets (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2), Google Cloud Storage, Azure, and WebDAV shares (Nextcloud, a NAS's WebDAV) | Phase 7 |
-| `debrid` | A debrid service's account (Real-Debrid, AllDebrid, TorBox, Premiumize): the files it holds, read over HTTPS; a download client too if built-in downloads are taken on ([Debrid connections](#debrid-connections)) | Phase 7 |
-| `smb` | An SMB share read directly, without a system mount, on a pure-Rust client under a permissive license (the `smb` or `smb2` crate), once one proves reliable | Phase 7, after `object` |
+| `object` | Object storage and WebDAV through the `object_store` crate (Apache-2.0): S3-compatible buckets (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2), Google Cloud Storage, Azure, and WebDAV shares (Nextcloud, a NAS's WebDAV) | Phase 8 |
+| `debrid` | A debrid service's account (Real-Debrid, AllDebrid, TorBox, Premiumize): the files it holds, read over HTTPS; a download client too if built-in downloads are taken on ([Debrid connections](#debrid-connections)) | Phase 8 |
+| `smb` | An SMB share read directly, without a system mount, on a pure-Rust client under a permissive license (the `smb` or `smb2` crate), once one proves reliable | Phase 8, after `object` |
 
 NFS has no permissively licensed client (`libnfs` is LGPL-2.1), so NFS
 shares are read through a system mount, with the `local` backend. A kind of
@@ -217,7 +217,7 @@ pub trait SourceWriter: Send + Sync {
 A debrid service is two things at once: a download client (automation sends
 it a magnet or an NZB, and the service fetches it) and a source (the files
 it holds can be streamed). The owner sets up one debrid *connection* (for
-their account with the service), and it takes both roles. In phase 7 it
+their account with the service), and it takes both roles. In phase 8 it
 takes the `Source` role only; the `DownloadClient` role comes if built-in
 downloads are taken on ([PLAN.md](../PLAN.md#under-consideration)), and
 the design below keeps room for it:

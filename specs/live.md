@@ -206,8 +206,9 @@ and other countries it lists. From phase 2:
 - **The connection** holds the owner's Schedules Direct name and password
   (kept as secrets; the service takes a hash of the password, never the
   password itself) and the lineups chosen: found by country and postal
-  code, up to the number the service allows an account (4 at the time of
-  writing), added to the account from the server.
+  code, up to the number the service allows an account (4 by default at
+  the time of writing; its support raises it on request), added to the
+  account from the server.
 - **Matching channels**: the server matches each lineup's stations to the
   tuner's channels by channel number, then by call sign, and asks the
   administrator about the rest, as for any guide

@@ -5,20 +5,20 @@ Version 1 meets AUTO-6 and AUTO-7 in the
 [overview](overview.md#automation-auto), and AUTO-1 as far as Live TV's
 recording rules want airings. Phase 6 adds wanting any work and Radarr
 and Sonarr connections, outlined at the end and specified when that phase
-starts; phase 8 adds requests and moving in from Seerr, outlined after it.
+starts; phase 7 adds requests and moving in from Seerr, outlined after it.
 Built-in downloads and moving in from Radarr and Sonarr are
 [under consideration](../PLAN.md#under-consideration), outlined last so
 the design leaves room.
 
 Wanting a work and seeing what's coming. In version 1 that is wanted works
 (which Live TV's recording rules make), following shows, and the
-calendar. Requests come from Seerr until phase 8
+calendar. Requests come from Seerr until phase 7
 ([jellyfin.md](jellyfin.md#seerr)).
 
 Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 [The calendar](#the-calendar) · [Automation off](#automation-off) ·
 [The API](#the-api) · [Phase 6: Radarr and Sonarr](#phase-6-radarr-and-sonarr) ·
-[Phase 8: Requests](#phase-8-requests) ·
+[Phase 7: Requests](#phase-7-requests) ·
 [Under consideration](#under-consideration) ·
 [Errors](#errors) · [Limits](#limits) · [Security](#security) ·
 [Open questions](#open-questions)
@@ -41,7 +41,7 @@ changes them.
 | Field | Meaning |
 |---|---|
 | `work` | A movie or an episode (a show or season is wanted through its episodes) |
-| `reason` | `recording` (a Live TV rule) in version 1; `manual` and `fulfiller` (a Radarr or Sonarr monitored title) from phase 6; `request` from phase 8; `list` if lists are taken on |
+| `reason` | `recording` (a Live TV rule) in version 1; `manual` and `fulfiller` (a Radarr or Sonarr monitored title) from phase 6; `request` from phase 7; `list` if lists are taken on |
 | `rule` | The recording rule, or later the connection, request or list, that made it |
 | `library` | Where its copy goes |
 | `by` | The profile that made the rule or asked |
@@ -154,9 +154,9 @@ Specified when phase 6 starts; recorded here so version 1 leaves room:
   coming either way.
 - **Movie releases** on the calendar.
 
-## Phase 8: Requests
+## Phase 7: Requests
 
-Specified when phase 8 starts; recorded here so version 1 leaves room:
+Specified when phase 7 starts; recorded here so version 1 leaves room:
 
 - **Requests** (AUTO-5): Discover (TMDB's trending, popular and
   upcoming), asking for a movie or a show's seasons, approval by

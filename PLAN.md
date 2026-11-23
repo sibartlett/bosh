@@ -27,12 +27,12 @@ overview it meets.
 | [playback.md](specs/playback.md) | Device profiles, the decision, choosing a copy, tracks, HDR, quality and Automatic on the server, sessions, streams, copies on other servers, markers | Draft |
 | [accounts.md](specs/accounts.md) | Accounts and profiles, roles, limits, invitations, passwords, PINs, passkeys, two-step sign-in, single sign-on, confirming for administration, sessions, switching profile, app passwords, app, Jellyfin and tool tokens, scopes, Quick Connect approval | Draft |
 | [api.md](specs/api.md) | Conventions, versions, types, sign-in and scopes, errors, keyset listings, server-composed screens, media addresses, events, remote control, the OpenAPI document | Draft |
-| [web.md](specs/web.md) | The web client: stack, shape, signing in, first-run setup, home, libraries, a work's page, search, the player, music, Live TV, the calendar, requests (phase 8), casting and remote, account, administration, activity, accessibility, languages, browsers, performance, security, testing | Draft |
+| [web.md](specs/web.md) | The web client: stack, shape, signing in, first-run setup, home, libraries, a work's page, search, the player, music, Live TV, the calendar, requests (phase 7), casting and remote, account, administration, activity, accessibility, languages, browsers, performance, security, testing | Draft |
 | [notifications.md](specs/notifications.md) | Notifications: kinds for everyone, security and administrators, channels (web client, web push, email, ntfy, Discord), choosing, grouping, quiet hours, the `Notifier` role | Draft |
 | [integrations.md](specs/integrations.md) | The shared layer for everything outside: integrations, connections, roles, settings and secrets, health, budgets, the read proxy | Draft |
 | [sources.md](specs/sources.md) | The source layer: one Rust trait for local folders, shares, other servers, S3, debrid | Draft |
 | [live.md](specs/live.md) | Providers combined into one channel list, feed choice, connections and who comes first, recordings, Live TV through sources | Draft |
-| [automation.md](specs/automation.md) | Wanted works, following and the calendar (version 1); Radarr and Sonarr connections (phase 6) and requests (phase 8), outlined; built-in downloads (under consideration, outlined) | Draft |
+| [automation.md](specs/automation.md) | Wanted works, following and the calendar (version 1); Radarr and Sonarr connections (phase 6) and requests (phase 7), outlined; built-in downloads (under consideration, outlined) | Draft |
 | [casting.md](specs/casting.md) | Casting to Google Cast, AirPlay and DLNA devices from the web client, with the server as sender; device models, pairing, Live TV casting; DLNA TVs as cast targets and browsing the server (under consideration) | Draft |
 | [moving-in.md](specs/moving-in.md) | Moving in from Plex (libraries, people and limits, watch state, collections and smart collections, matches, edits, chosen artwork, markers, recording rules), moving in again; Jellyfin sketched, not planned | Draft |
 | [federation.md](specs/federation.md) | Other servers as sources: pairing scope, the change feed, identification | Draft |
@@ -59,8 +59,8 @@ languages come with the version 1 release.
 | 4. Music and audiobooks | Music first: artists, albums, tracks, MusicBrainz, the queue, gapless playback, casting to AirPlay and Cast speakers and speaker groups. Then audiobooks, on the same audio playback: books, chapters across one file or many, progress across devices, playback speed, sleep timer, bookmarks, authors, narrators and series from Audnexus and Open Library; music and audiobooks in the Jellyfin-compatible API (Finamp, Symfonium) | An album plays gaplessly from the web client, and a book resumes at its chapter on another device |
 | 5. Native apps | The apps' license decided first (below, under Risks); Apple apps first (iPhone, iPad, Apple TV), with the Swift client library, downloads the app keeps and manages offline (on 1d's converted downloads) audiobooks with offline listening, and watching together with the account's other devices; then Android (phone and TV), Samsung and LG, in an order decided then, with the Kotlin client library | The Apple apps play, resume and download for offline on an iPhone and an Apple TV; then each other app does the same on its devices |
 | 6. Radarr and Sonarr | Wanting any work from its page or search (AUTO-1), sent to a Radarr or Sonarr connection with the `Fulfiller` role, whose progress shows on the work and whose imports are added as they arrive (AUTO-9); Radarr's and Sonarr's monitored titles shown as wants; movie releases on the calendar. Requests stay with Seerr ([automation.md](specs/automation.md#phase-6-radarr-and-sonarr)) | A movie wanted from its page in the web client arrives through Radarr and plays, and its progress showed on the work while it downloaded |
-| 7. More backends | The `object` backend (S3-compatible buckets, Google Cloud, Azure, WebDAV), debrid services as sources, the read cache, then native SMB | A library on a bucket plays without the server reading files in full, and a file in a debrid account plays without being copied |
-| 8. Requests | Requests in the server (AUTO-5): Discover (TMDB's trending, popular and upcoming), asking for a movie or a show's seasons, approval by administrators or by rules, limits per profile, the requests page and its notifications; an approved request becomes a want sent to Radarr or Sonarr through phase 6; Seerr's requests, who asked and their states, moved in (AUTO-8's Seerr half). Needs only phase 6, so it can come before phase 7 ([automation.md](specs/automation.md#phase-8-requests)) | A member asks for a show in the web client, an administrator approves it, Sonarr gets it and the member is told it's ready; and a household's open requests in Seerr come across with who asked |
+| 7. Requests | Requests in the server (AUTO-5): Discover (TMDB's trending, popular and upcoming), asking for a movie or a show's seasons, approval by administrators or by rules, limits per profile, the requests page and its notifications; an approved request becomes a want sent to Radarr or Sonarr through phase 6; Seerr's requests, who asked and their states, moved in (AUTO-8's Seerr half). Needs only phase 6 ([automation.md](specs/automation.md#phase-7-requests)) | A member asks for a show in the web client, an administrator approves it, Sonarr gets it and the member is told it's ready; and a household's open requests in Seerr come across with who asked |
+| 8. More backends | The `object` backend (S3-compatible buckets, Google Cloud, Azure, WebDAV), debrid services as sources, the read cache, then native SMB | A library on a bucket plays without the server reading files in full, and a file in a debrid account plays without being copied |
 
 ## Under consideration
 
@@ -102,7 +102,7 @@ Seerr (Overseerr and Jellyseerr, merged), which people may already run: it
 signs in through the Jellyfin-compatible API, sees what the library has,
 and sends titles to Radarr and Sonarr, whose imports show up as they
 arrive. Phase 6 lets the server want any work itself and send it to
-Radarr or Sonarr, showing their progress, and phase 8 brings requests
+Radarr or Sonarr, showing their progress, and phase 7 brings requests
 into the server, so Seerr is no longer needed. Built-in downloads are
 [under consideration](#under-consideration). Phases 6 to 8 come after
 native apps, though they can swap with them; nothing before them depends
@@ -129,7 +129,7 @@ notices and saying where it came from.
 
 | From Pley | For |
 |---|---|
-| `apps/transcoder`, `packages/transcoder-api` | The transcoder, almost unchanged |
+| `apps/transcoder`, `packages/transcoder-api` | The transcoder, with reading through the read proxy and whole-file conversions added ([playback.md](specs/playback.md#the-transcoder)) |
 | `apps/server/src/library` (walk, parse, NFO, sidecars, watcher) | The scanner |
 | `apps/server/src/providers`, `metadata.rs`, `images.rs` | Metadata providers and the blob store |
 | `auth/`, `oauth/`, `two_step.rs` | Sign-in, scopes, two-step |
@@ -137,7 +137,7 @@ notices and saying where it came from.
 | `backup.rs`, `store.rs`, `i18n.rs` | Backups, storage clean-up, translations |
 | `deploy/` | The Docker image, Windows installers, Synology package, Unraid template and service files, renamed ([ops.md](specs/ops.md#where-it-runs)) |
 | `cast/`, `airplay/` | Casting to AirPlay devices from phase 1b, Google Cast from 1d |
-| Requests and the Radarr and Sonarr connections | Radarr and Sonarr connections in phase 6, requests in phase 8 |
+| Requests and the Radarr and Sonarr connections | Radarr and Sonarr connections in phase 6, requests in phase 7 |
 | `jellyfin/` | The Jellyfin-compatible API, from phase 1b; Live TV, Quick Connect, remote control and discovery are new |
 | `plex/` | The Plex-compatible API for tools, from phase 1b (Kometa) and 1d (Tautulli), without its playback |
 | `import/` | Moving in from Plex, from phase 1b |
@@ -171,11 +171,11 @@ the schema (redesigned for global ids, sources and every kind of media).
   go first, in this order, to a release after it: sharing with friends'
   servers (own servers stay), HDHomeRun tuners (IPTV stays), Tautulli,
   Google Cast. Kometa and moving in from Plex stay.
-- **Leaning on Seerr.** Until phase 8, requests depend on Seerr, which
+- **Leaning on Seerr.** Until phase 7, requests depend on Seerr, which
   reads the library through the Jellyfin-compatible API and could break on
   a change on either side. A CI test runs Seerr against a test server
   ([jellyfin.md](specs/jellyfin.md#seerr)); if it can't be kept working,
-  the server has no requests until phase 8, and phase 8 moves earlier.
+  the server has no requests until phase 7, and phase 7 moves earlier, ahead of the native apps if need be.
 - **Automation and the law.** Built-in downloads, if taken on, must keep the server a
   neutral tool: no bundled indexers, no defaults that point anywhere, docs
   that say plainly people are responsible for what they download.

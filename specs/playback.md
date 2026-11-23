@@ -4,8 +4,8 @@ Status: **draft**. Expect changes; nothing here is implemented yet.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
-which is brought over unchanged), keeping its numbers where they have
-proved right.
+which is brought over with the additions [The transcoder](#the-transcoder)
+lists), keeping its numbers where they have proved right.
 
 How the server plays a work on a device: which copy, played how, at what
 quality, with which tracks, and how a session runs. The **server** decides
@@ -424,6 +424,16 @@ them:
   can't fence itself says so in Settings → Playback.
 - **One per server** in version 1; the protocol allows several later
   ([overview](overview.md#boundaries)).
+- **Added to Pley's**, each a new request in `transcoder-api`:
+  - reading by `Locator`, through the read proxy (above), from phase 1a;
+  - whole-file conversions written to a folder, with progress, for
+    [converted downloads](#converted-downloads), from phase 1d;
+  - if DLNA is taken on, one continuous MPEG-TS stream that starts at a
+    position, for TVs that play no HLS
+    ([casting.md](casting.md#dlna-tvs));
+  - if ad breaks are taken on, a measuring pass that reports black frames,
+    silences and scene changes in a range, run as background work
+    ([Ad breaks](#ad-breaks)).
 - **Background work** (seek previews, intro detection, subtitle
   extraction) waits while anything plays and for a minute after
   ([scanning.md](scanning.md#background-work)).
