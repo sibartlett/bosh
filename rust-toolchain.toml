@@ -1,0 +1,7 @@
+# The stable Rust the server is built with, moved forward on purpose
+# (specs/practices.md#rust). It's also the minimum: only the project builds
+# the server.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

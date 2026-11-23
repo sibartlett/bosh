@@ -13,6 +13,10 @@
 //! rustls reports it for TLS over TCP; iroh doesn't, so its QUIC packet keys
 //! are counted per suite instead ([`Counted`]).
 
+// A measuring tool, not part of the server: it reads the system's clock and
+// random numbers directly.
+#![allow(clippy::disallowed_methods)]
+
 use std::{
     net::SocketAddr,
     path::PathBuf,
@@ -38,8 +42,7 @@ use tokio::{
 use tokio_rustls::{
     TlsAcceptor, TlsConnector,
     rustls::{
-        self, CipherSuite, CipherSuiteCommon, ClientConfig, ServerConfig, SupportedCipherSuite,
-        Tls13CipherSuite,
+        self, CipherSuite, CipherSuiteCommon, ClientConfig, ServerConfig, SupportedCipherSuite, Tls13CipherSuite,
         crypto::{
             CryptoProvider,
             cipher::{AeadKey, Iv},
@@ -156,11 +159,7 @@ enum Mode {
         #[arg(long)]
         rate_mbps: f64,
         /// Player counts to try, in order.
-        #[arg(
-            long,
-            value_delimiter = ',',
-            default_value = "1,2,3,4,6,8,10,12,16,20,24,32"
-        )]
+        #[arg(long, value_delimiter = ',', default_value = "1,2,3,4,6,8,10,12,16,20,24,32")]
         steps: Vec<usize>,
         #[arg(long, default_value_t = 40)]
         step_secs: u64,
@@ -184,29 +183,9 @@ async fn main() -> Result<()> {
         .install_default()
         .map_err(|_| anyhow!("crypto provider already installed"))?;
     match Cli::parse().command {
-        Command::Serve {
-            iroh_port,
-            tls_port,
-            net,
-            key_file,
-        } => serve(iroh_port, tls_port, net, key_file).await,
-        Command::Fetch {
-            transport,
-            addr,
-            id,
-            remote_relay,
-            label,
-            connections,
-            net,
-            mode,
-        } => {
-            let target = Target {
-                transport,
-                addrs: addr,
-                id,
-                remote_relay,
-                net,
-            };
+        Command::Serve { iroh_port, tls_port, net, key_file } => serve(iroh_port, tls_port, net, key_file).await,
+        Command::Fetch { transport, addr, id, remote_relay, label, connections, net, mode } => {
+            let target = Target { transport, addrs: addr, id, remote_relay, net };
             fetch(target, label, connections, mode).await
         }
     }
@@ -231,9 +210,7 @@ fn provider(cipher: Cipher) -> CryptoProvider {
         Cipher::Default => {}
         // QUIC needs AES-128-GCM available for its initial packets, so it stays in the list.
         Cipher::Aes128 => p.cipher_suites = vec![TLS13_AES_128_GCM_SHA256],
-        Cipher::Chacha => {
-            p.cipher_suites = vec![TLS13_CHACHA20_POLY1305_SHA256, TLS13_AES_128_GCM_SHA256]
-        }
+        Cipher::Chacha => p.cipher_suites = vec![TLS13_CHACHA20_POLY1305_SHA256, TLS13_AES_128_GCM_SHA256],
     }
     p.cipher_suites = p.cipher_suites.into_iter().map(counted).collect();
     p
@@ -276,11 +253,7 @@ fn counted(s: SupportedCipherSuite) -> SupportedCipherSuite {
         return s;
     };
     let Some(inner) = t.quic else { return s };
-    let c: &'static Counted = Box::leak(Box::new(Counted {
-        suite: t.common.suite,
-        inner,
-        keys: AtomicU64::new(0),
-    }));
+    let c: &'static Counted = Box::leak(Box::new(Counted { suite: t.common.suite, inner, keys: AtomicU64::new(0) }));
     COUNTED.lock().unwrap().push(c);
     SupportedCipherSuite::Tls13(Box::leak(Box::new(Tls13CipherSuite {
         common: CipherSuiteCommon {
@@ -344,15 +317,11 @@ async fn endpoint(net: &NetArgs, port: u16, key: SecretKey) -> Result<Endpoint> 
         b = b.ca_tls_config(iroh::tls::CaTlsConfig::custom_roots(roots));
     }
     if !net.relay_only {
-        b = b
-            .bind_addr(SocketAddr::from(([0, 0, 0, 0], port)))
-            .map_err(|e| anyhow!("{e}"))?;
+        b = b.bind_addr(SocketAddr::from(([0, 0, 0, 0], port))).map_err(|e| anyhow!("{e}"))?;
     }
     let ep = b.bind().await.map_err(|e| anyhow!("binding iroh: {e:#}"))?;
     if net.relay != "none" {
-        tokio::time::timeout(Duration::from_secs(10), ep.online())
-            .await
-            .context("relay not reached within 10 s")?;
+        tokio::time::timeout(Duration::from_secs(10), ep.online()).await.context("relay not reached within 10 s")?;
     }
     Ok(ep)
 }
@@ -428,10 +397,7 @@ async fn serve(iroh_port: u16, tls_port: u16, net: NetArgs, key_file: PathBuf) -
     Ok(())
 }
 
-async fn answer(
-    mut r: impl AsyncRead + Unpin,
-    mut w: impl AsyncWrite + Unpin,
-) -> std::io::Result<()> {
+async fn answer(mut r: impl AsyncRead + Unpin, mut w: impl AsyncWrite + Unpin) -> std::io::Result<()> {
     loop {
         let len = match r.read_u64().await {
             Ok(len) => len,
@@ -483,14 +449,8 @@ impl Conn {
             Conn::Tls(addr, cfg) => {
                 let tcp = TcpStream::connect(addr).await?;
                 tcp.set_nodelay(true)?;
-                let tls = TlsConnector::from(cfg.clone())
-                    .connect(ServerName::try_from("bench")?, tcp)
-                    .await?;
-                let suite = tls
-                    .get_ref()
-                    .1
-                    .negotiated_cipher_suite()
-                    .map(|s| suite_names(&[s.suite()]));
+                let tls = TlsConnector::from(cfg.clone()).connect(ServerName::try_from("bench")?, tcp).await?;
+                let suite = tls.get_ref().1.negotiated_cipher_suite().map(|s| suite_names(&[s.suite()]));
                 let (r, w) = tokio::io::split(tls);
                 (Box::new(r), Box::new(w), suite)
             }
@@ -529,12 +489,7 @@ struct Stream {
 impl Stream {
     async fn open(conn: &Conn) -> Result<Self> {
         let (r, w, suite) = conn.open().await?;
-        Ok(Self {
-            r,
-            w,
-            buf: vec![0; 256 * 1024],
-            suite,
-        })
+        Ok(Self { r, w, buf: vec![0; 256 * 1024], suite })
     }
 
     /// The cipher suite this stream's connection used.
@@ -567,10 +522,7 @@ impl Stream {
 async fn connect(t: &Target, ep: Option<&Endpoint>) -> Result<Conn> {
     match t.transport {
         Transport::Tls => {
-            let addr = *t
-                .addrs
-                .first()
-                .context("--addr host:port is needed for tls")?;
+            let addr = *t.addrs.first().context("--addr host:port is needed for tls")?;
             let p = Arc::new(provider(t.net.cipher));
             let cfg = ClientConfig::builder_with_provider(p.clone())
                 .with_protocol_versions(&[&rustls::version::TLS13])?
@@ -582,8 +534,7 @@ async fn connect(t: &Target, ep: Option<&Endpoint>) -> Result<Conn> {
         Transport::Iroh => {
             let ep = ep.context("no endpoint")?;
             let id = t.id.context("--id is needed for iroh")?;
-            let mut addrs: Vec<TransportAddr> =
-                t.addrs.iter().map(|a| TransportAddr::Ip(*a)).collect();
+            let mut addrs: Vec<TransportAddr> = t.addrs.iter().map(|a| TransportAddr::Ip(*a)).collect();
             if let RelayMode::Custom(map) = relay_mode(&t.net.relay)? {
                 addrs.extend(map.urls::<Vec<_>>().into_iter().map(TransportAddr::Relay));
             }
@@ -650,9 +601,7 @@ async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Resu
     let emit = |kind: &str, v: serde_json::Value| {
         let mut out = base.clone();
         out["kind"] = kind.into();
-        out.as_object_mut()
-            .unwrap()
-            .extend(v.as_object().unwrap().clone());
+        out.as_object_mut().unwrap().extend(v.as_object().unwrap().clone());
         println!("{out}");
     };
 
@@ -732,18 +681,10 @@ async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Resu
                 "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
                 "cipher_used": ctl.cipher_used(),
             });
-            v.as_object_mut()
-                .unwrap()
-                .extend(paths(&conns).as_object().unwrap().clone());
+            v.as_object_mut().unwrap().extend(paths(&conns).as_object().unwrap().clone());
             emit("bulk", v);
         }
-        Mode::Ramp {
-            rate_mbps,
-            steps,
-            step_secs,
-            chunk_secs,
-            ahead_secs,
-        } => {
+        Mode::Ramp { rate_mbps, steps, step_secs, chunk_secs, ahead_secs } => {
             let (e, conns) = connect_all(&t, connections).await?;
             eps = e;
             let mut ctl = Stream::open(&conns[0]).await?;
@@ -754,9 +695,9 @@ async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Resu
                 let mut tasks = Vec::new();
                 for i in 0..players {
                     let conn = conns[i % conns.len()].clone();
-                    tasks.push(tokio::spawn(async move {
-                        play(&conn, rate_mbps, chunk_secs, ahead_secs, deadline).await
-                    }));
+                    tasks.push(tokio::spawn(
+                        async move { play(&conn, rate_mbps, chunk_secs, ahead_secs, deadline).await },
+                    ));
                 }
                 let mut sum = Played::default();
                 for task in tasks {
@@ -781,9 +722,7 @@ async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Resu
                     "client_cpu_pct": (c1 - c0) as f64 / 1e4 / wall,
                     "cipher_used": ctl.cipher_used(),
                 });
-                v.as_object_mut()
-                    .unwrap()
-                    .extend(paths(&conns).as_object().unwrap().clone());
+                v.as_object_mut().unwrap().extend(paths(&conns).as_object().unwrap().clone());
                 emit("ramp", v);
                 if !ok {
                     break;
@@ -791,10 +730,7 @@ async fn fetch(t: Target, label: String, connections: usize, mode: Mode) -> Resu
                 best = players;
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
-            emit(
-                "ramp_result",
-                serde_json::json!({ "rate_mbps": rate_mbps, "most_players": best }),
-            );
+            emit("ramp_result", serde_json::json!({ "rate_mbps": rate_mbps, "most_players": best }));
         }
     }
     for ep in eps {
@@ -824,29 +760,17 @@ struct Played {
 /// One player: fetches chunks of `chunk_secs` of video at `rate_mbps`, at most
 /// `ahead_secs` ahead of playback. A chunk that arrives after its playing time
 /// is a stall; playback waits for it, as a real player would.
-async fn play(
-    conn: &Conn,
-    rate_mbps: f64,
-    chunk_secs: f64,
-    ahead_secs: f64,
-    deadline: Instant,
-) -> Result<Played> {
+async fn play(conn: &Conn, rate_mbps: f64, chunk_secs: f64, ahead_secs: f64, deadline: Instant) -> Result<Played> {
     let mut s = Stream::open(conn).await?;
     let chunk = (rate_mbps * 1e6 / 8.0 * chunk_secs) as u64;
     let start = Instant::now();
     s.get(chunk).await?;
-    let mut out = Played {
-        bytes: chunk,
-        startup_secs: start.elapsed().as_secs_f64(),
-        ..Default::default()
-    };
+    let mut out = Played { bytes: chunk, startup_secs: start.elapsed().as_secs_f64(), ..Default::default() };
     let mut play_start = Instant::now();
     let mut i = 1u32;
     while Instant::now() < deadline {
         let due = play_start + Duration::from_secs_f64(chunk_secs * i as f64);
-        let earliest = due
-            .checked_sub(Duration::from_secs_f64(ahead_secs))
-            .unwrap_or(due);
+        let earliest = due.checked_sub(Duration::from_secs_f64(ahead_secs)).unwrap_or(due);
         if Instant::now() < earliest {
             tokio::time::sleep_until(earliest.into()).await;
             if Instant::now() >= deadline {
@@ -888,12 +812,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
         cert: &CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
     }
 
     fn verify_tls13_signature(
@@ -902,12 +821,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
         cert: &CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {

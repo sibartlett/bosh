@@ -1,0 +1,15 @@
+[package]
+name = "bosh"
+description = "The Bosh media server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bosh"
+path = "src/main.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+{
+  "name": "bosh",
+  "private": true,
+  "description": "Bosh's scripts; the server is built with cargo (Cargo.toml)",
+  "engines": {
+    "bun": ">=1.4"
+  },
+  "packageManager": "bun@1.4.4"
+}

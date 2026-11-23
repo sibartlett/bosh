@@ -1,0 +1,14 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# Time and randomness are given, never read (specs/practices.md#rust): every
+# part takes them from `context`, so tests can run at any time they like.
+# Only `context`'s system clock and system random source call these. The
+# uuid entries apply only if its v4 or v7 feature is ever turned on.
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "take the time from context::Clock" },
+    { path = "std::time::Instant::now", reason = "take the time from context::Clock" },
+    { path = "getrandom::fill", reason = "take random numbers from context::Random" },
+    { path = "uuid::Uuid::now_v7", reason = "make ids with context::Context::new_id", allow-invalid = true },
+    { path = "uuid::Uuid::new_v4", reason = "make ids with context::Context::new_id", allow-invalid = true },
+]

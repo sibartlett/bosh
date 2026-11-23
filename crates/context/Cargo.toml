@@ -1,0 +1,15 @@
+[package]
+name = "context"
+description = "What every part is given: the clock, random numbers and ids"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
