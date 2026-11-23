@@ -223,15 +223,41 @@ Without a track asked for, the server chooses, as Pley does:
 - **Pictures** (PGS, VobSub, DVB) are fetched beside the stream by
   players that draw them (`picture_subtitles_beside`), else burned in,
   which makes the session a transcode.
-- **Added subtitles**: people with the right may upload a subtitle file
+- **Added subtitles**: profiles with the Subtitles limit may upload a subtitle file
   (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
   blob store, not written next to the file. Subtitle files that tools such
   as Bazarr write next to the media are sidecars the scanner finds.
-- **Subtitle providers** come after version 1: a connection with a
-  `SubtitleProvider` role (OpenSubtitles first), searched by the copy's
-  fingerprint and languages, with the owner's own key. Not in
-  version 1, since the service wants a sign-up per server and allows few
-  downloads a day without paying.
+- **Subtitle providers** (phase 1e): connections with the
+  `SubtitleProvider` role, OpenSubtitles (its REST API at
+  opensubtitles.com) first.
+  - **Keys and allowance**: OpenSubtitles' API key names the program, so
+    release builds carry a project key, or the owner adds their own
+    ([scanning.md](scanning.md#project-keys)). Downloads count against
+    an OpenSubtitles account: the owner signs in with theirs (a free
+    account allowed 20 a day in November 2026, a paid one about 1,000);
+    without one, the allowance is the anonymous one, a handful a day per
+    address. The allowance is the connection's budget, and the
+    connection shows what's left today.
+  - **Finding**: from the player's subtitle menu or a copy's page, a
+    person with the Subtitles limit searches in their profile's subtitle
+    languages, or one they pick. The search goes by the copy's
+    fingerprint (the OpenSubtitles hash), then by the work's ids (IMDb,
+    TMDB; season and episode), and lists matches by fingerprint first,
+    then forced and SDH flags, language and the provider's own ranking,
+    each marked "Matches this file" or "Matches this title". Searching
+    costs no downloads; choosing one does.
+  - **Keeping**: a fetched subtitle is checked as an uploaded one is
+    (size, format, text encoding converted to UTF-8), kept as the copy's
+    sidecar in the blob store, and noted with its provider and the
+    provider's id, so it isn't fetched twice. It's then selectable for
+    every profile that sees the copy, and changes no one's choice
+    except, in the player, that of the person who fetched it.
+  - **Never automatic**: no fetching ahead of time or in bulk, since
+    allowances are small; tools such as Bazarr do that, and the scanner
+    finds what they write.
+  - Providers' answers are untrusted input, bounded and checked; the
+    request carries the file's hash and the work's ids, never its path,
+    the server's name or who asked.
 - **Timing**: a player that can't move subtitles itself asks for them
   moved (`offset_ms`, ±10 minutes).
 

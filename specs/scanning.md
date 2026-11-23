@@ -284,12 +284,15 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
 
 ### Project keys
 
-TMDB and fanart.tv need an API key. Asking every owner for one puts
-people off, so the project's release builds carry its own keys, and
-any build can do without them.
+TMDB, fanart.tv and OpenSubtitles need an API key. Asking every owner
+for one puts people off, so the project's release builds carry its own
+keys, and any build can do without them. (OpenSubtitles' downloads
+also count against an account, which is the owner's own:
+[playback.md](playback.md#subtitles).)
 
 - **Baked in at build time, never in the repository.** The build reads
-  `NEWSERVER_TMDB_KEY` and `NEWSERVER_FANART_KEY` if they're set
+  `NEWSERVER_TMDB_KEY`, `NEWSERVER_FANART_KEY` and
+  `NEWSERVER_OPENSUBTITLES_KEY` if they're set
   (`option_env!`); the release workflow sets them from the repository's
   secrets. A build without them (from source, a fork, a distribution's
   package) works the same, and simply has no project key.

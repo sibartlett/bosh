@@ -85,6 +85,7 @@ limits):
 | Wanting | From phase 7: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-7-radarr-and-sonarr)); from phase 8, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-8-requests)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
+| Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
 | Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit

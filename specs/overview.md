@@ -148,7 +148,8 @@ keeps its number; one dropped is marked dropped, not reused.
 - **PLAY-3** HDR kept where the device shows it, tone mapped where it
   doesn't; Dolby Vision profiles handled.
 - **PLAY-4** Subtitles: text sent as text, pictures burned in only when the
-  device can't show them; added subtitles.
+  device can't show them; added subtitles, uploaded or found through a
+  subtitle provider.
 - **PLAY-5** Resume, watched state, intro and credits markers, chapters,
   seek previews.
 - **PLAY-6** Music: gapless, a queue, audio converted only when the device

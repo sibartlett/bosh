@@ -221,7 +221,9 @@ reports what it sees and does what the server answers.
   track has it and the person's size, color and background), picture
   subtitles drawn beside the stream as Pley's do
   ([playback.md](playback.md#subtitles)), or burned in when the server
-  must; timing moved from the menu.
+  must; timing moved from the menu. From phase 1e the menu's "Find
+  subtitles…" searches the subtitle providers and plays the one chosen
+  ([playback.md](playback.md#subtitles)).
 - **Quality**: the server's menu ([playback.md](playback.md#quality)),
   Original and Automatic first. While Automatic plays, its label says what
   plays ("Automatic · 8 Mbps 1080p").
