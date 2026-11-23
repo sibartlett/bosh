@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Adapted from Pley's scripts/check-spelling.mjs
 // (https://github.com/pley-media-server/pley), Copyright (c) 2026 the Pley
-// authors, AGPL-3.0-only; changed for Bosh's name.
+// authors, AGPL-3.0-only; changed for Bosh's name, file names with any
+// characters, and fences of tildes or more than three backticks.
 //
 // Bosh's English is American. This finds British spellings in the words
 // people read most: the docs, the apps' English words and the unreleased
@@ -50,26 +51,34 @@ const word = new RegExp(`\\b(${british.join("|")})\\b`, "gi");
 // Code, link targets, tags, quoted names and addresses keep their spelling.
 const kept = /(`[^`]*`|\]\([^)]*\)|<\/?[A-Za-z][^>]*>|"[A-Za-z0-9_./-]*"|'[A-Za-z0-9_./-]+'|https?:\/\/\S+)/g;
 
-const files = execFileSync("git", ["ls-files"], { encoding: "utf8" })
-  .split("\n")
+// -z, so a name with characters outside ASCII comes as it is, not quoted.
+const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
+  .split("\0")
   .filter(
     (f) =>
       (f.endsWith(".md") && !/(^|\/)LICENSE/.test(f)) ||
-      /\/locales\/en(\/[^/]+)?\.json$/i.test(f) ||
-      /\/res\/values\/strings[^/]*\.xml$/.test(f) ||
-      /\/resource\.language\.en_gb\/strings\.po$/.test(f) ||
-      /\/Localizable\.xcstrings$/.test(f),
+      /(^|\/)locales\/en(\/[^/]+)?\.json$/i.test(f) ||
+      /(^|\/)res\/values\/strings[^/]*\.xml$/.test(f) ||
+      /(^|\/)resource\.language\.en_gb\/strings\.po$/.test(f) ||
+      /(^|\/)Localizable\.xcstrings$/.test(f),
   );
 
 const found = [];
 for (const file of files) {
   const lines = readFileSync(file, "utf8").split("\n");
-  let fence = false;
+  // The open code fence, if any: closed only by the same character, at least
+  // as many times, and nothing after it (CommonMark).
+  let fence = null;
   for (const [i, line] of lines.entries()) {
     // A changelog's released sections are history, as they were written.
     if (file.endsWith("CHANGELOG.md") && /^## \[(?!Unreleased)/.test(line)) break;
-    if (line.trimStart().startsWith("```")) {
-      fence = !fence;
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    // A backtick fence's info string holds no backticks; with one, the line
+    // starts an inline code span, not a fence.
+    if (marker && !(marker[1][0] === "`" && !fence && marker[2].includes("`"))) {
+      const [, run, rest] = marker;
+      if (!fence) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length && rest.trim() === "") fence = null;
       continue;
     }
     if (fence) continue;

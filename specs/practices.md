@@ -267,10 +267,14 @@ transcoder and the web app it embeds:
 ## Review
 
 - Every change goes through a pull request, with CI passing.
+- **Reviewed before it's opened**: each change gets a code review for
+  correctness and a security review (`/code-review` and `/security-review`
+  in Claude Code, or a person), and what they find is fixed, or answered
+  in the pull request, before it's opened.
 - While one person works on it, they may merge their own pull requests;
   a second person's review is asked for on security, the database's
   schema, and the protocols once there is someone to ask.
-- Squash or rebase, never a merge commit on `master`.
+- Squash or rebase, never a merge commit on `main`.
 
 ## Open questions
 

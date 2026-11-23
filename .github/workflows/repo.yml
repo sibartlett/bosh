@@ -9,7 +9,13 @@ on:
       - .github/workflows/**
       - scripts/check-spelling.mjs
       - package.json
+      # What the spelling check reads: docs, and the apps' English words.
       - "**/*.md"
+      - "**/locales/en/**"
+      - "**/locales/en.json"
+      - "**/res/values/strings*.xml"
+      - "**/resource.language.en_gb/**"
+      - "**/Localizable.xcstrings"
   workflow_dispatch:
 
 permissions:

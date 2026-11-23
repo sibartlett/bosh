@@ -8,8 +8,13 @@ use std::process::ExitCode;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    // `args_os`, as `args` panics on an argument that isn't valid Unicode.
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let Some(args) = args.iter().map(|a| a.to_str()).collect::<Option<Vec<_>>>() else {
+        eprintln!("bosh: an argument isn't valid Unicode; try `bosh --help`");
+        return ExitCode::from(2);
+    };
+    match args.as_slice() {
         ["--version" | "-V"] => {
             println!("bosh {VERSION}");
             ExitCode::SUCCESS

@@ -1,0 +1,33 @@
+name: Audit
+
+# Known vulnerabilities in the crates Cargo.lock holds (RustSec). Its own
+# workflow, apart from the license checks, so an advisory published for a
+# crate already in use shows as its own failure rather than blocking an
+# unrelated change: weekly, when the crates change, and by hand.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Actions are pinned to commits.
+jobs:
+  rust:
+    name: Advisories (RustSec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check advisories
+          arguments: --workspace

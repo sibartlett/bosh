@@ -12,10 +12,12 @@ with [specs/overview.md](specs/overview.md).
 ```sh
 cargo build            # the server's crates (Rust from rust-toolchain.toml)
 cargo test
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings   # on Windows: without --workspace
 cargo deny check licenses bans sources
+cargo deny check advisories
 bun scripts/check-spelling.mjs
 ```
 
-How it's built, tested and released is in
+`--workspace` includes `tools/iroh-bench`, which builds on Linux and macOS
+only. How it's built, tested and released is in
 [specs/practices.md](specs/practices.md).

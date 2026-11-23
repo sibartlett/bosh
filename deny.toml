@@ -1,5 +1,6 @@
 # cargo-deny configuration (https://github.com/EmbarkStudios/cargo-deny).
 #   cargo deny check licenses bans sources
+#   cargo deny check advisories
 # Third-party crates must be permissively licensed: no crate available only
 # under a copyleft license, nor weak copyleft such as the MPL, so any crate
 # can be made permissive later (specs/overview.md#rules-for-every-part). An

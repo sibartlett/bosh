@@ -13,3 +13,8 @@ uuid.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# ManualClock and SeededRandom, for other crates' tests (as a
+# dev-dependency feature); never in the server.
+test-util = []
