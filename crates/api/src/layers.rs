@@ -67,11 +67,10 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
 /// Whether a request that could change something is the web client's own
 /// ([api.md](../../../specs/api.md#signing-in)): another site's page can't
 /// send `X-Requested-With` without the server agreeing first, which it
-/// never does. A request with a bearer token carries no cookie's
-/// authority, so it needs no header.
+/// never does. A request with a bearer token needs no header: its cookie
+/// opens nothing ([`crate::auth::session_token`]).
 fn from_this_site(request: &Request) -> bool {
-    let method = request.method();
-    if method.is_safe() || request.headers().contains_key(header::AUTHORIZATION) {
+    if request.method().is_safe() || crate::auth::has_bearer(request.headers()) {
         return true;
     }
     request.headers().get("x-requested-with").is_some_and(|v| v.as_bytes() == b"web")

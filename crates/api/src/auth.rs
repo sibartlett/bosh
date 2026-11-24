@@ -34,8 +34,23 @@ impl SessionAuth {
     }
 }
 
-/// The session token in the request's cookie, if it has one.
-fn session_token(headers: &HeaderMap) -> Option<&str> {
+/// Whether the request carries `Authorization: Bearer`, an app's or tool's
+/// token.
+pub(crate) fn has_bearer(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("bearer ")))
+}
+
+/// The session token in the request's cookie, if it has one. A request
+/// with any `Authorization` header is never taken by its cookie: the
+/// header is what it's signed with (a browser adds Basic credentials for a
+/// proxy by itself, which says nothing of the page).
+pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
+    if headers.contains_key(header::AUTHORIZATION) {
+        return None;
+    }
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -356,6 +371,17 @@ mod tests {
         assert_eq!(session_token(&headers), Some("abc"));
         headers.insert(header::COOKIE, HeaderValue::from_static("bosh_session_old=abc"));
         assert_eq!(session_token(&headers), None);
+    }
+
+    #[test]
+    fn a_request_with_an_authorization_header_isnt_taken_by_its_cookie() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, HeaderValue::from_static("bosh_session=abc"));
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic dTpw"));
+        assert_eq!(session_token(&headers), None);
+        assert!(!has_bearer(&headers), "Basic isn't a bearer token");
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("bearer xyz"));
+        assert!(has_bearer(&headers));
     }
 
     #[test]
