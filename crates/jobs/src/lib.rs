@@ -44,17 +44,20 @@ pub const UPKEEP_WAITS_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 /// The first retry's delay; each after doubles it, up to [`RETRY_AT_MOST`].
 pub const RETRY_FIRST: Duration = Duration::from_secs(60);
 pub const RETRY_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
-/// Failures before a job is given up on and recorded on its subject: the
-/// delays reach a day by then (a minute, doubling), so about two days.
-pub const ATTEMPTS: u32 = 12;
+/// Tries before a job is given up on and recorded on its subject: the
+/// delays between them double from a minute to a day, the last, so about
+/// two and a half days in all.
+pub const ATTEMPTS: u32 = 13;
 /// Idle work waits this long after playback stops.
 pub const AFTER_PLAYING: Duration = Duration::from_secs(60);
 /// How long running jobs get to reach a checkpoint at a stop.
 pub const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Jobs running at once, whatever their resources.
 const MOST_RUNNING: usize = 32;
-/// Waiting jobs looked at each time the queue picks.
-const PICK_WINDOW: i64 = 256;
+/// Waiting jobs read at a time when the queue picks.
+const PICK_PAGE: i64 = 512;
+/// The most waiting jobs looked at each time the queue picks.
+const PICK_SCAN_MOST: usize = 8192;
 /// How often the queue looks again when nothing tells it to: ageing, and a
 /// safety net.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -243,12 +246,15 @@ impl Builder {
         let cpu = self.cpu.unwrap_or_else(CpuPool::for_this_computer);
         let threads = u32::try_from(cpu.threads()).unwrap_or(u32::MAX);
         self.capacities.entry(CPU.to_owned()).or_insert(threads);
+        let kinds =
+            serde_json::to_string(&self.handlers.keys().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".to_owned());
         Jobs {
             inner: Arc::new(Inner {
                 context: self.context,
                 db: self.db,
                 cpu,
                 handlers: self.handlers,
+                kinds,
                 capacities: self.capacities,
                 schedules: self.schedules,
                 wake: Notify::new(),
@@ -270,6 +276,9 @@ struct Inner {
     db: Db,
     cpu: CpuPool,
     handlers: HashMap<&'static str, Arc<dyn Handler>>,
+    /// The handlers' kinds as a JSON array, for the queue's query: jobs of
+    /// other kinds wait, out of the way.
+    kinds: String,
     capacities: HashMap<String, u32>,
     schedules: Vec<Schedule>,
     wake: Notify,
@@ -294,6 +303,8 @@ impl Default for State {
 }
 
 struct Running {
+    kind: String,
+    subject: String,
     class: Class,
     claims: Vec<Claim>,
     stop: Arc<AtomicBool>,
@@ -328,6 +339,9 @@ impl Jobs {
     pub async fn queue(&self, kind: &str, subject: &str, class: Class, soon: bool) -> Result<(), DbError> {
         let id = self.inner.context.new_id();
         store::queue(&self.inner.db, id, kind, subject, class, soon, self.now()).await?;
+        for running in self.state().running.values_mut().filter(|r| r.kind == kind && r.subject == subject) {
+            running.class = running.class.min(class);
+        }
         self.inner.wake.notify_one();
         Ok(())
     }
@@ -336,6 +350,9 @@ impl Jobs {
     /// was there.
     pub async fn run_now(&self, id: Uuid) -> Result<bool, DbError> {
         let found = store::run_now(&self.inner.db, id, self.now()).await?;
+        if let Some(running) = self.state().running.get_mut(&id) {
+            running.class = Class::Waiting;
+        }
         self.inner.wake.notify_one();
         Ok(found)
     }
@@ -347,6 +364,9 @@ impl Jobs {
         let mut state = self.state();
         if let Some(running) = state.running.get(&id) {
             running.stop.store(true, Ordering::Relaxed);
+        }
+        // Also for one about to start, which then doesn't.
+        if found {
             state.cancelled.insert(id);
         }
         Ok(found)
@@ -516,59 +536,89 @@ impl Jobs {
         Ok(Duration::from_millis(wait).clamp(Duration::from_millis(10), LOOK_EVERY))
     }
 
-    /// Starts the waiting jobs that can start.
+    /// Starts the waiting jobs that can start. Pages through the queue
+    /// until there's no more room, the queue ends, or [`PICK_SCAN_MOST`]
+    /// jobs were looked at, so a backlog blocked on one disk doesn't hide
+    /// jobs behind it that need another.
     async fn start(&self, now: i64, tasks: &mut JoinSet<Ended>) -> Result<(), DbError> {
         let room = MOST_RUNNING.saturating_sub(self.state().running.len());
         if room == 0 {
             return Ok(());
         }
-        let waiting = store::waiting(&self.inner.db, now, PICK_WINDOW).await?;
-        let candidates: Vec<Candidate> = waiting
-            .iter()
-            .map(|w| Candidate {
-                class: w.class,
-                soon: w.soon,
-                claims: self.inner.handlers.get(w.kind.as_str()).map(|h| h.claims(&w.subject)),
-            })
-            .collect();
         let capacity = |resource: &str| self.inner.capacities.get(resource).copied().unwrap_or(1);
-
-        let picked = {
+        let mut waiting = Vec::new();
+        let mut candidates: Vec<Candidate> = Vec::new();
+        let picked = loop {
+            let offset = i64::try_from(waiting.len()).unwrap_or(i64::MAX);
+            let page = store::waiting(&self.inner.db, now, &self.inner.kinds, PICK_PAGE, offset).await?;
+            let last_page = i64::try_from(page.len()).unwrap_or(0) < PICK_PAGE;
+            for w in &page {
+                candidates.push(Candidate {
+                    class: w.class,
+                    soon: w.soon,
+                    claims: self.inner.handlers.get(w.kind.as_str()).map(|h| h.claims(&w.subject)),
+                });
+            }
+            waiting.extend(page);
             let state = self.state();
             let mut used: HashMap<String, u32> = HashMap::new();
             for claim in state.running.values().flat_map(|r| &r.claims) {
-                *used.entry(claim.resource.clone()).or_default() += claim.units;
+                let held = used.entry(claim.resource.clone()).or_default();
+                *held = held.saturating_add(claim.units);
             }
             let gates = Gates { playing: state.playing || now < state.played_until, quiet: state.quiet };
             let picked = pick(&candidates, &used, &capacity, gates, room);
-            // A job that goes first waits for what these hold: they stop at
-            // their next checkpoint.
-            for running in state.running.values() {
-                let wanted =
-                    running.claims.iter().any(|c| picked.wanted.get(&c.resource).is_some_and(|&w| w < running.class));
-                if wanted {
-                    running.stop.store(true, Ordering::Relaxed);
+            if last_page || picked.start.len() >= room || waiting.len() >= PICK_SCAN_MOST {
+                // A job that goes first waits for what these hold: they
+                // stop at their next checkpoint.
+                for running in state.running.values() {
+                    let wanted = running
+                        .claims
+                        .iter()
+                        .any(|c| picked.wanted.get(&c.resource).is_some_and(|&w| w < running.class));
+                    if wanted {
+                        running.stop.store(true, Ordering::Relaxed);
+                    }
                 }
+                break picked;
             }
-            picked
         };
         if picked.start.is_empty() {
             return Ok(());
         }
 
         let ids: Vec<Uuid> = picked.start.iter().map(|&i| waiting[i].id).collect();
-        store::mark_running(&self.inner.db, &ids).await?;
+        // One cancelled since it was read isn't marked, and isn't started.
+        let marked = store::mark_running(&self.inner.db, &ids).await?;
+        let mut checkpoints = HashMap::new();
+        for id in &marked {
+            checkpoints.insert(*id, store::checkpoint(&self.inner.db, *id).await?);
+        }
         let mut state = self.state();
         for i in picked.start {
             let (job, candidate) = (&waiting[i], &candidates[i]);
+            // Cancelled between being marked and now: its row is gone.
+            if !marked.contains(&job.id) || state.cancelled.remove(&job.id) {
+                continue;
+            }
             let Some(handler) = self.inner.handlers.get(job.kind.as_str()).cloned() else { continue };
             let stop = Arc::new(AtomicBool::new(false));
             let claims = candidate.claims.clone().unwrap_or_default();
-            state.running.insert(job.id, Running { class: job.class, claims, stop: stop.clone() });
+            let running = Running {
+                kind: job.kind.clone(),
+                subject: job.subject.clone(),
+                class: job.class,
+                claims: claims
+                    .iter()
+                    .map(|c| Claim::new(c.resource.clone(), c.units.min(capacity(&c.resource))))
+                    .collect(),
+                stop: stop.clone(),
+            };
+            state.running.insert(job.id, running);
             let cx = JobCx {
                 id: job.id,
                 subject: job.subject.clone(),
-                checkpoint: job.checkpoint.clone(),
+                checkpoint: checkpoints.remove(&job.id).flatten(),
                 attempts: job.attempts,
                 stop,
                 db: self.inner.db.clone(),
@@ -584,7 +634,10 @@ impl Jobs {
             let (id, kind, subject, attempts) = (job.id, job.kind.clone(), job.subject.clone(), job.attempts);
             tasks.spawn(
                 async move {
-                    let result = AssertUnwindSafe(handler.run(cx))
+                    // The handler is called inside, so a panic before its
+                    // first await is caught too.
+                    let run = async { handler.run(cx).await };
+                    let result = AssertUnwindSafe(run)
                         .catch_unwind()
                         .await
                         .unwrap_or_else(|_| Err(JobError::retry("the job panicked")));
@@ -593,6 +646,9 @@ impl Jobs {
                 .instrument(span),
             );
         }
+        // Cancels of jobs that weren't running and now never will be.
+        let State { cancelled, running, .. } = &mut *state;
+        cancelled.retain(|id| running.contains_key(id));
         Ok(())
     }
 
@@ -623,7 +679,8 @@ impl Jobs {
                     if let Some(handler) = self.inner.handlers.get(ended.kind.as_str()) {
                         handler.gave_up(&ended.subject, &err.message).await;
                     }
-                    store::remove(db, ended.id).await.map(|_| ())
+                    // Queued again while it ran: it waits again, as new.
+                    store::finished(db, ended.id, now).await
                 }
             }
         };

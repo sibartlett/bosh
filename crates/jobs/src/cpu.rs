@@ -31,14 +31,17 @@ impl CpuPool {
         let threads = threads.max(1);
         let (sender, receiver) = mpsc::channel::<Task>();
         let receiver = Arc::new(Mutex::new(receiver));
+        let mut started = 0;
         for n in 0..threads {
             let receiver = receiver.clone();
-            let spawned = thread::Builder::new().name(format!("bosh-cpu-{n}")).spawn(move || work(&receiver));
-            if let Err(err) = spawned {
-                tracing::warn!("can't start processor pool thread {n}: {err}");
+            match thread::Builder::new().name(format!("bosh-cpu-{n}")).spawn(move || work(&receiver)) {
+                Ok(_) => started += 1,
+                Err(err) => tracing::warn!("can't start processor pool thread {n}: {err}"),
             }
         }
-        Self { sender, threads }
+        // Its size is the threads that started: the queue's processor
+        // resource is as big as that.
+        Self { sender, threads: started }
     }
 
     /// A pool with a thread for each processor the server may use.

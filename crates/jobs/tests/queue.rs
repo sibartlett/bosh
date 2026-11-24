@@ -43,6 +43,10 @@ impl Handler for Scripted {
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        #[allow(clippy::panic, reason = "the test is of a panic before the future")]
+        if job.subject.starts_with("a-panics") {
+            panic!("before the future");
+        }
         Box::pin(async move {
             self.checkpoints.lock().unwrap().insert(job.subject.clone(), job.checkpoint.clone());
             self.log.lock().unwrap().push(format!("start {}", job.subject));
@@ -59,6 +63,9 @@ impl Handler for Scripted {
                         }
                     }
                 }
+            }
+            if job.subject.starts_with("fatal") {
+                return Err(JobError::give_up("it isn't media"));
             }
             if self.failing.lock().unwrap().contains(&job.subject) {
                 return Err(JobError::retry("the provider is down"));
@@ -342,4 +349,64 @@ async fn the_processor_pool_is_a_resource_the_size_of_the_pool() {
     let jobs = s.builder().cpu(CpuPool::new(3)).build();
     assert_eq!(jobs.cpu().threads(), 3);
     assert_eq!(jobs.cpu().run(|| 6 * 7).await.unwrap(), 42);
+}
+
+#[tokio::test]
+async fn a_handler_that_panics_frees_what_it_held_and_tries_again() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "a-panics", Class::New, false).await.unwrap();
+    until("the panic is a failure", async || jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == 1))
+        .await;
+    assert_eq!(jobs.list(1).await.unwrap()[0].last_error.as_deref(), Some("the job panicked"));
+    jobs.queue("test.step", "a-after", Class::New, false).await.unwrap();
+    until("disk a is free again", async || s.handler.log().contains(&"done a-after".to_owned())).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn jobs_no_handler_knows_dont_hold_up_the_rest() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    for n in 0..700 {
+        jobs.queue("gone.kind", &n.to_string(), Class::Waiting, false).await.unwrap();
+    }
+    jobs.queue("test.step", "known", Class::Idle, false).await.unwrap();
+    let running = Running::start(&jobs);
+    until("the known job ran", async || s.handler.log().contains(&"done known".to_owned())).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_backlog_on_one_disk_doesnt_hide_work_for_another() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("a-0".into());
+    let jobs = s.jobs();
+    jobs.pause("test.step").await.unwrap();
+    for n in 0..700 {
+        jobs.queue("test.step", &format!("a-{n}"), Class::New, false).await.unwrap();
+    }
+    jobs.queue("test.step", "b-late", Class::New, false).await.unwrap();
+    jobs.resume("test.step").await.unwrap();
+    let running = Running::start(&jobs);
+    until("disk b's job ran", async || s.handler.log().contains(&"done b-late".to_owned())).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn queued_again_while_it_ran_survives_being_given_up_on() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("fatal-x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
+    until("it started", async || s.handler.log().contains(&"start fatal-x".to_owned())).await;
+    // The file changed while it ran: queued again.
+    jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
+    s.handler.holding.lock().unwrap().clear();
+    s.handler.release.notify_waiters();
+    until("given up on twice: it ran again", async || s.handler.gave_up.lock().unwrap().len() == 2).await;
+    until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
+    running.stop().await;
 }

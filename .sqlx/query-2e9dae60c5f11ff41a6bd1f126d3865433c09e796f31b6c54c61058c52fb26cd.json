@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT checkpoint FROM jobs WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "checkpoint",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "checkpoint"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2e9dae60c5f11ff41a6bd1f126d3865433c09e796f31b6c54c61058c52fb26cd"
+}

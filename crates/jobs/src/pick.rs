@@ -66,13 +66,17 @@ pub(crate) fn pick(
         if !gates.allow(candidate.class, candidate.soon) {
             continue;
         }
+        // A claim bigger than its resource takes the whole of it, rather
+        // than never fitting and blocking it for good.
+        let units = |c: &Claim| c.units.min(capacity(&c.resource));
         let fits = claims.iter().all(|c| {
             !blocked.contains(&c.resource)
-                && used.get(&c.resource).copied().unwrap_or(0) + c.units <= capacity(&c.resource)
+                && used.get(&c.resource).copied().unwrap_or(0).saturating_add(units(c)) <= capacity(&c.resource)
         });
         if fits {
             for c in claims {
-                *used.entry(c.resource.clone()).or_default() += c.units;
+                let held = used.entry(c.resource.clone()).or_default();
+                *held = held.saturating_add(units(c));
             }
             picked.start.push(i);
         } else {
@@ -135,6 +139,13 @@ mod tests {
         let busy_hours = Gates { playing: false, quiet: false };
         assert_eq!(pick(&candidates, &HashMap::new(), &capacity, busy_hours, 10).start, [0, 2]);
         assert_eq!(pick(&candidates, &HashMap::new(), &capacity, OPEN, 10).start, [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_claim_bigger_than_its_resource_takes_all_of_it() {
+        let candidates = [job(Class::New, &[("transcoder", 2)]), job(Class::Idle, &[("transcoder", u32::MAX)])];
+        let picked = pick(&candidates, &HashMap::new(), &capacity, OPEN, 10);
+        assert_eq!(picked.start, [0], "the first fits by taking the one slot; the second waits for it");
     }
 
     #[test]

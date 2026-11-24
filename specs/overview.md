@@ -563,7 +563,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   update check where it's on. A run missed while the server was off runs
   once, a minute after start, so start stays quick.
 - **Failures** are retried with growing delays (a minute, doubling up to
-  a day: 12 tries, about two days in all), then recorded on their subject (a file with problems, a
+  a day: 13 tries, about two and a half days in all), then recorded on their subject (a file with problems, a
   connection unhealthy) and dropped from the queue. One failing job never
   stops the others.
 - **Restarts**: a running job starts again from its last checkpoint;

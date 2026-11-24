@@ -13,7 +13,6 @@ pub(crate) struct Waiting {
     pub class: Class,
     pub soon: bool,
     pub attempts: u32,
-    pub checkpoint: Option<Vec<u8>>,
 }
 
 /// A job as the Activity page shows it.
@@ -100,14 +99,20 @@ pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) 
 }
 
 /// Waiting jobs that may run now, in the queue's order: by class, what's
-/// watched soon, then the oldest. Paused kinds are left out.
-pub(crate) async fn waiting(db: &Db, now: i64, limit: i64) -> Result<Vec<Waiting>, DbError> {
+/// watched soon, then the oldest. Only kinds in `kinds` (a JSON array of
+/// the handlers' kinds) count, and paused ones don't; a page of `limit`
+/// from `offset`.
+pub(crate) async fn waiting(db: &Db, now: i64, kinds: &str, limit: i64, offset: i64) -> Result<Vec<Waiting>, DbError> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, attempts, checkpoint FROM jobs
-           WHERE running = 0 AND not_before <= ?1 AND kind NOT IN (SELECT kind FROM job_kinds_paused)
-           ORDER BY class, soon DESC, queued LIMIT ?2"#,
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, attempts FROM jobs
+           WHERE running = 0 AND not_before <= ?1
+               AND kind IN (SELECT value FROM json_each(?2))
+               AND kind NOT IN (SELECT kind FROM job_kinds_paused)
+           ORDER BY class, soon DESC, queued, id LIMIT ?3 OFFSET ?4"#,
         now,
+        kinds,
         limit,
+        offset,
     )
     .fetch_all(db.read())
     .await?;
@@ -120,9 +125,14 @@ pub(crate) async fn waiting(db: &Db, now: i64, limit: i64) -> Result<Vec<Waiting
             class: class(r.class),
             soon: r.soon != 0,
             attempts: count(r.attempts),
-            checkpoint: r.checkpoint,
         })
         .collect())
+}
+
+/// Where a job stopped last time, if it did.
+pub(crate) async fn checkpoint(db: &Db, id: Uuid) -> Result<Option<Vec<u8>>, DbError> {
+    let found = sqlx::query_scalar!("SELECT checkpoint FROM jobs WHERE id = ?1", id).fetch_optional(db.read()).await?;
+    Ok(found.flatten())
 }
 
 /// When the next job waiting out a failure's delay may try again.
@@ -136,17 +146,24 @@ pub(crate) async fn next_retry(db: &Db, now: i64) -> Result<Option<i64>, DbError
     Ok(next)
 }
 
-pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<(), DbError> {
+/// Marks jobs running, and returns those that were still waiting (one
+/// cancelled meanwhile isn't).
+pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<Uuid>, DbError> {
     let mut tx = db.write().await?;
+    let mut marked = Vec::with_capacity(ids.len());
     for id in ids {
-        sqlx::query!("UPDATE jobs SET running = 1 WHERE id = ?1", id).execute(&mut *tx).await?;
+        let done =
+            sqlx::query!("UPDATE jobs SET running = 1 WHERE id = ?1 AND running = 0", id).execute(&mut *tx).await?;
+        if done.rows_affected() > 0 {
+            marked.push(*id);
+        }
     }
     tx.commit().await?;
-    Ok(())
+    Ok(marked)
 }
 
-/// A job finished: it goes, unless it was queued again while it ran, when
-/// it waits again as if new.
+/// A job finished, or was given up on: it goes, unless it was queued again
+/// while it ran, when it waits again as if new.
 pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!("DELETE FROM jobs WHERE id = ?1 AND again = 0", id).execute(&mut *tx).await?;
