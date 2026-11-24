@@ -60,8 +60,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **The top bar** holds search, the casting and remote control menu immediately to
   the left of the user menu (always at the top right), the notifications bell with its unread count and list
   ([notifications.md](notifications.md#channels)), and a small indicator
-  when something needs an administrator (a connection offline, a move in
-  progress, an update to the server's settings to confirm).
+  when something needs an administrator (a location or connection
+  offline, copies waiting for a match, files with problems, a move in
+  progress, an update to the server's settings to confirm): a count,
+  opening a list that links to each.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.
@@ -121,21 +123,22 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    Docker (`docker logs bosh`), a service (`logs/bosh.log` in the data
    folder) and a start by hand (the terminal), and that a restart makes a
    new code. The field shows the code as the log prints it, whatever was
-   typed or pasted, a whole log line included.
+   typed or pasted, a whole log line included. The log also prints a link
+   with the code in it, which opens straight at step 2; a link with an
+   old code opens step 1 with it filled in.
 2. **The owner's account**: name, password and an optional profile name
    that defaults to the sign-in name; the password's rules listed under
    it and checked as it's typed, errors beside their fields; if passkeys
    are taken on, a passkey offered where it can work. Signed in as the
    owner afterwards. An invitation's page is laid out the same way.
-
-The first two steps show as "Step 1 of 2" in the sidebar, under the logo,
-with a line saying what follows.
 3. **Your server**: its name, language and country (for ratings and
    providers' regions), found from the browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
    move ([moving-in.md](moving-in.md#the-steps)), or **Start fresh**.
+   Left out until moving in from Plex arrives (phase 1c), since starting
+   fresh is the only way until then.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer, with a plain note when the server runs in Docker
    with nothing mounted. More can be added later.
@@ -145,10 +148,15 @@ with a line saying what follows.
    whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)).
 7. **Done**: Home, with the first scan's progress and, for a move from
-   Plex, the move's.
+   Plex, the move's; or the empty Home, when no library was added.
 
-- Every step but the first two can be skipped and found later in
-  Settings. Leaving and coming back resumes where setup was.
+- **Progress**: the steps are listed in the sidebar under the logo, each
+  marked done, skipped or current; on phones, "Step 3 of 5" with the
+  step's name. Once the owner's account exists, the later steps can be
+  visited in any order, and "Finish setup later" goes Home.
+- Every step but the first two can be skipped ("Skip for now"), saying
+  where it's found later in Settings. Leaving and coming back resumes
+  where setup was, naming the steps still to go.
 - The setup never asks about relays or being reachable: those come with
   the first pairing ([pairing.md](pairing.md#relays)) or the first need
   to watch away from home ([remote.md](remote.md#setting-it-up)), and Live
@@ -165,7 +173,9 @@ with a line saying what follows.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
-  started or should know of: the first scan, a move from Plex with its
+  started or should know of: the first scan (its stages, found, read,
+  grouped, identified and fetched, with time left once the pace is known,
+  while works arrive in Recently Added as they're found), a move from Plex with its
   steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
   waiting to be confirmed.
 
@@ -188,7 +198,10 @@ with a line saying what follows.
 - **Badges** on posters: watched, in progress, a new episode, and where a
   copy is (another server's name) when it isn't local. A show the profile
   has started shows how many aired episodes are left; one it has
-  finished shows watched.
+  finished shows watched. Unavailable (every copy offline) and not
+  matched (waiting in Needs a match) show to everyone.
+- **Posters** show the work's dominant color until the picture loads; a
+  work without artwork yet shows a drawn placeholder with its title.
 - **Collections** with their categories and pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
   with a rule builder (conditions, *all* and *any* groups, the viewer's
@@ -210,7 +223,9 @@ What it shows and in what order comes with the work from the server:
   crew, the profile's rating, My List, mark watched or unwatched.
 - **Copies**: when there are several, a picker by edition, then
   resolution, HDR, audio, size and where it is (this server, the NAS,
-  Alice's server). The choice is remembered per work
+  Alice's server), starting with "Best for each device", where the server
+  chooses. A copy that's offline is listed and marked, and can't be
+  chosen. The choice is remembered per work
   ([catalog.md](catalog.md#choosing-among-copies)).
 - **Audio and subtitles** chosen before playing, remembered per show or
   work ([playback.md](playback.md#tracks)).
@@ -254,8 +269,12 @@ reports what it sees and does what the server answers.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
   (for videos too), and next and previous in a show or playlist.
+- **Resuming**: a work's page and its cards offer Resume (with the
+  place) or Play from the start; the player asks "Resume from 1:02:14"
+  or "Start over" only when it opens without that choice (a bookmarked
+  address, the system's media controls).
 - **Skip intro** and **Next episode** at the markers; Up Next at the
-  credits, counting down, with the choice to stay.
+  credits, counting down 10 seconds, with the choice to stay.
 - **Ad breaks** (under consideration): "Skip ad break" at each marked break of a recording, or
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
@@ -281,7 +300,8 @@ reports what it sees and does what the server answers.
 - **Details** (a panel from the menu): how it plays and why (the server's
   reasons), what goes in and out, the copy and where it comes from ("From
   Alice's server, through her relay"), and Automatic's last step and why.
-- **Keyboard**: space or K pause, J and L ±10 s, arrows seek and volume,
+- **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
+  change volume 5 %, Page Up and Page Down seek a minute on the bar,
   F full screen, M mute, C subtitles, N next, Shift+N previous, < and >
   speed, numbers jump to a tenth of the way; listed with `?`.
 - **Media keys and the system's media controls** (the Media Session API):
@@ -400,7 +420,8 @@ Under the profile's picture → Account:
 ## Administration
 
 Settings, for administrators. Opening any of it asks for the account's
-password (and code), a passkey or a single sign-on sign-in, unless
+password (and code), a passkey or a single sign-on sign-in, naming who's
+signed in and saying it won't ask again for 30 minutes, unless
 administration was confirmed in
 the last 30 minutes ([accounts.md](accounts.md#confirming-for-administration));
 the profile's own settings and the account's pages never ask this. Each
@@ -456,6 +477,11 @@ For administrators, confirmed as for [Administration](#administration).
   back to the sign-in page, saying why.
 - **A newer server**: when the server's version changes while the page is
   open, a note offers to reload.
+- **An unavailable work**: Play can't start; the page says why (with the
+  location and since when, for administrators), that nothing was
+  removed, and offers Try again.
+- **An empty server**: Home says there's nothing to watch yet, and offers
+  administrators Add a library.
 
 ## Accessibility
 

@@ -643,7 +643,7 @@
         <button type="button" class="copy-button" popovertarget="copy-menu" aria-describedby="copy-label copy-note"><span>${esc(copyLabel(playing))}</span>${svg('down')}</button>
         <p class="copy-note" id="copy-note">${choice === 'auto' ? `Chosen for this device${offlineOnes.length ? `: the ${offlineOnes.map(c => c.resolution).join(' and ')} copy is offline` : ''}` : 'Your choice for this movie'}</p>
         <div class="flyout copy-menu" id="copy-menu" popover aria-label="Choose a copy"><fieldset><legend>Copy to play</legend>
-          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Automatic</strong><small>The best copy for each device. Here, ${esc(auto.resolution)}.</small></span></label>
+          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh chooses. Here, ${esc(auto.resolution)}.</small></span></label>
           ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
         </fieldset></div>`;
       view.querySelector('.sheet-actions').after(picker);
@@ -942,7 +942,7 @@
       button.firstChild.textContent = copyLabel(t.value === 'auto' ? auto : c);
       view.querySelector('.copy-note').textContent = t.value === 'auto' ? `Chosen for this device${offlineOnes.length ? `: the ${offlineOnes.map(x => x.resolution).join(' and ')} copy is offline` : ''}` : 'Your choice for this movie';
       if (performance.now() - lastPointer < 600) { document.getElementById('copy-menu').hidePopover(); button.focus(); }
-      say(t.value === 'auto' ? 'Automatic: Bosh picks the best copy for each device.' : `Plays the ${c.resolution} copy. Bosh remembers it for this movie.`);
+      say(t.value === 'auto' ? 'Best for each device: Bosh chooses the copy that plays best.' : `Plays the ${c.resolution} copy. Bosh remembers it for this movie.`);
       return;
     }
     if (t.closest('.meta-form')) { setMeta(dialogFilm, t.closest('.meta-field').dataset.key, t.value); return; }

@@ -564,8 +564,9 @@ by the same decision, with these differences:
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
-  report's answer names the next episode, by the show's order; playing it
-  is a new request with `replaces`.
+  report's answer names the next episode, by the show's order; players
+  count down 10 seconds before playing it, with the choice to stay, and
+  playing it is a new request with `replaces`.
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
   (`previews`), made in the background for each file once, by fingerprint.
 
