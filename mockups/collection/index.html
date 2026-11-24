@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bosh · Home</title>
+<style>
+:root{--paper:#f5f5ed;--ink:#172c26;--muted:#52645a;--line:#c7d0c4;--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:"Avenir Next",Avenir,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.5 var(--sans)}
+header,main{width:min(1360px,92%);margin:auto}
+header{display:flex;align-items:center;gap:clamp(24px,4vw,60px);height:78px}
+.brand{font:900 italic 39px/.9 Georgia;letter-spacing:-.09em;padding-right:4px}
+a{color:inherit;text-decoration:none}
+nav{display:flex;align-items:center;gap:6px;font-size:14px}
+nav a{border-radius:30px;padding:8px 16px}
+nav a[aria-current]{background:#e1e7da;color:#203e30;font-weight:500}
+nav a:hover,.back:hover,.heading a:hover{color:#317252}
+.profile{margin-left:auto;border-radius:50%;width:34px;height:34px;background:#d3e0c9;color:#294d3b;display:grid;place-items:center;font:italic 500 18px Georgia}
+main{padding:4px 0 64px}
+main:focus{outline:0}
+h1,h2,h3,p{margin:0}
+h1,h2{font:normal clamp(30px,3.5vw,50px)/1.1 var(--display);letter-spacing:-.035em}
+.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;align-items:end;min-height:clamp(360px,35vw,510px);border-radius:18px;background:#17382e;color:#fffaf0}
+.backdrop,.hero:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:center 54%}
+.hero:after{content:"";z-index:-1;background:linear-gradient(90deg,rgba(7,28,22,.92),rgba(8,29,22,.69) 32%,transparent 75%),linear-gradient(0deg,#10261c55,transparent 65%)}
+.hero-copy{padding:clamp(25px,3.8vw,62px)}
+.eyebrow{display:flex;align-items:center;gap:10px;font:500 11px/1.4 var(--sans);letter-spacing:.13em;text-transform:uppercase}
+.eyebrow:before{content:"";width:21px;height:2px;background:#c7e5ad}
+.hero-title{font:normal clamp(57px,7vw,99px)/1.04 var(--display);letter-spacing:-.048em;margin:12px 0 9px}
+.film-meta,.progress,.detail-link{font-size:13px}
+.film-meta span{margin-inline:5px}.summary{max-width:36ch;margin-top:13px;font-size:16px;text-wrap:pretty}
+.hero-actions{display:flex;align-items:center;gap:21px;margin-top:20px}
+button,select{font:inherit;cursor:pointer}
+.action,dialog button{border:0;border-radius:32px;background:#eef5df;color:#1c362a;padding:11px 22px;display:inline-flex;align-items:center;gap:10px;font:600 14px var(--sans);min-height:43px}
+.action i{border-block:5px solid transparent;border-left:8px solid currentColor}
+.action:hover{background:white}.detail-link:hover{text-decoration:underline}
+.progress{display:flex;align-items:center;gap:11px;margin-top:16px;color:#f0f3e9;font-variant-numeric:tabular-nums}
+progress{appearance:none;border:0;border-radius:8px;background:#ffffff55;overflow:hidden;width:94px;height:4px}
+progress::-webkit-progress-bar{background:transparent}progress::-webkit-progress-value{background:#c3e2a4}progress::-moz-progress-bar{background:#c3e2a4}
+.shelf{margin-top:clamp(28px,3.5vw,54px)}.heading,.tools{display:flex;align-items:center}
+.heading{justify-content:space-between;margin-bottom:17px}.heading h2{font-size:clamp(31px,3vw,44px)}.heading a,.back{font-size:13px;font-weight:500}.heading a span{margin-left:5px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(12px,1.6vw,24px)}
+.cover{display:block;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:2/3;border-radius:9px;background:#244236;container-type:inline-size;box-shadow:0 3px 7px #192d2318}
+.cover img,.cover:after{position:absolute;width:100%;height:100%;inset:0;object-fit:cover}
+.cover img{transition:transform .3s ease-out}.entry:hover img{transform:scale(1.035)}
+.cover:after{content:"";background:linear-gradient(0deg,#0d191dcc,transparent 70%)}
+.lettering{position:absolute;z-index:1;bottom:8%;left:8%;right:8%;color:ivory;font:normal 22cqw/.85 var(--display);letter-spacing:-.055em;text-shadow:0 2px 8px #09141040}
+.entry strong,.resume-card strong,.playlist-row strong,.flyout>strong{font-weight:500}
+.entry strong,.entry small{display:block}.entry strong{margin-top:10px;font-size:15px;line-height:1.35}.entry small{font-size:12px;color:var(--muted);margin-top:2px}
+.library{padding-top:28px}.library h1{font-size:clamp(44px,5vw,70px)}.tools{padding:15px 0;border-block:1px solid var(--line);gap:18px;margin:22px 0 25px;flex-wrap:wrap}.tools label,.tools small{font-size:13px;color:var(--muted)}.tools small{margin-left:auto}
+select{font:400 14px var(--sans);border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);padding:7px;margin-left:4px}
+.library .grid{grid-template-columns:repeat(auto-fill,minmax(min(165px,100%),1fr))}
+.back{display:inline-block;margin:4px 0 16px}.cinema{min-height:clamp(385px,42vw,580px)}.cinema .action{margin-top:13px}.story{display:flex;gap:clamp(24px,6vw,100px);margin-top:34px;border-top:1px solid var(--line);padding-top:24px}.story p{max-width:50ch;font:normal 22px/1.45 var(--display)}
+dialog{background:var(--paper);color:var(--ink);border:0;border-radius:16px;padding:28px;max-width:min(90%,420px)}dialog::backdrop{background:#0b1d18ad}dialog p{margin:14px 0 20px}dialog button{color:white;background:#234b39}
+:focus-visible{outline:3px solid #b4510b;outline-offset:3px}.hero :focus-visible{outline-color:#e8ffba}
+@media(max-width:680px){header{height:64px;gap:20px}nav a{padding:7px 12px}.hero{min-height:405px}.hero-copy{padding:24px}.hero:after{background:linear-gradient(0deg,#0b2019fa,#0b2019bc 49%,transparent 98%)}.hero-title{font-size:58px}.summary{font-size:15px}.grid{display:flex;overflow:auto;scroll-snap-type:x proximity;padding:2px 2px 9px}.entry{flex:0 0 40%;scroll-snap-align:start}.library .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.tools{gap:10px}.story{display:grid;gap:12px}.story p{font-size:20px}}
+@media(prefers-reduced-motion:reduce){.cover img{transition:none}.entry:hover img{transform:none}}
+
+
+body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
+.rail{position:sticky;top:0;align-self:start;height:100dvh;display:flex;flex-direction:column;padding:29px 14px 18px;background:#e9ede2;border-right:1px solid var(--line)}
+.rail-head{display:flex;align-items:center;padding:0 12px 36px}.rail .brand{font-size:42px}
+.rail nav{display:flex;flex-direction:column;align-items:stretch;gap:3px;overflow-y:auto}
+.rail nav a{display:flex;align-items:center;gap:12px;padding:10px 13px;line-height:1.35;border-radius:9px;color:#384d40}
+.rail nav a:hover{background:#dfe6d8}.rail nav a[aria-current]{color:#153f2d;background:#d0dfc7;font-weight:500}
+.nav-label{margin:24px 13px 6px;font:500 11px var(--sans);letter-spacing:.09em;text-transform:uppercase;color:#52654f}
+.rail svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.identity{margin-top:auto;padding:16px 11px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:11px;font-size:14px}.identity .profile{margin:0}
+#menu{display:none}main{width:100%;min-width:0;max-width:1480px;padding:clamp(20px,2.6vw,42px)}
+.playlist-row{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding:16px 0}.playlist-row img{width:80px;aspect-ratio:1;object-fit:cover;border-radius:7px}.playlist-row small{display:block;color:var(--muted)}.playlist-row b{margin-left:auto}
+@media(max-width:680px){body{display:block}.rail{position:relative;height:auto;padding:0 4%;border:0;border-bottom:1px solid var(--line)}.rail-head{height:62px;padding:0;justify-content:space-between}.rail .brand{font-size:35px}#menu{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:24px;padding:7px 14px;background:var(--paper);color:var(--ink);font-size:14px}.rail nav,.identity{display:none}.rail nav.open{display:flex;max-height:65dvh;padding:0 0 12px}.nav-label{margin-top:12px}main{padding:16px 4% 44px}}
+.mobile-home{display:none}
+@media(max-width:680px){
+.rail{position:fixed;inset:auto 0 0;z-index:5;border-top:1px solid var(--line);border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
+.rail-head{order:2;gap:14px}.mobile-home{display:block;margin-left:auto;font-size:14px;font-weight:500}
+.rail nav.open{padding:12px 0 0}main{padding-bottom:100px}
+}
+
+.workspace{min-width:0}.toolbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:8px;height:60px;padding:0 clamp(16px,2.6vw,42px);background:var(--paper);border-bottom:1px solid var(--line)}
+.toolbar button{border:0;cursor:pointer;margin:0}.toolbar .profile{width:38px;height:38px}.device-trigger{display:grid;place-items:center;width:42px;height:42px;background:transparent;color:var(--ink);border-radius:50%}
+.device-trigger:hover,.device-trigger.connected{background:#dbe8d4}.device-trigger svg{width:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.settings-link{margin-top:auto;display:flex;align-items:center;gap:10px;padding:14px 11px 0;font-size:14px;font-weight:500}.settings-link span{font-size:19px}.settings-link[aria-current]{color:#235f39}
+.flyout{position:fixed;inset:54px clamp(12px,2.6vw,42px) auto auto;margin:0;color:var(--ink);background:#fbfcf6;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 36px #12231529;width:min(285px,calc(100% - 24px));padding:10px}
+#device-picker{right:clamp(12px,6vw,92px)}.flyout h2,.flyout>strong,.flyout>small{display:block;padding:3px 10px}.flyout h2{font:500 14px var(--sans);margin:4px 0 8px}.flyout small{font-size:12px;color:var(--muted)}
+.flyout a,.flyout button{display:block;text-align:left;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;color:inherit;font:400 14px var(--sans)}.flyout button small{display:block;font-weight:400}.flyout a:hover,.flyout button:hover,.flyout [aria-pressed=true]{background:#e3ebdc}
+#remote:not(:empty){border-top:1px solid var(--line);margin-top:6px;padding-top:8px}#remote p{font-size:13px;padding:6px 10px}
+.flyout .mobile-settings{display:none}
+@media(max-width:680px){.rail-head .brand,.settings-link{display:none}.mobile-home{margin-left:0}.flyout .mobile-settings{display:block}.toolbar{height:52px}#device-picker{right:12px}.flyout{top:49px}}
+
+.library-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px}
+.library-head h1{font-size:clamp(34px,4vw,56px)}
+.section-links{display:inline-flex;gap:2px;background:#e3e8dc;border-radius:12px;padding:4px;max-width:100%}
+.section-links a{font-size:13px;font-weight:500;padding:8px 12px;border-radius:9px;color:#405347}
+.section-links a[aria-current]{background:#fbfcf5;color:#183829;box-shadow:0 1px 3px #1b31251a}
+.section-label{font-size:25px;margin:20px 0 16px}
+#device-list button{display:flex;gap:12px;align-items:center}
+#device-list svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.trail{display:flex;align-items:center;gap:12px;margin-right:auto;font-size:13px;color:var(--muted)}
+.trail a{font:italic 800 22px/1 Georgia;letter-spacing:-.07em;color:var(--ink)}
+.trail span[aria-hidden]{color:#92a08f}
+.library-name{display:flex;align-items:center;gap:14px}
+.library-name svg{width:42px;height:42px;padding:10px;border-radius:13px;background:#dce8d5;color:#325940;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linejoin:round}
+.library-head{margin-bottom:clamp(18px,2vw,32px)}
+.library-head h1{line-height:1;font-size:clamp(38px,4.3vw,65px)}
+.section-links a{min-height:40px;display:grid;place-items:center}
+.section-links a:hover{background:#edf1e8}
+.movie-filters{gap:12px;padding:0 0 19px;margin:0 0 22px;border-top:0}
+.movie-filters label{display:inline-flex;align-items:center;padding:0 6px 0 12px;border:1px solid var(--line);border-radius:24px;cursor:pointer;background:#f9faf4}
+.movie-filters select{min-height:38px;padding:4px 2px;border:0;background:transparent;max-width:100%}
+.movie-filters #count{font-variant-numeric:tabular-nums}
+.library .grid{grid-template-columns:repeat(auto-fill,minmax(min(162px,100%),1fr));gap:24px clamp(12px,1.5vw,22px)}
+@media(min-width:1310px){.library .grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.entry{min-width:0}.entry:hover strong{text-decoration:underline;text-underline-offset:3px}
+#device-picker{max-height:75vh;overflow:auto}.flyout h2{font:normal 23px/1.25 var(--display);margin:4px 0 8px}
+#device-list button{min-height:54px;border-radius:10px}#device-list button svg{width:34px;height:34px;padding:7px;border-radius:9px;background:#e8ede2;color:#396048}
+#device-list button[aria-pressed=true]:after{content:"✓";margin-left:auto;color:#235735}
+#remote:not(:empty){display:flex;flex-wrap:wrap;gap:5px}#remote p{width:100%}#remote button{width:auto;background:#e4edde;border-radius:20px;padding:8px 15px}
+@media(max-width:680px){
+.library .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.library-head{gap:18px;margin-bottom:16px}.library-name svg{width:36px;height:36px;padding:8px}
+.section-links{width:100%}.section-links a{flex:1;padding-inline:4px}
+.movie-filters{column-gap:6px;row-gap:8px;padding-bottom:14px;margin-bottom:15px}
+.movie-filters label{padding-left:8px}.movie-filters select{font-size:13px}
+}
+.trail-desktop{font:400 13px var(--sans);letter-spacing:0}.trail-mobile{display:none}@media(min-width:681px){body:has(main.home) .trail{visibility:hidden}}@media(max-width:680px){.trail-mobile{display:inline}.trail-desktop{display:none}}
+
+.movie-shelf{margin:24px 0 38px}.movie-shelf h2{font-size:clamp(24px,2.6vw,35px)}.movie-shelf>.heading,.movie-shelf>h2{margin-bottom:14px}
+/* Shelves scroll natively with touch, trackpad and focus navigation. */
+.poster-row,.grid{scrollbar-width:none}
+.poster-row::-webkit-scrollbar,.grid::-webkit-scrollbar{display:none}
+.poster-row{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(135px,16vw,210px);gap:16px;overflow-x:auto;padding:4px 3px 10px;scroll-snap-type:x proximity}.poster-row .entry{scroll-snap-align:start}
+.collection-cover .lettering{font-size:17cqw;line-height:1;letter-spacing:-.035em}
+.resume-card{display:grid;text-align:left;width:min(305px,100%);padding:0;border:0;background:transparent;color:inherit}
+.resume-card img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:9px}.resume-card progress{width:100%;margin-top:-4px}.resume-card strong{margin-top:8px}.resume-card small{color:var(--muted)}
+.movie-filters button,#choices button{border:1px solid var(--line);border-radius:22px;background:var(--paper);color:var(--ink);font:400 13px var(--sans);padding:9px 13px}
+#facet-panel:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:14px;padding:16px;background:#e9eee3;border-radius:12px;margin-bottom:16px}
+#facet-panel label{display:grid;gap:5px;color:#425644;font-size:13px}#facet-panel select{width:100%;margin:0}
+#choices:not(:empty){display:flex;flex-wrap:wrap;gap:7px;margin-bottom:18px}#choices button[data-remove]{background:#e0ead8}
+@media(max-width:680px){.movie-filters{gap:5px}.movie-filters button{padding:9px}.movie-shelf{margin-bottom:27px}}
+
+.catalog-search{margin-right:auto;display:flex;align-items:center;gap:9px;width:min(430px,65%);height:38px;border:1px solid var(--line);border-radius:24px;padding:0 14px;background:#f8faf3;color:var(--muted)}
+.catalog-search svg{width:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.catalog-search input{min-width:0;width:100%;border:0;background:transparent;font:400 14px var(--sans);color:var(--ink);outline:none}
+.catalog-search:focus-within{outline:2px solid #486548;outline-offset:2px}
+.result-count{margin:12px 0;color:var(--muted)}
+.entry strong{overflow-wrap:anywhere}
+.shelf-controls{display:flex;gap:4px}.shelf-controls button{border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--ink);width:32px;height:32px;font:20px/1 var(--sans)}
+.shelf-controls[hidden]{display:none}.shelf-controls button:disabled{opacity:.35;cursor:default}
+.heading:has(.shelf-controls)>a{margin-left:auto}
+@media(max-width:680px){.shelf-controls{display:none}.movie-shelf .heading{gap:8px}.movie-shelf .heading>a{white-space:nowrap}}
+
+.empty-state{grid-column:1/-1;min-width:0;padding:clamp(30px,5vw,70px) 18px;text-align:center;color:var(--ink);background:#edf0e6;border-radius:15px}
+.empty-state svg{display:block;width:48px;height:48px;margin:0 auto 18px;padding:11px;color:#365742;background:#dce6d6;border-radius:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.empty-state h2{font-size:clamp(26px,3vw,38px);overflow-wrap:anywhere}
+.empty-state p{max-width:45ch;margin:10px auto 18px;color:var(--muted);text-wrap:pretty}
+.empty-state button,.empty-state a{display:inline-block;padding:10px 17px;background:#284c3c;color:#fff;border:0;border-radius:24px;font:500 14px/1.5 var(--sans)}
+.empty-state :is(button,a):hover{background:#183e2c}
+.title .film-banner{position:relative;margin:0;height:clamp(165px,22vw,305px);overflow:hidden;border-radius:16px;background:#23372d}
+.film-banner img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
+.film-banner .back{position:absolute;top:14px;left:14px;margin:0;padding:8px 14px;border-radius:22px;background:#102019df;color:#fff;font-size:13px}
+.film-sheet{--inset:clamp(12px,2vw,30px);display:grid;grid-template-columns:clamp(125px,16vw,220px) minmax(0,1fr);column-gap:clamp(20px,3vw,48px);padding:0 var(--inset);margin:0 0 34px;align-items:start}
+.sheet-side{grid-column:1;grid-row:1/4;min-width:0}
+.sheet-poster{display:block;position:relative;width:100%;aspect-ratio:2/3;object-fit:cover;margin-top:clamp(-78px,-5vw,-42px);border:3px solid var(--paper);border-radius:10px;box-shadow:0 5px 12px #17291b1f}
+.sheet-main{grid-column:2;min-width:0}.sheet-info{min-width:0}
+.sheet-info{padding-top:22px}.sheet-info h1{margin:0;font:400 clamp(34px,4.2vw,68px)/1.03 var(--display);letter-spacing:-.04em;text-wrap:balance;overflow-wrap:anywhere}
+.sheet-facts,.sheet-actions{display:flex;align-items:center;flex-wrap:wrap}
+.sheet-facts{gap:5px 10px;margin-top:12px;color:var(--muted);font-size:14px}
+.sheet-rating{border:1px solid currentColor;border-radius:4px;font-size:11px;padding:0 4px}
+.sheet-actions{gap:4px 8px;margin:16px 0 12px}.sheet-actions button{font:500 14px var(--sans);min-height:42px}
+.sheet-actions .action{margin:0;background:#294936;color:#fff;padding-inline:21px}.sheet-actions .action:hover{background:#183425}
+.sheet-secondary{display:inline-flex;align-items:center;gap:6px;padding:8px;border:0;border-radius:12px;background:transparent;color:inherit}.sheet-secondary:hover{background:#788e6a20}.sheet-actions button:focus-visible,.film-banner .back:focus-visible{outline:3px solid #bc651f;outline-offset:3px}
+.sheet-secondary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sheet-story p{max-width:68ch;margin:0;font-size:16px;line-height:1.63}.sheet-story .sheet-byline{margin-top:12px;color:var(--muted);font-size:14px}
+.sheet-side dl{margin:18px 0 0;display:grid;gap:2px}.sheet-side dt{font-size:12px;color:var(--muted)}.sheet-side dd{margin:0 0 7px;font-size:14px}
+.title h2{font-size:clamp(26px,2.8vw,38px)}
+@media(max-width:680px){
+.title .film-banner{height:clamp(135px,36vw,205px);border-radius:12px}
+.film-banner .back{top:10px;left:10px}
+.film-sheet{grid-template-columns:clamp(76px,20vw,110px) minmax(0,1fr);gap:0 13px;padding:0 4px;margin-bottom:24px}
+.sheet-main,.sheet-side{display:contents}.sheet-poster{grid-column:1;grid-row:1;margin-top:-25px}
+.sheet-info{grid-column:2;grid-row:1;padding-top:12px}.sheet-info h1{font-size:clamp(25px,6.5vw,36px)}.sheet-facts{margin-top:7px;gap:3px 7px;font-size:12px}
+.sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:auto auto;gap:2px 8px;margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.sheet-side dd{margin:0;font-size:13px}
+}
+.credits{border-top:1px solid var(--line);padding-top:22px}.cast-list{list-style:none;margin:18px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:18px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:50%;display:grid;place-items:center;background:#dce4d7;color:#354a3d;margin-bottom:8px}.cast-list small{display:block;color:var(--muted)}
+
+.credit-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px}.credit-heading span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cast-list{row-gap:24px}.cast-list li{overflow-wrap:anywhere}
+
+.credits{display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px 14px}
+.credits .cast-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(205px,100%),1fr));gap:0 24px;margin:0}
+.cast-list li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+.cast-list li[hidden]{display:none}.cast-list img,.cast-list .cast-initial{margin:0;flex:none;width:48px;height:48px}
+.credit-name{line-height:1.35;font-size:15px}.credit-name small{margin-top:3px;font-size:13px}
+.credit-search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:22px;padding:8px 12px;color:var(--muted);background:var(--paper)}
+.credit-search svg{width:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6}.credit-search input{font:400 14px var(--sans);width:155px;min-width:0;border:0;outline:0;color:var(--ink);background:transparent}
+.credit-search:focus-within{outline:2px solid #486548;outline-offset:2px}
+.no-credit{grid-column:1/-1;margin:0}.no-credit button{border:0;background:none;color:inherit;text-decoration:underline}
+@media(max-width:900px){.credits{grid-template-columns:1fr}.credit-search{justify-self:start}}
+
+
+.title .film-banner.poster-only{height:auto;overflow:visible;background:transparent;border-radius:0;margin-bottom:18px}
+.poster-only .back{position:static;display:inline-block;background:transparent;padding:5px 0;color:inherit}
+.poster-only+.film-sheet{padding-inline:0}.poster-only+.film-sheet .sheet-poster{margin-top:0;border:0}
+.poster-only+.film-sheet .sheet-info{padding-top:0}
+@media(max-width:680px){
+.mobile-home{padding:9px 15px;border-radius:24px}
+.mobile-home[aria-current],#menu[data-current-library]{background:#d0dfc7;color:#153f2d}
+#menu[data-current-library]{border-color:#aebfa5}
+#menu .menu-chevron{width:14px;height:14px;stroke-width:1.8}
+#menu[aria-expanded=true] .menu-chevron{transform:rotate(180deg)}
+}
+</style>
+<aside class="rail">
+ <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home">bosh</a><a class="mobile-home" href="#home">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
+ <nav id="destinations" aria-label="Main navigation"></nav>
+ <a class="settings-link" href="#settings"><span aria-hidden="true">⚙</span> Settings</a>
+</aside><div class="workspace">
+<div class="toolbar" aria-label="Account and playback devices">
+ <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search library" placeholder="Search library" autocomplete="off"></form>
+ <button class="device-trigger" popovertarget="device-picker" aria-label="Casting and remote control" title="Casting and remote control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V5h18v9M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9"/><rect x="15" y="11" width="6" height="10" rx="1.5"/></svg></button>
+ <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
+</div>
+<div class="flyout" id="user-panel" popover aria-label="User menu"><strong>Simon</strong><small>Administrator</small><a href="#profiles">Switch profile</a><a href="#account">Account</a><a class="mobile-settings" href="#settings">Settings</a></div>
+<div class="flyout" id="device-picker" popover aria-label="Casting and remote control"><h2>Your devices</h2><div id="device-list"></div><div id="remote" aria-live="polite"></div></div>
+<main id="view" tabindex="-1"></main></div><dialog aria-labelledby="preview-title"><h2 id="preview-title">Playback preview</h2><p>This design sample has no video attached.</p><form method="dialog"><button>Close</button></form></dialog>
+<script>
+// Movie metadata and posters from the US Apple movie catalog.
+const films=[
+ ["film-6821732138", "The Odyssey (2026)", 2026, "Action & Adventure", "Christopher Nolan brings Homer's foundational saga of heroes, gods and monsters to the screen as a mythic action epic shot around the globe. An unrivaled cinematic event, The Odyssey stars an extraordinary cast led by Matt Damon, Tom Holland, Anne Hathaway, Robert Pattinson, Lupita Nyong'o and Samantha Morton, with Zendaya and Charlize Theron."],
+ ["film-6808370288", "Heart of the Beast", 2026, "Action & Adventure", "After a harrowing plane crash, Special Forces veteran James Belmont (Brad Pitt) and his loyal combat dog, Odin, are stranded deep in the unforgiving Alaskan wilderness. With hope running thin, the two must rely on their training, instincts and each other in a brutal fight for survival. From acclaimed filmmaker David Ayer, HEART OF THE BEAST is an intense adventure thriller about courage, sacrifice and the unbreakable bond between two combat partners facing their greatest battle yet."],
+ ["film-6793590242", "Spider-Man: Brand New Day", 2026, "Action & Adventure", "It's a BRAND NEW DAY for Peter Parker. Fighting crime full-time as Spider-Man in a world that doesn't remember him—and the pressure of seeing his old friends move on without him—sparks a change in Peter he may not have the power to control. But that transformation might also be the only thing that can stop a shocking new threat to the city and those he loves - a powerful villain no one can even see. The world may have forgotten Peter Parker, but he hasn't forgotten them."],
+ ["film-6808034868", "Verity", 2026, "Thriller", "Ghostwriting for Verity Crawford, writer Lowen Ashleigh discovers a chilling autobiography and disturbing confessions that blur fiction and reality."],
+ ["film-6807575287", "Resident Evil (2026)", 2026, "Horror", "From the mind of visionary filmmaker Zach Cregger (Weapons, Barbarian) comes a thrilling — and terrifying — reinvention of the Resident Evil franchise. In an all-new story, Resident Evil follows Bryan (Austin Abrams), a medical courier who unwittingly finds himself in an action-packed, non-stop race for survival as one fateful, horrifying night collapses around him in chaos."],
+ ["film-6817876384", "Primetime", 2026, "Thriller", "Inspired by true events in 2006, To Catch a Predator host Chris Hansen (Robert Pattinson) sets out to make television history. When a high stakes operation goes wrong, his dream of fame curdles into a nightmare."],
+ ["film-6805025142", "Coyote vs. Acme", 2026, "Comedy", "After ACME products fail Wile E. Coyote one too many times in his pursuit of the Roadrunner, Wile E. Coyote decides to hire a down-on-his-luck human attorney to sue the ACME Corporation, represented by Buddy Crane, the slick, formidable, legal counsel for profit-obsessed ACME."],
+ ["film-6817052242", "Other Mommy", 2026, "Horror", "Academy Award® winner Jessica Chastain stars in a terrifying trip into the darkening world of a young girl, Bela, who forms a relationship with a disturbing entity in her home who looks uncannily like her own mother. \"Other Mommy\" proves to be more than a mere figment of the girl's imagination as she becomes a sinister, manipulative presence determined to tear apart Bela's family."],
+ ["film-6801608783", "Mutiny", 2026, "Action & Adventure", "From director Jean-François Richet (Plane), the intense action thriller Mutiny stars Jason Statham as former Royal Marine commando Cole Reed. After witnessing his billionaire boss's murder and being framed for the crime, Reed boards a cargo ship as a stowaway in search of answers. As the ship's crew of former mercenaries closes in, Reed launches a one-man crusade to avenge his boss's death, only to uncover an international conspiracy. Also starring Annabelle Wallis (The Mummy), Adrian Lester (The Day After Tomorrow), and Roland Møller (Skyscraper)."],
+ ["film-1440401528", "Illumination Presents: Dr. Seuss' The Grinch", 2018, "Kids & Family", "Illumination and Universal Pictures present The Grinch, based on Dr. Seuss' beloved classic. The Grinch tells the story of a cynical grump who goes on a mission to steal Christmas, only to have his heart changed by a young girl’s generous spirit. Funny, heartwarming and visually stunning, The Grinch is fun for the whole family!"],
+ ["film-286621192", "Dr. Seuss' How the Grinch Stole Christmas", 2000, "Comedy", "Discover the magic of the Mean One this holiday season! Oscar-winning director Ron Howard and Oscar®-winning producer Brian Grazer bring Christmas' best-loved grump to life with the help of the irrepressible Jim Carrey as The Grinch. The Grinch is a celebration of the holiday spirit no home should be without! Why is The Grinch (Carrey) such a grouch? No one seems to know, until little Cindy Lou Who (Taylor Momsen) takes matters into her own hands and turns both Whoville and The Grinch's world upside down, inside out…and funny side up in her search for the true meaning of Christmas."],
+ ["film-6818253143", "Musk", 2026, "Documentary", "An incisive look behind the legend of Elon Musk, the world’s most heralded ‘inventor-entrepreneur’ who has enormous influence on the world in which we all live."],
+ ["film-6800063149", "The Sheep Detectives", 2026, "Comedy", "After their farmer dies under strange circumstances, a flock of sheep sets out to solve the mystery, leaving their meadow for the human world."],
+ ["film-1880810604", "Project Hail Mary", 2026, "Action & Adventure", "Stranded light years from home, Ryland Grace must save the dying sun—with help from an unlikely friend."],
+ ["film-6788867495", "The End of Oak Street", 2026, "Thriller", "When a cosmic anomaly shatters suburbia, one family is thrust into a high-stakes, reality-bending adventure where time collapses, chaos moves in next door, and survival depends on sticking together."],
+ ["film-1715087295", "The Hunger Games: The Ballad of Songbirds and Snakes", 2023, "Action & Adventure", "In this prequel to The Hunger Games, a young Coriolanus (Tom Blyth) is the last hope for the once-proud Snow family that has fallen from grace in a post-war Capitol. Snow reluctantly takes an assignment to mentor Lucy Gray Baird (Rachel Zegler), a tribute from the impoverished District 12. But after Lucy Gray’s charm captivates Panem’s audience, Snow unites with Lucy Gray to turn the odds in their favor. Battling his instincts for both good and evil, Snow races against time to survive — and reveal if he will ultimately become a songbird or a snake."],
+ ["film-6805267689", "By Any Means", 2026, "Action & Adventure", "Inspired by a true story. In 1960s Mississippi, a straight-laced FBI agent partners with a ruthless Mafia hitman, but their pursuit of justice leads them further from the law."],
+ ["film-1896844187", "Disclosure Day", 2026, "Sci-Fi & Fantasy", "If you found out we weren't alone, if someone showed you, proved it to you, would that frighten you? Now the truth belongs to seven billion people in an original event film created and directed by Steven Spielberg, from a screenplay by David Koepp, starring Emily Blunt, Josh O'Connor, Colin Firth, Eve Hewson, and Colman Domingo."],
+ ["film-6803706922", "Practical Magic 2", 2026, "Comedy", "Starring Sandra Bullock and Nicole Kidman, PRACTICAL MAGIC 2 returns to a world steeped in moonlit mischief and powerful ancestral magic, as the Owens sisters must confront the dark curse that threatens to unravel their family once and for all in a must-see cinematic event of fun, magic and mayhem."],
+ ["film-1592867461", "Rudolph the Red-Nosed Reindeer", 2016, "Kids & Family", "Have a holly jolly Christmas with the most famous reindeer of all in the original holiday special, Rudolph the Red-Nosed Reindeer! After being told he could not play in any Reindeer Games due to his glowing nose, Rudolph sets out on a fantastic journey where he meets Hermey the elf, prospector Yukon Cornelius and a host of Misfit Toys, all while trying to hide from the Abominable Snow Monster. It's a race against time as his family and Clarice try to find him during a big snowstorm that threatens to cancel Christmas. Based on the timeless story and song, the Rankin/Bass production of Rudolph the Red-Nosed Reindeer features groundbreaking \"Animagic\" stop-motion animation, narration by Burl Ives and unforgettable songs including \"A Holly Jolly Christmas,\" \"Silver and Gold\" and \"We're a Couple of Misfits.\" It's pure holiday magic for the entire family!"],
+ ["film-6822549451", "Drink Coffee, Talk Fast: A Documentary About Gilmore Girls", 2026, "Documentary", "Twenty-six years after Lauren Graham and Alexis Bledel first brought Lorelai Gilmore and Rory Gilmore to television, Drink Coffee, Talk Fast: A Documentary about Gilmore Girls looks back at the series that turned Stars Hollow into a cultural touchstone. Featuring new interviews with Kelly Bishop, Scott Patterson, Jared Padalecki, Keiko Agena and Chad Michael Murray, alongside writers, directors, crew and fans, the film traces Gilmore Girls from its original seven-season run through Gilmore Girls: A Year in the Life and the fandom that still calls Stars Hollow home."],
+ ["film-344796733", "Home Alone", 1990, "Comedy", "Eight-year-old Kevin McCallister (Macaulay Culkin) has become the man of the house, overnight! Accidentally left behind when his family rushes off on a Christmas vacation, Kevin gets busy decorating the house for the holidays. But he's not decking the halls with tinsel and holly. Two bumbling burglars are trying to break in, and Kevin's rigging a bewildering battery of booby traps to welcome them!"],
+ ["film-6825120884", "Sense and Sensibility (2026)", 2026, "Drama", "An irresistible new take on Jane Austen's iconic Sense & Sensibility, this sweeping and deeply relatable story follows two sisters as they navigate love, heartbreak, and the bonds that unite them."],
+ ["film-1886871755", "The Super Mario Galaxy Movie", 2026, "Kids & Family", "The Super Mario Galaxy Movie finds Mario and Luigi solving everyday problems in the Mushroom Kingdom with their \"let's-a-go\" attitude. They meet a new friend in Yoshi, try to reform a miniaturized Bowser, and eagerly look forward to Peach's birthday party. A call for help sends the crew across the galaxy to face new worlds, unexpected threats, and iconic characters like Rosalina and Bowser Jr."],
+ ["film-581019360", "Home Alone 2: Lost In New York", 1992, "Comedy", "Great news – Kevin McCallister (Macaulay Culkin) is spending the holidays in New York City! Bad news – his parents are spending them in Florida! Separated once again from his family, Kevin manages to find food, lodging and fun using his dad’s credit card. But his big-spending solo act takes a dangerous turn when the Wet Bandits, Harry and Marv (Joe Pesci and Daniel Stern), escape prison and also land in the Big Apple. Now, Kevin must outrun and outprank them again in this high-flying adventure with twice the ingenuity, twice the kid power and twice the laughs as the original!"],
+ ["film-6830390267", "The Beast", 2026, "Thriller", "When a militia of unidentified hostiles coordinates a coup against the U.S., the president is forced to drive the presidential limousine and unlock the full extent of The Beast’s highly classified offensive capabilities to save his injured Secret Service agent, reunite with his wife, and save the world."],
+ ["film-6779829484", "Minions & Monsters", 2026, "Kids & Family", "Illumination expands its joyful Minions universe with a riotous chapter featuring all-new characters in the biggest global animated franchise in history. This is the rambunctious, ridiculous and totally true story of how the Minions conquered Hollywood as movie stars, lost everything, unleashed monsters onto the world and then banded together to try saving the planet from the mayhem they created."],
+ ["film-6824669312", "A Talent for Murder", 2026, "Thriller", "The film follows a mysterious young man (Alden Ehrenreich) from a New York publishing house who travels to Switzerland to persuade renowned writer Patricia Highsmith (Helen Mirren) to pen one final installment of her acclaimed Ripley series."],
+ ["film-6805950597", "Fall 2: Deadpoint", 2026, "Thriller", "On a perilous climb across Thailand's Mount Kwan, two climbers become trapped thousands of feet above the ground, where vertigo-inducing heights, sheer exposure, and impossible odds turn every moment into a fight for survival."],
+ ["film-1538251548", "Tenet", 2020, "Action & Adventure", "Armed with only one word—Tenet—and fighting for the survival of the entire world, the Protagonist journeys through a twilight world of international espionage on a mission that will unfold in something beyond real time."],
+ ["film-1338530881", "Shrek", 2001, "Kids & Family", "Once upon a time in a far away swamp, there lived an ornery ogre named Shrek whose precious solitude is suddenly shattered by an invasion of annoying fairy-tale characters. There are blind mice in his food, a big, bad wolf in his bed, three little homeless pigs and more, all banished from their kingdom by the evil Lord Farquaad."],
+ ["film-1817243265", "How to Train Your Dragon (2025)", 2025, "Action & Adventure", "On the isle of Berk, Vikings and dragons have battled for generations, but that won't stop Hiccup from building an unlikely bond with the feared dragon, Toothless. With an ancient evil threatening their worlds, it's up to Hiccup, Toothless, and their courageous companion Astrid to prove they're stronger together, and through friendship and bravery they can overcome any challenges."],
+ ["film-6786409023", "Tom Clancy's Jack Ryan: Ghost War", 2026, "Action & Adventure", "In this film, Jack Ryan is pulled back into espionage when a mission reveals a deadly conspiracy. He teams with CIA and MI6 agent Emma Marlow."],
+ ["film-1895068395", "Michael", 2026, "Drama", "Michael is the cinematic portrayal of the life and legacy of one of the most influential artists the world has ever known. The film tells the story of Michael Jackson's life beyond the music, tracing his journey from the discovery of his extraordinary talent as the lead of the Jackson Five, to the visionary artist whose creative ambition fueled a relentless pursuit to become the biggest entertainer in the world. Highlighting both his life off-stage and some of the most iconic performances from his early solo career, the film gives audiences a front-row seat to Michael Jackson as never before. This is where his story begins. Lionsgate presents, in association with Universal Pictures, a GK Films production, an Optimum production."],
+ ["film-521035514", "The Hunger Games", 2012, "Action & Adventure", "Based on the best-selling books by Suzanne Collins, The Hunger Games is the first film in the franchise. Every year in the ruins of what was once North America, the Capitol of the nation of Panem forces each of its twelve districts to send a teenage boy and girl to compete in the Hunger Games. Sixteen year old Katniss Everdeen volunteers in her younger sister’s place and must rely upon her sharp instincts when she’s pitted against highly trained Tributes who have prepared their entire lives. If she’s ever to return home to District 12, Katniss must make impossible choices in the arena that weigh survival against humanity and life against love."],
+ ["film-6791110621", "Toy Story 5", 2026, "Action & Adventure", "The toys are back in Disney and Pixar’s “Toy Story 5,” and this time it’s Toy meets Tech. Woody, Buzz Lightyear, Jessie and the rest of the gang’s jobs are challenged when they come face-to-face with Lilypad, a brand-new tablet device that arrives with her own disruptive ideas about what is best for their kid, Bonnie. Will playtime ever be the same?"]
+];
+const view=document.querySelector('main');
+const featured=films.find(([id])=>id==='film-1538251548');
+const resumePoint={percent:72,remaining:'42 min left'};
+function escapeText(value){
+ return String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+}
+function entry([id,title,year,genre]) {
+ title=escapeText(title);genre=escapeText(genre);
+ return `<a class="entry" href="#title/${id}" aria-label="${title}, ${year}, ${genre}">
+   <span class="cover"><img alt="" src="${id}.jpg"></span>
+   <strong>${title}</strong><small>${year} · ${genre}</small></a>`;
+}
+// Mock of the destinations returned for Simon's profile.
+const accessibleLibraries = [
+ {id:'library', name:'Movies', icon:'M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4'},
+ {id:'shows', name:'TV Shows', icon:'M3 7h18v13H3z M8 2l4 5 4-5'},
+ {id:'playlists', name:'Playlists', icon:'M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z'}
+];
+const playlists=[
+ {id:'family-night',name:'Family Night',items:["film-344796733", "film-581019360", "film-1338530881", "film-6791110621"]},
+ {id:'after-dark',name:'After Dark',items:["film-1538251548", "film-6807575287", "film-6817876384"]}
+];
+const destinations=document.querySelector('#destinations'),menu=document.querySelector('#menu');
+function navLink(id,name,path){
+ return `<a href="#${id}" data-destination="${id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${name}</a>`;
+}
+destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+
+ '<p class="nav-label">Libraries</p>'+accessibleLibraries.map(lib=>navLink(lib.id,lib.name,lib.icon)).join('');
+function toggleMenu(open){destinations.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))}
+menu.onclick=()=>toggleMenu(!destinations.classList.contains('open'));
+destinations.onclick=()=>toggleMenu(false);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&destinations.classList.contains('open')){toggleMenu(false);menu.focus()}});
+const devices=[['Living Room Apple TV','AirPlay','TV'],['Kitchen TV','Google Cast','TV'],['Simon’s Mac Studio','Bosh player','Computer']];
+let selectedDevice=null, paused=false, castingFilm=featured, requestedFilm=null;
+const list=document.querySelector('#device-list'), remote=document.querySelector('#remote');
+function updateDevices(){
+ const symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5', Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
+ list.innerHTML=devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}</small></span></button>`).join('');
+ remote.innerHTML=selectedDevice===null?'':`<p>${paused?'Paused':'Playing'} · ${escapeText(castingFilm[1])}</p><button data-transport>${paused?'Resume':'Pause'}</button><button data-disconnect>Disconnect</button>`;
+ document.querySelector('.device-trigger').classList.toggle('connected',selectedDevice!==null);
+}
+document.querySelector('#device-picker').onclick=e=>{
+ const button=e.target.closest('button');if(!button)return;
+ if(button.hasAttribute('data-device')){selectedDevice=Number(button.dataset.device);castingFilm=requestedFilm||castingFilm;paused=false}
+ else if(button.hasAttribute('data-transport'))paused=!paused;
+ else if(button.hasAttribute('data-disconnect'))selectedDevice=null;
+ updateDevices();
+ (remote.querySelector('[data-transport]')||list.querySelector('button')).focus();
+};
+updateDevices();
+document.querySelector('#user-panel').addEventListener('click',e=>{if(e.target.closest('a'))e.currentTarget.hidePopover()});
+const utilityPages={search:'Search',settings:'Settings',profiles:'Switch profile',account:'Account'};
+function playlistRow(p){return `<a class="playlist-row" href="#playlists/${p.id}"><img src="${p.items[0]}.jpg" alt=""><span><strong>${p.name}</strong><small>${p.items.length} films</small></span><b aria-hidden="true">→</b></a>`}
+const collections = [
+ {id:'screening-room',name:'The Screening Room',category:'Spotlight',items:films.map(f=>f[0])},
+ {id:'holiday-favorites', name:'Holiday Favorites', category:'Seasonal', items:["film-344796733", "film-581019360", "film-1440401528", "film-286621192", "film-1592867461"]},
+ {id:'animation', name:'Animated Adventures', category:'Family', items:["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484"]},
+ {id:'late-night', name:'Late Night', category:'Moods', items:["film-1538251548", "film-6807575287", "film-6817876384", "film-6808034868"]}
+];
+const collectionUrl=c=>'#library/collections/'+c.id;
+function collectionPoster(c){
+ return `<a class="entry" href="${collectionUrl(c)}"><span class="cover collection-cover"><img src="${c.items[0]}.jpg" alt=""><span class="lettering" aria-hidden="true">${c.name}</span></span><strong>${c.name}</strong><small>${c.items.length} films</small></a>`;
+}
+function movieCards(c){
+ return c.items.map(id=>entry(films.find(f=>f[0]===id))).join('');
+}
+function collectionPage(id){
+ const selected=collections.find(c=>c.id===id);
+ if(selected)return `<a class="back" href="#library/collections">← Collections</a><h2 class="section-label">${selected.name}</h2><div class="grid">${movieCards(selected)}</div>`;
+ return [...new Set(collections.map(c=>c.category))].map(category=>
+   `<section class="movie-shelf"><h2>${category}</h2><div class="poster-row">${collections.filter(c=>c.category===category).map(collectionPoster).join('')}</div></section>`
+ ).join('');
+}
+function recommendedMovies(){
+ const resume=`<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play aria-label="Resume ${featured[1]}, ${resumePoint.remaining}"><img src="tenet-still.jpg" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong>${featured[1]}</strong><small>${resumePoint.remaining}</small></button></section>`;
+ return resume+collections.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}" aria-label="View ${c.name} collection">View collection →</a>${c.items.length>1?`<span class="shelf-controls"><button data-step="-1" aria-label="Scroll ${c.name} left">‹</button><button data-step="1" aria-label="Scroll ${c.name} right">›</button></span>`:''}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('');
+}
+// Sample browse facets for each film in this library.
+const formats={};
+// Playback state and copy formats are illustrative mock data.
+films.forEach(([id],index)=>{
+ formats[id]=[id===featured[0]?'In progress':['Unwatched','Watched'][index%2],['4K','1080p'][index%2],['HDR10','SDR','Dolby Vision'][index%3]];
+});
+const facets=[
+ ['status','Watch status',f=>formats[f[0]][0]], ['genre','Genre',f=>f[3]], ['year','Year',f=>String(f[2])],
+ ['resolution','Resolution',f=>formats[f[0]][1]], ['range','Dynamic range',f=>formats[f[0]][2]]
+];
+function emptyState(symbol,title,description,action){
+ const paths={
+   search:'M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+   filters:'M3 6h18 M6 12h12 M10 18h4',
+   tv:'M3 7h18v13H3z M8 2l4 5 4-5',
+   collection:'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z'
+ };
+ return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol]}"/></svg><h2>${escapeText(title)}</h2><p>${escapeText(description)}</p>${action}</section>`;
+}
+function browseMovies(){
+ const controls=facets.map(([key,label,value])=>{
+   const options=[...new Set(films.map(value))].sort();
+   return `<label>${label}<select id="${key}"><option value="">Any</option>${options.map(v=>`<option>${v}</option>`).join('')}</select></label>`;
+ }).join('');
+ view.insertAdjacentHTML('beforeend',`<div class="tools movie-filters"><label>Sort <select id="sort"><option>Title</option><option>Newest</option></select></label><button id="direction" aria-label="Reverse sort order"></button><button id="toggle-filters" aria-controls="facet-panel" aria-expanded="false">Filters</button><small id="count" aria-live="polite"></small></div><div id="facet-panel" hidden>${controls}</div><div id="choices"></div><div class="grid"></div>`);
+ const get=id=>document.getElementById(id);
+ const params=new URLSearchParams(location.search);
+ for(const [key] of facets)get(key).value=params.get(key)||'';
+ get('sort').value=params.get('sort')==='Newest'?'Newest':'Title';
+ let reverse=params.get('reverse')==='1';
+ function refresh(save){
+   const active=facets.filter(([key])=>get(key).value);
+   const matching=films.filter(f=>active.every(([key,,value])=>value(f)===get(key).value));
+   matching.sort((a,b)=>get('sort').value==='Newest'?b[2]-a[2]:a[1].localeCompare(b[1]));
+   if(reverse)matching.reverse();
+   get('direction').textContent=(get('sort').value==='Newest')!==reverse?'↓':'↑';
+   get('direction').setAttribute('aria-pressed',String(reverse));
+   get('choices').innerHTML=active.map(([key,label])=>`<button data-remove="${key}" aria-label="Remove ${label} filter">${get(key).value} ×</button>`).join('')+(active.length?'<button data-clear>Clear filters</button>':'');
+   get('count').textContent=matching.length+' '+(matching.length===1?'film':'films');
+   if(!matching.length&&active.length)get('choices').querySelector('[data-clear]').remove();
+   view.querySelector('.grid').innerHTML=matching.map(entry).join('')||emptyState('filters','No films match this combination','Remove a filter above, or clear them all to see the full library.','<button data-reset-filters>Clear all filters</button>');
+   if(save){
+     const query=new URLSearchParams();
+     for(const [key] of active)query.set(key,get(key).value);
+     if(get('sort').value==='Newest')query.set('sort','Newest');
+     if(reverse)query.set('reverse','1');
+     history.replaceState(null,'',location.pathname+(query.size?'?'+query:'')+'#library');
+   }
+ }
+ get('toggle-filters').onclick=e=>{
+   const panel=get('facet-panel');panel.hidden=!panel.hidden;
+   e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
+ };
+ get('direction').onclick=()=>{reverse=!reverse;refresh(true)};
+ function changeFilters(button){
+   if(!button)return;
+   for(const [key] of facets)if(!button.hasAttribute('data-remove')||button.dataset.remove===key)get(key).value='';
+   refresh(true);get('toggle-filters').focus();
+ };
+ get('choices').onclick=e=>changeFilters(e.target.closest('button'));
+ view.querySelector('.grid').onclick=e=>changeFilters(e.target.closest('[data-reset-filters]'));
+ view.onchange=()=>refresh(true);refresh(false);
+}
+
+const searchForm=document.querySelector('.catalog-search');
+const searchBox=searchForm.querySelector('input');
+function runSearch(){
+ const query=searchBox.value.trim();
+ const isSearch=location.hash.startsWith('#search/');
+ if(!query&&!isSearch)return;
+ const hash=query?'#search/'+encodeURIComponent(query):'#library';
+ history[isSearch?'replaceState':'pushState'](null,'',location.pathname+location.search+hash);
+ render();scrollTo(0,0);
+}
+searchBox.addEventListener('input',runSearch);
+searchForm.onsubmit=e=>{e.preventDefault();runSearch();view.focus()};
+function searchResults(query){
+ const match=name=>name.toLowerCase().includes(query.toLowerCase());
+ const groups=[
+   ['Movies',films.filter(f=>match(f[1])).map(entry)],
+   ['Collections',collections.filter(c=>match(c.name)).map(collectionPoster)],
+   ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
+ ];
+ const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
+ view.innerHTML='<h1>Search results</h1><p class="result-count" role="status">'+total+' '+(total===1?'match':'matches')+'</p>'+
+ groups.filter(([,cards])=>cards.length).map(([label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${label==='Playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('')+
+ (total?'':emptyState('search','No matches for “'+query+'”','Try a few words from a movie, collection, or playlist name.','<button data-edit-search>Edit search</button>'));
+}
+function syncShelfControls(row){
+ const controls=row.previousElementSibling?.querySelector('.shelf-controls');
+ if(!controls)return;
+ const end=row.scrollWidth-row.clientWidth;
+ controls.hidden=end<=1;
+ controls.firstElementChild.disabled=row.scrollLeft<=1;
+ controls.lastElementChild.disabled=row.scrollLeft>=end-1;
+}
+const shelfObserver=new ResizeObserver(entries=>entries.forEach(({target})=>syncShelfControls(target)));
+view.addEventListener('scroll',e=>{if(e.target.matches?.('.poster-row'))syncShelfControls(e.target)},true);
+// Release data and credits from the Apple movie catalog.
+const filmCredits={"film-6821732138": {"director": "Christopher Nolan", "minutes": 173, "rating": "R", "released": "2026-07-17", "cast": [["Matt Damon", "Odysseus", "cast/0979cd498213.jpg"], ["Tom Holland", "Telemachus", "cast/68ef763695c2.jpg"], ["Anne Hathaway", "Penelope", "cast/5d6f64b1f8ed.jpg"], ["Robert Pattinson", "Antinous", "cast/d62ccb41b832.jpg"], ["Lupita Nyong'o", "Helen", "cast/767bd0ca5833.jpg"], ["Zendaya", "Athena", "cast/62268ede51d7.jpg"], ["Charlize Theron", "Calypso", "cast/841b011ef935.jpg"], ["John Leguizamo", "Eumaeus", "cast/68475401ce24.jpg"], ["Himesh Patel", "Eurylochus", "cast/f78745fff933.jpg"], ["Elliot Page", "Sinon", "cast/6b675a0445f3.jpg"], ["Samantha Morton", "Circe", "cast/d9b796477aa1.jpg"], ["Jon Bernthal", "Menelaus", "cast/c1178c29060c.jpg"], ["Benny Safdie", "Agamemnon", ""], ["Bill Irwin", "Polythemus", "cast/d9000ab2b4d0.jpg"], ["Corey Hawkins", "Polybus", "cast/b2d3f37eca34.jpg"], ["Mia Goth", "Melantho", "cast/de2a04622dc6.jpg"], ["Shiloh Fernandez", "First Trojan", "cast/c5bc9e38ba46.jpg"], ["Rafi Gavron", "Second Trojan", "cast/27ae405a0374.jpg"], ["Anthony Molinari", "Perimedes", "cast/12669e15e015.jpg"], ["Jovan Adepo", "Elpenor", "cast/1723766da252.jpg"], ["Travis Scott", "Bard", "cast/cbe63808fce5.jpg"], ["Christopher Nolan", "Director", "cast/3a8ea71a5617.jpg"], ["Emma Thomas", "Producer", "cast/cd6c53037830.jpg"], ["Christopher Nolan", "Producer", "cast/3a8ea71a5617.jpg"], ["Thomas Hayslip", "Producer", "cast/18fe9d16acce.jpg"], ["Christopher Nolan", "Writer", "cast/3a8ea71a5617.jpg"]]}, "film-6808370288": {"director": "David Ayer", "minutes": 102, "rating": "PG-13", "released": "2026-09-25", "cast": [["Brad Pitt", "James Belmont", "cast/499b0cd6ec80.jpg"], ["J.K. Simmons", "Watkins", "cast/a4bc0d7e52f1.jpg"], ["Anna Lambe", "Amber", "cast/59252f2d5184.jpg"], ["David Ayer", "Director", "cast/245cd1760a32.jpg"], ["Olivia Hamilton", "Producer", "cast/b2d89b40c4aa.jpg"], ["Marty Bowen", "Producer", "cast/99f0894dc6f8.jpg"], ["David Ayer", "Producer", "cast/245cd1760a32.jpg"], ["Brad Pitt", "Producer", "cast/499b0cd6ec80.jpg"], ["Damien Chazelle", "Producer", "cast/c4beed01c514.jpg"], ["D. Scott Lumpkin", "Producer", "cast/2b536388c251.jpg"], ["Cameron Alexander", "Producer", ""], ["Chris Long", "Producer", "cast/e22695d78d2a.jpg"], ["Pete Chiappetta", "Producer", ""], ["Anthony Tittanegro", "Producer", ""], ["Andrew Lary", "Producer", ""], ["Sophie Cassidy", "Producer", ""], ["Zack Conroy", "Producer", "cast/f34e19d27bc6.jpg"], ["Cameron Alexander", "Writer", ""]]}, "film-6793590242": {"director": "Destin Daniel Cretton", "minutes": 145, "rating": "PG-13", "released": "2026-07-31", "cast": [["Tom Holland", "Peter Parker / Spider-Man", "cast/68ef763695c2.jpg"], ["Zendaya", "MJ", "cast/62268ede51d7.jpg"], ["Sadie Sink", "Jean Grey", "cast/678afac7fce7.jpg"], ["Jacob Batalon", "Ned Leeds", "cast/7c997f181d69.jpg"], ["Jon Bernthal", "Frank Castle / Punisher", "cast/c1178c29060c.jpg"], ["Tramell Tillman", "William Metzger", "cast/97b9c4386f83.jpg"], ["Michael Mando", "Mac Gargan / Scorpion", "cast/13b97e7da984.jpg"], ["Mark Ruffalo", "Bruce Banner / Hulk", "cast/dd198e85a0db.jpg"], ["Krondon", "Tombstone", "cast/25bf1805b418.jpg"], ["Liza Colón-Zayas", "Detective Jean DeWolff", "cast/870c3ee5d1d9.jpg"], ["Florence Pugh", "Yelena Belova/Black Widow", "cast/cb107c46a476.jpg"], ["Marisa Tomei", "May Parker", "cast/eeed6170990c.jpg"], ["Destin Daniel Cretton", "Director", "cast/84c1c07d8fb9.jpg"], ["Kevin Feige", "Producer", "cast/3ae3880ad964.jpg"], ["Amy Pascal", "Producer", "cast/52adc43a0e8e.jpg"], ["Avi Arad", "Producer", "cast/99271dcd17e2.jpg"], ["Rachel O'Connor", "Producer", "cast/dc6921166993.jpg"], ["Louis D'Esposito", "Producer", "cast/7588d6c74461.jpg"], ["David Cain", "Producer", "cast/2eff519460b0.jpg"], ["Chris McKenna", "Writer", "cast/6fcae275b3a1.jpg"], ["Erik Sommers", "Writer", "cast/196123c4cb9d.jpg"]]}, "film-6808034868": {"director": "Michael Showalter", "minutes": 117, "rating": "R", "released": "2026-10-02", "cast": [["Anne Hathaway", "Verity Crawford", "cast/5d6f64b1f8ed.jpg"], ["Dakota Johnson", "Lowen Ashleigh", "cast/249786d2b242.jpg"], ["Josh Hartnett", "Jeremy Crawford", "cast/e7aaabb24a24.jpg"], ["Ismael Cruz Cordova", "Corey", "cast/4fb0ec7e1ac0.jpg"], ["Brady Wagner", "Crew Crawford", "cast/810824737c45.jpg"], ["Irina Dvorovenko", "Anna", "cast/40e53b00c06f.jpg"], ["Sienna Kulovitz", "Harper Crawford", ""], ["K.K. Moggie", "Amanda Thomas", "cast/b03fe3f55677.jpg"], ["Tom Galantich", "Barron Stephens", "cast/07da36c51a80.jpg"], ["Lou Martini Jr.", "Limo Driver", "cast/cf8742e570bc.jpg"], ["Michael Abbott Jr.", "Sheriff Wilson", "cast/4953ce38fa21.jpg"], ["Clark Carmichael", "Deputy Ross", ""], ["Stephen Elrod", "Bartender", ""], ["Nathan Tylutki", "Bystander", ""], ["Thursday Farrar", "Bystander", ""], ["Asel Swango", "Bystander", ""], ["Daniel Echevarria", "Bystander", ""], ["Wren Rivera", "Woman on Phone", ""], ["Emily McEnroe", "Olivia (Intern)", ""], ["Tanya Lim", "Lucy", ""], ["Colleen Hoover", "Lin Murphy", "cast/cc8f1ce5e94a.jpg"], ["Gayle King", "Gayle King", "cast/952e4bfcba57.jpg"], ["Michael Showalter", "Director", "cast/a485302a30dc.jpg"], ["Nick Antosca", "Producer", "cast/1c0865f6888a.jpg"], ["Alex Hedlund", "Producer", "cast/23fa8ae65b78.jpg"], ["Stacey Sher", "Producer", "cast/15edd527fbf5.jpg"], ["Michael Showalter", "Producer", "cast/a485302a30dc.jpg"], ["Jordana Mollick", "Producer", "cast/a3559b588cfe.jpg"], ["Anne Hathaway", "Producer", "cast/5d6f64b1f8ed.jpg"], ["Colleen Hoover", "Producer", "cast/cc8f1ce5e94a.jpg"], ["Kerry Orent", "Producer", "cast/e17bfb2519a8.jpg"], ["Dakota Johnson", "Producer", "cast/249786d2b242.jpg"], ["Lauren Levine", "Producer", ""], ["Nick Antosca", "Writer", "cast/1c0865f6888a.jpg"]]}, "film-6807575287": {"director": "Zach Cregger", "minutes": 94, "rating": "R", "released": "2026-09-18", "cast": [["Austin Abrams", "Bryan", "cast/dc53bf22f805.jpg"], ["Zach Cherry", "Carl", "cast/070f2aef471e.jpg"], ["Kali Reis", "Maxine", "cast/988b82e00f5a.jpg"], ["Paul Walter Hauser", "Paul", "cast/cdd525c8eeb4.jpg"], ["Johnno Wilson", "Officer Wilson", "cast/d8eff8f8d9a9.jpg"], ["Will Merrick", "Dave", "cast/d55e68f4d365.jpg"], ["Karel Dobry", "Farmer", "cast/aa0f883e2ff5.jpg"], ["Griffin Newman", "Wade", "cast/fccb1d57926e.jpg"], ["Chris Lew Kum Hoi", "Stanley", ""], ["Jo Martin", "Andrea Vasquez", "cast/f4dcf728810f.jpg"], ["Emily Piggford", "Dr. Maria Stokes", "cast/f153ba804cd8.jpg"], ["Zach Cregger", "Director", "cast/e61917dcd243.jpg"], ["Robert Kulzer", "Producer", "cast/6d3956cd6660.jpg"], ["Zach Cregger", "Producer", "cast/e61917dcd243.jpg"], ["Roy Lee", "Producer", "cast/d3eab109c87d.jpg"], ["Miri Yoon", "Producer", "cast/1db851cf0ee8.jpg"], ["Victor Hadida", "Producer", "cast/289b078a5898.jpg"], ["Asad Qizilbash", "Producer", "cast/cd6de961e8b2.jpg"], ["Carter Swan", "Producer", "cast/c187ed84571a.jpg"], ["Oliver Berben", "Producer", "cast/daaf06a94a3b.jpg"], ["Richard Wright", "Producer", ""], ["Robert Bernacchi", "Producer", "cast/f912a87a87cd.jpg"], ["Zach Cregger", "Writer", "cast/e61917dcd243.jpg"], ["Shay Hatten", "Writer", "cast/0ed72c84c02b.jpg"]]}, "film-6817876384": {"director": "Lance Oppenheim", "minutes": 110, "rating": "R", "released": "2026-09-25", "cast": [["Robert Pattinson", "Chris Hansen", "cast/d62ccb41b832.jpg"], ["Merritt Wever", "Andie Bender", "cast/77de06dcbbb2.jpg"], ["Skyler Gisondo", "Dan Plum", "cast/f8990c49fbcc.jpg"], ["Phoebe Bridgers", "Del", "cast/91d0d5f49821.jpg"], ["Matt Maher", "Xavier Von Erck", "cast/34930fd02310.jpg"], ["Bokeem Woodbine", "Cortland Gunn", "cast/914a33a8c847.jpg"], ["Anna Faris", "Mary Hansen", "cast/d9034b30a34c.jpg"], ["Jonathan Lipnicki", "Crazyfrog73", "cast/dfaf2653562e.jpg"], ["Tony Revolori", "MarriedAndLookingForFun31313", "cast/7b2cbc4282fd.jpg"], ["Alex Winter", "Bill Conradt", "cast/3535abb79fae.jpg"], ["Jeff Zucker", "Self", ""], ["Sean Bridgers", "Lloyd", "cast/ae10e8bf939f.jpg"], ["Lance Oppenheim", "Director", "cast/fdc2375a7a06.jpg"], ["Brian Kavanaugh-Jones", "Producer", "cast/41c7cbfc7340.jpg"], ["Fred Berger", "Producer", "cast/ecd1a0854867.jpg"], ["William Iannaccone", "Producer", ""], ["Robert Pattinson", "Producer", "cast/d62ccb41b832.jpg"], ["Brighton McCloskey", "Producer", ""], ["Lars Knudsen", "Producer", "cast/103e45883a87.jpg"], ["Ari Aster", "Producer", "cast/c87f7589e2fb.jpg"], ["Harrison Huffman", "Producer", ""], ["AJ Bourscheid", "Producer", ""], ["Lance Oppenheim", "Producer", "cast/fdc2375a7a06.jpg"], ["Abigail Rowe", "Producer", ""], ["Ajon Singh", "Producer", ""], ["Ajon Singh", "Writer", ""]]}, "film-6805025142": {"director": "Dave Green", "minutes": 103, "rating": "PG", "released": "2026-08-28", "cast": [["Will Forte", "Kevin Avery", "cast/074034f9b674.jpg"], ["Lana Condor", "Paige Avery", "cast/8944a0147525.jpg"], ["Tone Bell", "Sal Maltese", "cast/93a212f81ff2.jpg"], ["John Cena", "Buddy Crane", "cast/a96cea481b6d.jpg"], ["P.J. Byrne", "Bill Pelicanos", "cast/62171f59f40d.jpg"], ["Martha Kelly", "Dottie Jones", "cast/ee77e133c9b7.jpg"], ["Luis Guzmán", "Judge", "cast/5bfabeeab9c4.jpg"], ["Kenneth Choi", "Oscar Jeon", "cast/8b75232b08ec.jpg"], ["Eric Bauza", "Bugs Bunny/Charlie Dog/Daffy Duck/Dr. Lorre/Elmer Fudd/Foghorn Leghorn/Gossamer/Porky Pig/Road Runner/Tweety", "cast/772a1c5e6992.jpg"], ["Candi Milo", "Granny/Miss Prissy/Witch Hazel", "cast/959c82a34aa7.jpg"], ["Jim Cummings", "Tasmanian Devil", "cast/1dc1abd11cb7.jpg"], ["Dave Green", "Director", "cast/23526d90605f.jpg"], ["Kip DeFaria", "Producer", "cast/80ec5bd9f56e.jpg"], ["James Gunn", "Producer", "cast/9afc2c7e3613.jpg"], ["Jesse Ehrman", "Producer", ""], ["Allison Abbate", "Producer", "cast/08161232c276.jpg"], ["Carsten H.W. Lorenz", "Producer", "cast/6fc304c5666f.jpg"], ["Samy Burch", "Writer", "cast/89c5892aa640.jpg"], ["Jeremy Slater", "Writer", "cast/1b1897d8c612.jpg"], ["Ian Frazier", "Writer", ""]]}, "film-6817052242": {"director": "Rob Savage", "minutes": 93, "rating": "R", "released": "2026-10-09", "cast": [["Jessica Chastain", "Mommy", "cast/b7cf3636351a.jpg"], ["Jay Duplass", "Daddo", "cast/68a837c79237.jpg"], ["阿拉貝拉·奧利維亞·克拉克", "Bela", ""], ["Dichen Lachman", "Lois Anthony", "cast/9983a0c7f8af.jpg"], ["Arian Moayed", "Uncle Frank", "cast/025b3b7c4fb6.jpg"], ["Karen Allen", "Grandma Ruth", "cast/5c7ad1d653b8.jpg"], ["Rob Savage", "Director", "cast/96f17593f31d.jpg"], ["James Wan", "Producer", "cast/6a26ab4e2f11.jpg"], ["Michael Clear", "Producer", "cast/94d59bb52f9b.jpg"], ["Judson Scott", "Producer", "cast/4592baf003f6.jpg"], ["Rob Savage", "Producer", "cast/96f17593f31d.jpg"], ["Josh Malerman", "Producer", "cast/738d0796b0c6.jpg"], ["Ryan Lewis", "Producer", ""], ["Nathan Elston", "Writer", ""]]}, "film-6801608783": {"director": "Jean-François Richet", "minutes": 95, "rating": "R", "released": "2026-08-21", "cast": [["Jason Statham", "Cole Reed", "cast/aafa68110ea4.jpg"], ["Annabelle Wallis", "Angie Ellis", "cast/3ee53e0c5f4f.jpg"], ["Roland Møller", "Captain Marko Madsen", "cast/f84284b1d357.jpg"], ["Ramon Tikaram", "Tibu Campallo", "cast/14de4cda1501.jpg"], ["Arnas Fedaravicius", "Mateo Pineda", "cast/8157c4b489b2.jpg"], ["Jason Wong", "Taran", "cast/e4d4b8b975d6.jpg"], ["Adrian Lester", "Captain Adam Spencer", "cast/0df5ae5f041e.jpg"], ["Jean-François Richet", "Director", "cast/ca460791bad5.jpg"], ["Marc Butan", "Producer", "cast/7204f6d9b6a7.jpg"], ["Jason Statham", "Producer", "cast/aafa68110ea4.jpg"], ["Tarak Ben Ammar", "Producer", "cast/9e0d03605ae1.jpg"], ["Thierry Desmichelle", "Producer", ""], ["Armen Dishdishyan", "Producer", ""], ["Alexander Janssen", "Producer", ""], ["Mariusz Lukomski", "Producer", ""], ["Pedro Rodriguez", "Producer", ""], ["Ignacio Segura", "Producer", ""], ["Toshihiro Takahashi", "Producer", ""], ["Carlo Vincenti", "Producer", ""], ["Allen Liu", "Producer", ""], ["Donald Sabourin", "Producer", "cast/343b6f1d5899.jpg"], ["Evan Powell", "Producer", ""], ["Samantha Waite", "Producer", ""], ["Alastair Burlingham", "Producer", ""], ["Gary Raskin", "Producer", ""], ["J.P. Davis", "Writer", ""], ["Lindsay Michel", "Writer", ""]]}, "film-1440401528": {"director": "Scott Mosier & Yarrow Cheney", "minutes": 86, "rating": "PG", "released": "2018-11-09", "cast": [["Benedict Cumberbatch", "The Grinch", "cast/ab14274c460c.jpg"], ["Cameron Seely", "Cindy-Lou Who", "cast/fa8de3da8ec3.jpg"], ["Rashida Jones", "Donna Who", "cast/4fd583dcc84d.jpg"], ["Tristan O'Hare", "Groopert", ""], ["Kenan Thompson", "Bricklebaum", "cast/cca8940469a9.jpg"], ["Sam Lavagnino", "Ozzy", ""], ["Ramone Hamilton", "Axl", "cast/18941bda636b.jpg"], ["Angela Lansbury", "Mayor McGerkle", "cast/0bff38d6fa5a.jpg"], ["Scarlett Estevez", "Izzy", "cast/810c7317e67c.jpg"], ["Michael Beattie", "Store Clerk", "cast/4ede46bb0e57.jpg"], ["Pharrell Williams", "Narrator", "cast/36a83646d742.jpg"], ["Scott Mosier", "Director", "cast/d3024a8f5632.jpg"], ["Yarrow Cheney", "Director", "cast/f1411e183c9d.jpg"], ["Latifa Ouaou", "Producer", "cast/9e3800f4a75d.jpg"], ["Audrey Geisel", "Producer", "cast/8ecc01a13d41.jpg"], ["Chris Renaud", "Producer", "cast/68b285cc9aaa.jpg"], ["Janet Healy", "Producer", "cast/c98a0288d893.jpg"], ["Christopher Meledandri", "Producer", "cast/35d170cc9b67.jpg"], ["Michael LeSieur", "Writer", "cast/fbd1ea2dd1e6.jpg"], ["Tommy Swerdlow", "Writer", "cast/db88c0b38d3b.jpg"]]}, "film-286621192": {"director": "Ron Howard", "minutes": 105, "rating": "PG", "released": "2000-11-17", "cast": [["Jim Carrey", "Grinch", "cast/99fe0a0a2fbc.jpg"], ["Taylor Momsen", "Little Cindy Lou-Who", "cast/22e22c7b2c70.jpg"], ["Jeffrey Tambor", "Mayor of Whoville", "cast/3a35ace8b72b.jpg"], ["Christine Baranski", "Martha May Who-vier", "cast/b8865e7143a4.jpg"], ["Bill Irwin", "Lou Lou Who", "cast/d9000ab2b4d0.jpg"], ["Molly Shannon", "Betty Lou Who", "cast/31fd361ebdf1.jpg"], ["Clint Howard", "Whobris", "cast/1133b4c3a393.jpg"], ["Anthony Hopkins", "Narrator", "cast/fa5341787a59.jpg"], ["Ron Howard", "Director", "cast/217c2c69e2e4.jpg"], ["Brian Grazer", "Producer", "cast/72fb7cdcd1d0.jpg"], ["Todd Hallowell", "Producer", "cast/184505f486ff.jpg"], ["Jeffrey Price", "Writer", ""], ["Peter S. Seaman", "Writer", ""]]}, "film-6818253143": {"director": "Alex Gibney", "minutes": 238, "rating": "R", "released": "2026-10-09", "cast": [["Elon Musk", "Self", "cast/596da8c1ae5e.jpg"], ["Justine Musk", "Self", ""], ["Ashley St. Clair", "Self", ""], ["Kara Swisher", "Self", "cast/2185c32aca4e.jpg"], ["Alex Gibney", "Director", "cast/09675d6ccc95.jpg"], ["Jessie Deeter", "Producer", "cast/330fffba843c.jpg"], ["Erin Edeiken", "Producer", "cast/17d4ce20bbc6.jpg"], ["Ronan Farrow", "Producer", "cast/74969aad0dcc.jpg"], ["Alex Gibney", "Producer", "cast/09675d6ccc95.jpg"], ["Jessica Grimshaw", "Producer", ""], ["Joey Marra", "Producer", "cast/366467cbf26a.jpg"], ["Dana O'Keefe", "Producer", ""], ["Nicholas Shumaker", "Producer", "cast/f1b282dd11ca.jpg"], ["Lawrence Wright", "Producer", "cast/389bc36f1546.jpg"], ["Zhang Xin", "Producer", ""], ["Nancy Abraham", "Producer", "cast/5df54fbdb191.jpg"], ["Tyler DiNapoli", "Producer", ""], ["John Friedberg", "Producer", "cast/441582af7ebb.jpg"], ["Michael Heimler", "Producer", "cast/9a81c76105f8.jpg"], ["Lisa Heller", "Producer", "cast/538f2b74401f.jpg"], ["William Horberg", "Producer", "cast/325bd5ff6eaa.jpg"], ["Miranda King", "Producer", ""], ["Natalie Lehmann", "Producer", ""], ["David Levine", "Producer", "cast/1ef0408eaa89.jpg"], ["Yariv Milchan", "Producer", "cast/06557ecdcd34.jpg"], ["Stacey Offman", "Producer", "cast/9f7e59ecd478.jpg"], ["Richard Perello", "Producer", "cast/c29b66b4b6b3.jpg"], ["Sara Rodriguez", "Producer", "cast/dd2526ff939c.jpg"], ["Kent Sanderson", "Producer", "cast/fd05f039e425.jpg"], ["Emily Selinger", "Producer", ""], ["Alex Gibney", "Writer", "cast/09675d6ccc95.jpg"], ["Michael J. Palmer", "Writer", ""]]}, "film-6800063149": {"director": "Kyle Balda", "minutes": 110, "rating": "PG", "released": "2026-05-08", "cast": [["Hugh Jackman", "George Hardy", "cast/0b84ce4f45c1.jpg"], ["Nicholas Braun", "Officer Tim Derry", "cast/66e46f2a5ccb.jpg"], ["Emma Thompson", "Lydia Harbottle", "cast/4ec59dfedd15.jpg"], ["Nicholas Galitzine", "Elliot Matthews", "cast/d77e270f0674.jpg"], ["Hong Chau", "Beth Pennock", "cast/4a9361e67b27.jpg"], ["Molly Gordon", "Rebecca Hampstead", "cast/7bbf3f1cf704.jpg"], ["Tosin Cole", "Caleb Merrow", "cast/66b56af316a5.jpg"], ["Kobna Holdbrook-Smith", "Reverend Hillcoate", "cast/8fa0cbd33368.jpg"], ["Conleth Hill", "Ham Gilyard", "cast/98399b73b7b1.jpg"], ["Mandeep Dhillon", "Postwoman Jo", "cast/3670695b2c38.jpg"], ["Julia Louis-Dreyfus", "Lily", "cast/69a55c813ddf.jpg"], ["Bryan Cranston", "Sebastian", "cast/08bb05e5ff89.jpg"], ["Chris O'Dowd", "Mopple", "cast/dcc6bfbce341.jpg"], ["Sir Patrick Stewart", "Sir Ritchfield", "cast/d262d0c4a87a.jpg"], ["Brett Goldstein", "Ronnie/Reggie", "cast/b5c756433d2e.jpg"], ["Regina Hall", "Cloud", "cast/281c1b1fa06c.jpg"], ["Bella Ramsey", "Zora", "cast/12f9278b1234.jpg"], ["Rhys Darby", "Wool-Eyes", "cast/48357e1afb1c.jpg"], ["Kyle Balda", "Director", "cast/37a1dc2f48c3.jpg"], ["Tim Bevan", "Producer", "cast/9cde485f4ae4.jpg"], ["Eric Fellner", "Producer", "cast/ebbd2cabf1c9.jpg"], ["Lindsay Doran", "Producer", "cast/ce7f3ccbe866.jpg"], ["Phil Lord", "Producer", "cast/a36d1d677a9f.jpg"], ["Christopher Miller", "Producer", "cast/a456a25c9d42.jpg"], ["Tyson Hesse", "Producer", ""], ["Aditya Sood", "Producer", "cast/64c7fd9f0def.jpg"], ["Tim Wellspring", "Producer", ""], ["Craig Mazin", "Writer", "cast/474c8d4b5448.jpg"]]}, "film-1880810604": {"director": "Phil Lord & Christopher Miller", "minutes": 157, "rating": "PG-13", "released": "2026-03-20", "cast": [["Ryan Gosling", "Ryland Grace", "cast/f34ebee7e679.jpg"], ["Sandra Hüller", "Eva Stratt", "cast/297e4a68d3b1.jpg"], ["James Ortiz", "Rocky", "cast/dca938fed594.jpg"], ["Lionel Boyce", "Carl", "cast/9f6a150c91b3.jpg"], ["Ken Leung", "Yao", "cast/af9b3d4c9bd5.jpg"], ["Milana Vayntrub", "Olesya Ilyukhina", "cast/e05def749d61.jpg"], ["Priya Kansara", "Mary", "cast/38be717020f3.jpg"], ["Mia Soteriou", "Dr. Browne", ""], ["Annelle Olaleye", "Olivia", "cast/715c738e13d0.jpg"], ["Maya Eva Hosein", "Rekha", ""], ["Bastian Antonio Fuentes", "Parker", ""], ["Alice Brittain", "Hardware Store Cashier", ""], ["Michael Akinsulire", "Air Force Officer", "cast/b05e5ce158b3.jpg"], ["Travis Jay", "Tilt-a-Whirl", ""], ["Geoffrey Lumb", "Aircraft Carrier Officer", ""], ["Orion Lee", "Dr. Li", "cast/ea2c718cf09b.jpg"], ["Aaron Neil", "Narender", ""], ["Michelle Greenidge", "Chimamanda", "cast/c3ca7e0c1fc0.jpg"], ["Bernhard Schütz", "Voigt", "cast/c864fd402c3a.jpg"], ["Amira Ghazalla", "Dr. Lokken", ""], ["Malachi Kirby", "DuBois", "cast/7e907541a9f1.jpg"], ["Liz Kingsman", "Shapiro", "cast/5547fc3d5187.jpg"], ["Piotr Baumann", "Piotr", ""], ["Phil Lord", "Director", "cast/a36d1d677a9f.jpg"], ["Christopher Miller", "Director", "cast/a456a25c9d42.jpg"], ["Amy Pascal", "Producer", "cast/52adc43a0e8e.jpg"], ["Ryan Gosling", "Producer", "cast/f34ebee7e679.jpg"], ["Phil Lord", "Producer", "cast/a36d1d677a9f.jpg"], ["Christopher Miller", "Producer", "cast/a456a25c9d42.jpg"], ["Aditya Sood", "Producer", "cast/64c7fd9f0def.jpg"], ["Rachel O'Connor", "Producer", "cast/dc6921166993.jpg"], ["Andy Weir", "Producer", "cast/b85acff2605c.jpg"], ["Patricia Whitcher", "Producer", "cast/3c3d02420a77.jpg"], ["Lucy Winn Kitada", "Producer", "cast/48d87fa564cc.jpg"], ["Nikki Baida", "Producer", ""], ["Ken Kao", "Producer", "cast/cb7d477adf8f.jpg"], ["Drew Goddard", "Producer", "cast/e865fc3e40ca.jpg"], ["Sarah Esberg", "Producer", "cast/0d8ef41deaa9.jpg"], ["Drew Goddard", "Writer", "cast/e865fc3e40ca.jpg"]]}, "film-6788867495": {"director": "David Robert Mitchell", "minutes": 100, "rating": "PG-13", "released": "2026-08-14", "cast": [["Anne Hathaway", "Denise Platt", "cast/5d6f64b1f8ed.jpg"], ["Ewan McGregor", "Greg Platt", "cast/18c6db5ed6cd.jpg"], ["Maisy Stella", "Audrey Platt", "cast/1f116a533f6b.jpg"], ["Christian Convery", "Brian Platt", "cast/706caec1b6e3.jpg"], ["Jordan Alexa Davis", "Jeannette Christiansen", "cast/17655afb411e.jpg"], ["P.J. Byrne", "Mel Jacobs", "cast/62171f59f40d.jpg"], ["Hudson Meek", "Kaden Tucker", "cast/8e23ea71d319.jpg"], ["Anne Gee Byrd", "Mrs. Huddleston", "cast/43b4d85b577c.jpg"], ["Emily Kuroda", "Mrs. Valcourt", "cast/948d9d48a4c4.jpg"], ["Simms May", "Zachary", "cast/602f2515bdd4.jpg"], ["Grayson Kilpatrick", "Buddy #1", "cast/d5d15d32adf9.jpg"], ["Pilot Bunch", "Buddy #2", "cast/49512b1464bf.jpg"], ["Walker Russell", "Mason", ""], ["Hugo Silver", "Fergus", ""], ["Michael-Christian Moore", "Ashon", ""], ["David Alexander Kaplan", "Charles Tucker", ""], ["Christopher A. Martin", "Leon", ""], ["Denitra Isler", "Mrs. Rey", "cast/291471f7dad6.jpg"], ["David Robert Mitchell", "Director", "cast/532805a17646.jpg"], ["J.J. Abrams", "Producer", "cast/96c33a7c2430.jpg"], ["Hannah Minghella", "Producer", "cast/7c21a73c9f9f.jpg"], ["Jon Cohen", "Producer", "cast/6dc1b500e49a.jpg"], ["David Robert Mitchell", "Producer", "cast/532805a17646.jpg"], ["Matt Jackson", "Producer", ""], ["Tommy Harper", "Producer", "cast/d9fa61eb4d1d.jpg"], ["Chris Bender", "Producer", "cast/547ad95bf392.jpg"], ["Jake Weiner", "Producer", "cast/bfee8f9c6afd.jpg"], ["Joanne Lee", "Producer", ""], ["Leeann Stonebreaker", "Producer", ""], ["David Robert Mitchell", "Writer", "cast/532805a17646.jpg"]]}, "film-1715087295": {"director": "Francis Lawrence", "minutes": 157, "rating": "PG-13", "released": "2023-11-17", "cast": [["Tom Blyth", "Coriolanus Snow", "cast/dfe7716ae174.jpg"], ["Rachel Zegler", "Lucy Gray Baird", "cast/acae3a8d5e69.jpg"], ["Peter Dinklage", "Dean Casca Highbottom", "cast/4e4fb8006c03.jpg"], ["Jason Schwartzman", "Lucky Flickerman", "cast/0ba772ad2a19.jpg"], ["Hunter Schafer", "Tigris", "cast/44d76f1dd8a8.jpg"], ["Josh Andrés Rivera", "Sejanus Plinth", "cast/e5ad7516b2ca.jpg"], ["Viola Davis", "Dr. Volumnia Gaul", "cast/55b9cc9c584c.jpg"], ["Fionnula Flanagan", "Grandma'am", "cast/e90ce5d4cc1d.jpg"], ["Burn Gorman", "Commander Hoff", "cast/dd2c735ded01.jpg"], ["Ashley Liao", "Clemensia Dovecote", "cast/89cf7afab1af.jpg"], ["Jerome Lance", "Marcus", ""], ["Knox Gibson", "Bobbin", "cast/83eb0f53500c.jpg"], ["Mackenzie Lansing", "Coral", "cast/5fc9860ab553.jpg"], ["Aamer Husain", "Felix Ravinstill", "cast/b04647eadc68.jpg"], ["Ayomide Adegun", "Pliny Harrington", "cast/4ef7fced8c1c.jpg"], ["Kaitlyn Akinpelumi", "Domita Whimsiwick", "cast/85b2c208e2ba.jpg"], ["Amélie Hoeferle", "Vipsania Sickle", "cast/7f5c63693981.jpg"], ["Max Raphael", "Festus Creed", "cast/a4cd2736a5bc.jpg"], ["Zoe Renee", "Lysistrata Vickers", "cast/ad5be8ae2967.jpg"], ["Sofia Sanchez", "Wovey", "cast/9b7d793f2878.jpg"], ["Francis Lawrence", "Director", "cast/1ecb94c51615.jpg"], ["Nina Jacobson", "Producer", "cast/ca0a3d59df73.jpg"], ["Brad Simpson", "Producer", "cast/27b8bea7c10c.jpg"], ["Francis Lawrence", "Producer", "cast/1ecb94c51615.jpg"], ["Suzanne Collins", "Producer", "cast/1b7f3550283f.jpg"], ["Mika Saito", "Producer", ""], ["Jim Miller", "Producer", ""], ["Tim Palen", "Producer", "cast/ebe8281aadaf.jpg"], ["Michael Lesslie", "Writer", "cast/5b06f7502adf.jpg"], ["Michael Arndt", "Writer", "cast/f37bc2aa8011.jpg"]]}, "film-6805267689": {"director": "Elegance Bratton", "minutes": 107, "rating": "R", "released": "2026-09-04", "cast": [["Yahya Abdul-Mateen II", "Wayne Strider", "cast/b585fbfd54ca.jpg"], ["Mark Wahlberg", "Greg Scarpa", "cast/c1c4b836a19a.jpg"], ["Nicole Beharie", "Allison Strider", "cast/b0bad0fca4b7.jpg"], ["Josh Lucas", "Special Agent Everett Rhodes", "cast/73e9f1eebf60.jpg"], ["David Strathairn", "Special Agent Roy K. Moore", "cast/fa2f1172d9a9.jpg"], ["Giancarlo Esposito", "Vernon Dahmer", "cast/9081cc13caef.jpg"], ["LisaGay Hamilton", "Ms. Rebecca Brewer", "cast/db5d08705b8d.jpg"], ["LaChanze", "Hattie Dahmer", "cast/56f324cbd2ac.jpg"], ["Ethan Embry", "Sam Bowers", "cast/3903b88b1d9a.jpg"], ["Elegance Bratton", "Director", "cast/56a420e953a2.jpg"], ["Alex Lebovici", "Producer", "cast/660927e44801.jpg"], ["Chester Algernal Gordon", "Producer", ""], ["Elegance Bratton", "Producer", "cast/56a420e953a2.jpg"], ["Basil Iwanyk", "Producer", "cast/44087bf0d0aa.jpg"], ["Erica Lee", "Producer", "cast/39aedb472821.jpg"], ["Mark Wahlberg", "Producer", "cast/c1c4b836a19a.jpg"], ["Stephen Levinson", "Producer", "cast/28e2a9e16db7.jpg"], ["Jonathan Oakes", "Producer", ""], ["Logan Coles", "Producer", ""], ["Sascha Penn", "Producer", "cast/44ad5813db3c.jpg"], ["Samuel Hall", "Producer", ""], ["Warren Goz", "Producer", "cast/b4fdf8902351.jpg"], ["Adam Kolbrenner", "Producer", "cast/ee9ec5873cbb.jpg"], ["Wayne Marc Godfrey", "Producer", "cast/313989f7b125.jpg"], ["Nicki Cortese", "Producer", ""], ["Sascha Penn", "Writer", "cast/44ad5813db3c.jpg"]]}, "film-1896844187": {"director": "Steven Spielberg", "minutes": 146, "rating": "PG-13", "released": "2026-06-12", "cast": [["Emily Blunt", "Margaret Fairchild", "cast/3292615704bf.jpg"], ["Josh O' Connor", "Dr. Daniel Kellner", "cast/4a9b1c4450ff.jpg"], ["Colin Firth", "Noah Scanlon", "cast/ad4eb71264fb.jpg"], ["Eve Hewson", "Jane Blankenship", "cast/be8c867565f2.jpg"], ["Colman Domingo", "Hugo Wakefield", "cast/bce0751425cc.jpg"], ["Wyatt Russell", "Jackson", "cast/255848881618.jpg"], ["Henry Lloyd-Hughes", "Casper Boyd", "cast/5cf73acff286.jpg"], ["Elizabeth Marvel", "Sister Maura", "cast/145ac4770d76.jpg"], ["Hettienne Park", "Serena", "cast/ec20c0d32814.jpg"], ["Tommy Martinez", "Santiago", "cast/de1c463164ab.jpg"], ["Gabby Beans", "Angela Childs", "cast/ebe8009b2304.jpg"], ["Jeremy Shamos", "Claypool", "cast/15ff796bf08e.jpg"], ["Brandon Wilson", "Nathan Twining", "cast/747cf66b01fe.jpg"], ["Priyanka Kedia", "Grace Zhao", ""], ["Lora Lee Gayer", "Terri", ""], ["Lance Hoyt", "Red Wrestler", ""], ["Sal Guerrero", "Wrestling Referee", "cast/8d082f77a5f4.jpg"], ["Brian Cage", "Blue Wrestler", "cast/65315d57ef82.jpg"], ["Elliot Villar", "Agent Diaz", "cast/e5ae39b5d7f9.jpg"], ["Noah Robbins", "Agent Munsey", "cast/363d08cf6a4b.jpg"], ["Brian Hutchinson", "Wardex Aide", "cast/8c7aeb00aede.jpg"], ["Amir Malaklou", "Comm Agent", "cast/d4fe4fdf9dae.jpg"], ["Jim Parrack", "Cop", "cast/f70e0100d86c.jpg"], ["Clarke Thorell", "KCXE Anchor", "cast/62c3f4bcd7ee.jpg"], ["Elizabeth Stanley", "KCXE Anchor", "cast/58d0bf19ef87.jpg"], ["Margo Seibert", "KCXE Floor Manager", "cast/bf643caea111.jpg"], ["Ron Song", "Park", ""], ["Ephraim Birney", "KCXE Teleprompter Tech", ""], ["Michael Gaston", "General Dobbs", "cast/43085731960f.jpg"], ["Stevie Ray Dallimore", "Government Man", "cast/ac009e69abf1.jpg"], ["Sheetal S. Desai", "MRI Technician", ""], ["Carter Gill", "Hospital Wardex Agent", ""], ["Luke Lesko", "Hospital Wardex Agent", ""], ["Eboni Booth", "Dr. Coleman", ""], ["Robert Engels", "Richard Nixon", ""], ["Bob Greenberg", "Jackie Gleason", ""], ["Aaron Costa Ganis", "Cold Room Med Tech", "cast/ceb2ea445ce8.jpg"], ["Miles Jacoby", "Cold Room Med Tech", ""], ["Martha Morgan", "Cold Room Med Tech", ""], ["Revon Yousif", "Agent Reza", "cast/deb54c642cf3.jpg"], ["Elaine Baez", "Agent Walrond", ""], ["Lilli Stein", "Agent Lowe", ""], ["Cooper Jennings", "Dispatch Agent", ""], ["John Ford-Dunker", "Gas Station Clerk", ""], ["Rocco Anthony Pellegrino", "Gas Station Boy", ""], ["Calvin Ahn", "Motel Room Agent", ""], ["Adam Shippey", "Motel Room Agent", "cast/a540a73e42db.jpg"], ["Sebastian Arroyo", "Motel Room Agent", "cast/e94cdf897503.jpg"], ["David Sarussi", "Mobile Unit Surveillance Tech", ""], ["Dan Bittner", "Airfield Agent Farley", "cast/91a47224d4ff.jpg"], ["Michael Oberholtzer", "Airfield Agent Grady", "cast/98936f1dfa61.jpg"], ["Lucy Taylor", "Jocelyn", ""], ["Cuyle Carvin", "Airfield Agent", "cast/54492f9e1f10.jpg"], ["Rebecca Henderson", "Airfield Agent", "cast/c245f2e2dbf8.jpg"], ["Kenneth Tigar", "Very Old Man", "cast/ddfe6ebd36d9.jpg"], ["Julia Antonelli", "Teenage Girl", "cast/3c72421ada10.jpg"], ["Alexandra Avezova", "Young Novitiate", ""], ["Kathy Deitch", "Diner Waitress", "cast/66202179952c.jpg"], ["Delaney Anne Cuthbert", "Young Margaret", ""], ["Tyler Maxwell Renaud", "Young Daniel", ""], ["Jordan Gelber", "KCXE Director", "cast/7106bfbf36fb.jpg"], ["Michael Kaurene", "Control Room EVS Tech", ""], ["Gibson Frazier", "Rock Center Director", "cast/2d340090ebf9.jpg"], ["Courtney Grace", "NBC Anchor", ""], ["David Auerbach", "Rock Center News Producer", ""], ["John Palacio", "Rock Center News Producer", ""], ["Mahalet Dejene", "Rock Center News Producer", ""], ["Camila Canó-Flavia", "Rock Center Young Producer", ""], ["Nicole Toland", "Rock Center Technician", ""], ["Kit Williams", "Kit", ""], ["Brian Zeitchick", "Rock Center Tech Director", ""], ["Neil O'Brien", "NBC Control Room Tech", ""], ["Lionel Segee Moise", "News Anchor", "cast/f40582952201.jpg"], ["Jessica Kartalija", "News Anchor", ""], ["Sophie Carmen-Jones", "British Female News Anchor", ""], ["Pascal Yen-Pfister", "French News Anchor", ""], ["Kathiamarice Lopez", "Latine News Anchor", ""], ["Therese Plaehn", "Woman on Subway", ""], ["Steven Spielberg", "Director", "cast/3fd1a4734939.jpg"], ["Kristie Macosko Krieger", "Producer", "cast/932c09f25b1f.jpg"], ["Adam Somner", "Producer", "cast/8f4fd7fd98bf.jpg"], ["Chris Brigham", "Producer", "cast/2487f1946410.jpg"], ["Steven Spielberg", "Producer", "cast/3fd1a4734939.jpg"], ["David Koepp", "Writer", "cast/616b337d6b62.jpg"]]}, "film-6803706922": {"director": "Susanne Bier", "minutes": 130, "rating": "PG-13", "released": "2026-09-11", "cast": [["Sandra Bullock", "Sally Owens", "cast/ce36df17b792.jpg"], ["Nicole Kidman", "Gillian Owens", "cast/ce7c16d0e3bb.jpg"], ["Joey King", "Kylie", "cast/3cf04d039022.jpg"], ["Lee Pace", "Ian Wright", "cast/cc0484f1f795.jpg"], ["Maisie Williams", "Antonia", "cast/ae8dcfe94237.jpg"], ["Xolo Maridueña", "Gideon", "cast/13ba757958ca.jpg"], ["Solly McLeod", "Tom Lockland", "cast/18c794326b2b.jpg"], ["Dianne Wiest", "Jet", "cast/a80137fbc8e5.jpg"], ["Stockard Channing", "Franny", "cast/d44415183836.jpg"], ["Amy Bowden", "Local Woman", ""], ["Aimée Cassettari", "Local Woman", ""], ["Ema Cavolli", "Maria Owens", ""], ["Riley Chung", "Botany Child", ""], ["Emma Bown", "New England Woman", ""], ["Rachel Handshaw", "Happy Woman", ""], ["Cassie Bradley", "Hannah Owens", "cast/dc068bbb6fc8.jpg"], ["Liz Kingsman", "Jane", "cast/5547fc3d5187.jpg"], ["Nathan Foad", "Derek", "cast/5efbde51e60c.jpg"], ["Katy Wix", "Paula", "cast/4df2d84dafb0.jpg"], ["Mariah Baillie", "EMT", ""], ["Richard Rycroft", "Groundskeeper", ""], ["Diana Quick", "Margaret", "cast/7c8e6e6501e0.jpg"], ["Scarlett Nasrat", "Young Kylie", ""], ["Harriett Scott", "Young Antonia", ""], ["Logan Truter", "Botany Child", ""], ["Naledi Percival", "Botany Child", ""], ["Roman Anderson", "Botany Child", ""], ["Teddy Russell", "Botany Child", ""], ["Caitlin Mcewan", "Woman Mourner", ""], ["Anise Senat", "Celebrant", ""], ["Ava Galindez", "Laura", ""], ["Susanne Bier", "Director", "cast/11ef4935c716.jpg"], ["Denise Di Novi", "Producer", "cast/02fef3e97b9a.jpg"], ["Sandra Bullock", "Producer", "cast/ce36df17b792.jpg"], ["Nicole Kidman", "Producer", "cast/ce7c16d0e3bb.jpg"], ["Pete Chiappetta", "Producer", ""], ["Alice Hoffman", "Producer", "cast/cb713a79dc39.jpg"], ["Broderick Johnson", "Producer", "cast/45a14d87fa6f.jpg"], ["Andrew A. Kosove", "Producer", "cast/929a4bb543ef.jpg"], ["Andrew Lary", "Producer", ""], ["Kelly Marcel", "Producer", "cast/4694ad0c80c7.jpg"], ["Donald Sabourin", "Producer", "cast/343b6f1d5899.jpg"], ["Anthony Tittanegro", "Producer", ""], ["Akiva Goldsman", "Writer", "cast/01ccba631907.jpg"], ["Georgia Pritchett", "Writer", "cast/f02956da1da1.jpg"]]}, "film-1592867461": {"director": "Larry Roemer", "minutes": 52, "rating": "NR", "released": "2016-06-07", "cast": [["Burl Ives", "Narrator", "cast/d1f7d668ea56.jpg"], ["Larry Roemer", "Director", ""], ["Arthur Rankin Jr.", "Producer", ""], ["Romeo Muller", "Writer", ""]]}, "film-6822549451": {"director": "Kevin Konrad Hanna & Meghna Balakumar", "minutes": 103, "rating": "Unrated", "released": "2026-11-10", "cast": [["Kelly Bishop", "Actor", "cast/d1d3c4a370d9.jpg"], ["Emily Kuroda", "Actor", "cast/948d9d48a4c4.jpg"], ["Jared Padalecki", "Actor", "cast/c1f680d56c51.jpg"], ["Keiko Agena", "Actor", "cast/6b65a08e70a6.jpg"], ["Kevin Hannah", "Director", ""], ["Jim Demonakos", "Producer", ""]]}, "film-344796733": {"director": "Chris Columbus", "minutes": 103, "rating": "PG", "released": "1990-11-16", "cast": [["Macaulay Culkin", "Kevin McCallister", "cast/0f4cad9dda12.jpg"], ["Joe Pesci", "Harry Lime", "cast/9d95137160cb.jpg"], ["Daniel Stern", "Marv Merchants", "cast/6d87de919149.jpg"], ["Catherine O'Hara", "Kate McCallister", "cast/e86c47b1b5e6.jpg"], ["John Heard", "Peter McCallister", "cast/8d18a0f116c2.jpg"], ["Roberts Blossom", "Old Man Marley", "cast/767def84551a.jpg"], ["John Candy", "Gus Polinski", "cast/5b2acfe83df9.jpg"], ["Angela Goethals", "Linnie", "cast/3117ad27e85a.jpg"], ["Raja Gosnell", "Murphy's Answering Machine Voice", "cast/95043d5897d6.jpg"], ["Kieran Culkin", "Fuller McCallister", "cast/6233e7ba6a7b.jpg"], ["Devin Ratray", "Buzz McCallister", "cast/943349b9380e.jpg"], ["Gerry Bamman", "Uncle Frank", "cast/d47902f7db38.jpg"], ["Hillary Wolf", "Megan", ""], ["Larry Hankin", "Balzak", "cast/29c139202a65.jpg"], ["Michael C. Maronna", "Jeff", "cast/741d31d2b15b.jpg"], ["Kristin Minter", "Heather", "cast/d64e31640c7a.jpg"], ["Chris Columbus", "Director", "cast/c914843ec5bc.jpg"], ["John Hughes", "Producer", "cast/743ec28ed868.jpg"], ["Tarquin Gotch", "Producer", ""], ["Mark Levinson", "Producer", "cast/a95c305a027a.jpg"], ["Scott M. Rosenfelt", "Producer", ""], ["John Williams", "Music", "cast/4ca3ec79862f.jpg"]]}, "film-6825120884": {"director": "Georgia Oakley", "minutes": 133, "rating": "PG", "released": "2026-10-16", "cast": [["Daisy Edgar-Jones", "Elinor Dashwood", "cast/5d0a8855a011.jpg"], ["Esme Creed-Miles", "Marianne Dashwood", "cast/a65a93936151.jpg"], ["Caitríona Balfe", "Mrs. Dashwood", "cast/389ae03c7a86.jpg"], ["Bodhi Rae Breathnach", "Margaret Dashwood", "cast/ef89222422e9.jpg"], ["Frank Dillane", "John Willoughby", "cast/4eb16e066084.jpg"], ["Herbert Nordrum", "Colonel Brandon", "cast/5af81d97e0fe.jpg"], ["George MacKay", "Edward Ferrars", "cast/6637677719f1.jpg"], ["Fiona Shaw", "Mrs. Jennings", "cast/b626e300e55d.jpg"], ["Stacy Martin", "Fanny Dashwood", "cast/bcc04304c9e4.jpg"], ["Tom Brooke", "John Dashwood", "cast/2a8c71d6111f.jpg"], ["Turlough Convery", "Sir John Middleton", "cast/3848faa5b7cc.jpg"], ["Chloe Pirrie", "Lady Middleton", "cast/2e01b7f30966.jpg"], ["Eliot Sumner", "Mr. Palmer", "cast/607db93289d8.jpg"], ["Bethany Slater", "Mrs. Palmer", ""], ["Ceara Coveney", "Lucy Steele", ""], ["Georgia Oakley", "Director", ""], ["Tim Bevan", "Producer", "cast/9cde485f4ae4.jpg"], ["Eric Fellner", "Producer", "cast/ebbd2cabf1c9.jpg"], ["India Flint", "Producer", ""], ["Jo Wallett", "Producer", ""], ["Thea Paulett", "Producer", ""], ["Angela Moneke", "Producer", ""], ["Diana Reid", "Writer", ""]]}, "film-1886871755": {"director": "Aaron Horvath & Michael Jelenic", "minutes": 99, "rating": "PG", "released": "2026-04-01", "cast": [["Chris Pratt", "Mario", "cast/5ec5120081dc.jpg"], ["Anya Taylor-Joy", "Princess Peach", "cast/22ab2eeb207a.jpg"], ["Charlie Day", "Luigi", "cast/e6df2f7a9978.jpg"], ["Jack Black", "Bowser", "cast/4db7f16be19c.jpg"], ["Keegan-Michael Key", "Toad", "cast/8ce69a64e7d4.jpg"], ["Benny Safdie", "Bowser Junior", ""], ["Glen Powell", "Fox McCloud", "cast/4ac493581be3.jpg"], ["Donald Glover", "Yoshi", "cast/e87b5a159191.jpg"], ["Issa Rae", "Honey Queen", "cast/e5f64f784dde.jpg"], ["Luis Guzmán", "Wart", "cast/5bfabeeab9c4.jpg"], ["Kevin Michael Richardson", "Kamek", "cast/036c4c5578e4.jpg"], ["Brie Larson", "Rosalina", "cast/5b06bd951a14.jpg"], ["Eric Bauza", "Toad General", "cast/772a1c5e6992.jpg"], ["Roxana Ortega", "Ukiki", "cast/39ab2c613dc8.jpg"], ["Ed Skudder", "R.O.B.", ""], ["Carlos Alazraqui", "Additional Voices", "cast/ad54f4e25b2d.jpg"], ["Monia Ayachi", "Additional Voices", "cast/24027b90d72c.jpg"], ["Ryan Bartley", "Additional Voices", "cast/27af651a60d2.jpg"], ["Rachel Butera", "Additional Voices", "cast/556ed63d54f4.jpg"], ["Jessica DiCicco", "Additional Voices", "cast/c1f63d3015fd.jpg"], ["John Gidcomb", "Additional Voices", ""], ["Danielle Hartnett", "Additional Voices", ""], ["Michael Jelenic", "Additional Voices", "cast/a2efd37a51fb.jpg"], ["JP Karliak", "Additional Voices", "cast/f7d00fe97688.jpg"], ["Susan Leslie", "Additional Voices", ""], ["Hope Levy", "Additional Voices", "cast/f8f596e9000b.jpg"], ["Eric Lopez", "Additional Voices", ""], ["Scott Menville", "Additional Voices", "cast/385e3ad37408.jpg"], ["Laraine Newman", "Additional Voices", "cast/a0da07b233bc.jpg"], ["Matt Nolan", "Additional Voices", "cast/b180de3335b1.jpg"], ["Eric Osmond", "Additional Voices", ""], ["Isaac Robinson-Smith", "Additional Voices", "cast/7058aeb9ab48.jpg"], ["Sean Rohani", "Additional Voices", ""], ["Rino Romano", "Additional Voices", "cast/6853412949a2.jpg"], ["Fred Tatasciore", "Additional Voices", "cast/f6c6732c8376.jpg"], ["Kiff VandenHeuvel", "Additional Voices", "cast/81fc71fc056d.jpg"], ["Scott Whyte", "Additional Voices", "cast/2d4470896ab9.jpg"], ["Matt Wolf", "Additional Voices", "cast/af004ed615eb.jpg"], ["Virginia Dare Jelenic", "Yellow Luma", ""], ["Juliet Jelenic", "Lumalee", ""], ["Elijah Hoffman", "Additional Voices", ""], ["Skai Hoffman", "Additional Voices", ""], ["Pepper Jelenic", "Additional Voices", ""], ["Ashley London", "Additional Voices", ""], ["Aaron Horvath", "Director", "cast/b3b9651ca83b.jpg"], ["Michael Jelenic", "Director", "cast/a2efd37a51fb.jpg"], ["Christopher Meledandri", "Producer", "cast/35d170cc9b67.jpg"], ["Shigeru Miyamoto", "Producer", "cast/6724f00ece3f.jpg"], ["Matthew Fogel", "Writer", "cast/6b061454d5cf.jpg"]]}, "film-581019360": {"director": "Chris Columbus", "minutes": 120, "rating": "PG", "released": "1992-11-20", "cast": [["Macaulay Culkin", "Kevin McCallister", "cast/0f4cad9dda12.jpg"], ["Joe Pesci", "Harry Lime", "cast/9d95137160cb.jpg"], ["Daniel Stern", "Marv Merchants", "cast/6d87de919149.jpg"], ["Catherine O'Hara", "Kate McCallister", "cast/e86c47b1b5e6.jpg"], ["John Heard", "Peter McCallister", "cast/8d18a0f116c2.jpg"], ["Devin Ratray", "Buzz", "cast/943349b9380e.jpg"], ["Tim Curry", "Mr. Hector, Hotel Concierge", "cast/e562cc033bb2.jpg"], ["Brenda Fricker", "Central Park Pigeon Woman", "cast/c7224982d591.jpg"], ["Eddie Bracken", "Mr. E.F. Duncan, Owner Duncan's Toy Chest", "cast/374c0a860083.jpg"], ["Gerry Bamman", "Uncle Frank McCallister", "cast/d47902f7db38.jpg"], ["Kieran Culkin", "Fuller McCallister", "cast/6233e7ba6a7b.jpg"], ["Rob Schneider", "Bellman", "cast/b2913e285d0d.jpg"], ["Bob Eubanks", "Ding-Dang-Dong Host", "cast/0f610b250cf3.jpg"], ["Ally Sheedy", "Ticket Agent (New York)", "cast/c39d4845cd39.jpg"], ["Ron Canada", "Cop in Times Square", "cast/09c4f2dde0a5.jpg"], ["Chris Columbus", "Director", "cast/c914843ec5bc.jpg"], ["Duncan Henderson", "Producer", "cast/7f5eff7fd9db.jpg"], ["Mark Radcliffe", "Producer", "cast/5fc611656829.jpg"], ["Richard Vane", "Producer", "cast/5e26e1c80613.jpg"], ["John Hughes", "Producer", "cast/743ec28ed868.jpg"], ["John Hughes", "Writer", "cast/743ec28ed868.jpg"], ["John Williams", "Music", "cast/4ca3ec79862f.jpg"]]}, "film-6830390267": {"director": "Renny Harlin", "minutes": 100, "rating": "R", "released": "2026-10-09", "cast": [["Samuel L. Jackson", "Oscar", "cast/613666938adc.jpg"], ["Joel Kinnaman", "Taft", "cast/03dcadec49f0.jpg"], ["Guy Burnet", "The Professional", "cast/efb72c527aea.jpg"], ["Renny Harlin", "Director", "cast/eb579603f250.jpg"], ["Keith Kjarval", "Producer", "cast/c450ad1d65d1.jpg"], ["John Logan Pierson", "Producer", "cast/1e5f819c1f7b.jpg"], ["Wayne Marc Godfrey", "Producer", "cast/313989f7b125.jpg"], ["Nicki Cortese", "Producer", ""], ["Robert Van Norden", "Producer", ""], ["Chase Vergari", "Producer", ""], ["Dru Davis", "Producer", ""], ["Christian Juptner", "Producer", ""], ["Molly Quinn", "Producer", "cast/e7ee52ae1bb5.jpg"], ["Matthew Welty", "Producer", ""], ["Elan Gale", "Producer", "cast/03f3cdb3bf8b.jpg"], ["Gianni Benvenuto", "Producer", ""], ["Dominic Benvenuto", "Producer", ""], ["James Copp", "Producer", ""], ["Umair Aleem", "Producer", ""], ["Ben Ruffman", "Producer", ""], ["Eric Handler", "Producer", ""], ["Umair Aleem", "Writer", ""]]}, "film-6779829484": {"director": "Pierre Coffin", "minutes": 90, "rating": "PG", "released": "2026-07-01", "cast": [["Allison Janney", "Olivia", "cast/dbd279c85e74.jpg"], ["Christoph Waltz", "Max", "cast/65c1b26a4d74.jpg"], ["Jeff Bridges", "Frank and Elwood", "cast/40bb15df4433.jpg"], ["Jesse Eisenberg", "Dort", "cast/69637960612a.jpg"], ["Zoey Deutch", "Debbie", "cast/7bb13e5d96ac.jpg"], ["Bobby Moynihan", "Phillips", "cast/e284d530b1bd.jpg"], ["Phil LaMarr", "Howard", "cast/f431d6132484.jpg"], ["Trey Parker", "Goomi", "cast/66f50e35924a.jpg"], ["Pierre Coffin", "The Minions", "cast/ed5f76776279.jpg"], ["George Lucas", "George Lucas", "cast/e24e957edef0.jpg"], ["Pierre Coffin", "Director", "cast/ed5f76776279.jpg"], ["Christopher Meledandri", "Producer", "cast/35d170cc9b67.jpg"], ["Bill Ryan", "Producer", ""], ["Brian Lynch", "Producer", "cast/2e9ac11c0599.jpg"], ["Brian Lynch", "Writer", "cast/2e9ac11c0599.jpg"], ["Pierre Coffin", "Writer", "cast/ed5f76776279.jpg"]]}, "film-6824669312": {"director": "Anton Corbijn", "minutes": 106, "rating": "R", "released": "2026-10-23", "cast": [["Helen Mirren", "Patricia Highsmith", "cast/4dd2c70f5ad9.jpg"], ["Alden Ehrenreich", "Edward Ridgeway", "cast/746bca84c5bd.jpg"], ["Olivia Cooke", "Clementine Balfour", "cast/8b9b116c93cb.jpg"], ["Juliet Stevenson", "Aunt Peggy", "cast/f899186b5262.jpg"], ["James Faulkner", "Douglas Balfour", "cast/eae548bd1f5e.jpg"], ["Bríd Brennan", "Kathryn Grierson", "cast/70742cc0f9d0.jpg"], ["Alma Leiberg", "Housekeeper", "cast/1cfb344d1aeb.jpg"], ["Anton Corbijn", "Director", "cast/bacfea56b724.jpg"], ["Gabrielle Tana", "Producer", "cast/187be78081d7.jpg"], ["Pete Shilaimon", "Producer", "cast/e633edaec9f3.jpg"], ["Mickey Liddell", "Producer", "cast/82a117071673.jpg"], ["Jim Robison", "Producer", ""], ["Kurt Martin", "Producer", ""], ["Carolyn Marks Blackwood", "Producer", "cast/d421cac20014.jpg"], ["Troy Lum", "Producer", "cast/52bbbc4eda9b.jpg"], ["Andrea Occhipinti", "Producer", "cast/360aa096ec50.jpg"], ["Helen Mirren", "Producer", "cast/4dd2c70f5ad9.jpg"], ["Juliet Stevenson", "Producer", "cast/f899186b5262.jpg"], ["Bríd Brennan", "Producer", "cast/70742cc0f9d0.jpg"], ["James Faulkner", "Producer", "cast/eae548bd1f5e.jpg"]]}, "film-6805950597": {"director": "Peter Spierig & Michael Spierig", "minutes": 98, "rating": "PG-13", "released": "2026-09-02", "cast": [["Harriet Slater", "Jax Hunter", "cast/58a5a2273b48.jpg"], ["Arsema Thomas", "Luce", "cast/d4216eff6114.jpg"], ["Tom Brittney", "Jon Platt", "cast/9a659799135f.jpg"], ["Virginia Gardner", "Shiloh Hunter", "cast/efec12ec2ed9.jpg"], ["Einar Haraldsson", "Joe", ""], ["Juju Brener", "Young Jax", ""], ["Sahajak Boonthanakit", "Thai Barman", "cast/7fba8b60966a.jpg"], ["Korakod Yensuk", "Large Woman", ""], ["Jordan Coleman", "Actor", ""], ["Maryna Bennett", "Actor", ""], ["Noen Perez", "Actor", "cast/ce125da7fd51.jpg"], ["Nattapon Sukpiam", "Actor", ""], ["Charlie Ruedpokanon", "Actor", ""], ["Alexandra Bartlett", "Actor", ""], ["Grace Caroline Currey", "Becky Connor", "cast/218c102ff726.jpg"], ["Andrey Kasushkin", "Actor", ""], ["Evie Mann", "Actor", ""], ["Teddy Moutinho", "Actor", ""], ["Adam Rose", "Actor", "cast/92cf4519c6fa.jpg"], ["Roxy Striar", "Actor", ""], ["Michael Spierig", "Director", "cast/2fc915e58664.jpg"], ["Peter Spierig", "Director", "cast/df47a5ee8bae.jpg"], ["Scott Mann", "Producer", "cast/2f089214d2f7.jpg"], ["Christian Mercuri", "Producer", "cast/7d156073fa64.jpg"], ["James Harris", "Producer", ""], ["Mark Lane", "Producer", ""], ["David Haring", "Producer", ""], ["Dan Asma", "Producer", ""], ["Barry Brooker", "Producer", "cast/96728747ca1e.jpg"], ["David Hillary", "Producer", ""], ["Ruzanna Kegeyan", "Producer", ""], ["John Long", "Producer", ""], ["Roman Viaris-de-Lesegno", "Producer", ""], ["Jonathan Frank", "Writer", ""], ["Scott Mann", "Writer", "cast/2f089214d2f7.jpg"]]}, "film-1538251548": {"director": "Christopher Nolan", "minutes": 150, "rating": "PG-13", "released": "2020-08-27", "cast": [["John David Washington", "Protagonist", "cast/b40ae98e54b2.jpg"], ["Robert Pattinson", "Neil", "cast/d62ccb41b832.jpg"], ["Elizabeth Debicki", "Kat", "cast/00ab490800d5.jpg"], ["Kenneth Branagh", "Sator", "cast/a8ae06014c0a.jpg"], ["Dimple Kapadia", "Priya", "cast/898c219fc0da.jpg"], ["Aaron Taylor-Johnson", "Ives", "cast/97a79fe10811.jpg"], ["Himesh Patel", "Mahir", "cast/f78745fff933.jpg"], ["Clémence Poésy", "Barbara", "cast/3a215214c364.jpg"], ["Michael Caine", "Crosby", "cast/7ed509087eb3.jpg"], ["Martin Donovan", "Fay", "cast/43bf7f00f447.jpg"], ["Christopher Nolan", "Director", "cast/3a8ea71a5617.jpg"], ["Emma Thomas", "Producer", "cast/cd6c53037830.jpg"], ["Christopher Nolan", "Producer", "cast/3a8ea71a5617.jpg"], ["Thomas Hayslip", "Producer", "cast/18fe9d16acce.jpg"], ["Christopher Nolan", "Writer", "cast/3a8ea71a5617.jpg"], ["Ludwig Göransson", "Music", "cast/a6cde6d3a0a5.jpg"]]}, "film-1338530881": {"director": "Vicky Jenson & Andrew Adamson", "minutes": 91, "rating": "PG", "released": "2001-05-16", "cast": [["Mike Myers", "Shrek", "cast/4eee50897860.jpg"], ["Eddie Murphy", "Donkey", "cast/b484bf04115a.jpg"], ["Cameron Diaz", "Princess Fiona", "cast/da39ec6842e0.jpg"], ["John Lithgow", "Lord Farquaad", "cast/5b68fbc14b4a.jpg"], ["Vincent Cassel", "Monsieur Hood", "cast/520fa77d51de.jpg"], ["Conrad Vernon", "Gingerbread Man", "cast/a945b095469d.jpg"], ["Andrew Adamson", "Director", "cast/63b698a4c407.jpg"], ["Jeffrey Katzenberg", "Producer", "cast/7fdc05010af6.jpg"], ["Steven Spielberg", "Producer", "cast/3fd1a4734939.jpg"], ["Chris Miller", "Writer", "cast/298e13f6266d.jpg"], ["Cody Cameron", "Writer", "cast/f94595103868.jpg"], ["Conrad Vernon", "Writer", "cast/a945b095469d.jpg"], ["William Steig", "Writer", ""], ["Terry Rossio", "Writer", "cast/0869c729eaab.jpg"], ["Ted Elliott", "Writer", "cast/92f05bf2d2d9.jpg"], ["Harry Gregson-Williams", "Music", "cast/f2c9e2efecc6.jpg"]]}, "film-1817243265": {"director": "Dean Deblois", "minutes": 126, "rating": "PG", "released": "2025-06-13", "cast": [["Mason Thames", "Hiccup", "cast/5ab0a60f22c1.jpg"], ["Gerard Butler", "Stoick", "cast/4925e28e9750.jpg"], ["Nico Parker", "Astrid", "cast/78813337b0f7.jpg"], ["Nick Frost", "Gobber", "cast/395985271af5.jpg"], ["Julian Dennison", "Fishlegs", "cast/90a32876fcb4.jpg"], ["Gabriel Howell", "Snotlout", ""], ["Bronwyn James", "Ruffnut", ""], ["Harry Trevaldwyn", "Tuffnut", "cast/87ed54cdbfa7.jpg"], ["Ruth Codd", "Phlegma", "cast/87a893ae211c.jpg"], ["Peter Serafinowicz", "Spitelout", "cast/62009a6f94aa.jpg"], ["Murray McArthur", "Hoark", ""], ["Dean DeBlois", "Director", "cast/8255dd354cbf.jpg"], ["Marc Platt", "Producer", "cast/4f41b8db5d70.jpg"], ["Adam Siegel", "Producer", "cast/638b1ef7a3d4.jpg"], ["David Cain", "Producer", "cast/2eff519460b0.jpg"], ["Dean DeBlois", "Producer", "cast/8255dd354cbf.jpg"], ["Chris Sanders", "Producer", "cast/f2ff5030659b.jpg"], ["Doug Davison", "Producer", ""], ["Roy Lee", "Producer", "cast/d3eab109c87d.jpg"], ["Michael A. Connolly", "Producer", ""], ["Dean DeBlois", "Writer", "cast/8255dd354cbf.jpg"]]}, "film-6786409023": {"director": "Andrew Bernstein", "minutes": 105, "rating": "R", "released": "2026-05-20", "cast": [["John Krasinski", "Jack Ryan", "cast/2a9adb64b292.jpg"], ["Sienna Miller", "Emma Marlow", "cast/e50912cb6807.jpg"], ["Khalid Laith", "Jamal Ali", "cast/e1c706fdd564.jpg"], ["Diarmuid De Faoite", "Arthur the Bartender", ""], ["Michael Kelly", "Mike November", "cast/884ca39d1499.jpg"], ["Wendell Pierce", "James Greer", "cast/eb156e40a76c.jpg"], ["Douglas Hodge", "Nigel Cooke", "cast/e019f31bb19e.jpg"], ["JJ Feild", "Andrew Spear", "cast/c9841ef05108.jpg"], ["Andrew Bernstein", "Director", "cast/13bcf060656d.jpg"], ["Andrew Form", "Producer", "cast/50bc1b0186dd.jpg"], ["John Krasinski", "Producer", "cast/2a9adb64b292.jpg"], ["Allyson Seeger", "Producer", "cast/8e873ac59d86.jpg"], ["Carlton Cuse", "Producer", "cast/25b5acb5905f.jpg"], ["Alexa Zinz Ginsburg", "Producer", ""], ["John J. Kelly", "Producer", "cast/d72e15c88191.jpg"], ["Arnau Valls Colomer", "Producer", "cast/153902bfb6c8.jpg"], ["Aaron Rabin", "Writer", "cast/ab84b725ffa8.jpg"], ["John Krasinski", "Writer", "cast/2a9adb64b292.jpg"]]}, "film-1895068395": {"director": "Antoine Fuqua", "minutes": 127, "rating": "PG-13", "released": "2026-04-24", "cast": [["Jaafar Jackson", "Michael", "cast/b9337a7beaba.jpg"], ["Colman Domingo", "Joe Jackson", "cast/bce0751425cc.jpg"], ["Nia Long", "Kathryn Jackson", "cast/4b67a414250b.jpg"], ["Juliano Valdi", "Young Michael Jackson", "cast/d5d7d76675ae.jpg"], ["KeiLyn Durrel Jones", "Bill Bray", "cast/b445da958d3e.jpg"], ["Laura Harrier", "Suzanne de Passe", "cast/36fff87dacd9.jpg"], ["Miles Teller", "John Branca", "cast/86e62f630fe3.jpg"], ["Jessica Sula", "La Toya Jackson", "cast/d42f98cb9ca3.jpg"], ["Larenz Tate", "Berry Gordy", "cast/7809b7b19425.jpg"], ["Kendrick Sampson", "Quincy Jones", "cast/9bc2d524f5e0.jpg"], ["Liv Symone", "Gladys Knight", ""], ["Jayden Harville", "Young Jermaine Jackson", ""], ["Jaylen Lyndon Hunter", "Young Marlon Jackson", ""], ["Judah Edwards", "Young Tito Jackson", ""], ["Rhyan Hill", "Tito Jackson", ""], ["Nathaniel Logan McIntyre", "Young Jackie Jackson", "cast/25fa204fc511.jpg"], ["Joseph David Jones", "Jackie Jackson", "cast/a9e5e03835a7.jpg"], ["Antoine Fuqua", "Director", "cast/66fe800dcec8.jpg"], ["Graham King", "Producer", "cast/58f2d9cd7813.jpg"], ["John Branca", "Producer", "cast/beb851174c0e.jpg"], ["John McClain", "Producer", ""], ["Antoine Fuqua", "Producer", "cast/66fe800dcec8.jpg"], ["David B. Householter", "Producer", "cast/d0df27ee5cc8.jpg"], ["Lydia Silverman", "Producer", ""], ["Prince Michael Jackson", "Producer", "cast/ef5d5b84627c.jpg"], ["Karen Langford", "Producer", ""], ["Hayley King", "Producer", ""], ["Ronald Burkle", "Producer", "cast/131a4d72bc93.jpg"], ["Jermaine Jackson", "Producer", "cast/3319a1eec93d.jpg"], ["Tito Jackson", "Producer", "cast/11f84eb5c08c.jpg"], ["Jackie Jackson", "Producer", "cast/977af6594f0e.jpg"], ["Marlon Jackson", "Producer", "cast/807edd60607d.jpg"], ["La Toya Jackson", "Producer", "cast/bb0b2a3fcdcf.jpg"], ["Jordan Schur", "Producer", "cast/fcd3d922468c.jpg"], ["John Logan", "Writer", "cast/57ee9e0cc054.jpg"]]}, "film-521035514": {"director": "Gary Ross", "minutes": 143, "rating": "PG-13", "released": "2012-03-23", "cast": [["Jennifer Lawrence", "Katniss Everdeen", "cast/af6fc0e5c0fb.jpg"], ["Josh Hutcherson", "Peeta Mellark", "cast/60386f8d958b.jpg"], ["Liam Hemsworth", "Gale Hawthorne", "cast/9d82f2097516.jpg"], ["Woody Harrelson", "Haymitch", "cast/a4e72165a406.jpg"], ["Elizabeth Banks", "Effie Trinket", "cast/71bdd16299b0.jpg"], ["Lenny Kravitz", "Cinna", "cast/9104a1b98d22.jpg"], ["Stanley Tucci", "Caesar Flickerman", "cast/dce5c5fbe6e0.jpg"], ["Donald Sutherland", "President Snow", "cast/994c7d194fed.jpg"], ["Wes Bentley", "Seneca Crane", "cast/1a9533461478.jpg"], ["Toby Jones", "Claudius Templesmith", "cast/f8b300001dbc.jpg"], ["Alexander Ludwig", "Cato", "cast/416eb15d5364.jpg"], ["Isabelle Fuhrman", "Clove", "cast/fc3ee57038ed.jpg"], ["Amandla Stenberg", "Rue", "cast/5e12727ea1e2.jpg"], ["Latarsha Rose", "Portia", "cast/8790780801ba.jpg"], ["Paula Malcomson", "Mother", "cast/922dc57e5a65.jpg"], ["Willow Shields", "Primrose Everdeen", "cast/bb81f4516ba9.jpg"], ["Bruce Bundy", "Octavia", "cast/146ea7df4a88.jpg"], ["Kimiko Gelman", "Venia", "cast/6760f1f4e20a.jpg"], ["Nelson Ascencio", "Flavius", "cast/916e627f547d.jpg"], ["Levin Rambin", "Glimmer", "cast/a4c9e143c51f.jpg"], ["Jack Quaid", "Marvel", "cast/827c878989e4.jpg"], ["Jacqueline Emerson", "Foxface", "cast/1bb8dc197915.jpg"], ["Dayo Okeniyi", "Thresh", "cast/006eee527d9b.jpg"], ["Amber Chaney", "Avox Girl", ""], ["Gary Ross", "Director", "cast/fecda4042acf.jpg"], ["Nina Jacobson", "Producer", "cast/ca0a3d59df73.jpg"], ["Jon Kilik", "Producer", "cast/6c60c7518ed2.jpg"], ["Gary Ross", "Writer", "cast/fecda4042acf.jpg"], ["Suzanne Collins", "Writer", "cast/1b7f3550283f.jpg"], ["Billy Ray", "Writer", "cast/cc8537596e86.jpg"]]}, "film-6791110621": {"director": "Andrew Stanton", "minutes": 102, "rating": "PG", "released": "2026-06-19", "cast": [["Tom Hanks", "Woody", "cast/cab5fc9c1fb2.jpg"], ["Tim Allen", "Buzz Lightyear", "cast/785eddd2663f.jpg"], ["Joan Cusack", "Jessie", "cast/ff7e1362c7b8.jpg"], ["Greta Lee", "LilyPad", "cast/b2da3f1af6f5.jpg"], ["Conan O'Brien", "Smarty Pants", "cast/71e3aafb39f4.jpg"], ["Scarlett Spears", "Bonnie", ""], ["Shelby Rabara", "Snappy", "cast/26d6b7f8abbf.jpg"], ["Mykal-Michelle Harris", "Blaze", "cast/e693bf247259.jpg"], ["Craig Robinson", "Atlas", "cast/21e9ce5ff934.jpg"], ["Lori Alan", "Bonnie's Mom", "cast/f35fc7402d88.jpg"], ["Jay Hernandez", "Bonnie's Dad", "cast/1c27579fa57a.jpg"], ["Bonnie Hunt", "Dolly", "cast/d068e92837cb.jpg"], ["Kristen Schaal", "Trixie", "cast/7b5cdb33d1df.jpg"], ["Tony Hale", "Forky", "cast/12b7e2e384cb.jpg"], ["John Hopkins", "Mr. Pricklepants", "cast/2262eaeef0eb.jpg"], ["Wallace Shawn", "Rex", "cast/556d9310fa95.jpg"], ["Ernie Hudson", "Combat Carl", "cast/b3727ff9cb95.jpg"], ["Krys Marshall", "Blaze's Mom", "cast/acb65d568117.jpg"], ["Jeff Bergman", "Mr. Potato Head", "cast/5ea92aee5bcd.jpg"], ["Blake Clark", "Slinky Dog", "cast/ab84f8390f78.jpg"], ["Anna Vocino", "Mrs. Potato Head", ""], ["Jerome Ranft", "Garden Gnome", ""], ["Annie Potts", "Bo Peep", "cast/7975b0815231.jpg"], ["Matty Matheson", "Dr. Nutcase", "cast/13b7c6e7d66e.jpg"], ["John Ratzenberger", "Hamm", "cast/5944f43d0e7e.jpg"], ["Keanu Reeves", "Duke Caboom", "cast/22c46301c805.jpg"], ["Melissa Villaseñor", "Karen Beverly", "cast/3aef8c8e4849.jpg"], ["Alan Cumming", "Evil Bullseye", "cast/1e3d8152c663.jpg"], ["Andrew Stanton", "Director", "cast/7ee06671d249.jpg"], ["Lindsey Collins", "Producer", "cast/fb66836262ea.jpg"], ["Pete Docter", "Producer", "cast/6b8398543b55.jpg"], ["Jonas Rivera", "Producer", "cast/ef4b50712878.jpg"]]}};
+const myList=new Set(films.slice(1,6).map(f=>f[0]));
+// Snapshot of provider artwork. Home Alone deliberately exercises the poster-only state.
+const providerBackdrops={
+ "film-6821732138": {
+  "src": "backdrops/6821732138.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6808370288": {
+  "src": "backdrops/6808370288.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6793590242": {
+  "src": "backdrops/6793590242.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6808034868": {
+  "src": "backdrops/6808034868.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6807575287": {
+  "src": "backdrops/6807575287.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6817876384": {
+  "src": "backdrops/6817876384.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6805025142": {
+  "src": "backdrops/6805025142.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6817052242": {
+  "src": "backdrops/6817052242.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6801608783": {
+  "src": "backdrops/6801608783.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1440401528": {
+  "src": "backdrops/1440401528.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-286621192": {
+  "src": "backdrops/286621192.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6818253143": {
+  "src": "backdrops/6818253143.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6800063149": {
+  "src": "backdrops/6800063149.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1880810604": {
+  "src": "backdrops/1880810604.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6788867495": {
+  "src": "backdrops/6788867495.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1715087295": {
+  "src": "backdrops/1715087295.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6805267689": {
+  "src": "backdrops/6805267689.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1896844187": {
+  "src": "backdrops/1896844187.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6803706922": {
+  "src": "backdrops/6803706922.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1592867461": {
+  "src": "backdrops/1592867461.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6822549451": {
+  "src": "backdrops/6822549451.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6825120884": {
+  "src": "backdrops/6825120884.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1886871755": {
+  "src": "backdrops/1886871755.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-581019360": {
+  "src": "backdrops/581019360.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6830390267": {
+  "src": "backdrops/6830390267.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6779829484": {
+  "src": "backdrops/6779829484.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6824669312": {
+  "src": "backdrops/6824669312.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6805950597": {
+  "src": "backdrops/6805950597.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1538251548": {
+  "src": "backdrops/1538251548.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1338530881": {
+  "src": "backdrops/1338530881.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1817243265": {
+  "src": "backdrops/1817243265.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6786409023": {
+  "src": "backdrops/6786409023.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-1895068395": {
+  "src": "backdrops/1895068395.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-521035514": {
+  "src": "backdrops/521035514.webp",
+  "width": 2400,
+  "height": 1200
+ },
+ "film-6791110621": {
+  "src": "backdrops/6791110621.webp",
+  "width": 2400,
+  "height": 1200
+ }
+};
+const ownerBackdrops={};
+function attachBackdrop(id){
+ const banner=view.querySelector('.film-banner');
+ const candidates=[ownerBackdrops[id],providerBackdrops[id]].filter(Boolean);
+ const unavailable=new Set();
+ let current=null;
+ function choose(){
+   const width=banner.clientWidth;
+   const ratio=window.devicePixelRatio||1;
+   const art=candidates.find(a=>!unavailable.has(a.src)&&a.width>=width*ratio&&a.height>=width*ratio/2);
+   banner.classList.toggle('poster-only',!art);
+   if(current===art)return;
+   current=art;
+   banner.querySelector('img')?.remove();
+   if(!art)return;
+   const image=new Image();
+   image.alt='';
+   image.onerror=()=>{if(current===art){unavailable.add(art.src);choose()}};
+   image.src=art.src;
+   banner.prepend(image);
+ }
+ choose();
+ const observer=new ResizeObserver(choose);
+ observer.observe(banner);
+ return ()=>observer.disconnect();
+}
+let detachBackdrop;
+function filmDetails(film){
+ const [id,title,year,genre,synopsis]=film;
+ const meta=filmCredits[id], [status,resolution,range]=formats[id];
+ const minutes=meta.minutes%60, hours=Math.floor(meta.minutes/60);
+ const name=title.replace(new RegExp(' \\('+year+'\\)$'),'');
+ const cast=meta.cast.map(([person,role,image])=>`<li>${image?`<img src="${image}" alt="" loading="lazy">`:`<span class="cast-initial" aria-hidden="true">${escapeText(person[0])}</span>`}<span class="credit-name">${escapeText(person)}<small>${escapeText(role)}</small></span></li>`).join('');
+ const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
+ return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
+ <section class="film-sheet">
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Library copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
+ <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(name)}</h1>
+ <div class="sheet-facts"><span>${year}</span><span aria-hidden="true">·</span><span>${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
+ <div class="sheet-actions"><button class="action" data-play><i></i>${status==='In progress'?'Resume · '+resumePoint.remaining:'Play'}</button>
+ <button class="sheet-secondary" data-cast-film="${id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
+ <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${myList.has(id)?'✓ In My List':'+ My List'}</button></div>
+ <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
+ ${cast?`<section class="credits"><div class="credit-heading"><h2>Cast &amp; crew</h2><span class="credit-count" role="status">${meta.cast.length} credits</span></div>
+ ${meta.cast.length>10?'<label class="credit-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Find a person or role in these credits" placeholder="Find a person or role"></label>':''}
+ <ul class="cast-list">${cast}</ul><p class="no-credit" hidden>No matching credits. <button type="button" data-clear-credits>Clear search</button></p></section>`:''}`;
+}
+
+function render(){
+ detachBackdrop?.();
+ detachBackdrop=null;
+ shelfObserver.disconnect();
+ const [route,id,collectionId]=location.hash.slice(1).split('/');
+ const film=films.find(f=>f[0]===id);
+ const lib=accessibleLibraries.find(lib=>lib.id===route);
+ const page=route==='title'&&film?'title':lib?.id||(Object.hasOwn(utilityPages,route)?route:'home');
+ const selectedPlaylist=page==='playlists'&&playlists.find(p=>p.id===id);
+ document.title='Bosh · '+(film&&page==='title'?film[1]:selectedPlaylist?.name||lib?.name||utilityPages[page]||'Home');
+
+ const active=page==='title'?'library':page;
+ const currentLibrary=accessibleLibraries.find(library=>library.id===active);
+ const homeLink=document.querySelector('.mobile-home');
+ if(active==='home')homeLink.setAttribute('aria-current','page');
+ else homeLink.removeAttribute('aria-current');
+ menu.querySelector('.menu-name').textContent=currentLibrary?.name||'Libraries';
+ menu.toggleAttribute('data-current-library',Boolean(currentLibrary));
+ menu.setAttribute('aria-label',currentLibrary?`${currentLibrary.name}, switch library`:'Choose a library');
+ destinations.querySelectorAll('a').forEach(a=>{
+   a.removeAttribute('aria-current');
+   if(a.dataset.destination===active)a.setAttribute('aria-current',page===active&&!selectedPlaylist?'page':'location');
+ });
+ toggleMenu(false);
+ document.querySelectorAll('[popover]:popover-open').forEach(panel=>panel.hidePopover());
+ document.querySelectorAll('a[href="#settings"]').forEach(link=>{
+   if(page==='settings')link.setAttribute('aria-current','page');
+   else link.removeAttribute('aria-current');
+ });
+ view.className=page==='search'?'library':page;
+ if(page==='search'){
+   let query;try{query=decodeURIComponent(id||'')}catch{query=id||''}
+   if(searchBox.value.trim()!==query)searchBox.value=query;
+   view.onchange=null;searchResults(query);return;
+ }
+ if(searchBox.value.trim()||document.activeElement!==searchBox)searchBox.value='';
+ if(page==='settings')view.innerHTML='<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p></section>';
+ if(page==='account')view.innerHTML='<h1>Account</h1><section class="story"><h2>Simon</h2><p>Administrator</p></section>';
+ if(page==='profiles')view.innerHTML='<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>Simon</strong><small>Current profile</small></a>';
+ view.onchange=null;
+ if(page==='home') view.innerHTML=`
+ <section class="hero">
+   <img class="backdrop" src="tenet-still.jpg" alt="">
+   <div class="hero-copy">
+     <h1 class="eyebrow">Continue watching</h1>
+     <h2 class="hero-title"><a href="#title/${featured[0]}">${featured[1]}</a></h2>
+     <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
+     <p class="summary">${escapeText(featured[4])}</p>
+     <div class="hero-actions"><button class="action" data-play><i></i>Resume</button><a class="detail-link" href="#title/${featured[0]}">Film details ↗</a></div>
+     <div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div>
+   </div>
+ </section>
+ <section class="shelf"><div class="heading"><h2>My List</h2><a href="#library">Browse library <span aria-hidden="true">→</span></a></div>
+ <div class="grid">${films.filter(f=>myList.has(f[0])).map(entry).join('')||'<p>Your list is empty.</p>'}</div></section>`;
+ const section=['recommended','collections'].includes(id)?id:'library';
+ if(lib&&page!=='playlists'){
+   const sections=['Recommended','Library','Collections'].map(label=>{
+     const key=label.toLowerCase(), href=key==='library'?lib.id:lib.id+'/'+key;
+     return `<a href="#${href}" ${section===key?'aria-current="page"':''}>${label}</a>`;
+   }).join('');
+   view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div><nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
+   if(section==='recommended'){
+     if(page==='library'){
+       view.insertAdjacentHTML('beforeend',recommendedMovies());
+       view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));
+     }
+     if(page==='shows')view.insertAdjacentHTML('beforeend',emptyState('tv','Nothing to pick up yet','Shows you start watching will appear here so you can return to the next episode.','<a href="#library/recommended">Explore recommended movies</a>'));
+     return;
+   }
+   if(section==='collections'){
+     if(page!=='library')view.insertAdjacentHTML('beforeend',emptyState('collection','No TV collections yet','This is where groups of shows appear together. You can explore the collections in Movies now.','<a href="#library/collections">Browse movie collections</a>'));
+     else view.insertAdjacentHTML('beforeend',collectionPage(collectionId));
+     return;
+   }
+ }
+ if(page==='shows')view.insertAdjacentHTML('beforeend',emptyState('tv','Your TV library is empty','Shows appear here when the server scans your TV library. In the meantime, your movies are ready to browse.','<a href="#library">Browse movies</a>'));
+ if(page==='playlists'){
+   if(selectedPlaylist){
+     view.innerHTML=`<a class="back" href="#playlists">← Playlists</a><h1>${selectedPlaylist.name}</h1><div class="tools">${selectedPlaylist.items.length} films</div><div class="grid">${selectedPlaylist.items.map(id=>entry(films.find(f=>f[0]===id))).join('')}</div>`;
+   }else{
+     view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>Playlists</h1></div></div>`+playlists.map(playlistRow).join('');
+   }
+ }
+ if(page==='library')browseMovies();
+ if(page==='title'){
+   view.innerHTML=filmDetails(film);
+   detachBackdrop=attachBackdrop(film[0]);
+ }
+}
+document.querySelector('.device-trigger').addEventListener('click',()=>{requestedFilm=null});
+function filterCredits(input){
+ const query=input.value.trim().toLocaleLowerCase();
+ const cards=view.querySelectorAll('.cast-list li');
+ let count=0;
+ cards.forEach(card=>{
+   card.hidden=!card.textContent.toLocaleLowerCase().includes(query);
+   if(!card.hidden)count++;
+ });
+ view.querySelector('.credit-count').textContent=query?`${count} of ${cards.length} credits`:`${count} credits`;
+ view.querySelector('.no-credit').hidden=count!==0;
+}
+view.addEventListener('input',e=>{if(e.target.matches('.credit-search input'))filterCredits(e.target)});
+view.addEventListener('click',e=>{
+ if(e.target.closest('[data-clear-credits]')){
+   const input=view.querySelector('.credit-search input');input.value='';filterCredits(input);input.focus();return;
+ }
+ const cast=e.target.closest('[data-cast-film]');
+ if(cast)requestedFilm=films.find(f=>f[0]===cast.dataset.castFilm);
+ const save=e.target.closest('[data-save-film]');
+ if(save){
+   const id=save.dataset.saveFilm;
+   if(myList.has(id))myList.delete(id);else myList.add(id);
+   save.setAttribute('aria-pressed',String(myList.has(id)));save.textContent=myList.has(id)?'✓ In My List':'+ My List';
+ }
+
+ if(e.target.closest('[data-edit-search]')){searchBox.focus();searchBox.select();return}
+ const step=e.target.closest('[data-step]');
+ if(step){
+   const row=step.closest('section').querySelector('.poster-row');
+   row.scrollBy({left:Number(step.dataset.step)*row.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ }
+ if(e.target.closest('[data-play]'))document.querySelector('dialog').showModal()});
+addEventListener('hashchange',()=>{render();scrollTo(0,0);view.focus({preventScroll:true})});render()
+</script></html>

@@ -50,9 +50,15 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **Navigation**: Home, each library the profile sees, Live TV (where it may
   watch), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the profile switcher and Account; administrators
-  also see Settings and Activity.
-- **The top bar** holds search, the cast button (when there's somewhere to
-  cast), the notifications bell with its unread count and list
+  also see Settings and Activity. Settings sits at the bottom of the desktop sidebar
+  and opens from the user menu on phones.
+- **Library sidebar**: on wide screens, list every library visible to the active
+  profile. Playlists is one entry alongside the media libraries. Opening
+  it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
+  the same list from the bottom bar. The closed switcher names the current
+  library, including on detail pages. Home is highlighted when active.
+- **The top bar** holds search, the casting and remote control menu immediately to
+  the left of the user menu (always at the top right), the notifications bell with its unread count and list
   ([notifications.md](notifications.md#channels)), and a small indicator
   when something needs an administrator (a connection offline, a move in
   progress, an update to the server's settings to confirm).
@@ -125,7 +131,7 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   next episodes, Continue Listening, My List, Live TV now, then the
   administrators' rows), and others the server adds; a row type the web
   client doesn't know is skipped.
-- Each row scrolls sideways and opens its whole list; Continue Watching
+- Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
   started or should know of: the first scan, a move from Plex with its
@@ -134,14 +140,20 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 
 ## Libraries
 
-- **A library's page**: its own rows (the server's library home), then
-  everything in a grid or list.
+- Media libraries have three sections. Playlists uses a single list view. **Recommended** shows its server-composed
+  rows, beginning with Continue Watching for a video library and followed by
+  one row per featured collection. **Library** browses all items in a grid or list, and **Collections**
+  groups collection posters by category. Selecting a poster opens its members.
 - **Sorts and filters** drawn from the server's browse description
   ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
   ones are in the address, so a filtered view can be bookmarked. Saved
   views per profile.
 - **Alphabet bar** for title sorts, from the letters' counts; a date bar
   for date sorts.
+- Keep sorting visible. An expandable filter panel groups watch status, genre,
+  year, resolution and dynamic range when available. Active filters remain
+  visible and individually removable with the panel closed.
+- Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.
 - **Badges** on posters: watched, in progress, a new episode, and where a
   copy is (another server's name) when it isn't local.
 - **Collections** with their categories and pinned rows; a collection's
@@ -302,6 +314,9 @@ Requests come in phase 8; until then people ask in Seerr
   ([automation.md](automation.md#following)).
 
 ## Casting and remote control
+
+The device picker identifies TVs and computers with distinct icons alongside
+the device name and playback protocol.
 
 - **The cast button** lists what the profile may cast to: the account's
   other players, and the household's Cast and AirPlay devices (and DLNA
