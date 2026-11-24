@@ -8,14 +8,15 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 /* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
 @media(min-width:1600px){html.tv{zoom:1.5}}
 
-/* Focus: thicker, and on cards it lifts the card as well as ringing it. */
-.tv :focus-visible{outline-width:4px;outline-offset:4px}
-.tv .entry:focus-visible,.tv .resume-card:focus-visible{outline:0}
-.tv .entry .cover,.tv .resume-card img{transition:transform .2s ease-out,box-shadow .2s ease-out}
-.tv .entry:focus-visible .cover,.tv .resume-card:focus-visible img{transform:scale(1.06);box-shadow:0 0 0 4px var(--color-paper),0 0 0 8px var(--color-focus),var(--shadow-lg)}
-.tv .entry:focus-visible strong,.tv .resume-card:focus-visible strong{color:var(--color-primary-strong)}
-.tv .poster-row{padding-block:14px 18px}
-.tv .resume-hide{opacity:1}
+/* Focus: thicker, and on cards it lifts the card as well as ringing it.
+   The same while a game controller is in use (html.pad), in any browser. */
+:is(.tv,.pad) :focus-visible{outline-width:4px;outline-offset:4px}
+:is(.tv,.pad) .entry:focus-visible,:is(.tv,.pad) .resume-card:focus-visible{outline:0}
+:is(.tv,.pad) .entry .cover,:is(.tv,.pad) .resume-card img{transition:transform .2s ease-out,box-shadow .2s ease-out}
+:is(.tv,.pad) .entry:focus-visible .cover,:is(.tv,.pad) .resume-card:focus-visible img{transform:scale(1.06);box-shadow:0 0 0 4px var(--color-paper),0 0 0 8px var(--color-focus),var(--shadow-lg)}
+:is(.tv,.pad) .entry:focus-visible strong,:is(.tv,.pad) .resume-card:focus-visible strong{color:var(--color-primary-strong)}
+:is(.tv,.pad) .poster-row{padding-block:14px 18px}
+:is(.tv,.pad) .resume-hide{opacity:1}
 /* The hero's story kept to three lines, so the first screen shows a row below it. */
 .tv .hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 
@@ -43,6 +44,6 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 .tv .profile-name{font-size:var(--text-lg)}
 
 @media(prefers-reduced-motion:reduce){
- .tv .rail,.tv .entry .cover,.tv .resume-card img{transition:none}
- .tv .entry:focus-visible .cover,.tv .resume-card:focus-visible img{transform:none}
+ .tv .rail,:is(.tv,.pad) .entry .cover,:is(.tv,.pad) .resume-card img{transition:none}
+ :is(.tv,.pad) .entry:focus-visible .cover,:is(.tv,.pad) .resume-card:focus-visible img{transform:none}
 }

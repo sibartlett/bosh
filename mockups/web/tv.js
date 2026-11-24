@@ -3,6 +3,8 @@
 // the <head> of both pages, so the layout is right before the page draws.
 // On: a TV's browser, or the mockup's "TV browser" switch (or ?tv in the
 // address). Styles are tv.css.
+// A game controller drives the same navigation in any browser: the D-pad or
+// left stick are the arrows, A is OK, B is Back (see the end of this file).
 (() => {
   let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent);
   try { const saved = sessionStorage.getItem('bosh-tv'); if (saved !== null) on = saved === '1'; } catch {}
@@ -12,7 +14,9 @@
     on,
     set(value) { try { sessionStorage.setItem('bosh-tv', value ? '1' : '0'); } catch {} location.reload(); },
   };
-  if (!on) return;
+  // Keys from a game controller, which get the remote's handling in any browser.
+  const fromPad = new WeakSet();
+  let padMode = false;
 
   const focusable = 'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -83,10 +87,14 @@
     const vertical = key === 'ArrowUp' || key === 'ArrowDown';
     el.scrollIntoView({ block: vertical ? 'center' : 'nearest', inline: 'nearest', behavior: reduce() ? 'auto' : 'smooth' });
   }
-  // Keys a control keeps for itself.
-  function owns(el, key) {
+  // Keys a control keeps for itself. A controller's keys are made up by this
+  // script, so a browser does nothing with them by itself: a radio leaves
+  // with them like a button (A chooses it), and a text field's caret, a
+  // select's choice and a range's value are moved here.
+  function owns(el, key, pad) {
     if (!el || el === document.body) return false;
     const across = key === 'ArrowLeft' || key === 'ArrowRight';
+    if (pad) return across && padAdjusts(el, key === 'ArrowRight' ? 1 : -1);
     if (el.matches('textarea')) return true;
     // Choices in a row (radios, sliders) take Left and Right; Up and Down leave
     // them. A closed select takes none: OK opens it.
@@ -98,15 +106,52 @@
     if (el.closest('[role=tablist], [role=radiogroup]') && across) return true;
     return false;
   }
+  function padAdjusts(el, step) {
+    if (el.matches('select')) {
+      const i = el.selectedIndex + step;
+      if (i < 0 || i >= el.options.length) return false;
+      el.selectedIndex = i;
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    if (el.matches('input[type=range]')) {
+      if (step > 0) el.stepUp(); else el.stepDown();
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    if (el.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])')) {
+      let at;
+      try { at = step > 0 ? el.selectionEnd : el.selectionStart; } catch { return false; }
+      if (at === null || (step < 0 && at === 0) || (step > 0 && at === el.value.length)) return false;
+      el.setSelectionRange(at + step, at + step);
+      return true;
+    }
+    return false;
+  }
   const backKeys = new Set(['GoBack', 'BrowserBack']);
+  const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   document.addEventListener('keydown', e => {
+    const pad = fromPad.has(e);
+    if (!on && !pad) return;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const here = document.activeElement;
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
-    // The player has its own keys (seek, volume) while it's full screen, and
-    // Back there does what Escape does: closes a panel, then leaves.
-    if (document.querySelector('section.player:not([hidden]):not(.mini)')) {
-      if (back) { e.preventDefault(); (here || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }
+    const player = document.querySelector('section.player:not([hidden]):not(.mini)');
+    if (player) {
+      // Back does what Escape does there: closes a panel, then leaves.
+      if (back) { e.preventDefault(); (here || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }
+      // The player keeps its own keys (seek, volume) with nothing focused, and
+      // Left and Right on the seek bar. From any of its buttons, the arrows
+      // move between them, so a remote reaches subtitles and quality too.
+      const across = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (!arrows.includes(e.key) || !player.contains(here) || here === player || (here.matches('.p-bar') && across)) return;
+      e.stopImmediatePropagation();
+      // Moving shows the controls, as the pointer does.
+      player.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+      if (owns(here, e.key, pad)) { if (pad) e.preventDefault(); return; }
+      const next = nearest(here, e.key);
+      e.preventDefault();
+      if (next) move(next, e.key);
       return;
     }
     if (back) {
@@ -116,7 +161,8 @@
       if (open) open.hidePopover(); else if (dialog) dialog.close(); else history.back();
       return;
     }
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || owns(here, e.key)) return;
+    if (!arrows.includes(e.key)) return;
+    if (owns(here, e.key, pad)) { if (pad) e.preventDefault(); return; }
     const from = here && here !== document.body && !here.matches('main') ? here : null;
     const next = from ? nearest(from, e.key) : candidates(null).find(el => el.closest('main'));
     if (!next) return;
@@ -124,12 +170,72 @@
     move(next, e.key);
   });
   // A page opens with focus on its first action, so the remote has somewhere to start.
-  const start = () => setTimeout(() => {
+  function focusFirst() {
     const here = document.activeElement;
-    if (here && here !== document.body && !here.matches('main') && shown(here)) return;
+    if (here && here !== document.body && !here.matches('main') && shown(here)) return false;
     const first = document.querySelector('main .action, main .profile-choice') || candidates(null).find(el => el.closest('main'));
     first?.focus({ preventScroll: true });
-  }, 60);
+    return true;
+  }
+  const start = () => { if (on || padMode) setTimeout(focusFirst, 60); };
   addEventListener('hashchange', start);
   addEventListener('load', start);
+
+  /* ---------- Game controllers ---------- */
+  // The standard layout: the D-pad is buttons 12 to 15, A is 0, B is 1,
+  // the shoulders 4 and 5, Start 9; the left stick is axes 0 and 1.
+  const buttons = [[12, 'ArrowUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight'], [0, 'A'], [1, 'B'], [4, 'LB'], [5, 'RB'], [9, 'Start']];
+  const held = new Map();
+  let polling = false;
+  function send(key) {
+    const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    fromPad.add(ev);
+    (document.activeElement || document.body).dispatchEvent(ev);
+  }
+  const playerOpen = () => document.querySelector('section.player:not([hidden]):not(.mini)');
+  // A is OK: it presses what has focus, or plays and pauses in the player.
+  function confirm() {
+    const here = document.activeElement;
+    if (!here || here === document.body || here.matches('main')) { focusFirst(); return; }
+    if (playerOpen() && (here.matches('section.player, .p-bar') || !here.closest('section.player'))) { send('k'); return; }
+    if (here.matches('select, input[type=range]')) return;
+    if (here.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])')) { here.form?.requestSubmit(); return; }
+    here.click();
+  }
+  function act(name) {
+    // The first press only brings focus into view, so nothing happens unseen.
+    if (!padMode) {
+      padMode = true;
+      document.documentElement.classList.add('pad');
+      if (focusFirst() && name !== 'B') return;
+    }
+    if (name.startsWith('Arrow')) send(name);
+    else if (name === 'A') confirm();
+    else if (name === 'B') send('GoBack');
+    else if (playerOpen()) send({ LB: 'j', RB: 'l', Start: 'k' }[name]);
+  }
+  function poll(time) {
+    const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+    if (!pads.length) { polling = false; held.clear(); return; }
+    const now = new Set();
+    for (const pad of pads) {
+      for (const [i, name] of buttons) if (pad.buttons[i]?.pressed) now.add(name);
+      const [x = 0, y = 0] = pad.axes;
+      if (x < -0.5) now.add('ArrowLeft'); if (x > 0.5) now.add('ArrowRight');
+      if (y < -0.5) now.add('ArrowUp'); if (y > 0.5) now.add('ArrowDown');
+    }
+    // A held direction repeats after a pause, like a held key.
+    for (const name of now) {
+      const t = held.get(name);
+      if (t === undefined) { held.set(name, time + 450); act(name); }
+      else if (name.startsWith('Arrow') && time >= t) { held.set(name, time + 130); act(name); }
+    }
+    for (const name of [...held.keys()]) if (!now.has(name)) held.delete(name);
+    requestAnimationFrame(poll);
+  }
+  addEventListener('gamepadconnected', () => { if (!polling) { polling = true; requestAnimationFrame(poll); } });
+  // The mouse takes over again when it moves.
+  const leavePad = e => { if (e.isTrusted && padMode) { padMode = false; document.documentElement.classList.remove('pad'); } };
+  addEventListener('pointermove', leavePad, { passive: true });
+  addEventListener('pointerdown', leavePad, { passive: true });
 })();

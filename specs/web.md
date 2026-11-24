@@ -547,7 +547,8 @@ For administrators, confirmed as for [Administration](#administration).
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that.
+  that. A game controller works the same way in any supported browser:
+  the D-pad moves focus, A presses, B goes back.
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision
   handle it, so the web client keeps no list of "good" browsers beyond

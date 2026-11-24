@@ -453,7 +453,18 @@ What the mockup uses, and the rules for the client:
   field keeps Left and Right until its caret reaches the end; radios and
   tabs keep Left and Right; a closed select keeps none (OK opens it).
   Back closes a menu or dialog, else goes back a page; in the player it
-  does what Escape does. A page opens with focus on its first action.
+  does what Escape does, and from any of the player's buttons the arrows
+  move between them (Left and Right on the seek bar still seek). A page
+  opens with focus on its first action.
+- **A game controller**, in any browser (the Gamepad API's standard
+  layout): the D-pad or left stick are the remote's arrows, repeating
+  when held; A is OK (presses what has focus; plays and pauses in the
+  player); B is Back; in the player, LB and RB are −10 s and +10 s and
+  Start plays and pauses. The first press only brings focus into view.
+  Left and Right change a select's choice and move a text field's caret;
+  a radio is chosen with A. While a controller is in use (`html.pad`,
+  until the mouse moves), focus looks as it does on a TV: the 4px ring
+  and the lifted card.
   The focus ring is 4px with 4px offset; a focused poster or card also
   lifts (scale 1.06, none with reduced motion) and its title turns
   `primary-strong`.
