@@ -236,7 +236,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   carries Bosh's ticket mark instead, drawn as a line and tilted as in the
   logo, as if it had just been let in (`?state=filling`).
 - Badges in the top corners: watched, episodes left, a new episode; and the
-  state badges **Unavailable** (picture greyed) and **Not matched**
+  state badges **Unavailable** (picture greyed; such works come last in a
+  grid) and **Not matched**, which only administrators see: to others a
+  work waiting for a match is one whose details are on the way
   (`index.html#library`, `?state=filling`).
 
 ### Shelf and grid
@@ -360,9 +362,9 @@ All on night (`index.html#play/film-1538251548/resume`):
 - Playback progress: a thin `spring` bar on art, a `progress` element named
   "Playback progress".
 - The scan status (`?state=filling#home`): time left once known, and one
-  bar of files ready. Whoever runs the server sees the stages instead
-  (found, read, grouped, identified, fetched, each with a count and a bar)
-  and Details; the stages are also in each library and in Settings.
+  bar of files ready, for everyone; administrators also get Details,
+  which opens the stages (found, read, grouped, identified, fetched, each
+  with a count) in Settings.
 - The server bar, under the top bar: out of reach (retrying, with Try
   now), connected again, or a newer server (Reload, Later).
 

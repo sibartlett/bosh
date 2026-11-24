@@ -187,9 +187,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
   started or should know of: the first scan (how many files are ready
-  and the time left once the pace is known; administrators see its stages,
-  found, read, grouped, identified and fetched, instead; works arrive in
-  Recently Added as they're found), a move from Plex with its
+  and the time left once the pace is known, with Details to its stages in
+  Settings for administrators; works arrive in Recently Added as they're
+  found), a move from Plex with its
   steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
   waiting to be confirmed.
 

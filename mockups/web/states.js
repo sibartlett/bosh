@@ -72,7 +72,11 @@ function placeholderArt(title, year, symbol = movieIcon) {
 const badge = kind => kind === 'match'
   ? `<span class="state-badge match">${draw(paths.match)}Not matched</span>`
   : kind === 'unavailable' ? `<span class="state-badge unavailable">${draw(paths.unavailable)}Unavailable</span>` : '';
+// Only administrators can match a work, so watchers see one waiting for a
+// match as a work whose details are on the way.
+const forViewer = kind => kind === 'match' && !mock.admin ? 'fetching' : kind;
 function placeholderEntry({ id, title, year, kind, show }) {
+  kind = forViewer(kind);
   const note = kind === 'match' ? 'Not matched yet' : kind === 'arriving' ? 'Just found' : 'Details on the way';
   const href = show ? `#show/${id}` : `#title/${id}`;
   return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ', ' + year : ''}, ${note.toLowerCase()}">
@@ -122,14 +126,14 @@ function decorate(html, id, color, isUnavailable) {
 const baseFilmDetails = filmDetails;
 filmDetails = function (film) {
   const raw = raws.get(film[0]);
-  if (raw) return rawPage(raw);
+  if (raw) return rawPage({ ...raw, kind: forViewer(raw.kind) });
   if (scan && !scan.fetched(film[0])) return rawPage({ id: film[0], title: scan.parsedTitle(film), year: film[2], kind: 'fetching', library: 'library', path: `/volume1/media/Movies/${film[1]}/${film[1].replace(/[^\w]+/g, '.')}.mkv` });
   return baseFilmDetails(film);
 };
 const baseShowDetails = showDetails;
 showDetails = function (show, season) {
   const raw = raws.get(show.id);
-  if (raw) return rawPage(raw, show);
+  if (raw) return rawPage({ ...raw, kind: forViewer(raw.kind) }, show);
   if (scan && !scan.fetched(show.id)) return rawPage({ id: show.id, title: show.title, year: show.year, kind: 'fetching', library: 'shows', path: `/volume1/media/TV/${show.title}/Season 1/${show.title}.S01E01.mkv` }, show);
   return baseShowDetails(show, season);
 };
@@ -211,7 +215,6 @@ function startScan() {
   const share = { library: 1342 / total, shows: 4810 / total, 'kids-movies': 0 };
   const end = 555; // seconds from start until everything's fetched
   const curve = { found: s => s / 45, read: s => s / 400, grouped: s => (s - 5) / 410, identified: s => (s - 20) / 460, fetched: s => (s - 35) / 520 };
-  const stages = [['found', 'Found'], ['read', 'Read'], ['grouped', 'Grouped'], ['identified', 'Identified'], ['fetched', 'Fetched']];
   let seconds = 210, announced = 0, timer = null, knownTime = false;
   const fraction = key => Math.max(0, Math.min(1, curve[key](seconds)));
   // The sample works, in the order the scanner reaches them.
@@ -244,7 +247,7 @@ function startScan() {
         <div class="scan-text"><h2 id="scan-title">${done ? 'First scan finished' : `First scan of ${name || 'your libraries'}`}</h2>
         <p class="scan-meta"><span data-scan-left>${done ? `${number(allFilms.length)} movies and ${number(allShows.length)} shows are ready.` : timeLeft()}</span>${done ? '' : '<span class="scan-sep" aria-hidden="true">·</span><span>What\'s found so far can be played.</span>'}</p></div>
         ${done ? '<button type="button" class="scan-dismiss" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="scan-link" href="#settings/libraries">Details</a>' : ''}</div>
-      ${done ? '' : !mock.admin ? `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction('identified') * 100}%"></span></span><span class="stage-count"><span data-count>${number(fraction('identified') * files)}</span> of ${number(files)} files ready</span></p>` : `<ol class="scan-stages">${stages.map(([key, label]) => `<li data-stage="${key}"><span class="stage-label">${label}</span><span class="stage-count"><span data-count>${number(fraction(key) * files)}</span><span class="states-sr"> of ${number(files)} files</span></span><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction(key) * 100}%"></span></span></li>`).join('')}</ol>`}
+      ${done ? '' : `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction('identified') * 100}%"></span></span><span class="stage-count"><span data-count>${number(fraction('identified') * files)}</span> of ${number(files)} files ready</span></p>`}
     </section>`;
   }
   function tick(step = 1) {

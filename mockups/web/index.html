@@ -575,7 +575,9 @@ function browseMovies(){
  function refresh(save){
    const active=facets.filter(([key])=>get(key).value);
    const matching=films.filter(f=>active.every(([key,,value])=>value(f)===get(key).value));
-   matching.sort((a,b)=>get('sort').value==='Newest'?b[2]-a[2]:a[1].localeCompare(b[1]));
+   // What can't play now (its folder offline) comes after what can.
+   const away=f=>typeof serverSample!=='undefined'&&serverSample.unavailable.includes(f[0])?1:0;
+   matching.sort((a,b)=>away(a)-away(b)||(get('sort').value==='Newest'?b[2]-a[2]:a[1].localeCompare(b[1])));
    if(reverse)matching.reverse();
    get('direction').textContent=(get('sort').value==='Newest')!==reverse?'↓':'↑';
    get('direction').setAttribute('aria-pressed',String(reverse));
