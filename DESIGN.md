@@ -63,7 +63,7 @@ new value is a new token, not a one-off.
 | Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
 | Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming |
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
-| Focus | `focus` | The focus ring on paper |
+| Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Night (fixed) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
@@ -329,7 +329,8 @@ listed with when they arrive and can't be played; seasons are tabs
 - Rules that can be checked as typed (a password's) are listed under the
   field and ticked off.
 - Switches (`role="switch"`) for settings that are on or off; a number
-  with − and + for limits.
+  with − and + for limits, the same in setup and Settings, with the same
+  labels (Video conversions, All streams).
 - Segmented choices (radios in a `fieldset` with a visible `legend`) for
   two to four short options: a `well` track sized to its options, equal
   widths, the chosen one `raised` with `shadow-xs` and a 1px `line-control`

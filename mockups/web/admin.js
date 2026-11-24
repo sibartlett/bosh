@@ -319,9 +319,9 @@
       <div class="loc-main">${svg(loc.path.startsWith('//') ? 'disk' : 'folder')}
         <div class="loc-text"><p class="path">${esc(loc.path)}</p>
         <p class="loc-meta">${gone ? 'Forgotten: the files on disk are untouched' : `${finds} · Last scanned ${when(loc.lastScan)} · ${num(loc.files)} files`}</p></div>
-        ${gone ? '' : `<span class="pill ${off ? 'bad' : 'ok'}">${off ? 'Offline' : 'Online'}</span>`}
+        ${gone ? '' : `<span class="pill ${off ? 'away' : 'ok'}">${off ? 'Offline' : 'Online'}</span>`}
       </div>
-      ${off ? `<div class="notice problem loc-notice">${svg('offline')}<div><p><strong>Offline since ${when(loc.offlineSince)}.</strong> Bosh can't read this folder. Its ${num(loc.files)} files show as unavailable, and nothing has been removed: when the folder comes back, they return as they were.</p>
+      ${off ? `<div class="notice trouble loc-notice">${svg('offline')}<div><p><strong>Offline since ${when(loc.offlineSince)}.</strong> Bosh can't read this folder. Its ${num(loc.files)} files show as unavailable, and nothing has been removed: when the folder comes back, they return as they were.</p>
         <p class="loc-why">Check that the NAS is on and the share is mounted. If the files are gone for good, say so and Bosh tidies up.</p>
         <div class="row-actions"><button type="button" class="btn secondary" data-check-loc="${loc.id}">${svg('scan')}Check again</button><button type="button" class="btn quiet danger" data-gone="${loc.id}">The files are gone…</button></div></div></div>` : ''}
     </li>`;
@@ -564,8 +564,8 @@
         <div class="pb-head"><h2 id="lim-h">Limits</h2>${savedMark('limits')}</div>
         <p class="area-sub">How much it does at once. The defaults follow the hardware: with a hardware encoder, 4 video conversions; all streams, twice that, since copying and converting audio are cheap.</p>
         <div class="row limits">
-          <div class="field num"><label for="pb-conversions">Video conversions at once</label><input id="pb-conversions" type="number" min="1" max="32" value="${pb.conversions}" aria-describedby="pb-conversions-hint"><p class="hint" id="pb-conversions-hint">Default 4, for a hardware encoder</p></div>
-          <div class="field num"><label for="pb-streams">All streams at once</label><input id="pb-streams" type="number" min="1" max="64" value="${pb.streams}" aria-describedby="pb-streams-hint"><p class="hint" id="pb-streams-hint">Default 8</p></div>
+          <div class="field num"><label for="pb-conversions">Video conversions</label><div class="stepper"><button type="button" data-adm-step="pb-conversions" data-by="-1" aria-label="Fewer video conversions">${svg('minus')}</button><input id="pb-conversions" type="number" inputmode="numeric" min="1" max="32" value="${pb.conversions}" aria-describedby="pb-conversions-hint"><button type="button" data-adm-step="pb-conversions" data-by="1" aria-label="More video conversions">${svg('plus')}</button></div><p class="hint" id="pb-conversions-hint">Default 4, for a hardware encoder. Each one plays to one device.</p></div>
+          <div class="field num"><label for="pb-streams">All streams</label><div class="stepper"><button type="button" data-adm-step="pb-streams" data-by="-1" aria-label="Fewer streams">${svg('minus')}</button><input id="pb-streams" type="number" inputmode="numeric" min="1" max="64" value="${pb.streams}" aria-describedby="pb-streams-hint"><button type="button" data-adm-step="pb-streams" data-by="1" aria-label="More streams">${svg('plus')}</button></div><p class="hint" id="pb-streams-hint">Default 8: twice the conversions, since playing a file as it is costs little.</p></div>
         </div>
         ${changedLimits ? '<button type="button" class="btn quiet" data-limit-defaults>Use the defaults</button>' : ''}
       </section>
@@ -967,6 +967,14 @@
       document.getElementById('adm-manage-menu')?.hidePopover();
       dialogFilm = films.find(f => f[0] === location.hash.split('/')[1]);
       ({ fix: fixDialog, meta: metaDialog, art: artDialog })[opener.dataset.open](dialogFilm);
+      return;
+    }
+    // The limits' steppers, as in setup: a step saves like typing does.
+    const stepBy = t.closest('[data-adm-step]');
+    if (stepBy) {
+      const input = document.getElementById(stepBy.dataset.admStep);
+      input.value = Math.min(Number(input.max), Math.max(1, (Number(input.value) || 0) + Number(stepBy.dataset.by)));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
     if (t.closest('[data-scan-folder]')) {

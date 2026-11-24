@@ -61,7 +61,7 @@
   --color-profile-heather: light-dark(#e5d6e6, #3d2c42);
 
   /* Focus */
-  --color-focus: light-dark(#b4510b, #f0a65c);
+  --color-focus: light-dark(#b4510b, #ff8a57); /* dark: coral, clear of caution's sand */
 
   /* Problems: errors and refusals, as text and as a field's border, and
      a soft fill behind a message */
