@@ -197,7 +197,9 @@ pub enum Health {
 - `Reason` is a key and values the server translates, never text from the
   outside service shown as it is.
 - The server checks health on a schedule and when calls fail, and sends a
-  change on the event stream. Administrators see every connection's health in
+  change on the event stream. A connection that couldn't open is tried
+  again at each check, and one waiting after a "slow down" shows as
+  degraded at once. Administrators see every connection's health in
   one place, and with each library, Live TV and automation's settings.
 - What each role does while its connection is offline is in its spec (copies
   shown unavailable, feeds skipped when tuning, downloads waiting).
@@ -239,7 +241,10 @@ the local network, nor an address set aside for something else (the
 shared, link-local, documentation and similar ranges, and those inside
 IPv6 forms of them). The connection's reach comes from the address its
 integration says it was set up with. A system proxy isn't used, as it
-would bypass these checks.
+would bypass these checks. Redirects are followed by the client itself, at
+most five: one from https to plain http fails, and one to another origin
+goes without the headers the call set (an API key in a header stays with
+its own service).
 
 Integrations that don't speak HTTP (`local`, `smb`, HDHomeRun discovery)
 use their own I/O, with the same bounds.

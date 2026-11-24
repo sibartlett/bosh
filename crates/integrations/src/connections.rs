@@ -2,7 +2,7 @@
 //! server lends it, its health checked on a schedule and kept on the
 //! [`HealthBoard`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -34,6 +34,8 @@ pub enum OpenFailed {
     NotFound,
     #[error("the integration {0:?} isn't in this version of Bosh")]
     UnknownIntegration(String),
+    #[error("the server is stopping")]
+    Stopping,
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -47,6 +49,16 @@ struct Live {
     budget: Budget,
 }
 
+#[derive(Default)]
+struct State {
+    open: HashMap<Uuid, Live>,
+    /// Saved connections that couldn't open: each health check tries them
+    /// again.
+    failed: HashSet<Uuid>,
+    /// The server is stopping: nothing more opens.
+    closing: bool,
+}
+
 struct Inner {
     context: Context,
     registry: Registry,
@@ -56,13 +68,25 @@ struct Inner {
     /// folder in it.
     cache: PathBuf,
     language: LanguageTag,
-    open: Mutex<HashMap<Uuid, Live>>,
+    state: Mutex<State>,
 }
 
 /// The open connections. Cheap to clone.
 #[derive(Clone)]
 pub struct Connections {
     inner: Arc<Inner>,
+}
+
+/// Why a connection couldn't open, and the reason its health shows.
+type Failure = Box<(OpenFailed, Reason)>;
+
+fn failure(err: OpenFailed, reason: Reason) -> Failure {
+    Box::new((err, reason))
+}
+
+fn now_ms(context: &Context) -> i64 {
+    let since = context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
 impl Connections {
@@ -76,7 +100,7 @@ impl Connections {
                 board: HealthBoard::new(),
                 cache,
                 language: LanguageTag::default(),
-                open: Mutex::default(),
+                state: Mutex::default(),
             }),
         }
     }
@@ -93,50 +117,102 @@ impl Connections {
         &self.inner.board
     }
 
-    fn open_map(&self) -> MutexGuard<'_, HashMap<Uuid, Live>> {
-        self.inner.open.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn now_ms(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-    }
-
-    fn offline(&self, id: Uuid, reason: Reason) {
-        self.inner.board.set(id, Health::offline(reason), self.now_ms());
+        now_ms(&self.inner.context)
     }
 
     /// The open connection `id`, if it is.
     pub fn get(&self, id: Uuid) -> Option<Arc<dyn Connection>> {
-        self.open_map().get(&id).map(|live| live.connection.clone())
+        self.state().open.get(&id).map(|live| live.connection.clone())
     }
 
     /// Opens saved connection `id` (again, if it was open), and says what
-    /// it found. A connection that can't open is offline, with why.
+    /// it found. A connection that can't open is closed and offline, with
+    /// why, and tried again at each health check.
     pub async fn open(&self, id: Uuid) -> Result<Summary, OpenFailed> {
-        let loaded = match self.inner.store.load(id).await {
-            Ok(Some(loaded)) => loaded,
-            Ok(None) => return Err(OpenFailed::NotFound),
-            Err(err @ StoreError::Unreadable(_)) => {
-                self.offline(id, Reason::new("secrets_unreadable"));
-                return Err(err.into());
+        if self.state().closing {
+            return Err(OpenFailed::Stopping);
+        }
+        match self.connect(id).await {
+            Ok((live, summary)) => {
+                // Err: the server began stopping while it opened.
+                let added = {
+                    let mut state = self.state();
+                    if state.closing {
+                        Err(live)
+                    } else {
+                        state.failed.remove(&id);
+                        let previous = state.open.insert(id, live);
+                        self.inner.board.set(id, Health::Online, self.now_ms());
+                        Ok(previous)
+                    }
+                };
+                match added {
+                    Ok(previous) => {
+                        if let Some(previous) = previous {
+                            previous.connection.close().await;
+                        }
+                        Ok(summary)
+                    }
+                    Err(live) => {
+                        live.connection.close().await;
+                        Err(OpenFailed::Stopping)
+                    }
+                }
             }
-            Err(err) => return Err(err.into()),
+            Err(failed) => {
+                let (err, reason) = *failed;
+                // What was open had the settings before; it's closed, not
+                // left working behind an offline board.
+                let previous = {
+                    let mut state = self.state();
+                    let previous = state.open.remove(&id);
+                    if matches!(err, OpenFailed::NotFound) {
+                        state.failed.remove(&id);
+                        self.inner.board.remove(id);
+                    } else {
+                        state.failed.insert(id);
+                        self.inner.board.set(id, Health::offline(reason), self.now_ms());
+                    }
+                    previous
+                };
+                if let Some(previous) = previous {
+                    previous.connection.close().await;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Opens connection `id` from its saved settings; or why it can't.
+    async fn connect(&self, id: Uuid) -> Result<(Live, Summary), Failure> {
+        let (info, config, secrets) = match self.inner.store.load(id).await {
+            Ok(Some(loaded)) => loaded,
+            Ok(None) => return Err(failure(OpenFailed::NotFound, Reason::new("not_found"))),
+            Err(err @ StoreError::Unreadable(_)) => return Err(failure(err.into(), Reason::new("secrets_unreadable"))),
+            Err(err) => return Err(failure(err.into(), Reason::new("not_readable"))),
         };
-        let (info, config, secrets) = loaded;
         let Some(integration) = self.inner.registry.get(&info.integration).cloned() else {
-            self.offline(id, Reason::new("integration_missing").with("integration", info.integration.clone()));
-            return Err(OpenFailed::UnknownIntegration(info.integration));
+            let reason = Reason::new("integration_missing").with("integration", info.integration.clone());
+            return Err(failure(OpenFailed::UnknownIntegration(info.integration), reason));
         };
-        // An address that can't be looked up yet reaches the least.
+        // An address not found yet is tried again later, never guessed.
         let reach = match integration.address(&config, &secrets) {
-            Some(url) => Reach::of(&url).await.unwrap_or(Reach::Public),
+            Some(url) => Reach::of(&url).await.map_err(|err| failure(err.into(), Reason::new("address_not_found")))?,
             None => Reach::Public,
         };
         let context = self.inner.context.clone();
         let budget = Budget::new(context.clone(), integration.limits());
+        // A "slow down" shows at once, not at the next check.
+        let (board, clock) = (self.inner.board.clone(), context.clone());
+        budget.on_slow_down(Arc::new(move |reason| board.rate_limited(id, reason, now_ms(&clock))));
         let redactor = secrets.redactor();
-        let http = OutsideClient::new(context, reach, budget.clone(), redactor.clone())?;
+        let http = OutsideClient::new(context, reach, budget.clone(), redactor.clone())
+            .map_err(|err| failure(err.into(), Reason::new("cant_connect")))?;
         let cx = ConnectionContext {
             id,
             roles: info.roles.clone(),
@@ -146,51 +222,67 @@ impl Connections {
             log: Log::new(id, integration.id(), redactor),
             language: self.inner.language.clone(),
         };
-        let opened = match integration.open(cx, config, secrets).await {
-            Ok(opened) => opened,
+        match integration.open(cx, config, secrets).await {
+            Ok(opened) => Ok((Live { connection: opened.connection, budget }, opened.summary)),
             Err(err) => {
-                self.offline(id, err.reason.clone());
-                return Err(err.into());
+                let reason = err.reason.clone();
+                Err(failure(err.into(), reason))
             }
-        };
-        let previous = self.open_map().insert(id, Live { connection: opened.connection, budget });
-        if let Some(previous) = previous {
-            previous.connection.close().await;
         }
-        self.inner.board.set(id, Health::Online, self.now_ms());
-        Ok(opened.summary)
     }
 
     /// Opens every saved connection; those that can't open are offline.
     pub async fn open_all(&self) -> Result<(), StoreError> {
         for info in self.inner.store.list().await? {
-            if let Err(err) = self.open(info.id).await {
-                tracing::warn!(connection = %info.id, integration = info.integration, "can't open the connection: {err}");
+            match self.open(info.id).await {
+                Ok(_) => {}
+                Err(OpenFailed::Stopping) => return Ok(()),
+                Err(err) => {
+                    tracing::warn!(connection = %info.id, integration = info.integration, "can't open the connection: {err}")
+                }
             }
         }
         Ok(())
     }
 
     /// Closes connection `id`, if it's open (its settings changed, or it's
-    /// being removed).
+    /// being removed). It has no health after.
     pub async fn close(&self, id: Uuid) {
-        let live = self.open_map().remove(&id);
+        let live = {
+            let mut state = self.state();
+            state.failed.remove(&id);
+            let live = state.open.remove(&id);
+            self.inner.board.remove(id);
+            live
+        };
         if let Some(live) = live {
             live.connection.close().await;
         }
-        self.inner.board.remove(id);
     }
 
-    /// Closes every connection, at a stop.
+    /// Closes every connection, at a stop; none opens after.
     pub async fn close_all(&self) {
-        let open: Vec<Live> = self.open_map().drain().map(|(_, live)| live).collect();
+        let open: Vec<Live> = {
+            let mut state = self.state();
+            state.closing = true;
+            state.failed.clear();
+            state.open.drain().map(|(_, live)| live).collect()
+        };
         futures_util::future::join_all(open.iter().map(|live| live.connection.close())).await;
     }
 
-    /// Checks every open connection's health, and records it.
+    /// Tries again the connections that couldn't open, then checks every
+    /// open one's health, and records it.
     pub async fn check_health(&self) {
+        let failed: Vec<Uuid> = self.state().failed.iter().copied().collect();
+        for id in failed {
+            if let Err(err) = self.open(id).await {
+                tracing::debug!(connection = %id, "still can't open the connection: {err}");
+            }
+        }
+
         let open: Vec<(Uuid, Arc<dyn Connection>, Budget)> =
-            self.open_map().iter().map(|(id, live)| (*id, live.connection.clone(), live.budget.clone())).collect();
+            self.state().open.iter().map(|(id, live)| (*id, live.connection.clone(), live.budget.clone())).collect();
         let checks = open.into_iter().map(|(id, connection, budget)| async move {
             let health = match tokio::time::timeout(HEALTH_CHECK_WAIT, connection.health()).await {
                 Ok(Health::Online) => match budget.degraded() {
@@ -200,11 +292,13 @@ impl Connections {
                 Ok(health) => health,
                 Err(_) => Health::offline(Reason::new("not_answering")),
             };
-            (id, health)
+            (id, connection, health)
         });
-        for (id, health) in futures_util::future::join_all(checks).await {
-            // One closed while it was checked has no health.
-            if self.open_map().contains_key(&id) {
+        for (id, connection, health) in futures_util::future::join_all(checks).await {
+            // Recorded only for the connection still open: not one closed
+            // or opened again while it was checked.
+            let state = self.state();
+            if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, &connection)) {
                 self.inner.board.set(id, health, self.now_ms());
             }
         }

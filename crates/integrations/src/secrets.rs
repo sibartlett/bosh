@@ -173,9 +173,7 @@ impl Redactor {
             if value.is_empty() {
                 continue;
             }
-            let encoded: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
-            let path: String = encoded.replace('+', "%20");
-            for form in [value.to_owned(), encoded, path] {
+            for form in written_forms(value) {
                 if !forms.iter().any(|f| **f == form) {
                     forms.push(Zeroizing::new(form));
                 }
@@ -195,6 +193,31 @@ impl Redactor {
         }
         text
     }
+}
+
+/// `value` as it is, and as each part of an address writes it: a query
+/// (form-encoded, and with `%20` for spaces), a path segment, and a user
+/// name or password. Each part leaves different characters as they are.
+fn written_forms(value: &str) -> Vec<String> {
+    let query: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
+    let mut forms = vec![value.to_owned(), query.replace('+', "%20"), query];
+    if let Ok(mut url) = url::Url::parse("http://h/") {
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.clear().push(value);
+        }
+        if let Some(segment) = url.path().strip_prefix('/') {
+            forms.push(segment.to_owned());
+        }
+        if url.set_username(value).is_ok() {
+            forms.push(url.username().to_owned());
+        }
+        if url.set_password(Some(value)).is_ok()
+            && let Some(password) = url.password()
+        {
+            forms.push(password.to_owned());
+        }
+    }
+    forms
 }
 
 impl fmt::Debug for Redactor {
@@ -258,5 +281,17 @@ mod tests {
         assert_eq!(redactor.redact("http://h/get?password=p%40ss+word%2F1"), "http://h/get?password=[secret]");
         assert_eq!(redactor.redact("http://h/p%40ss%20word%2F1/x"), "http://h/[secret]/x");
         assert_eq!(redactor.redact("nothing here"), "nothing here", "an empty secret takes nothing out");
+
+        // As the url crate writes it in each part of an address.
+        let secret = Secret::new("abc def!@:".into());
+        let redactor = Redactor::new([&secret]);
+        let mut url = url::Url::parse("http://h/live/").unwrap();
+        url.path_segments_mut().unwrap().pop_if_empty().push(secret.expose()).push("1.ts");
+        url.query_pairs_mut().append_pair("password", secret.expose());
+        url.set_username(secret.expose()).unwrap();
+        url.set_password(Some(secret.expose())).unwrap();
+        let written = url.as_str();
+        assert_eq!(redactor.redact(written).matches(REDACTED).count(), 4, "{written}");
+        assert!(!redactor.redact(written).contains("abc"), "{}", redactor.redact(written));
     }
 }

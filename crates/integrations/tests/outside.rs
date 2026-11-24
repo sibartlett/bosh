@@ -41,12 +41,26 @@ async fn a_public_connection_cant_be_redirected_to_the_local_network() {
         assert!(matches!(redirected, Err(OutsideError::Forbidden { .. })), "{path}: {redirected:?}");
     }
     let to_file = public.send(Call::get(start("/to-file"))).await;
-    assert!(to_file.is_err() || to_file.is_ok_and(|a| a.status == StatusCode::FOUND), "not followed");
+    assert_eq!(to_file.unwrap_err(), OutsideError::BadAddress);
     let looping = public.send(Call::get(start("/loop"))).await;
-    assert!(
-        matches!(&looping, Err(OutsideError::Failed { message, .. }) if message.contains(&REDIRECTS_AT_MOST.to_string())),
-        "{looping:?}"
-    );
+    assert!(matches!(&looping, Err(OutsideError::TooManyRedirects { .. })), "{looping:?}");
+    assert!(looping.unwrap_err().to_string().contains(&REDIRECTS_AT_MOST.to_string()));
+}
+
+#[tokio::test]
+async fn a_calls_headers_go_to_its_own_service_alone() {
+    let addr = serve().await;
+    let public = public_pinned(addr, "hunter2");
+    let call = |path: &str| {
+        let mut call = Call::get(url(&format!("http://public.test:{}{path}", addr.port())));
+        call.headers.insert("x-api-key", "hunter2".parse().unwrap());
+        call
+    };
+    let same = public.send(call("/to-same")).await.unwrap();
+    assert_eq!(same.body, b"hunter2", "kept on its own service");
+    let other = public.send(call("/to-other")).await.unwrap();
+    assert_eq!(other.status, StatusCode::OK);
+    assert!(other.body.is_empty(), "dropped on the way to another: {:?}", String::from_utf8_lossy(&other.body));
 }
 
 #[tokio::test]

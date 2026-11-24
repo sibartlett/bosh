@@ -9,6 +9,10 @@ use serde::Serialize;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+/// The reason a connection is degraded while its budget waits after a
+/// "slow down".
+pub const RATE_LIMITED: &str = "rate_limited";
+
 /// Why a connection isn't online: a key the server translates, and values
 /// to fill it in. Never text from the outside service as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,11 +57,11 @@ impl Health {
     }
 }
 
-/// A connection's health changed.
+/// A connection's health changed; `None` when the connection is gone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HealthChange {
     pub connection: Uuid,
-    pub health: Health,
+    pub health: Option<Health>,
 }
 
 /// Every connection's health. Cheap to clone.
@@ -97,7 +101,20 @@ impl HealthBoard {
         map.insert(connection, health.clone());
         drop(map);
         // No one listening is fine.
-        let _ = self.changes.send(HealthChange { connection, health });
+        let _ = self.changes.send(HealthChange { connection, health: Some(health) });
+    }
+
+    /// The connection's budget is waiting after a "slow down" (`Some`), or
+    /// isn't any more (`None`): an online connection shows as degraded
+    /// meanwhile. One offline, or degraded for another reason, stays so.
+    pub fn rate_limited(&self, connection: Uuid, reason: Option<Reason>, now_ms: i64) {
+        let current = self.get(connection);
+        let limited = |h: &Health| matches!(h, Health::Degraded { reason } if reason.key == RATE_LIMITED);
+        match (current, reason) {
+            (Some(Health::Online), Some(reason)) => self.set(connection, Health::Degraded { reason }, now_ms),
+            (Some(h), None) if limited(&h) => self.set(connection, Health::Online, now_ms),
+            _ => {}
+        }
     }
 
     pub fn get(&self, connection: Uuid) -> Option<Health> {
@@ -106,7 +123,10 @@ impl HealthBoard {
 
     /// A connection is gone: it has no health.
     pub fn remove(&self, connection: Uuid) {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner).remove(&connection);
+        let removed = self.inner.lock().unwrap_or_else(PoisonError::into_inner).remove(&connection);
+        if removed.is_some() {
+            let _ = self.changes.send(HealthChange { connection, health: None });
+        }
     }
 
     pub fn all(&self) -> HashMap<Uuid, Health> {
@@ -133,14 +153,37 @@ mod tests {
         board.set(id, Health::offline(Reason::new("unreachable")), 4);
         board.set(id, Health::offline(Reason::new("refused")), 5);
 
-        assert_eq!(changes.try_recv().unwrap().health, Health::Online);
+        assert_eq!(changes.try_recv().unwrap().health, Some(Health::Online));
         let since = |c: HealthChange| match c.health {
-            Health::Offline { since, .. } => since,
+            Some(Health::Offline { since, .. }) => since,
             other => panic!("{other:?}"),
         };
         assert_eq!(since(changes.try_recv().unwrap()), 3);
         assert_eq!(since(changes.try_recv().unwrap()), 3, "a new reason, the same outage");
         assert!(changes.try_recv().is_err());
+
+        board.remove(id);
+        assert_eq!(changes.try_recv().unwrap().health, None, "gone");
+        board.remove(id);
+        assert!(changes.try_recv().is_err(), "once");
+    }
+
+    #[test]
+    fn a_rate_limit_degrades_only_an_online_connection() {
+        let board = HealthBoard::new();
+        let id = Uuid::from_u128(1);
+        let limited = || Some(Reason::new(RATE_LIMITED));
+        board.rate_limited(id, limited(), 1);
+        assert_eq!(board.get(id), None, "not open yet");
+        board.set(id, Health::Online, 1);
+        board.rate_limited(id, limited(), 2);
+        assert!(matches!(board.get(id), Some(Health::Degraded { .. })));
+        board.rate_limited(id, None, 3);
+        assert_eq!(board.get(id), Some(Health::Online));
+        board.set(id, Health::offline(Reason::new("unreachable")), 4);
+        board.rate_limited(id, limited(), 5);
+        board.rate_limited(id, None, 6);
+        assert!(matches!(board.get(id), Some(Health::Offline { .. })), "offline stays offline");
     }
 
     #[test]

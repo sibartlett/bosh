@@ -10,7 +10,7 @@ use std::time::Duration;
 use context::Context;
 use tokio::sync::Notify;
 
-use crate::health::Reason;
+use crate::health::{RATE_LIMITED, Reason};
 
 /// The first wait after a "slow down" that doesn't say how long; each after
 /// it doubles, up to [`SLOW_DOWN_AT_MOST`].
@@ -50,10 +50,15 @@ pub struct Budget {
     inner: Arc<Inner>,
 }
 
+/// Told when the budget starts waiting after a "slow down" (with why) and
+/// when a request goes through after one (`None`).
+pub type SlowDownListener = Arc<dyn Fn(Option<Reason>) + Send + Sync>;
+
 struct Inner {
     context: Context,
     state: Mutex<State>,
     changed: Notify,
+    listener: Mutex<Option<SlowDownListener>>,
 }
 
 struct State {
@@ -65,6 +70,8 @@ struct State {
     /// No requests before this (clock elapsed), after a "slow down".
     paused_until: Option<Duration>,
     slow_downs: u32,
+    /// A "slow down" was told to the listener, and its end not yet.
+    told: bool,
 }
 
 /// Room for one request; the room is given back when it's dropped.
@@ -108,8 +115,10 @@ impl Budget {
             interactive_waiting: 0,
             paused_until: None,
             slow_downs: 0,
+            told: false,
         };
-        Self { inner: Arc::new(Inner { context, state: Mutex::new(state), changed: Notify::new() }) }
+        let inner = Inner { context, state: Mutex::new(state), changed: Notify::new(), listener: Mutex::new(None) };
+        Self { inner: Arc::new(inner) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -118,6 +127,19 @@ impl Budget {
 
     fn now(&self) -> Duration {
         self.inner.context.clock().elapsed()
+    }
+
+    /// Tells `listener` of each "slow down", and of the first request
+    /// through after one.
+    pub fn on_slow_down(&self, listener: SlowDownListener) {
+        *self.inner.listener.lock().unwrap_or_else(PoisonError::into_inner) = Some(listener);
+    }
+
+    fn tell(&self, reason: Option<Reason>) {
+        let listener = self.inner.listener.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(listener) = listener {
+            listener(reason);
+        }
     }
 
     /// New limits: from the owner's settings, or the service's own headers.
@@ -188,13 +210,21 @@ impl Budget {
         state.slow_downs = state.slow_downs.saturating_add(1);
         let until = self.now().saturating_add(wait.min(SLOW_DOWN_AT_MOST.saturating_mul(12)));
         state.paused_until = Some(state.paused_until.map_or(until, |was| was.max(until)));
+        state.told = true;
         drop(state);
         self.inner.changed.notify_waiters();
+        self.tell(self.degraded());
     }
 
     /// A request went through: the next "slow down" starts small again.
     pub fn went_well(&self) {
-        self.state().slow_downs = 0;
+        let mut state = self.state();
+        state.slow_downs = 0;
+        let told = std::mem::take(&mut state.told);
+        drop(state);
+        if told {
+            self.tell(None);
+        }
     }
 
     /// Why the connection is degraded by its budget, if it is: waiting
@@ -204,7 +234,7 @@ impl Budget {
         let now = self.now();
         let until = state.paused_until.filter(|&until| until > now)?;
         let seconds = (until - now).as_millis().div_ceil(1000).max(1);
-        Some(Reason::new("rate_limited").with("seconds", seconds.to_string()))
+        Some(Reason::new(RATE_LIMITED).with("seconds", seconds.to_string()))
     }
 }
 
@@ -290,6 +320,22 @@ mod tests {
         clock.advance(Duration::from_secs(30));
         assert!(budget.degraded().is_none());
         assert!(!waits(&budget, Priority::Interactive).await);
+    }
+
+    #[tokio::test]
+    async fn the_listener_hears_a_slow_down_and_its_end() {
+        let (_, context) = manual();
+        let budget = Budget::new(context, Limits::default());
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        budget.on_slow_down({
+            let heard = heard.clone();
+            Arc::new(move |reason: Option<Reason>| heard.lock().unwrap().push(reason.map(|r| r.key)))
+        });
+        budget.went_well();
+        budget.slow_down(Some(Duration::from_secs(5)));
+        budget.went_well();
+        budget.went_well();
+        assert_eq!(*heard.lock().unwrap(), [Some(RATE_LIMITED.to_owned()), None]);
     }
 
     #[tokio::test]

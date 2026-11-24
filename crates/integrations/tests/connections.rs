@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use context::{Context, ManualClock, SeededRandom};
@@ -19,6 +19,7 @@ use uuid::Uuid;
 struct Seen {
     token: Mutex<Option<String>>,
     roles: Mutex<Vec<Role>>,
+    closed: AtomicUsize,
 }
 
 struct Fake {
@@ -28,6 +29,7 @@ struct Fake {
 
 struct FakeConnection {
     online: Arc<AtomicBool>,
+    seen: Arc<Seen>,
 }
 
 impl Connection for FakeConnection {
@@ -38,6 +40,11 @@ impl Connection for FakeConnection {
             Health::offline(Reason::new("unreachable"))
         };
         Box::pin(std::future::ready(health))
+    }
+
+    fn close(&self) -> BoxFuture<'_, ()> {
+        self.seen.closed.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::ready(()))
     }
 }
 
@@ -78,7 +85,7 @@ impl Integration for Fake {
                 return Err(OpenError::new(Reason::new("no_such_region")));
             }
             Ok(Opened {
-                connection: Arc::new(FakeConnection { online: self.online.clone() }),
+                connection: Arc::new(FakeConnection { online: self.online.clone(), seen: self.seen.clone() }),
                 summary: Summary { facts: vec![Fact::new("found_items").with("count", "3")] },
             })
         })
@@ -226,20 +233,71 @@ async fn an_open_connection_reports_its_health() {
     let summary = s.connections.open(info.id).await.unwrap();
     assert_eq!(summary.facts[0].key, "found_items");
     assert!(s.connections.get(info.id).is_some());
-    assert_eq!(changes.recv().await.unwrap().health, Health::Online);
+    assert_eq!(changes.recv().await.unwrap().health, Some(Health::Online));
 
     s.online.store(false, Ordering::SeqCst);
     s.connections.check_health().await;
     let change = changes.recv().await.unwrap();
     assert_eq!(change.connection, info.id);
     assert!(
-        matches!(&change.health, Health::Offline { reason, since } if reason.key == "unreachable" && *since == 1_795_000_000_000),
+        matches!(&change.health, Some(Health::Offline { reason, since }) if reason.key == "unreachable" && *since == 1_795_000_000_000),
         "{change:?}"
     );
 
     s.connections.close(info.id).await;
     assert!(s.connections.get(info.id).is_none());
     assert_eq!(s.connections.health().get(info.id), None);
+    assert_eq!(changes.recv().await.unwrap().health, None, "its removal is sent too");
+    assert_eq!(s.seen.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_connection_that_couldnt_open_is_tried_again_at_the_next_check() {
+    let s = setup().await;
+    let store = s.connections.store();
+    let integration = fake(&s);
+    let info =
+        store.create(integration.as_ref(), "Fake", &[Role::Notifier], json!({ "region": "nowhere" })).await.unwrap();
+    assert!(s.connections.open(info.id).await.is_err());
+    // The service comes back (here, by being set right).
+    store.update(info.id, integration.as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" })).await.unwrap();
+    s.connections.check_health().await;
+    assert!(s.connections.get(info.id).is_some());
+    assert_eq!(s.connections.health().get(info.id), Some(Health::Online));
+}
+
+#[tokio::test]
+async fn a_reopen_that_fails_closes_what_was_open() {
+    let s = setup().await;
+    let store = s.connections.store();
+    let integration = fake(&s);
+    let info = store.create(integration.as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" })).await.unwrap();
+    s.connections.open(info.id).await.unwrap();
+    store
+        .update(info.id, integration.as_ref(), "Fake", &[Role::Notifier], json!({ "region": "nowhere" }))
+        .await
+        .unwrap();
+    assert!(s.connections.open(info.id).await.is_err());
+    assert!(s.connections.get(info.id).is_none(), "the old settings aren't left working");
+    assert_eq!(s.seen.closed.load(Ordering::SeqCst), 1);
+    s.connections.check_health().await;
+    assert!(matches!(s.connections.health().get(info.id), Some(Health::Offline { .. })), "and it stays offline");
+}
+
+#[tokio::test]
+async fn nothing_opens_once_the_server_stops() {
+    let s = setup().await;
+    let info = s
+        .connections
+        .store()
+        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
+        .await
+        .unwrap();
+    s.connections.open(info.id).await.unwrap();
+    s.connections.close_all().await;
+    assert_eq!(s.seen.closed.load(Ordering::SeqCst), 1);
+    assert!(matches!(s.connections.open(info.id).await, Err(OpenFailed::Stopping)));
+    assert!(s.connections.get(info.id).is_none());
 }
 
 #[tokio::test]

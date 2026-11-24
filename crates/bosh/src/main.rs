@@ -153,7 +153,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         });
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
         // Opened after start, so a slow service never holds it up.
-        tokio::spawn({
+        let opening = tokio::spawn({
             let connections = connections.clone();
             async move {
                 if let Err(err) = connections.open_all().await {
@@ -172,6 +172,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             if tokio::time::timeout(JOBS_STOP_WAIT, &mut working).await.is_err() {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
+            opening.abort();
             close_connections(&connections).await;
             db.close().await;
             let err = match ended {
@@ -204,6 +205,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Ok(Err(err)) => tracing::warn!("the job queue failed: {err}"),
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
+        opening.abort();
         close_connections(&connections).await;
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use context::Context;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{HeaderMap, RETRY_AFTER};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
 pub use reqwest::{Method, StatusCode};
 use url::{Host, Url};
 
@@ -124,17 +124,6 @@ impl fmt::Display for Forbidden {
 
 impl StdError for Forbidden {}
 
-#[derive(Debug)]
-struct TooManyRedirects;
-
-impl fmt::Display for TooManyRedirects {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "more than {REDIRECTS_AT_MOST} redirects")
-    }
-}
-
-impl StdError for TooManyRedirects {}
-
 /// Looks names up, keeping only the addresses the connection may reach.
 struct Guarded {
     reach: Reach,
@@ -236,6 +225,10 @@ pub enum OutsideError {
     TimedOut { host: String },
     #[error("{host}'s answer is larger than {at_most} bytes")]
     TooLarge { host: String, at_most: usize },
+    #[error("{host} redirected more than {REDIRECTS_AT_MOST} times")]
+    TooManyRedirects { host: String },
+    #[error("{host} redirected from https to plain http")]
+    InsecureRedirect { host: String },
     #[error("{host}: {message}")]
     Failed { host: String, message: String },
 }
@@ -271,18 +264,17 @@ impl OutsideClient {
         Self::build(context, reach, budget, redactor, |b| b)
     }
 
-    /// A client whose `name` is looked up as `addr`, unchecked: for tests
-    /// that stand a local server in for a public one.
+    /// A client that looks each name in `pins` up as its address,
+    /// unchecked: for tests that stand a local server in for public ones.
     #[cfg(any(test, feature = "test-util"))]
     pub fn pinned(
         context: Context,
         reach: Reach,
         budget: Budget,
         redactor: Redactor,
-        name: &str,
-        addr: SocketAddr,
+        pins: &[(&str, SocketAddr)],
     ) -> Result<Self, OutsideError> {
-        Self::build(context, reach, budget, redactor, |b| b.resolve(name, addr))
+        Self::build(context, reach, budget, redactor, |b| pins.iter().fold(b, |b, (name, addr)| b.resolve(name, *addr)))
     }
 
     fn build(
@@ -293,19 +285,12 @@ impl OutsideClient {
         extra: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
     ) -> Result<Self, OutsideError> {
         install_tls_provider();
-        let redirects = reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= REDIRECTS_AT_MOST {
-                attempt.error(TooManyRedirects)
-            } else if allowed(reach, attempt.url()).is_err() {
-                attempt.error(Forbidden)
-            } else {
-                attempt.follow()
-            }
-        });
         let builder = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
-            .redirect(redirects)
+            // Redirects are followed here, in `exchange`, to check each
+            // and decide what goes with it.
+            .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             // A proxy would make the address checks meaningless.
             .no_proxy()
@@ -333,12 +318,14 @@ impl OutsideClient {
     /// as the service says.
     pub async fn send(&self, call: Call) -> Result<Answer, OutsideError> {
         allowed(self.reach, &call.url)?;
-        let host = self.host(&call.url);
         let _permit = self.budget.acquire(call.priority).await;
         let started = self.context.clock().elapsed();
-        let result = self.exchange(&call, &host).await;
+        let result = match tokio::time::timeout(call.timeout, self.exchange(&call)).await {
+            Ok(result) => result,
+            Err(_) => Err(OutsideError::TimedOut { host: self.host(&call.url) }),
+        };
         let ms = self.context.clock().elapsed().saturating_sub(started).as_millis();
-        let path = self.redactor.redact(call.url.path());
+        let (host, path) = (self.host(&call.url), self.redactor.redact(call.url.path()));
         match &result {
             Ok(answer) => {
                 tracing::debug!(method = %call.method, host, path, status = answer.status.as_u16(), ms, "outside request")
@@ -348,31 +335,65 @@ impl OutsideClient {
         result
     }
 
-    async fn exchange(&self, call: &Call, host: &str) -> Result<Answer, OutsideError> {
-        let mut request = self.client.request(call.method.clone(), call.url.clone()).timeout(call.timeout);
-        request = request.headers(call.headers.clone());
-        if let Some(body) = &call.body {
-            request = request.body(body.clone());
-        }
-        let mut response = request.send().await.map_err(|err| self.failed(host, err))?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
-            self.budget.slow_down(retry_after(&headers));
-        } else if status.is_success() {
-            self.budget.went_well();
-        }
-        if response.content_length().is_some_and(|len| len > call.at_most as u64) {
-            return Err(OutsideError::TooLarge { host: host.to_owned(), at_most: call.at_most });
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|err| self.failed(host, err))? {
-            if body.len() + chunk.len() > call.at_most {
-                return Err(OutsideError::TooLarge { host: host.to_owned(), at_most: call.at_most });
+    /// The call and the redirects it's sent on, each checked.
+    async fn exchange(&self, call: &Call) -> Result<Answer, OutsideError> {
+        let (mut method, mut url, mut headers, mut body) =
+            (call.method.clone(), call.url.clone(), call.headers.clone(), call.body.clone());
+        let mut redirects = 0;
+        loop {
+            let host = self.host(&url);
+            let mut request = self.client.request(method.clone(), url.clone()).headers(headers.clone());
+            if let Some(body) = &body {
+                request = request.body(body.clone());
             }
-            body.extend_from_slice(&chunk);
+            let mut response = request.send().await.map_err(|err| self.failed(&host, err))?;
+            let status = response.status();
+
+            let location = response.headers().get(LOCATION).and_then(|l| l.to_str().ok());
+            if let (Some(next), true) = (location.and_then(|l| url.join(l).ok()), is_redirect(status)) {
+                redirects += 1;
+                if redirects > REDIRECTS_AT_MOST {
+                    return Err(OutsideError::TooManyRedirects { host });
+                }
+                if url.scheme() == "https" && next.scheme() == "http" {
+                    return Err(OutsideError::InsecureRedirect { host });
+                }
+                allowed(self.reach, &next)?;
+                // What the call sent for its own service (a key in a
+                // header) goes to no other.
+                if next.origin() != url.origin() {
+                    headers.clear();
+                }
+                if status == StatusCode::SEE_OTHER
+                    || (matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND) && method == Method::POST)
+                {
+                    method = Method::GET;
+                    body = None;
+                    headers.remove(CONTENT_TYPE);
+                    headers.remove(CONTENT_LENGTH);
+                }
+                url = next;
+                continue;
+            }
+
+            let headers = response.headers().clone();
+            if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
+                self.budget.slow_down(retry_after(&headers));
+            } else if status.is_success() {
+                self.budget.went_well();
+            }
+            if response.content_length().is_some_and(|len| len > call.at_most as u64) {
+                return Err(OutsideError::TooLarge { host, at_most: call.at_most });
+            }
+            let mut answer = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|err| self.failed(&host, err))? {
+                if answer.len() + chunk.len() > call.at_most {
+                    return Err(OutsideError::TooLarge { host, at_most: call.at_most });
+                }
+                answer.extend_from_slice(&chunk);
+            }
+            return Ok(Answer { status, headers, body: answer });
         }
-        Ok(Answer { status, headers, body })
     }
 
     /// What went wrong, in words that hold no address and no secret.
@@ -398,6 +419,17 @@ impl OutsideClient {
         }
         OutsideError::Failed { host, message: self.redactor.redact(&message) }
     }
+}
+
+fn is_redirect(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::MOVED_PERMANENTLY
+            | StatusCode::FOUND
+            | StatusCode::SEE_OTHER
+            | StatusCode::TEMPORARY_REDIRECT
+            | StatusCode::PERMANENT_REDIRECT
+    )
 }
 
 /// `Retry-After` in seconds; a date, or nothing, leaves the wait to grow.

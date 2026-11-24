@@ -40,6 +40,15 @@ pub async fn serve() -> SocketAddr {
                     "/to-loopback" => redirect(&format!("http://127.0.0.1:{}/ok", addr.port())),
                     "/to-localhost" => redirect(&format!("http://localhost:{}/ok", addr.port())),
                     "/to-file" => redirect("file:///etc/passwd"),
+                    "/to-other" => redirect(&format!("http://other.test:{}/key", addr.port())),
+                    "/to-same" => redirect("/key"),
+                    "/key" => {
+                        let key = head
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("x-api-key: ").map(str::to_owned))
+                            .unwrap_or_default();
+                        ok(&key)
+                    }
                     "/loop" => redirect("/loop"),
                     "/big" => {
                         let body = "x".repeat(64 * 1024);
@@ -83,13 +92,14 @@ pub fn client(reach: Reach) -> OutsideClient {
     OutsideClient::new(context(), reach, budget, Redactor::default()).unwrap()
 }
 
-/// A client that believes `public.test` is a public address, though it's
-/// the local server: the first request goes, and what it's redirected to
+/// A client that believes `public.test` and `other.test` are public
+/// addresses, though both are the local server: the first request goes, and what it's redirected to
 /// is checked.
 pub fn public_pinned(addr: SocketAddr, secret: &str) -> OutsideClient {
     let budget = Budget::new(context(), Limits::default());
     let redactor = Redactor::new([&Secret::new(secret.into())]);
-    OutsideClient::pinned(context(), Reach::Public, budget, redactor, "public.test", addr).unwrap()
+    OutsideClient::pinned(context(), Reach::Public, budget, redactor, &[("public.test", addr), ("other.test", addr)])
+        .unwrap()
 }
 
 pub fn url(s: &str) -> Url {

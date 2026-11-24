@@ -257,8 +257,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
 - When a connection's health changes, administrators get
-  `connection_health`, with the connection's id and its health
-  ([integrations.md](integrations.md#health)).
+  `connection_health`, with the connection's id and its health, or `null`
+  when it's gone ([integrations.md](integrations.md#health)).
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.
 - Event types are listed in the OpenAPI document, as a list that grows; a
