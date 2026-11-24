@@ -128,7 +128,7 @@ const baseShowDetails = showDetails;
 showDetails = function (show, season) {
   const raw = raws.get(show.id);
   if (raw) return rawPage(raw, show);
-  if (scan && !scan.fetched(show.id)) return rawPage({ id: show.id, title: show.title, year: show.year, kind: 'fetching', library: 'shows', path: `/volume1/media/TV/${show.title}` }, null);
+  if (scan && !scan.fetched(show.id)) return rawPage({ id: show.id, title: show.title, year: show.year, kind: 'fetching', library: 'shows', path: `/volume1/media/TV/${show.title}/Season 1/${show.title}.S01E01.mkv` }, show);
   return baseShowDetails(show, season);
 };
 function rawPage(raw, show) {
@@ -174,7 +174,7 @@ function markUnavailable(id) {
 // Buttons marked aria-disabled stay focusable, so they can be found and
 // their reason read, but do nothing.
 view.addEventListener('click', e => {
-  if (e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.target.closest('.sheet-actions [aria-disabled="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   const retry = e.target.closest('[data-retry-play]');
   if (retry) {
     retry.setAttribute('aria-busy', 'true'); retry.disabled = true;
@@ -193,6 +193,8 @@ function emptyNav() {
 }
 if (state === 'empty') {
   for (const list of [films, shows, accessibleLibraries, playlists, collections]) list.length = 0;
+  // Settings reads the server's own lists: a new server has none of them either.
+  for (const list of [serverSample.libraries, serverSample.needsMatch, serverSample.noMetadata, serverSample.unavailable, serverSample.problems || []]) list.length = 0;
   emptyNav();
 }
 function emptyHome() {

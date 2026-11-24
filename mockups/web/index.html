@@ -847,7 +847,7 @@ function recommendedShows(){
  return `<section class="movie-shelf"><h2>Continue Watching</h2><div class="poster-row resume-row">${resumable.map(episodeResumeCard).join('')}</div></section>`+
    shelf('Start Something New',unstarted.map(showEntry).join(''),'<a href="#shows">All shows</a>');
 }
-const showSorts={title:['Title',(a,b)=>a.title.localeCompare(b.title)],aired:['Recently aired',(a,b)=>showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],year:['First aired',(a,b)=>b.year-a.year]};
+const showSorts={title:['Title',(a,b)=>a.title.localeCompare(b.title)],aired:['Recently aired',(a,b)=>showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],year:['First aired',(a,b)=>(b.year||0)-(a.year||0)]};
 let showSort='title';
 function browseShows(){
  const options=Object.entries(showSorts).map(([key,[label]])=>`<option value="${key}"${key===showSort?' selected':''}>${label}</option>`).join('');

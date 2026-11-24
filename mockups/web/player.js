@@ -483,7 +483,7 @@ function errorFor(kind) {
   const offline = serverSample.libraries.flatMap(l => l.locations).find(l => !l.online);
   return {
     'not-playable': { title: 'This can’t play in this browser', message: `No copy of ${name} plays on this device.`, reasons: ['This browser can’t play HEVC video with Dolby Vision, and this server converts no video.', 'Converting isn’t allowed for your profile.'] },
-    'unavailable': { title: `${name} is unavailable`, message: `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '//nas.local/Movies 4K')}. It plays again when the folder is back.`, retry: 'Try again' },
+    'unavailable': { title: `${name} is unavailable`, message: `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.`, retry: 'Try again' },
     'no-transcoder': { title: `${name} can’t start right now`, message: 'This copy needs converting for this browser, and the transcoder isn’t answering.', retry: 'Try again' },
     'limit': { title: 'Too many streams', message: 'This server is playing 4 streams, as many as it allows at once. Try again when one ends.', retry: 'Try again' },
     'ended': { title: 'Playback stopped', message: 'This playback session ended on the server. It may have restarted.', retry: `Play again from ${fmt(P.time)}` },
@@ -717,7 +717,8 @@ function previewAt(clientX) {
   pv.hidden = false;
   pv.querySelector('strong').textContent = fmt(t);
   pv.querySelector('small').textContent = chapterAt(t).name;
-  pv.querySelector('img').style.objectPosition = `${Math.round(f * 100)}% 50%`;
+  const previewImg = pv.querySelector('img');
+  if (previewImg) previewImg.style.objectPosition = `${Math.round(f * 100)}% 50%`;
   const w = pv.offsetWidth, seekBox = $('.p-seek').getBoundingClientRect();
   pv.style.left = Math.min(seekBox.width - w / 2, Math.max(w / 2, clientX - seekBox.left)) + 'px';
   return t;

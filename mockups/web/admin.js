@@ -652,13 +652,17 @@
     if (!mock.admin) return;
 
     // For administrators: a Manage menu, and each copy's files.
+    // A work waiting for a match, or still being fetched, has no match to fix yet.
+    const unmatched = [...serverSample.needsMatch, ...serverSample.noMetadata].some(n => n.id === id);
     const actions = view.querySelector('.sheet-actions');
     actions.insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary adm-manage" popovertarget="adm-manage-menu">${svg('manage')}Manage</button>
       <div class="flyout adm-menu" id="adm-manage-menu" popover aria-label="Manage this movie">
         <p class="menu-head">For administrators</p>
-        <button type="button" data-open="fix">${svg('match')}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
+        ${unmatched
+          ? `<a href="#settings/libraries/match">${svg('match')}<span>Choose the match<small>${serverSample.needsMatch.some(n => n.id === id) ? 'Waiting in Needs a match' : 'Bosh is still fetching its details'}</small></span></a>`
+          : `<button type="button" data-open="fix">${svg('match')}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
         <button type="button" data-open="meta">${svg('pencil')}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg('image')}<span>Choose artwork<small>Poster and backdrop</small></span></button>
+        <button type="button" data-open="art">${svg('image')}<span>Choose artwork<small>Poster and backdrop</small></span></button>`}
         <button type="button" data-scan-folder>${svg('scan')}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
       </div>`);
     const files = document.createElement('section');
@@ -751,8 +755,8 @@
     const f = metaFields(film).find(x => x[0] === key);
     S.meta[film[0]] ||= {};
     const prev = S.meta[film[0]][key];
-    const original = prev ? prev.was : f[4] || f[2];
-    if (value === original) S.meta[film[0]][key] = { value, override: false };
+    const original = prev?.was ?? (f[4] || f[2]);
+    if (value === original) S.meta[film[0]][key] = { value, override: false, was: original };
     else S.meta[film[0]][key] = { value, override: true, was: original, on: '2026-11-24' };
     const row = dialog.querySelector(`.meta-field[data-key="${key}"]`);
     const fresh = document.createElement('div');
@@ -842,7 +846,7 @@
       });
       return;
     }
-    const choose = t.closest('[data-choose]');
+    const choose = t.closest('[data-choose][data-ctx]');
     if (choose) { chooseMatch(choose.dataset.ctx, choose.dataset.choose); return; }
     const own = t.closest('[data-own]');
     if (own) {
@@ -885,7 +889,7 @@
       });
       return;
     }
-    const opener = t.closest('[data-open]');
+    const opener = t.closest('.adm-menu [data-open]');
     if (opener) {
       document.getElementById('adm-manage-menu')?.hidePopover();
       dialogFilm = films.find(f => f[0] === location.hash.split('/')[1]);
@@ -899,11 +903,11 @@
     const revert = t.closest('[data-revert]');
     if (revert) {
       const key = revert.dataset.revert, f = metaFields(dialogFilm).find(x => x[0] === key);
-      const was = S.meta[dialogFilm[0]]?.[key]?.was ?? f[4];
+      const was = S.meta[dialogFilm[0]]?.[key]?.was ?? (f[4] || f[2]);
       const input = dialog.querySelector('#meta-' + key);
       input.value = was;
       S.meta[dialogFilm[0]] ||= {};
-      S.meta[dialogFilm[0]][key] = { value: was, override: false };
+      S.meta[dialogFilm[0]][key] = { value: was, override: false, was };
       const row = dialog.querySelector(`.meta-field[data-key="${key}"]`);
       row.outerHTML = metaRow(dialogFilm, [f[0], f[1], was, f[3]]);
       dialog.querySelector('#meta-' + key).focus();

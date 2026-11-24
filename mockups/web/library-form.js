@@ -213,6 +213,9 @@
     function open(dir) {
       if (!fs[dir]) {
         const error = root.querySelector(`#${id('path-error')}`);
+        // The picker isn't open (Add another folder from a folder the server
+        // no longer lists): open the nearest folder it does list instead.
+        if (!error) { let up = dir; while (up !== '/' && !fs[up]) up = parent(up); dir = up; return open(dir); }
         const input = root.querySelector(`#${id('path')}`);
         error.hidden = false;
         error.innerHTML = icon('alert') + `There's no folder at <code>${esc(dir)}</code> on the server's computer.`;

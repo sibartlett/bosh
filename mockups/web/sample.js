@@ -32,7 +32,7 @@ const serverSample = {
   libraries: [
     { id: 'library', name: 'Movies', kind: 'movies', locations: [
       { id: 'loc-movies', path: '/volume1/media/Movies', finds: 'watching', online: true, lastScan: '2026-11-24T06:12', files: 1342 },
-      { id: 'loc-movies-4k', path: '//nas.local/Movies 4K', finds: 'polling', every: 'every 6 hours', online: false, offlineSince: '2026-11-24T05:40', lastScan: '2026-11-24T00:00', files: 212 },
+      { id: 'loc-movies-4k', path: '/mnt/nas/Movies 4K', finds: 'polling', every: 'every 6 hours', online: false, offlineSince: '2026-11-24T05:40', lastScan: '2026-11-24T00:00', files: 212 },
     ] },
     { id: 'kids-movies', name: 'Kids Movies', kind: 'movies', locations: [
       { id: 'loc-kids', path: '/volume1/media/Kids', finds: 'watching', online: true, lastScan: '2026-11-24T06:12', files: 0 },
@@ -63,7 +63,7 @@ const serverSample = {
   copies: {
     'film-1538251548': [
       { id: 'tenet-4k', edition: 'Theatrical', resolution: '4K', hdr: 'Dolby Vision', audio: 'Dolby Atmos 7.1', size: '61.8 GB', location: 'loc-movies-4k',
-        file: { path: '//nas.local/Movies 4K/Tenet (2020)/Tenet.2020.2160p.UHD.BluRay.REMUX.DV.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 23.976 fps · 68.4 Mbps', hdr: 'Dolby Vision profile 7, HDR10 fallback',
+        file: { path: '/mnt/nas/Movies 4K/Tenet (2020)/Tenet.2020.2160p.UHD.BluRay.REMUX.DV.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 23.976 fps · 68.4 Mbps', hdr: 'Dolby Vision profile 7, HDR10 fallback',
           audio: ['English · Dolby TrueHD Atmos 7.1 (default)', 'English · AC-3 5.1', 'French · AC-3 5.1', 'English · AAC 2.0 · Commentary'],
           subtitles: ['English · PGS', 'English · PGS · SDH', 'French · PGS', 'Spanish · PGS'], runtime: '2h 30m', probed: '2026-11-10T03:12' } },
       { id: 'tenet-1080', edition: 'Theatrical', resolution: '1080p', hdr: 'SDR', audio: 'Dolby Digital Plus 5.1', size: '9.4 GB', location: 'loc-movies',
@@ -73,12 +73,12 @@ const serverSample = {
     ],
     'film-6830390267': [
       { id: 'beast-4k', edition: 'Theatrical', resolution: '4K', hdr: 'HDR10', audio: 'Dolby Digital Plus 5.1', size: '18.2 GB', location: 'loc-movies-4k',
-        file: { path: '//nas.local/Movies 4K/The Beast (2026)/The.Beast.2026.2160p.WEB-DL.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 24 fps · 15.1 Mbps', hdr: 'HDR10',
+        file: { path: '/mnt/nas/Movies 4K/The Beast (2026)/The.Beast.2026.2160p.WEB-DL.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 24 fps · 15.1 Mbps', hdr: 'HDR10',
           audio: ['English · E-AC-3 5.1 (default)'], subtitles: ['English · SubRip'], runtime: '1h 58m', probed: '2026-11-19T04:02' } },
     ],
     'film-6824669312': [
       { id: 'talent-4k', edition: 'Theatrical', resolution: '4K', hdr: 'SDR', audio: 'AAC 5.1', size: '11.6 GB', location: 'loc-movies-4k',
-        file: { path: '//nas.local/Movies 4K/A Talent for Murder (2026)/A.Talent.for.Murder.2026.2160p.mkv', container: 'Matroska', video: 'HEVC Main · 3840×2160 · 24 fps · 12.0 Mbps', hdr: 'None (SDR)',
+        file: { path: '/mnt/nas/Movies 4K/A Talent for Murder (2026)/A.Talent.for.Murder.2026.2160p.mkv', container: 'Matroska', video: 'HEVC Main · 3840×2160 · 24 fps · 12.0 Mbps', hdr: 'None (SDR)',
           audio: ['English · AAC 5.1 (default)'], subtitles: [], runtime: '1h 52m', probed: '2026-11-20T01:30' } },
     ],
   },
