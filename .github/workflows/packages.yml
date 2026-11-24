@@ -167,7 +167,14 @@ jobs:
           curl -fsS http://127.0.0.1:2674/health/ready
           curl -fsS http://127.0.0.1:2674/sign-in | grep '<div id="root">' >/dev/null || fail "the web client isn't in the image"
           curl -fsS http://127.0.0.1:2674/api/v1/auth/setup | grep '"needed":true' >/dev/null || fail "setup isn't needed"
-          docker compose logs bosh | grep 'setup code [A-Z0-9]\{4\}-' >/dev/null || fail "no setup code in the log"
+          # Logged just after the server starts answering, so given a moment.
+          link=""
+          for _ in $(seq 10); do
+            link=$(docker compose logs --no-color bosh | grep -o 'http://localhost:2674/setup?code=[A-Z0-9]\{4\}-[A-Z0-9]\{4\}-[A-Z0-9]\{4\}' | tail -n 1 || true)
+            [ -n "$link" ] && break
+            sleep 1
+          done
+          [ -n "$link" ] || fail "no setup link in the log"
           # Bosh is tini's child.
           bosh=$(in_bosh cat /proc/1/task/1/children | tr -d ' ')
           status=$(in_bosh cat "/proc/$bosh/status")
