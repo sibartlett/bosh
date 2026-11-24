@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO connection_secrets (connection_id, name, nonce, sealed) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "30a5e4af66f713a3d9ace35d90f5f85d890b9a1d52b1a9c43c61d450357d144c"
+}

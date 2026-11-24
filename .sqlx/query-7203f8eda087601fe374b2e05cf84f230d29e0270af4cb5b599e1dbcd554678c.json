@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE connections SET name = ?2, roles = ?3, config = ?4, updated = ?5 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "7203f8eda087601fe374b2e05cf84f230d29e0270af4cb5b599e1dbcd554678c"
+}

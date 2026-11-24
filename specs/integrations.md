@@ -1,6 +1,10 @@
 # Integrations
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/integrations`:
+the `Integration` and `Connection` traits, the registry, settings and
+secrets, health and its check, budgets, `OutsideClient` and `Locator`. The
+role crates and the read proxy come with the first integrations that use
+them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an
@@ -171,6 +175,14 @@ rest.
   sending a secret keeps the saved one.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
+- A secret is a top-level setting of text that the schema marks
+  `"writeOnly": true`. Sending one as `null` removes it.
+- Each secret is sealed with XChaCha20-Poly1305, under a key derived from
+  `secret.key` by HKDF-SHA256 for this purpose alone. It is bound to its
+  connection and its name, so a sealed value moved elsewhere doesn't open.
+  Secrets sealed with another `secret.key` don't open either: their
+  connection shows offline (`secrets_unreadable`) until they're entered
+  again.
 
 ## Health
 
@@ -219,6 +231,15 @@ Integrations make HTTP requests only through `OutsideClient`, which:
   or to the server itself; a connection set up with a local address (a
   tuner, a NAS) may reach the local network;
 - redacts secrets from everything it logs.
+
+Which addresses a connection may reach is checked when a name is looked up
+(only allowed addresses are kept) and for each address given as it is, the
+first request's and every redirect's. *Public* means neither this computer,
+the local network, nor an address set aside for something else (the
+shared, link-local, documentation and similar ranges, and those inside
+IPv6 forms of them). The connection's reach comes from the address its
+integration says it was set up with. A system proxy isn't used, as it
+would bypass these checks.
 
 Integrations that don't speak HTTP (`local`, `smb`, HDHomeRun discovery)
 use their own I/O, with the same bounds.

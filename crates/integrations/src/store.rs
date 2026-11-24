@@ -1,0 +1,335 @@
+//! Connections as saved: their settings as JSON, and their secrets sealed
+//! apart, each bound to its connection and name. What's read back for
+//! people says only which secrets are set.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use context::Context;
+use db::{Db, DbError};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::secrets::{Sealed, SecretKey, Secrets, Unreadable};
+use crate::settings::{self, Config, SettingsError};
+use crate::{Integration, Role};
+
+/// The longest name a connection may have, in characters.
+pub const NAME_AT_MOST: usize = 100;
+
+/// A connection as people see it: never its secrets' values.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConnectionInfo {
+    pub id: Uuid,
+    pub integration: String,
+    pub name: String,
+    pub roles: Vec<Role>,
+    /// Its settings that aren't secret.
+    pub config: Map<String, Value>,
+    /// The secrets it has saved, by name.
+    pub secrets_set: Vec<String>,
+    /// Milliseconds since 1970.
+    pub created: i64,
+    pub updated: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error("a connection needs a name of 1 to {NAME_AT_MOST} characters")]
+    Name,
+    #[error("a connection needs at least one role")]
+    NoRoles,
+    #[error("the integration {integration:?} can't take the role {role:?}")]
+    Role { integration: String, role: Role },
+    #[error("a connection can't change its integration")]
+    Integration,
+    #[error("there's no such connection")]
+    NotFound,
+    #[error(transparent)]
+    Unreadable(#[from] Unreadable),
+    #[error("connection {0} is saved damaged: {1}")]
+    Damaged(Uuid, String),
+    #[error(transparent)]
+    Db(#[from] DbError),
+}
+
+impl From<sqlx::Error> for StoreError {
+    fn from(err: sqlx::Error) -> Self {
+        Self::Db(DbError::Sql(err))
+    }
+}
+
+/// The saved connections. Cheap to clone.
+#[derive(Clone)]
+pub struct Store {
+    db: Db,
+    context: Context,
+    key: Arc<SecretKey>,
+}
+
+struct Row {
+    id: Uuid,
+    integration: String,
+    name: String,
+    roles: String,
+    config: String,
+    created: i64,
+    updated: i64,
+}
+
+fn check_name(name: &str) -> Result<String, StoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > NAME_AT_MOST {
+        return Err(StoreError::Name);
+    }
+    Ok(name.to_owned())
+}
+
+fn check_roles(integration: &dyn Integration, roles: &[Role]) -> Result<Vec<Role>, StoreError> {
+    let roles: BTreeSet<Role> = roles.iter().copied().collect();
+    if roles.is_empty() {
+        return Err(StoreError::NoRoles);
+    }
+    if let Some(&role) = roles.iter().find(|r| !integration.roles().contains(r)) {
+        return Err(StoreError::Role { integration: integration.id().to_owned(), role });
+    }
+    Ok(roles.into_iter().collect())
+}
+
+fn json(value: &impl Serialize) -> String {
+    // Roles and a JSON object always serialize.
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+impl Store {
+    pub fn new(db: Db, context: Context, key: Arc<SecretKey>) -> Self {
+        Self { db, context, key }
+    }
+
+    fn now(&self) -> i64 {
+        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    /// Saves a new connection of `integration`. `settings` is the JSON
+    /// sent, secrets and all.
+    pub async fn create(
+        &self,
+        integration: &dyn Integration,
+        name: &str,
+        roles: &[Role],
+        settings: Value,
+    ) -> Result<ConnectionInfo, StoreError> {
+        let name = check_name(name)?;
+        let roles = check_roles(integration, roles)?;
+        let schema = integration.config_schema();
+        let split = settings::split(&schema, settings)?;
+        let secrets: BTreeMap<_, _> =
+            split.secrets.into_iter().filter_map(|(name, value)| value.map(|v| (name, v))).collect();
+        settings::require(&schema, |n| split.config.as_map().contains_key(n) || secrets.contains_key(n))?;
+
+        let id = self.context.new_id();
+        let now = self.now();
+        let (integration_id, roles_json, config_json) = (integration.id(), json(&roles), json(split.config.as_map()));
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO connections (id, integration, name, roles, config, created, updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            id,
+            integration_id,
+            name,
+            roles_json,
+            config_json,
+            now,
+        )
+        .execute(&mut *tx)
+        .await?;
+        for (secret, value) in &secrets {
+            let sealed = self.key.seal(self.context.random(), id, secret, value);
+            sqlx::query!(
+                "INSERT INTO connection_secrets (connection_id, name, nonce, sealed) VALUES (?1, ?2, ?3, ?4)",
+                id,
+                secret,
+                sealed.nonce,
+                sealed.sealed,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(ConnectionInfo {
+            id,
+            integration: integration.id().to_owned(),
+            name,
+            roles,
+            config: split.config.as_map().clone(),
+            secrets_set: secrets.into_keys().collect(),
+            created: now,
+            updated: now,
+        })
+    }
+
+    /// Changes a connection. A secret not in `settings` keeps its saved
+    /// value; one sent as null is removed.
+    pub async fn update(
+        &self,
+        id: Uuid,
+        integration: &dyn Integration,
+        name: &str,
+        roles: &[Role],
+        settings: Value,
+    ) -> Result<ConnectionInfo, StoreError> {
+        let name = check_name(name)?;
+        let roles = check_roles(integration, roles)?;
+        let schema = integration.config_schema();
+        let split = settings::split(&schema, settings)?;
+        let now = self.now();
+        let (roles_json, config_json) = (json(&roles), json(split.config.as_map()));
+
+        let mut tx = self.db.write().await?;
+        let row =
+            sqlx::query!("SELECT integration FROM connections WHERE id = ?1", id).fetch_optional(&mut *tx).await?;
+        match row {
+            None => return Err(StoreError::NotFound),
+            Some(row) if row.integration != integration.id() => return Err(StoreError::Integration),
+            Some(_) => {}
+        }
+        let existing: Vec<String> =
+            sqlx::query_scalar!("SELECT name FROM connection_secrets WHERE connection_id = ?1", id)
+                .fetch_all(&mut *tx)
+                .await?;
+        // A secret the schema no longer has is dropped with the rest.
+        let known = settings::secret_names(&schema);
+        let mut set: BTreeSet<String> = existing.iter().filter(|n| known.contains(*n)).cloned().collect();
+        for (secret, value) in &split.secrets {
+            match value {
+                Some(_) => set.insert(secret.clone()),
+                None => set.remove(secret),
+            };
+        }
+        settings::require(&schema, |n| split.config.as_map().contains_key(n) || set.contains(n))?;
+
+        sqlx::query!(
+            "UPDATE connections SET name = ?2, roles = ?3, config = ?4, updated = ?5 WHERE id = ?1",
+            id,
+            name,
+            roles_json,
+            config_json,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        for secret in existing.iter().filter(|n| !known.contains(*n)) {
+            sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1 AND name = ?2", id, secret)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (secret, value) in &split.secrets {
+            match value {
+                Some(value) => {
+                    let sealed = self.key.seal(self.context.random(), id, secret, value);
+                    sqlx::query!(
+                        "INSERT INTO connection_secrets (connection_id, name, nonce, sealed) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT (connection_id, name) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+                        id,
+                        secret,
+                        sealed.nonce,
+                        sealed.sealed,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                None => {
+                    sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1 AND name = ?2", id, secret)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+        }
+        tx.commit().await?;
+        self.get(id).await?.ok_or(StoreError::NotFound)
+    }
+
+    pub async fn get(&self, id: Uuid) -> Result<Option<ConnectionInfo>, StoreError> {
+        let row = sqlx::query_as!(
+            Row,
+            r#"SELECT id AS "id: Uuid", integration, name, roles, config, created, updated FROM connections WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        match row {
+            Some(row) => Ok(Some(self.info(row).await?)),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn list(&self) -> Result<Vec<ConnectionInfo>, StoreError> {
+        let rows = sqlx::query_as!(
+            Row,
+            r#"SELECT id AS "id: Uuid", integration, name, roles, config, created, updated FROM connections
+               ORDER BY name, id"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut infos = Vec::with_capacity(rows.len());
+        for row in rows {
+            infos.push(self.info(row).await?);
+        }
+        Ok(infos)
+    }
+
+    /// Removes a connection and its secrets. False if there was none.
+    pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1", id).execute(&mut *tx).await?;
+        let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// A connection with its settings and its secrets opened, to open it.
+    pub(crate) async fn load(&self, id: Uuid) -> Result<Option<(ConnectionInfo, Config, Secrets)>, StoreError> {
+        let Some(info) = self.get(id).await? else {
+            return Ok(None);
+        };
+        let rows = sqlx::query!("SELECT name, nonce, sealed FROM connection_secrets WHERE connection_id = ?1", id)
+            .fetch_all(self.db.read())
+            .await?;
+        let mut secrets = BTreeMap::new();
+        for row in rows {
+            let sealed = Sealed { nonce: row.nonce, sealed: row.sealed };
+            let value = self.key.open(id, &row.name, &sealed)?;
+            secrets.insert(row.name, value);
+        }
+        let config = Config::new(info.config.clone());
+        Ok(Some((info, config, Secrets::new(secrets))))
+    }
+
+    async fn info(&self, row: Row) -> Result<ConnectionInfo, StoreError> {
+        let roles = serde_json::from_str(&row.roles).map_err(|err| StoreError::Damaged(row.id, err.to_string()))?;
+        let config = match serde_json::from_str(&row.config) {
+            Ok(Value::Object(config)) => config,
+            Ok(_) => return Err(StoreError::Damaged(row.id, "its settings aren't an object".into())),
+            Err(err) => return Err(StoreError::Damaged(row.id, err.to_string())),
+        };
+        let secrets_set =
+            sqlx::query_scalar!("SELECT name FROM connection_secrets WHERE connection_id = ?1 ORDER BY name", row.id)
+                .fetch_all(self.db.read())
+                .await?;
+        Ok(ConnectionInfo {
+            id: row.id,
+            integration: row.integration,
+            name: row.name,
+            roles,
+            config,
+            secrets_set,
+            created: row.created,
+            updated: row.updated,
+        })
+    }
+}

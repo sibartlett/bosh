@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT integration FROM connections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "integration",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "integration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dcc3aaf19605d70eddc982b26ca3f752d3f09f3a8a9da4a3fc16933890cbbc22"
+}

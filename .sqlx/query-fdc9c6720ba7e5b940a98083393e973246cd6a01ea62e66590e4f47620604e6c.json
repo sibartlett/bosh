@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO connections (id, integration, name, roles, config, created, updated)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "fdc9c6720ba7e5b940a98083393e973246cd6a01ea62e66590e4f47620604e6c"
+}

@@ -94,8 +94,8 @@ impl DataFolder {
 /// The server's two keys, kept apart so a new identity never touches the
 /// secrets.
 #[derive(Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "read by pairing and the integrations' secrets, which come later"))]
 pub struct Keys {
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by pairing, which comes later"))]
     pub identity: Key,
     pub secret: Key,
 }
@@ -103,6 +103,13 @@ pub struct Keys {
 /// 32 secret bytes. Never printed: `Debug` shows only that it's a key.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Key([u8; KEY_LEN]);
+
+impl Key {
+    /// The key's bytes, for what's derived from it.
+    pub fn bytes(&self) -> &[u8; KEY_LEN] {
+        &self.0
+    }
+}
 
 impl fmt::Debug for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
