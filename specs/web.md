@@ -119,10 +119,11 @@ Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
 1. **Setup code**, from the server's log
-   ([accounts.md](accounts.md#first-start)), with where to find it for
-   Docker (`docker logs bosh`), a service (`logs/bosh.log` in the data
-   folder) and a start by hand (the terminal), and that a restart makes a
-   new code. The field shows the code as the log prints it, whatever was
+   ([accounts.md](accounts.md#first-start)). Above the field, where to
+   find it: the line to look for, then one way of running at a time,
+   chosen from Docker (`docker logs bosh`), a service (`logs/bosh.log` in
+   the data folder) and a start by hand (the terminal), and that a restart
+   makes a new code. The field shows the code as the log prints it, whatever was
    typed or pasted, a whole log line included. The log also prints a link
    with the code in it, which opens straight at step 2; a link with an
    old code opens step 1 with it filled in.

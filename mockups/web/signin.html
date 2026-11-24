@@ -98,8 +98,8 @@ main:focus{outline:0}
 .field-error{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font:500 var(--text-sm)/1.45 var(--font-sans);color:var(--color-danger)}
 .field-error .icon{width:16px;height:16px;margin-top:1px}
 
-input.code{height:56px;font:500 22px/1 var(--font-sans);letter-spacing:.14em;font-variant-numeric:tabular-nums;text-transform:uppercase}
-input.code::placeholder{color:var(--color-muted);letter-spacing:.14em}
+input.code{width:min(100%,19rem);height:56px;font:500 22px/1 var(--font-mono);letter-spacing:.16em;text-transform:uppercase}
+input.code::placeholder{color:var(--color-muted);letter-spacing:.16em;opacity:.6}
 
 .actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:32px}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:12px 24px;border:0;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:600 var(--text-base)/1.2 var(--font-sans);cursor:pointer;transition:background-color .15s}
@@ -141,14 +141,20 @@ input.code::placeholder{color:var(--color-muted);letter-spacing:.14em}
 .rules .met .icon{color:var(--color-accent)}
 .rules .failed{color:var(--color-danger);font-weight:500}
 
-.where{margin-top:40px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
+.where{margin:28px 0 32px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
 .where h2{font:600 var(--text-md)/1.4 var(--font-sans);letter-spacing:0}
-.where dl{margin-top:12px}
-.where dl>div{padding:12px 0;border-top:1px solid var(--color-line)}
-.where dl>div:first-child{border-top:0;padding-top:4px}
-.where dt{font:600 var(--text-sm)/1.4 var(--font-sans);color:var(--color-ink-soft)}
-.where dd{margin-top:4px;font-size:var(--text-base)}
-.where p{margin-top:12px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.where-line{margin-top:6px;font-size:var(--text-base);color:var(--color-ink-soft);text-wrap:pretty}
+.where-line code{white-space:nowrap}
+.where-choice{border:0;padding:0;margin:16px 0 0;min-width:0}
+.where-track{display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
+.where-track label{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:36px;padding:6px 12px;border-radius:var(--radius-sm);font:500 var(--text-sm)/1.2 var(--font-sans);color:var(--color-ink-soft);text-align:center;cursor:pointer}
+.where-track label:hover{color:var(--color-ink)}
+.where-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
+.where-track label:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:1px}
+.where-track input{position:absolute;opacity:0;pointer-events:none}
+.where-how{margin-top:14px;font-size:var(--text-base)}
+.where-how[hidden]{display:none}
+.where-note{margin-top:12px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 code{font:500 .92em var(--font-mono);padding:2px 6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink);overflow-wrap:anywhere}
 .command{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .copy{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);font:500 var(--text-xs)/1.2 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
@@ -274,7 +280,7 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  .theme-choice{max-width:20rem}
  .actions .button{width:100%}
  .actions{gap:8px}
- .where{padding:20px 16px;margin-top:32px}
+ .where{padding:20px 16px;margin:24px 0 28px}
  .key-box,.found{padding:20px 16px}
  .field-pair{grid-template-columns:1fr;grid-template-rows:none;row-gap:20px}
  .field-pair .field{grid-row:auto;grid-template-rows:none}
@@ -426,6 +432,15 @@ const stepIndex=id=>Math.max(0,setupSteps.findIndex(x=>x.id===(id==='wrong'||id=
 const setup={skipped:[],done:[],libraries:[],fromLink:false,place:null};
 try{Object.assign(setup,JSON.parse(sessionStorage.getItem('bosh-setup')||'{}'))}catch{}
 const saveSetup=()=>{try{sessionStorage.setItem('bosh-setup',JSON.stringify(setup))}catch{}};
+// Where the setup code is, one way of running Bosh at a time. The real
+// client could start from what the server knows of how it runs.
+const whereWays=[
+ {id:'docker',name:'Docker',how:()=>`Run <code id="docker-command">docker logs bosh</code><button type="button" class="copy" data-copy="docker-command">${icon('copy')}<span>Copy</span></button>`},
+ {id:'service',name:'Service',how:()=>"In its log file, <code>logs/bosh.log</code> in the server's data folder."},
+ {id:'hand',name:'Started by hand',how:()=>'In the terminal you started it from.'},
+];
+let whereWay='docker';
+try{whereWay=sessionStorage.getItem('bosh-where')||'docker'}catch{}
 
 // Setup progress shares the rail with the logo.
 function renderSide(route){
@@ -455,7 +470,7 @@ function renderSide(route){
    <p class="steps-label">Setup</p>
    <ol>${list.map(item).join('')}</ol>
    <p class="step-count"><span>Step ${at+1} of ${total}: <span class="step-name">${list[at].name}</span></span><span class="step-bar" aria-hidden="true">${bar}</span></p>
-   <p class="steps-then">${opened?'Skip any of these and find them later in Settings.':"Then your server, libraries and playback. Each of those can wait."}</p>
+   ${opened?'<p class="steps-then">Skip any of these and find them later in Settings.</p>':''}
    ${opened?`<a class="finish-later" href="${home}">Finish setup later</a>`:''}
   </nav>`;
 }
@@ -566,23 +581,24 @@ const screens={
    <h1 tabindex="-1">Enter the setup code</h1>
    <p class="lede">Bosh printed a setup code when it started, with a link that opens this page with the code filled in. The code proves you're the one running the server.</p>
    <div class="notice ${locked?'problem':''}" id="code-notice" role="alert" data-say="${locked?esc(`${icon('alert')}<p>Too many tries. Try again in 12 minutes.</p>`):''}"></div>
+   <section class="where" aria-labelledby="where-title">
+    <h2 id="where-title">Where to find the code</h2>
+    <p class="where-line">Look for the line that says <code>Bosh has no account yet</code>. Open its link, or type the code it gives below.</p>
+    <fieldset class="where-choice">
+     <legend class="sr-only">How Bosh runs</legend>
+     <div class="where-track">${whereWays.map(w=>`<label><input type="radio" name="where" value="${w.id}"${w.id===whereWay?' checked':''}>${w.name}</label>`).join('')}</div>
+    </fieldset>
+    ${whereWays.map(w=>`<p class="where-how${w.id==='docker'?' command':''}" data-where="${w.id}"${w.id===whereWay?'':' hidden'}>${w.how()}</p>`).join('')}
+    <p class="where-note">Restarting the server makes a new code, so use the newest line.</p>
+   </section>
    <form id="setup-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label>
-     <div class="control"><input id="setup-code" class="code" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="${wrong?'setup-code-error ':''}setup-code-hint" ${wrong?'aria-invalid="true" value="K7QF-3MXR-9WDF"':''} ${locked?'value="K7QF-3MXR-9WDT"':''}></div>
+     <div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="${wrong?'setup-code-error ':''}setup-code-hint" ${wrong?'aria-invalid="true" value="K7QF-3MXR-9WDF"':''} ${locked?'value="K7QF-3MXR-9WDT"':''}></div>
      ${wrong?`<p class="field-error" id="setup-code-error">${icon('alert')}That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.</p>`:''}
-     <p class="hint" id="setup-code-hint">12 letters and numbers, with or without dashes, in any case. Pasting the whole log line works too.</p>
+     <p class="hint" id="setup-code-hint">Dashes and capitals don't matter. You can paste the whole log line.</p>
     </div>
     <div class="actions"><button class="button"${locked?' aria-disabled="true"':''}>Continue</button></div>
    </form>
-   <section class="where" aria-labelledby="where-title">
-    <h2 id="where-title">Where to find the code</h2>
-    <dl>
-     <div><dt>In Docker</dt><dd class="command">Run <code id="docker-command">docker logs bosh</code><button type="button" class="copy" data-copy="docker-command">${icon('copy')}<span>Copy</span></button></dd></div>
-     <div><dt>As a service</dt><dd>In its log file, <code>logs/bosh.log</code> in the server's data folder.</dd></div>
-     <div><dt>Started by hand</dt><dd>In the terminal you started it from.</dd></div>
-    </dl>
-    <p>Look for the line that says <code>Bosh has no account yet</code>. Open its link, or type the code it gives. From another computer, put the server's name or address in place of <code>localhost</code>. Restarting the server makes a new code, so use the newest line.</p>
-   </section>
   </div>`;
  },
  invite(){
@@ -752,7 +768,7 @@ function render(){
  boshTheme.show();
  // On arrival, put the cursor where typing starts; after that, move focus to the new screen's title.
  const invalid=screen.querySelector('[aria-invalid=true]');
- const first=screen.querySelector('input');
+ const first=screen.querySelector('input:not([type=radio])');
  if(route.page==='signin'&&route.step==='wrong'){const pw=document.getElementById('password');pw.value='';pw.focus();}
  else if(invalid) invalid.focus();
  else if(firstRender&&first&&!route.step) first.focus();
@@ -898,6 +914,12 @@ screen.addEventListener('submit',e=>{
 
 // Once a person changes them, they're no longer the browser's guess.
 screen.addEventListener('change',e=>{
+ if(e.target.name==='where'){
+  whereWay=e.target.value;
+  try{sessionStorage.setItem('bosh-where',whereWay);}catch{}
+  screen.querySelectorAll('[data-where]').forEach(p=>{p.hidden=p.dataset.where!==whereWay;});
+  return;
+ }
  if(!e.target.matches('#language, #country')) return;
  document.getElementById('place-hint')?.remove();
  document.querySelectorAll('#language, #country').forEach(s=>s.removeAttribute('aria-describedby'));
