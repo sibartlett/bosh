@@ -286,15 +286,16 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   a check on where Play sends things; choosing one plays this title
   there at once and changes nothing else. The server casts, not the
   browser: each cast is its own session on its device, so two films can
-  play on two TVs at once. The top bar's cast menu (**Play on**) sets
+  play on two TVs at once. The top bar's cast menu, **Casting**, opens on
+  **Now playing** when anything casts, then **Play on**, which sets
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
   playing on it beside its kind. Choosing one makes every Play and Resume
   say so ("Resume on Kitchen TV", the Home hero's too) and play there,
   and moves what plays in this browser there; choosing This browser, or
   the device again, only changes where Play goes, and stops nothing.
-  Under **Now playing**, each cast has its device, its title and round
-  Pause and Stop buttons of its own. The cast icon carries an `accent`
+  In Now playing, each cast has its device, its title and round Pause
+  and Stop buttons of its own. The cast icon carries an `accent`
   dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
   episodes at once), and the profile's rating, 1 to 10 as a row of ten
@@ -348,8 +349,9 @@ listed with when they arrive and can't be played; seasons are tabs
 
 - Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
   placed by their trigger and kept inside the window; on phones the
-  player's become sheets from the bottom, headed with their name and
-  **Done**, since they cover their own button. Escape closes the innermost
+  player's and the cast menu become sheets from the bottom (up to 85% of
+  the screen, scrolling past that, over a dimmed page), headed with their
+  name and **Done**, since they cover their own button. Escape closes the innermost
   one, and a tap outside closes it without doing anything else.
 - Dialogs (`<dialog>`, modal) for questions and the administrator's
   editors: a `heading`, a line saying what will happen, the action named
