@@ -304,8 +304,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
-  left; the place sits beneath it, a bar and "42 min left" (with the
-  episode's name for a show), as on the hero. Its fill follows the
+  left. The place hangs from it, no wider than the button (▾
+  included): a film's bar and "42 min left" on one line; a show's bar
+  alone, with the episode and time beneath; on a TV, where Play has no ▾,
+  the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "Choose where to
   play") is for **just this time**: actions, not a setting, so no checks
