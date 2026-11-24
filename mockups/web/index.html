@@ -128,8 +128,9 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 #device-picker .dp-done{display:none;width:auto;padding:8px 14px;border-radius:var(--radius-full);font-weight:500;color:var(--color-primary-strong)}
 #remote:not(:empty){margin:0 0 8px;padding:0 0 8px;border-top:0;border-bottom:1px solid var(--color-line)}
 @media(max-width:680px){
- #device-picker{inset:auto 0 0 0;width:100%;max-width:none;max-height:85dvh;margin:0;padding:8px 12px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
- #device-picker::backdrop{background:color-mix(in srgb,var(--color-night) 40%,transparent)}
+ :is(#device-picker,.more-menu,.copy-menu){inset:auto 0 0 0;width:100%;max-width:none;max-height:85dvh;margin:0;padding:8px 12px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+ :is(#device-picker,.more-menu,.copy-menu)::backdrop{background:color-mix(in srgb,var(--color-night) 40%,transparent)}
+ .more-menu :is(button,a){min-height:48px}
  #device-picker .dp-done{display:inline-flex}
  #device-list button{min-height:48px}
 }
@@ -205,8 +206,13 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 :is(.play-place,.next-note) progress{flex:none;background:var(--color-well)}
 :is(.play-place,.next-note) progress::-webkit-progress-value{background:var(--color-primary-soft)}:is(.play-place,.next-note) progress::-moz-progress-bar{background:var(--color-primary-soft)}
 .play-where .icon{width:18px;height:18px;stroke-width:2}
-.where-menu button{position:relative;padding-right:36px}
-.where-menu .where-check{position:absolute;right:10px;top:13px;width:18px;height:18px;margin:0;color:var(--color-primary)}
+.where-note{padding:8px 10px 4px;margin-top:6px;border-top:1px solid var(--color-line);font-size:var(--text-xs);color:var(--color-muted)}
+/* Under Play: where this title plays now on another device, and an Undo for the last mark. */
+:is(.cast-line,.work-note){flex-basis:100%;display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.cast-line .icon{flex:none;width:18px;height:18px;stroke-width:1.8;color:var(--color-accent)}
+.cast-line strong{font-weight:600;color:var(--color-ink)}
+.cast-line .link-button,.work-note .link-button{padding:6px 2px;margin-left:4px}
+.hero .cast-line{margin-top:14px;color:var(--color-on-night)}.hero .cast-line :is(strong,.link-button){color:var(--color-on-night)}.hero .cast-line .icon{color:var(--color-spring)}
 .sheet-actions .action{margin:0;background:var(--color-primary);color:var(--color-on-night);padding-inline:20px}.sheet-actions .action:hover{background:var(--color-primary-hover)}
 .sheet-secondary{display:inline-flex;align-items:center;gap:6px;padding:8px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-ink-soft)}.sheet-secondary:hover{background:color-mix(in srgb,var(--color-primary-soft) 12%,transparent);color:var(--color-ink)}.sheet-actions button:focus-visible,.film-banner .back:focus-visible{outline:3px solid var(--color-focus);outline-offset:3px}
 .more-menu{width:min(320px,calc(100vw - 24px));overflow:auto}
@@ -223,7 +229,14 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .star-fill svg{fill:var(--color-primary);stroke:var(--color-primary)}
 .my-stars.is-hover .star-fill{width:calc(var(--h,0)*1%)}
 .my-stars.is-hover .star-fill svg{fill:var(--color-primary-soft);stroke:var(--color-primary-soft)}
-.stars-label{margin-left:8px;font-size:var(--text-sm);color:var(--color-muted)}
+.stars-label{margin-left:8px;font-size:var(--text-sm);color:var(--color-muted);font-variant-numeric:tabular-nums}.stars-label b{font-weight:600;color:var(--color-ink)}
+/* Fingers: each star a 40px target, so a half is 20px, the rows' gaps gone. */
+@media(pointer:coarse){
+ .my-stars{gap:0;margin-inline-start:-6px}
+ .star{width:40px;height:40px;padding:6px}.star svg{width:28px;height:28px}
+ .star-fill{inset:6px auto 6px 6px;width:calc(var(--f)*.28px)}[dir=rtl] .star-fill{inset:6px 6px 6px auto}
+ .stars-label{margin-left:2px}
+}
 [dir=rtl] .star-fill{inset:0 0 0 auto}
 .sheet-more .icon{stroke-width:3.2}
 .sheet-secondary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -238,6 +251,10 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .sheet-info{grid-column:2;grid-row:1;padding-top:12px}.sheet-info h1{font-size:var(--text-heading)}.sheet-facts{margin-top:8px;gap:4px 8px;font-size:var(--text-xs)}
 .sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
+.sheet-actions{gap:4px}.sheet-actions>*{order:3}
+.sheet-actions .split-play{order:0;flex:1 1 100%}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
+.sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}.sheet-actions .work-note{order:4}
+.stars-of{display:none}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
 
@@ -292,7 +309,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .home .hero+.movie-shelf{margin-top:var(--space-section)}
 .resume-card img{background:var(--color-forest)}
 .extras-row{grid-auto-columns:clamp(200px,20vw,260px)}
-.next-note{margin:-4px 0 16px;color:var(--color-muted);font-size:var(--text-base)}
+.next-note{flex-basis:100%;margin:4px 0 4px;color:var(--color-muted);font-size:var(--text-base)}
 .episodes{border-top:1px solid var(--color-line);padding-top:24px;margin-bottom:var(--space-section)}
 .episodes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--space-stack)}
 .episodes-head h2{margin:0}
@@ -314,9 +331,12 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 button.episode-still:hover .play-mark,button.episode-still:focus-visible .play-mark{opacity:1}
 button.episode-still:hover img{transform:scale(1.03)}
 .ep-media{position:relative;min-width:0}
-.ep-seen{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 72%,transparent);color:var(--color-on-night);opacity:0;transition:opacity .2s;cursor:pointer}
-.ep-seen .icon{width:15px;height:15px;stroke-width:2.4}
-.ep-seen[aria-pressed=true]{background:var(--color-primary);opacity:1}
+/* Not watched: an empty ring. Watched: filled, with a tick. 44px to a finger. */
+.ep-seen{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 45%,transparent);box-shadow:inset 0 0 0 2px var(--color-on-night);color:var(--color-on-night);opacity:0;transition:opacity .2s;cursor:pointer}
+.ep-seen:before{content:"";position:absolute;inset:-7px}
+.ep-seen .icon{width:15px;height:15px;stroke-width:2.4;opacity:0}
+@media(hover:hover){.ep-seen:hover .icon{opacity:.75}}
+.ep-seen[aria-pressed=true]{background:var(--color-primary);box-shadow:none;opacity:1}.ep-seen[aria-pressed=true] .icon{opacity:1}
 .episode:hover .ep-seen,.ep-seen:focus-visible{opacity:1}
 .ep-seen:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
 @media(hover:none){.ep-seen{opacity:1}}
@@ -330,9 +350,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 .is-upcoming .episode-meta{color:var(--color-accent);font-weight:500}
 .extras{margin-top:0}
 @media(max-width:680px){
-.next-note{margin:0 0 12px;font-size:var(--text-sm)}
-.show .sheet-actions{grid-row:2}.show .next-note{grid-column:1/-1;grid-row:3}.show .sheet-story{grid-row:4}.show .sheet-side dl{grid-row:5}
-.show .sheet-actions{gap:4px}.show .split-play{flex:1 1 100%}.show .split-play .action:first-child{flex:1;justify-content:center}
+.next-note{font-size:var(--text-sm)}
 .season-tabs{width:100%}
 .episode{grid-template-columns:clamp(118px,36vw,150px) minmax(0,1fr);gap:4px 12px;padding:16px 0}
 .episode-text{display:contents}
@@ -423,7 +441,7 @@ button.episode-still:hover img{transform:scale(1.03)}
  <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
 </div>
 <div class="flyout user-menu" id="user-panel" popover aria-label="User menu"><a class="um-me" href="#account"><span class="sw-avatar um-avatar tone-1" aria-hidden="true">S</span><span class="um-who"><span class="um-sr">Account: </span><strong>Simon</strong><small>Owner</small></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a><div class="switcher"></div><div class="um-group"><a class="mobile-settings" href="#settings">Settings</a><div class="um-theme"><span class="um-theme-label" id="um-theme-label">Appearance</span><div class="theme-track" role="radiogroup" aria-labelledby="um-theme-label"><label title="System"><input type="radio" name="theme" value="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v11h-17zM8.5 20h7M12 16v4"/></svg><span class="um-sr">System</span></label><label title="Light"><input type="radio" name="theme" value="light"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><span class="um-sr">Light</span></label><label title="Dark"><input type="radio" name="theme" value="dark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg><span class="um-sr">Dark</span></label></div></div></div><a href="signin.html" class="sign-out">Sign out</a></div>
-<div class="flyout" id="device-picker" popover aria-labelledby="dp-title"><div class="dp-head"><h2 id="dp-title">Casting</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div><div id="remote" aria-live="polite"></div><p class="menu-head dp-label">Play on</p><p class="picker-note">Where Play and Resume go from this browser</p><div id="device-list"></div></div>
+<div class="flyout" id="device-picker" popover aria-labelledby="dp-title"><div class="dp-head"><h2 id="dp-title">Casting</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div><div id="remote" aria-live="polite"></div><p class="menu-head dp-label">Play and Resume go to</p><div id="device-list"></div></div>
 <main id="view" tabindex="-1"></main><p class="sr-only" id="work-status" role="status"></p></div>
 <details class="mock" id="mock"><summary>Mockup states</summary><div class="mock-body" id="mock-body"></div></details>
 <script>
@@ -942,13 +960,27 @@ function paintWhere(){
    b.innerHTML=`<i></i>${b.dataset.label}${on?` on ${escapeText(on)}`:''}`;
    if(b.dataset.name)b.setAttribute('aria-label',`${b.dataset.label} ${b.dataset.name}${on?` on ${on}`:''}`);
  });
+ paintCastLine();
  const where=view.querySelector('.play-where'), menu=document.getElementById('play-where');
  if(!where||!menu)return;
  const verb=where.dataset.verb, symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5',Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
- const check=`<svg class="where-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
- menu.innerHTML=`<p class="menu-head">${verb} on</p>
- <button type="button" data-where="here" aria-current="${on===null}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>This browser<small>Here, on this screen</small></span>${on===null?check:''}</button>
- ${devices.map(([name,kind,type],i)=>`<button type="button" data-where="${i}" aria-current="${selectedDevice===i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${escapeText(name)}<small>${kind}${casts.has(i)?` · Playing ${escapeText(casts.get(i).title[1])}`:''}</small></span>${selectedDevice===i?check:''}</button>`).join('')}`;
+ const playing=i=>casts.has(i)?` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`:'';
+ menu.innerHTML=`<p class="menu-head">Just this time</p>
+ <button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>
+ ${devices.map(([name,kind,type],i)=>`<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join('')}
+ <p class="where-note">Otherwise ${verb} goes to ${on?escapeText(on):'this browser'}, as set in Casting at the top.</p>`;
+}
+// Under a work's Play: where this title is playing now, on other devices,
+// with Stop. The cast menu keeps the full controls.
+function paintCastLine(){
+ view.querySelectorAll('.cast-line').forEach(l=>l.remove());
+ const split=view.querySelector('.split-play [data-play]');if(!split)return;
+ const id=split.dataset.play.split('/')[0], box=split.closest('.sheet-actions, .hero-copy');
+ const lines=[...casts].filter(([,c])=>c.title[0]===id).map(([i,c])=>{
+   const part=c.title[1].split(' · ')[1];
+   return `<p class="cast-line"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${castIcon}"/></svg><span>${c.paused?'Paused':'Playing'}${part?` ${escapeText(part)}`:''} on <strong>${escapeText(devices[i][0])}</strong></span><button type="button" class="link-button" data-cast-stop="${i}" aria-label="Stop on ${escapeText(devices[i][0])}">Stop</button></p>`;
+ });
+ box?.insertAdjacentHTML('beforeend',lines.join(''));
 }
 // Playing a title on the connected device: what plays there, and its controls in the cast menu.
 function titleOf(spec){
@@ -959,12 +991,14 @@ function titleOf(spec){
 }
 // Asks the server to cast a title to a device (by default where Play sends
 // things): a new session there, which ends the device's last one; any others
-// play on. The cast menu opens on what's now playing.
+// play on. The work's page says so under its Play; elsewhere the cast menu
+// opens on what's now playing.
 function castPlay(spec,device=selectedDevice,open=true){
  if(device===null||document.documentElement.classList.contains('tv'))return false;
  const title=titleOf(spec);
  casts.delete(device);casts.set(device,{title,paused:false});updateDevices();
- if(open&&!devicePicker.matches(':popover-open')){deviceAnchor=document.querySelector('.device-trigger');devicePicker.showPopover()}
+ const shown=view.querySelector('.split-play [data-play]')?.dataset.play.split('/')[0]===title[0];
+ if(open&&!shown&&!devicePicker.matches(':popover-open')){deviceAnchor=document.querySelector('.device-trigger');devicePicker.showPopover()}
  const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`Playing ${title[1]} on ${devices[device][0]}.`,60);
  return true;
 }
@@ -977,15 +1011,19 @@ const ratings={};
 // (catalog.md → People's data). Each star's left half is one point, its right
 // half two; choosing the rating it already has clears it.
 const starWords=n=>{if(!n)return 'Not rated';const w=Math.floor(n/2),h=n%2;if(!w)return 'Half a star';return `${w}${h?' and a half':''} star${w===1&&!h?'':'s'}`};
+const starShort=n=>`${Math.floor(n/2)||''}${n%2?'½':''}`;
 const starPath='M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
 function starsFor(id){
  const r=ratings[id]||0;
- return `<div class="my-stars" data-stars="${id}" role="slider" tabindex="0" aria-label="Your rating" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${r}" aria-valuetext="${starWords(r)}" title="Your rating">${[0,1,2,3,4].map(i=>`<span class="star" style="--f:${Math.max(0,Math.min(2,r-i*2))*50}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg><span class="star-fill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg></span></span>`).join('')}<span class="stars-label">${r?'Your rating':'Rate it'}</span></div>`;
+ return `<div class="my-stars" data-stars="${id}" role="slider" tabindex="0" aria-label="Your rating" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${r}" aria-valuetext="${starWords(r)}" title="Your rating">${[0,1,2,3,4].map(i=>`<span class="star" style="--f:${Math.max(0,Math.min(2,r-i*2))*50}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg><span class="star-fill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg></span></span>`).join('')}<span class="stars-label">${r?`<b>${starShort(r)}</b><span class="stars-of"> of 5</span>`:'Rate it'}</span></div>`;
 }
+// A film marked watched part way through keeps its place: unmarking it
+// brings Resume back.
+const heldPlace={};
 function moreMenu({id,name,watched,what,aired}){
  const mark=what==='show'
   ?(watched?['Mark all as unwatched','Every episode shows as not seen']:['Mark all as watched',`All ${aired} episodes out so far`])
-  :(watched?['Mark as unwatched','It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
+  :(watched?['Mark as unwatched',heldPlace[id]?`Back to Resume, ${resumePoint.remaining}`:'It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
  const label=escapeText(name);
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
@@ -1157,8 +1195,8 @@ function showDetails(show,seasonParam){
  <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary)}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
- ${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}</div>
- <p class="next-note">${note}</p>
+ ${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}
+ <p class="next-note">${note}</p></div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
  <div class="episodes-head"><h2 id="episodes-title">Episodes</h2></div>
@@ -1385,9 +1423,28 @@ view.addEventListener('click',e=>{
  const markWork=e.target.closest('[data-mark-watched]');
  if(markWork){
    const id=markWork.dataset.markWatched, on=markWork.dataset.watched!=='true';
-   if(markWork.dataset.what==='film')formats[id][0]=on?'Watched':'Unwatched';
-   else{const show=shows.find(x=>x.id===id);showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming')episodeMarks[`${id}/${season}/${ep[0]}`]=on})}
-   rerenderWork(on?'Marked as watched.':'Marked as unwatched.');return;
+   let restore;
+   if(markWork.dataset.what==='film'){
+     const was=formats[id][0], held=heldPlace[id];
+     restore=()=>{formats[id][0]=was;if(held)heldPlace[id]=held;else delete heldPlace[id]};
+     if(on&&was==='In progress')heldPlace[id]=true;
+     formats[id][0]=on?'Watched':heldPlace[id]?'In progress':'Unwatched';
+     if(!on)delete heldPlace[id];
+   }else{
+     const was={...episodeMarks}, show=shows.find(x=>x.id===id);
+     restore=()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)};
+     showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming')episodeMarks[`${id}/${season}/${ep[0]}`]=on});
+   }
+   rerenderWork(on?'Marked as watched.':'Marked as unwatched.','.sheet-more',restore);return;
+ }
+ if(e.target.closest('[data-undo-mark]')&&undoMark){undoMark();rerenderWork('Undone.');return}
+ const castStop=e.target.closest('[data-cast-stop]');
+ if(castStop){
+   const i=Number(castStop.dataset.castStop), name=devices[i][0];
+   casts.delete(i);updateDevices();
+   view.querySelector('.split-play .action')?.focus();
+   const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`Stopped on ${name}.`,60);
+   return;
  }
  const stars=e.target.closest('[data-stars]');
  if(stars){
@@ -1399,8 +1456,9 @@ view.addEventListener('click',e=>{
  }
  const seen=e.target.closest('[data-ep-seen]');
  if(seen){
-   episodeMarks[seen.dataset.epSeen]=seen.getAttribute('aria-pressed')!=='true';
-   rerenderWork(null,`[data-ep-seen="${seen.dataset.epSeen}"]`);return;
+   const on=seen.getAttribute('aria-pressed')!=='true', what=seen.getAttribute('aria-label').replace('Watched: ','');
+   episodeMarks[seen.dataset.epSeen]=on;
+   rerenderWork(`${what}: ${on?'watched':'not watched'}.`,`[data-ep-seen="${seen.dataset.epSeen}"]`);return;
  }
  const save=e.target.closest('[data-save-film]');
  if(save){
@@ -1418,8 +1476,11 @@ view.addEventListener('click',e=>{
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
 function route(){render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
 // Redraw a work's page in place after a change to it, keeping the scroll and focus.
-function rerenderWork(message,focusSel='.sheet-more'){
+let undoMark=null;
+function rerenderWork(message,focusSel='.sheet-more',undo=null){
+ undoMark=undo;
  const y=scrollY;route();scrollTo(0,y);
+ if(undo)view.querySelector('.sheet-actions')?.insertAdjacentHTML('beforeend',`<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`);
  view.querySelector(focusSel)?.focus({preventScroll:true});
  if(message){const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=message,60)}
 }

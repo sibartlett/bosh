@@ -51,6 +51,14 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 /* On a TV, things play on the TV: no casting menu, and no ▾ on Play. */
 html.tv .device-trigger,html.tv .split-play .play-where{display:none}
 html.tv .split-play .action:first-child{border-radius:var(--radius-full)}
+/* The stars come after the actions, so the remote reaches Play before it can
+   change a rating on the way past. */
+@media(min-width:681px){
+ html.tv .sheet-main{display:flex;flex-direction:column}
+ html.tv .sheet-info{display:contents}html.tv .sheet-info h1{padding-top:24px}
+ html.tv .my-stars{order:1;align-self:flex-start;margin:0 0 20px}
+ html.tv .sheet-story{order:2}
+}
 
 /* Who's watching? on a TV takes the whole screen: the doorway's sidebar holds
    nothing there, and the TV keeps the system's appearance. */

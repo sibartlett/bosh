@@ -1216,6 +1216,8 @@
 
   // Popovers that open beside their button (the copies picker and Manage).
   function placeBy(pop, anchor) {
+    // On phones menus are sheets from the bottom (index.html), not placed by their button.
+    if (matchMedia('(max-width:680px)').matches) { pop.style.cssText = ''; return; }
     const a = anchor.getBoundingClientRect(), gap = 8, edge = 12;
     const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
     pop.style.inset = 'auto';

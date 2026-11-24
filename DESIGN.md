@@ -283,13 +283,16 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
   **The profile's rating** sits under the facts, above Play: five 22px
-  stars, outlined in `primary-soft` and filled `primary`, then "Your
-  rating" (or "Rate it" when there's none) in `muted`. A star's left half
-  is one point and its right half two, so halves give 1 to 10; hovering
-  shows what a click gives, and clicking the rating it has clears it.
-  It's one slider for keys, the remote and a controller (`aria-valuetext`
-  "4 and a half stars"): Left and Right move half a star, 1 to 5 give
-  whole stars, 0 or Home clears.
+  stars, outlined in `primary-soft` and filled `primary`, then the value
+  ("4½ of 5", the number in `ink`; "Rate it" when there's none) in
+  `muted`. A star's left half is one point and its right half two, so
+  halves give 1 to 10; hovering shows what a click gives, and clicking
+  the rating it has clears it. On touch screens each star is a 40px
+  target (28px drawn, no gaps), so a half is 20px. It's one slider for
+  keys, the remote and a controller (`aria-valuetext` "4 and a half
+  stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
+  Home clears. On a TV it comes after the actions, so the remote reaches
+  Play first and can't change a rating on the way past.
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
@@ -297,12 +300,17 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   episode's name for a show), as on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "Choose where to
-  play") lists This browser and the devices, each with its icon and kind,
-  a check on where Play sends things; choosing one plays this title
-  there at once and changes nothing else. The server casts, not the
+  play") is for **just this time**: actions, not a setting, so no checks
+  ("Resume here", "Resume on Kitchen TV", each with its icon, its kind
+  and what's playing there), and a note under a rule naming where Play
+  goes otherwise ("as set in Casting at the top"). Choosing one plays
+  this title there at once and changes nothing else. While the title
+  plays on a device, a line under Play says so (the cast icon in
+  `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
+  work's page doesn't open the cast menu. The server casts, not the
   browser: each cast is its own session on its device, so two films can
   play on two TVs at once. The top bar's cast menu, **Casting**, opens on
-  **Now playing** when anything casts, then **Play on**, which sets
+  **Now playing** when anything casts, then **Play and Resume go to**, which sets
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
   playing on it beside its kind. Choosing one makes every Play and Resume
@@ -313,7 +321,13 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and Stop buttons of its own. The cast icon carries an `accent`
   dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
-  episodes at once). For administrators, Manage's items (Fix the match, Edit
+  episodes at once). Marking says so under the actions, "Marked as
+  watched." with **Undo**; a film marked watched part way through keeps
+  its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
+  Resume back.
+  On phones, Play is full width with its place right under it (a film's
+  bar, a show's next episode, a cast), then one quiet row of the other
+  actions; ▾, More and the copy picker open as sheets from the bottom. For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For
   administrators", after a rule. The story keeps to 60ch. Credits list a person once,
   with their jobs together. For administrators, Copies and files is
@@ -323,10 +337,12 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 ### Episode row
 
 Still (16:9, `radius-sm`) with progress, number and title, runtime and
-air date, two lines of summary. A round check in the still's corner is
+air date, two lines of summary. A round button in the still's corner is
 the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
-title"): filled `primary` when watched, otherwise shown on hover or focus,
-and always on touch screens. Episodes to come are
+title"; each change is announced): filled `primary` with a tick when
+watched, an empty ring (`on-night`) when not, so the two differ by shape
+as well as colour. It shows on hover or focus, and always on touch
+screens, where its target is 44px. Episodes to come are
 listed with when they arrive and can't be played; seasons are tabs
 (`index.html#show/show-slow-horses`).
 
