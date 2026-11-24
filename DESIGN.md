@@ -91,12 +91,14 @@ Rules:
 
 ### Faces
 
-- `font-display` (Iowan Old Style, then Palatino and Georgia) for titles
-  and headings; `font-sans` (Avenir Next, then Helvetica Neue and Arial)
-  for everything else; `font-mono` for commands, paths and codes;
-  `font-brand` (Georgia) for profile initials.
-- Iowan and Avenir are Apple's. Elsewhere the fallbacks show; see
-  [Open questions](#open-questions).
+- `font-display` (Newsreader, a warm old-style serif with optical sizes,
+  so titles draw finer than text) for titles and headings; `font-sans`
+  (Figtree, round and friendly) for everything else; `font-mono` for
+  commands, paths and codes; `font-brand` (Georgia) for profile initials.
+- Both are open (SIL OFL 1.1) and served by Bosh itself, so every device
+  sees the same faces: variable, one file per subset, Latin first. Latin
+  costs about 150 KB (Newsreader's optical sizes are 130 of it), loaded
+  with `font-display: swap`, outside the JavaScript budget.
 
 ### Sizes
 
@@ -530,9 +532,6 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **Fonts**: Iowan Old Style and Avenir Next are on Apple's systems only.
-  Self-hosting faces (with their licenses) or choosing open ones is still
-  to decide, and to measure against the 250 KB first load.
 - **The logo in Safari**: the SVG follows the system's dark setting by
   itself; a theme pinned against the system may not reach it there. If
   not, the client inlines the logo and colors it with tokens.
