@@ -16,6 +16,7 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::Json;
@@ -84,6 +85,7 @@ pub(crate) struct Inner {
     pub(crate) hub: Hub,
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) stopping: watch::Sender<bool>,
+    stop_called: AtomicBool,
     openapi: String,
 }
 
@@ -103,6 +105,7 @@ impl Api {
             hub,
             auth,
             stopping: watch::Sender::new(false),
+            stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
         }));
         Self { state }
@@ -135,9 +138,10 @@ impl Api {
     /// Stops taking requests: `/health/ready` and the API answer `503`,
     /// clients are told by `server_stopping`, and event streams end.
     pub fn stop(&self) {
-        if *self.state.stopping.borrow() {
+        if self.state.stop_called.swap(true, Ordering::SeqCst) {
             return;
         }
+        // Published before streams are told to end, so they send it.
         self.state.hub.publish(Event::new(EventType::ServerStopping, Audience::Everyone, serde_json::Map::new()));
         self.state.stopping.send_replace(true);
     }

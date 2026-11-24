@@ -18,6 +18,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
@@ -30,7 +31,7 @@ use tokio::sync::watch;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, Viewer};
 
 /// How long events are kept for clients that reconnect.
@@ -223,15 +224,22 @@ pub struct EventsQuery {
 )]
 pub(crate) async fn stream(
     State(state): State<AppState>,
-    Query(query): Query<EventsQuery>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
     headers: HeaderMap,
 ) -> Response {
+    // Who's asking comes first, so a stranger learns nothing from the query.
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    let after = query
-        .after
-        .or_else(|| headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()));
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "`after` must be an event's id.").into_response();
+    };
+    let after = query.after.or_else(|| {
+        let header = headers.get("last-event-id")?;
+        // An id the server can't read can't say what was missed: it's
+        // taken as one the server hasn't reached, which sends `reset`.
+        Some(header.to_str().ok().and_then(|v| v.trim().parse().ok()).unwrap_or(u64::MAX))
+    });
     let events = events(state.hub.clone(), viewer, after, state.stopping.subscribe());
     let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)).into_response();
     // nginx buffers answers unless told not to, which holds events back.
@@ -246,6 +254,8 @@ struct Reader {
     pending: VecDeque<SseEvent>,
     latest: watch::Receiver<u64>,
     stopping: watch::Receiver<bool>,
+    /// Whether this stream has sent `server_stopping`.
+    told_stopping: bool,
 }
 
 /// The events for `viewer` after `after` (or from now), until the server
@@ -260,7 +270,7 @@ fn events(
     // two is missed.
     let latest = hub.latest.subscribe();
     let last = after.unwrap_or_else(|| hub.latest());
-    let reader = Reader { hub, viewer, last, pending: VecDeque::new(), latest, stopping };
+    let reader = Reader { hub, viewer, last, pending: VecDeque::new(), latest, stopping, told_stopping: false };
     futures_util::stream::unfold(reader, |mut r| async move {
         loop {
             if let Some(event) = r.pending.pop_front() {
@@ -271,6 +281,7 @@ fn events(
                     for e in events {
                         r.last = e.seq;
                         if e.audience.includes(&r.viewer) {
+                            r.told_stopping |= e.kind == EventType::ServerStopping;
                             r.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
                         }
                     }
@@ -284,7 +295,14 @@ fn events(
                 continue;
             }
             if *r.stopping.borrow() {
-                return None;
+                // A stream that began just as the server stopped starts
+                // after the stop's event: it's told all the same.
+                if r.told_stopping {
+                    return None;
+                }
+                r.told_stopping = true;
+                r.pending.push_back(sse(r.last, EventType::ServerStopping, format!("{{\"seq\":{}}}", r.last)));
+                continue;
             }
             tokio::select! {
                 changed = r.latest.changed() => if changed.is_err() { return None },
@@ -400,6 +418,18 @@ mod tests {
         let sent = next(&mut stream).await.unwrap_or_default();
         assert!(sent.contains(&last.to_string()), "what was published before the stop still goes: {sent}");
         assert!(next(&mut stream).await.is_none(), "then the stream ends");
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_starts_after_the_stop_is_still_told() {
+        let (_clock, hub) = hub();
+        let (stop, stopping) = stopping();
+        hub.publish(event(Audience::Everyone));
+        stop.send_replace(true);
+        let mut late = Box::pin(events(hub.clone(), viewer(false), None, stopping));
+        let sent = next(&mut late).await.unwrap_or_default();
+        assert!(sent.contains("server_stopping"), "{sent}");
+        assert!(next(&mut late).await.is_none());
     }
 
     #[tokio::test]

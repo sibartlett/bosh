@@ -63,8 +63,11 @@ fn listen_hint(err: &io::Error) -> &'static str {
     }
 }
 
-/// How long requests still running at a stop may take to finish.
+/// How long requests still running at a stop may take to finish; what's
+/// still running after it ends with the process (the runtime drops it).
 const STOP_WAIT: Duration = Duration::from_secs(10);
+/// How long the database may take to close at a stop.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -96,7 +99,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let _keys = folder.keys(context.random())?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         // Listened for before anything slow, so a stop from then on is never
         // the system's default (ending the process at once).
         let stop = stop_signal();
@@ -145,14 +148,21 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Ok(Ok(Err(err))) => tracing::warn!("serving ended with an error: {err}"),
             Ok(Err(err)) => tracing::warn!("serving failed: {err}"),
             Err(_) => {
-                serving.abort();
-                tracing::warn!("requests still running after {} s were cut short", STOP_WAIT.as_secs());
+                tracing::warn!("requests still running after {} s end with the server, unfinished", STOP_WAIT.as_secs())
             }
         }
-        db.close().await;
+        // Writes already finished are safe in SQLite's log whether or not
+        // this completes; a query still running ends with the process.
+        if tokio::time::timeout(CLOSE_WAIT, db.close()).await.is_err() {
+            tracing::warn!("the database was still in use after {} s; stopping all the same", CLOSE_WAIT.as_secs());
+        }
         tracing::info!("Bosh stopped");
         Ok(())
-    })
+    });
+    // Whatever is still running (requests past the stop's wait) is dropped
+    // here, without waiting on it.
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    result
 }
 
 /// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service

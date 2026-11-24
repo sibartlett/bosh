@@ -108,6 +108,10 @@ async fn what_isnt_there_answers_in_the_error_shape() {
     assert_eq!(wrong_method.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(json(wrong_method).await["code"], "method_not_allowed");
 
+    let outside_method = call(&api, Method::POST, "/health/live").await;
+    assert_eq!(outside_method.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(outside_method.headers().get("content-type").is_none(), "outside the API, no JSON");
+
     let outside = get(&api, "/no-such-page").await;
     assert_eq!(outside.status(), StatusCode::NOT_FOUND);
     assert_eq!(outside.headers().get("x-frame-options").unwrap(), "DENY", "headers go on every answer");
@@ -119,6 +123,25 @@ async fn events_need_a_sign_in() {
     let response = get(&api, "/api/v1/events").await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(json(response).await["code"], "unauthorized");
+    let response = get(&api, "/api/v1/events?after=abc").await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "who's asking comes before the query");
+}
+
+#[tokio::test]
+async fn a_bad_after_answers_in_the_error_shape() {
+    let (_dir, api) = api_with(Arc::new(Signed(SAM))).await;
+    let response = get(&api, "/api/v1/events?after=abc").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json(response).await["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn an_unreadable_last_event_id_is_told_to_reset() {
+    let (_dir, api) = api_with(Arc::new(Signed(SAM))).await;
+    let request = Request::get("/api/v1/events").header("last-event-id", "yesterday").body(Body::empty()).unwrap();
+    let mut body = api.router().oneshot(request).await.unwrap().into_body();
+    let sent = chunk(&mut body).await.unwrap();
+    assert!(sent.contains("event: reset\n"), "{sent}");
 }
 
 #[tokio::test]
