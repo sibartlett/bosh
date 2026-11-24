@@ -329,8 +329,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   there's a place; "Here", or "On Kitchen TV" while Play goes there),
   then, under a rule and "Just this time", "Resume here" and "Resume on
   Kitchen TV", each with its icon, its kind and what's playing there,
-  and a note under a rule naming where Play goes otherwise ("as set in
-  Casting at the top"). Choosing one plays this title there at once and
+  and, under a rule, where Play goes otherwise with a way to change it
+  ("Play and Resume go to **This browser**", and **Change**, which opens
+  Casting from its own button in the top bar, focus on the chosen
+  device). Choosing one plays this title there at once and
   changes nothing else. On a TV, which has no ▾, From the start is a
   quiet button of its own after Play.
   **The playback line**, under the actions: one quiet button saying how
@@ -362,8 +364,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and moves what plays in this browser there; choosing This browser, or
   the device again, only changes where Play goes, and stops nothing.
   In Now playing, each cast has its device, its title and round Pause
-  and Stop buttons of its own. The cast icon carries an `accent`
-  dot while anything casts. On a TV's browser there's no ▾ and no cast
+  and Stop buttons of its own. While Play goes to a device, the cast
+  button is `tint-soft` with its icon in `primary-strong` and, from
+  900px, the device's name beside it ("Kitchen TV"); its name says so to
+  screen readers ("Casting and remote control, Play goes to Kitchen
+  TV"). The cast icon carries an `accent` dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
   episodes at once) and, for a show, Follow or Stop following (a bell,
   "Alerts and the calendar when new episodes arrive"), said under the

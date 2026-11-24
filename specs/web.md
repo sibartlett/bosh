@@ -425,7 +425,10 @@ the device name and playback protocol.
   the same device chosen again, sends Play back here and stops nothing:
   the server casts, not the browser, and each cast is a session of its
   own ([casting.md](casting.md#the-cast-session)), so several devices
-  can play different things at once. A TV's browser has no cast button.
+  can play different things at once. While Play goes to a device, the
+  cast button names it; a Play button's ▾ says where Play goes, with
+  Change, which opens the cast button's list. A TV's browser has no cast
+  button.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).
