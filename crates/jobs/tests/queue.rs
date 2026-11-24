@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use context::{Context, ManualClock, SeededRandom};
 use jobs::{ATTEMPTS, BoxFuture, Claim, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, Schedule};
-use tokio::sync::Notify;
 
 /// A handler that does what each subject's script says, and records it.
 #[derive(Default)]
@@ -16,9 +15,11 @@ struct Scripted {
     log: Mutex<Vec<String>>,
     /// Subjects that fail, retryably.
     failing: Mutex<Vec<String>>,
-    /// Subjects that wait for `release` (or a request to stop).
+    /// Subjects that wait until they're taken off this list (or asked to
+    /// stop). A list checked every turn, not a `Notify`: a notification
+    /// sent between two turns would reach no one, and the job would hold
+    /// for ever.
     holding: Mutex<Vec<String>>,
-    release: Notify,
     gave_up: Mutex<Vec<String>>,
     checkpoints: Mutex<HashMap<String, Option<Vec<u8>>>>,
 }
@@ -50,18 +51,12 @@ impl Handler for Scripted {
         Box::pin(async move {
             self.checkpoints.lock().unwrap().insert(job.subject.clone(), job.checkpoint.clone());
             self.log.lock().unwrap().push(format!("start {}", job.subject));
-            if self.holding.lock().unwrap().contains(&job.subject) {
-                loop {
-                    tokio::select! {
-                        () = self.release.notified() => break,
-                        () = tokio::time::sleep(Duration::from_millis(10)) => {
-                            if job.should_stop() {
-                                job.checkpoint(b"halfway").await?;
-                                self.log.lock().unwrap().push(format!("stopped {}", job.subject));
-                                return Ok(Done::Stopped);
-                            }
-                        }
-                    }
+            while self.holding.lock().unwrap().contains(&job.subject) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                if job.should_stop() {
+                    job.checkpoint(b"halfway").await?;
+                    self.log.lock().unwrap().push(format!("stopped {}", job.subject));
+                    return Ok(Done::Stopped);
                 }
             }
             if job.subject.starts_with("fatal") {
@@ -187,7 +182,6 @@ async fn a_job_queued_while_it_runs_runs_again() {
     until("x started", async || s.handler.log().contains(&"start x".to_owned())).await;
     jobs.queue("test.step", "x", Class::New, false).await.unwrap();
     s.handler.holding.lock().unwrap().clear();
-    s.handler.release.notify_waiters();
     until("x ran twice", async || s.handler.log().iter().filter(|l| *l == "done x").count() == 2).await;
     running.stop().await;
 }
@@ -405,7 +399,6 @@ async fn queued_again_while_it_ran_survives_being_given_up_on() {
     // The file changed while it ran: queued again.
     jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
     s.handler.holding.lock().unwrap().clear();
-    s.handler.release.notify_waiters();
     until("given up on twice: it ran again", async || s.handler.gave_up.lock().unwrap().len() == 2).await;
     until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
     running.stop().await;
