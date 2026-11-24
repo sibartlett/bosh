@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="library-form.css">
 <link rel="stylesheet" href="mock.css">
 <style>
 *{box-sizing:border-box}
@@ -40,7 +41,14 @@ input{caret-color:var(--color-accent)}
 .steps li[aria-current] .step-mark{border-color:currentColor}
 .steps .done .step-mark{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-night)}
 .step-mark .icon{width:14px;height:14px;stroke-width:2.4}
+.steps li>a{display:flex;align-items:center;gap:12px;flex:1;min-width:0;margin:-10px -12px;padding:10px 12px;border-radius:var(--radius-sm);color:inherit;text-decoration:none}
+.steps li>a:hover{background:var(--color-well);color:var(--color-ink)}
+.step-text{display:grid;min-width:0}
+.step-note{font-size:var(--text-xs);font-weight:400;color:var(--color-muted)}
+.steps .skipped .step-mark{border-style:dashed;color:var(--color-muted)}
+.steps .skipped .step-mark .icon{stroke-width:2}
 .steps-then{margin:16px 12px 0;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.finish-later{display:inline-block;margin:12px 12px 0;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft)}
 .step-count{display:none}
 
 .foot{container-type:inline-size;grid-row:2;grid-column:1;padding:16px;z-index:1}
@@ -170,6 +178,74 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
 .keypad .key-quiet{border-color:transparent;background:transparent;display:grid;place-items:center}
 .keypad .key-quiet .icon{width:24px;height:24px}
 
+.notice.good{background:var(--color-tint-soft);color:var(--color-ink)}
+.notice.good .icon{color:var(--color-accent)}
+.notice .notice-body{display:grid;gap:8px;justify-items:start}
+.panel>.notice:first-of-type{margin-top:24px}
+
+/* Setup's later steps */
+.panel.setup-wide{width:min(100%,38rem)}
+.field select{width:100%;height:48px;padding:0 40px 0 16px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background:var(--color-raised);appearance:none;font:400 var(--text-md) var(--font-sans);color:var(--color-ink)}
+.control .chev{position:absolute;right:14px;width:18px;height:18px;pointer-events:none;color:var(--color-ink-soft)}
+.field select:hover{border-color:var(--color-ink-soft)}
+.field select:focus-visible{outline:3px solid var(--color-focus);outline-offset:1px;border-color:var(--color-ink-soft)}
+.field-pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.field-pair .field+.field{margin-top:0}
+.field+.field-pair,.field-pair+.field{margin-top:20px}
+.from-browser{display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:var(--text-sm);color:var(--color-muted)}
+.from-browser .icon{width:16px;height:16px;margin-top:2px}
+.skip{padding:8px 0;border:0;background:none;font:500 var(--text-base) var(--font-sans);color:var(--color-ink-soft);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.skip:hover{color:var(--color-accent)}
+.skip-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-top:24px;padding-top:16px;border-top:1px solid var(--color-line);font-size:var(--text-sm);color:var(--color-muted)}
+.key-box{margin-top:32px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
+.key-box h2,.found h2,.limits legend{font:600 var(--text-md)/1.4 var(--font-sans);letter-spacing:0;padding:0}
+.key-box p:not(.hint,.field-error){margin-top:8px;font-size:var(--text-base);color:var(--color-ink-soft);text-wrap:pretty}
+.key-box .field{margin-top:20px}
+.out-link{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:var(--color-ink)}
+.out-link .icon{width:16px;height:16px}
+.credit{display:flex;gap:12px;align-items:center;margin-top:32px;padding-top:16px;border-top:1px solid var(--color-line);font-size:var(--text-xs);color:var(--color-muted);text-wrap:pretty}
+.credit-logo{display:grid;place-items:center;flex:none;width:72px;height:32px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-xs);font:500 var(--text-2xs) var(--font-sans);color:var(--color-muted)}
+
+.added{display:grid;gap:8px;margin-top:32px}
+.added li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:var(--radius-md);background:var(--color-sunken)}
+.added-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:var(--radius-sm);background:var(--color-tint-soft);color:var(--color-primary-soft)}
+.added-text{display:grid;min-width:0}
+.added-name{font:600 var(--text-md)/1.3 var(--font-sans)}
+.added-path{font:400 var(--text-sm) var(--font-mono);color:var(--color-muted);overflow-wrap:anywhere}
+.library-step{margin-top:32px}
+.library-step .lf{margin-top:0}
+.button.ghost{background:var(--color-raised);color:var(--color-ink);border:1px solid var(--color-line-control)}
+.button.ghost:hover{background:var(--color-well)}
+.button .icon{width:18px;height:18px}
+
+.found{margin-top:32px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
+.found dl{margin-top:12px}
+.found dl>div{display:grid;grid-template-columns:minmax(0,10rem) 1fr;gap:4px 16px;padding:12px 0;border-top:1px solid var(--color-line)}
+.found dl>div:first-child{border-top:0;padding-top:4px}
+.found dt{font:500 var(--text-sm)/1.5 var(--font-sans);color:var(--color-ink-soft)}
+.found dd{display:flex;gap:8px;align-items:flex-start;font-size:var(--text-base)}
+.found dd .icon{width:18px;height:18px;margin-top:2px}
+.found .yes{color:var(--color-accent)}
+.found .no{color:var(--color-ink-soft)}
+.limits{margin-top:32px;border:0;padding:0;min-width:0}
+.limits .field{margin-top:16px}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper input{width:88px;text-align:center;font-variant-numeric:tabular-nums}
+.stepper button{display:grid;place-items:center;width:48px;height:48px;flex:none;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink);cursor:pointer}
+.stepper button:hover{background:var(--color-well)}
+.stepper button[aria-disabled=true]{color:var(--color-faint);cursor:not-allowed}
+.stepper .default{margin-left:8px;font-size:var(--text-sm);color:var(--color-muted)}
+
+.start-choices{display:grid;gap:12px;margin-top:32px}
+.start-choice{display:flex;gap:16px;align-items:flex-start;padding:20px;border:1px solid var(--color-line-control);border-radius:var(--radius-lg);background:var(--color-raised);cursor:pointer;text-align:left;width:100%;color:var(--color-ink)}
+.start-choice:hover{background:var(--color-well)}
+.start-choice[aria-disabled=true]{border-style:dashed;border-color:var(--color-line-strong);background:transparent;cursor:not-allowed;color:var(--color-ink-soft)}
+.start-choice .added-icon{width:48px;height:48px}
+.start-text{display:grid;gap:4px}
+.start-name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 var(--text-md)/1.3 var(--font-sans)}
+.start-about{font-size:var(--text-base);color:var(--color-muted)}
+.badge{display:inline-block;padding:2px 8px;border-radius:var(--radius-full);background:var(--color-well);font:600 var(--text-2xs)/1.6 var(--font-sans);letter-spacing:.04em;color:var(--color-ink-soft)}
+
 .sample-note{margin-top:24px;padding:12px 16px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-md);font-size:var(--text-sm);color:var(--color-muted)}
 
 
@@ -185,12 +261,19 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  .step-bar{display:flex;gap:4px;flex:1}
  .step-bar span{flex:1;height:4px;border-radius:var(--radius-full);background:var(--color-line)}
  .step-bar .on{background:var(--color-primary)}
+ .step-bar .skip{background:var(--color-line-strong)}
  main{display:block;padding:32px var(--space-gutter) 40px}
  .foot{padding:16px var(--space-gutter) 88px;border-top:1px solid var(--color-line)}
  .theme-choice{max-width:20rem}
  .actions .button{width:100%}
  .actions{gap:8px}
  .where{padding:20px 16px;margin-top:32px}
+ .key-box,.found{padding:20px 16px}
+ .field-pair{grid-template-columns:1fr;gap:20px}
+ .found dl>div{grid-template-columns:1fr}
+ .finish-later{margin:8px 0 0}
+ .step-count{flex-wrap:wrap}
+ .step-name{font-weight:600;color:var(--color-ink)}
  .profiles{grid-template-columns:repeat(2,minmax(0,1fr))}
  .keypad{grid-template-columns:repeat(3,72px);justify-content:start}
  .keypad button{height:72px}
@@ -241,12 +324,28 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
   </label>
   <label><input type="checkbox" id="mock-named" checked> Server has a name</label>
   <label><input type="checkbox" id="mock-sso"> Single sign-on is set up</label>
+  <a href="#signin/elsewhere">Signed out: password changed</a>
+  <a href="#signin/elsewhere-admin">Signed out by an administrator</a>
   <h2>First start</h2>
   <a href="#setup">Setup code</a>
   <a href="#setup/wrong">Setup code, wrong</a>
   <a href="#setup/locked">Setup code, too many tries</a>
+  <a href="signin.html?code=K7QM-3XRP-9TWD">Opened from the log's link</a>
+  <a href="signin.html?code=K7QF-3MXR-9WDF">The link's code is old</a>
   <a href="#setup/account">Owner's account</a>
   <a href="#setup/account/errors">Owner's account, with errors</a>
+  <a href="#setup/server">Your server</a>
+  <a href="#setup/server/nokey">Your server, no TMDB key in the build</a>
+  <a href="#setup/libraries">Libraries</a>
+  <a href="#setup/libraries/added">Libraries, one added</a>
+  <a href="#setup/libraries/docker">Libraries, Docker with nothing mounted</a>
+  <a href="#setup/playback">Playback</a>
+  <a href="#setup/playback/software">Playback, no hardware encoder</a>
+  <a href="#setup/playback/error">Playback, transcoder not answering</a>
+  <a href="#setup/libraries/resumed">Coming back to setup</a>
+  <label><input type="checkbox" id="mock-tmdb" checked> Build has the project's TMDB key</label>
+  <label><input type="checkbox" id="mock-hardware" checked> Hardware encoder found</label>
+  <a href="#setup/start">How to start (phase 1c)</a>
   <h2>Later phases</h2>
   <a href="#two-step">Two-step code</a>
   <a href="#two-step/recovery">Recovery code</a>
@@ -258,6 +357,7 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  </div>
 </details>
 
+<script src="library-form.js"></script>
 <script>
 const paths={
  alert:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 7.5v5.5M12 16.4v.1',
@@ -269,13 +369,25 @@ const paths={
  copy:'M9 9h11v11H9zM5 15H4V4h11v1',
  back:'M14.5 6l-6 6 6 6',
  enter:'M14 4h5v16h-5M3 12h11M10 8l4 4-4 4',
- erase:'M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5'
+ erase:'M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5',
+ chev:'m6 9 6 6 6-6',
+ out:'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5',
+ skip:'M5 12h10M12 8l4 4-4 4M19 6v12',
+ movies:'M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4',
+ shows:'M3 7h18v13H3z M8 2l4 5 4-5',
+ plus:'M12 5v14M5 12h14',
+ minus:'M5 12h14',
+ fresh:'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM12 11v6M9 14h6',
+ move:'M4 12h12M12 7l5 5-5 5M20 5v14',
+ chip:'M7 7h10v10H7zM10 10h4v4h-4zM9.5 3v4M14.5 3v4M9.5 17v4M14.5 17v4M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4',
+ cpu:'M5 5h14v14H5zM9 9h6v6H9z',
+ server:'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01'
 };
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name]}"/></svg>`;
 const spinner='<svg class="spinner" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/></svg>';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-const mock={named:true,sso:false,outcome:'profiles'};
+const mock={named:true,sso:false,outcome:'profiles',tmdb:true,hardware:true};
 const server={name:"Simon's server",provider:'Authentik'};
 const profiles=[
  {id:'simon',name:'Simon',tone:1,last:true},
@@ -290,24 +402,51 @@ const progress=document.getElementById('setup-progress');
 const screen=document.getElementById('screen');
 let firstRender=true;
 
+// Setup's steps. The first two are needed; the rest can be skipped and
+// found later in Settings. "How to start" joins them in phase 1c, when
+// there's a Plex server to bring over; until then it's left out.
+const setupSteps=[
+ {id:'code',name:'Setup code'},
+ {id:'account',name:'Your account'},
+ {id:'server',name:'Your server',later:'Settings → Server'},
+ {id:'libraries',name:'Libraries',later:'Settings → Libraries'},
+ {id:'playback',name:'Playback',later:'Settings → Playback'}
+];
+const stepIndex=id=>Math.max(0,setupSteps.findIndex(x=>x.id===(id==='wrong'||id==='locked'||!id?'code':id)));
+// What setup remembers, so leaving and coming back resumes where it was.
+// The real server keeps this; the mockup keeps it in this tab.
+const setup={skipped:[],libraries:[],fromLink:false};
+try{Object.assign(setup,JSON.parse(sessionStorage.getItem('bosh-setup')||'{}'))}catch{}
+const saveSetup=()=>{try{sessionStorage.setItem('bosh-setup',JSON.stringify(setup))}catch{}};
+
 // Setup progress shares the rail with the logo.
 function renderSide(route){
  progress.hidden=route.page!=='setup';
- if(route.page==='setup'){
-  const at=route.step==='account'?2:1;
-  const step=(n,label)=>{
-   const state=n<at?'done':n===at?'current':'';
-   return `<li class="${state}"${state==='current'?' aria-current="step"':''}><span class="step-mark">${state==='done'?icon('check')+'<span class="sr-only">Done: </span>':n}</span>${label}</li>`;
-  };
-  progress.innerHTML=`
-   <nav class="steps" aria-label="Setup">
-    <p class="steps-label">Setup</p>
-    <ol>${step(1,'Setup code')}${step(2,'Your account')}</ol>
-    <p class="step-count"><span>Step ${at} of 2</span><span class="step-bar" aria-hidden="true"><span class="on"></span><span class="${at===2?'on':''}"></span></span></p>
-    <p class="steps-then">Then your server's name, your libraries and playback. Each of those can wait.</p>
-   </nav>`;
-
- }
+ if(route.page!=='setup') return;
+ // Phase 1c's "How to start" sits between Your server and Libraries.
+ const list=route.step==='start'?[...setupSteps.slice(0,3),{id:'start',name:'How to start'},...setupSteps.slice(3)]:setupSteps;
+ const at=route.step==='start'?3:stepIndex(route.step);
+ const total=list.length;
+ const opened=at>=2;
+ const item=(st,i)=>{
+  const skipped=i!==at&&setup.skipped.includes(st.id);
+  const state=i===at?'current':skipped?'skipped':i<at?'done':'';
+  const mark=state==='done'?icon('check')+'<span class="sr-only">Done: </span>':state==='skipped'?icon('skip')+'<span class="sr-only">Skipped: </span>':i+1;
+  const text=`<span class="step-text">${st.name}${state==='skipped'?'<span class="step-note" aria-hidden="true">Skipped</span>':''}</span>`;
+  // Once the account exists, the optional steps can be visited in any order.
+  const linked=opened&&i>=2&&i!==at;
+  return `<li class="${state}"${i===at?' aria-current="step"':''}>${linked?`<a href="#setup/${st.id}"><span class="step-mark">${mark}</span>${text}</a>`:`<span class="step-mark">${mark}</span>${text}`}</li>`;
+ };
+ const bar=list.map((st,i)=>`<span class="${i<=at&&!(i!==at&&setup.skipped.includes(st.id))?'on':setup.skipped.includes(st.id)?'skip':''}"></span>`).join('');
+ const home=setup.libraries.length?'index.html?state=filling#home':'index.html?state=empty#home';
+ progress.innerHTML=`
+  <nav class="steps" aria-label="Setup">
+   <p class="steps-label">Setup</p>
+   <ol>${list.map(item).join('')}</ol>
+   <p class="step-count"><span>Step ${at+1} of ${total}: <span class="step-name">${list[at].name}</span></span><span class="step-bar" aria-hidden="true">${bar}</span></p>
+   <p class="steps-then">${opened?'Skip any of these, and find it later in Settings.':"Then your server, libraries and playback. Each of those can wait."}</p>
+   ${opened?`<a class="finish-later" href="${home}">Finish setup later</a>`:''}
+  </nav>`;
 }
 
 const field=({id,label,type='text',auto,hint,optional,value='',extra='',toggle,cls=''})=>`
@@ -318,12 +457,40 @@ const field=({id,label,type='text',auto,hint,optional,value='',extra='',toggle,c
  </div>`;
 
 const plain='autocapitalize="none" autocorrect="off" spellcheck="false"';
+const select=({id,label,options,value,hint})=>`
+ <div class="field">
+  <label for="${id}">${label}</label>
+  <div class="control"><select id="${id}" ${hint?`aria-describedby="${id}-hint"`:''}>${options.map(o=>`<option${o===value?' selected':''}>${esc(o)}</option>`).join('')}</select>${icon('chev').replace('class="icon"','class="icon chev"')}</div>
+  ${hint?`<p class="hint" id="${id}-hint">${hint}</p>`:''}
+ </div>`;
+// What the browser says, for "Your server". The real client reads navigator.language and the time zone.
+const browserPlace={language:'English',country:'United States'};
+const languages=['Deutsch','English','Español','Français','Italiano','Nederlands','Português','Svenska','日本語'];
+const countries=['Australia','Canada','France','Germany','Ireland','Netherlands','New Zealand','Spain','United Kingdom','United States'];
+
+// A step's buttons: the main one, and Skip for the optional steps.
+const stepActions=(main,stepId)=>`<div class="actions"><button class="button" id="step-button">${main}</button>${setupSteps[stepIndex(stepId)].later?`<button type="button" class="skip" data-skip="${stepId}">Skip for now</button>`:''}</div>`;
+// Shown on the step after one that was skipped, and when setup resumes.
+function setupNotice(route){
+ if(route.extra==='resumed'){
+  const left=setupSteps.slice(2).filter(st=>stepIndex(st.id)>=stepIndex(route.step)).map(st=>st.name.toLowerCase());
+  return `<div class="notice good" role="status">${icon('check')}<p>Welcome back. Setup picks up where you left off, with ${left.join(' and ').replace(/ and (?=.* and )/g,', ')} still to go.</p></div>`;
+ }
+ const last=setup.lastSkipped;
+ if(last&&stepIndex(last)===stepIndex(route.step)-1){
+  const st=setupSteps[stepIndex(last)];
+  return `<div class="notice trouble" role="status">${icon('skip')}<p>Skipped ${st.name.toLowerCase()}. It's in ${st.later} whenever you want it.</p></div>`;
+ }
+ return '';
+}
 
 const notices={
  wrong:['problem','alert',"That sign-in name and password don't match. Check both and try again."],
  locked:['problem','alert','Too many tries. Try again in 14 minutes.'],
  busy:['trouble','info','The server is checking too many passwords right now. Try again in a moment.'],
- offline:['trouble','info',"Can't reach the server. Check your connection, then try again."]
+ offline:['trouble','info',"Can't reach the server. Check your connection, then try again."],
+ elsewhere:['trouble','info','You were signed out because your password was changed. Sign in again with the new one.'],
+ 'elsewhere-admin':['trouble','info','An administrator signed you out of this browser. Sign in again to keep watching.']
 };
 const noticeHTML=kind=>{const[,ic,text]=notices[kind];return `${icon(ic)}<p>${text}</p>`;};
 
@@ -337,8 +504,8 @@ const screens={
    ${ssoBlock()}
    <div class="notice ${state&&notices[state]?notices[state][0]:''}" id="signin-notice" role="alert" data-say="${state&&notices[state]?esc(noticeHTML(state)):''}"></div>
    <form id="signin-form" novalidate>
-    ${field({id:'name',label:'Sign-in name',auto:'username',extra:plain+(state==='wrong'?' aria-invalid="true" aria-describedby="signin-notice"':''),value:state?'simon':''})}
-    ${field({id:'password',label:'Password',type:'password',auto:'current-password',toggle:true,extra:state==='wrong'?'aria-invalid="true" aria-describedby="signin-notice"':'',value:state&&state!=='wrong'?'••••••••••':''})}
+    ${field({id:'name',label:'Sign-in name',auto:'username',extra:plain+(state==='wrong'?' aria-invalid="true" aria-describedby="signin-notice"':''),value:state&&state!=='elsewhere-admin'?'simon':''})}
+    ${field({id:'password',label:'Password',type:'password',auto:'current-password',toggle:true,extra:state==='wrong'?'aria-invalid="true" aria-describedby="signin-notice"':'',value:['signing','locked','busy','offline'].includes(state)?'••••••••••':''})}
     <div class="actions"><button class="button" id="signin-button"${state==='locked'?' aria-disabled="true"':''}>Sign in</button></div>
    </form>
    <div class="aside"><p><strong>Forgot your password?</strong> Ask the server's owner to reset it.</p><p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
@@ -381,18 +548,18 @@ const screens={
   </div>`;
  },
  setup(route){
-  if(route.step==='account') return accountScreen({title:'Create your account',lede:"This is the owner's account. It manages the server and everyone you invite.",profile:true,button:'Create account',errors:route.extra==='errors'});
-  if(route.step==='next') return `<div class="panel"><h1 tabindex="-1">Name your server</h1><p class="lede">You're signed in as the owner.</p><p class="sample-note">The rest of setup (your server's name, libraries and playback) isn't part of this mockup yet. <a href="index.html#home">Go to Home</a></p></div>`;
+  if(route.step==='account') return accountScreen({title:'Create your account',lede:"This is the owner's account. It manages the server and everyone you invite.",profile:true,button:'Create account',errors:route.extra==='errors',fromLink:setup.fromLink});
+  if(setupScreens[route.step]) return setupScreens[route.step](route);
   const wrong=route.step==='wrong', locked=route.step==='locked';
   return `<div class="panel wide">
    <h1 tabindex="-1">Enter the setup code</h1>
-   <p class="lede">Bosh printed a setup code when it started. It proves you're the one running the server.</p>
+   <p class="lede">Bosh printed a setup code when it started, with a link that opens this page with the code filled in. The code proves you're the one running the server.</p>
    <div class="notice ${locked?'problem':''}" id="code-notice" role="alert" data-say="${locked?esc(`${icon('alert')}<p>Too many tries. Try again in 12 minutes.</p>`):''}"></div>
    <form id="setup-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label>
      <div class="control"><input id="setup-code" class="code" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="${wrong?'setup-code-error ':''}setup-code-hint" ${wrong?'aria-invalid="true" value="K7QF-3MXR-9WDF"':''} ${locked?'value="K7QF-3MXR-9WDT"':''}></div>
-     ${wrong?`<p class="field-error" id="setup-code-error">${icon('alert')}That code doesn't match. Check it against the newest one in the log.</p>`:''}
-     <p class="hint" id="setup-code-hint">12 letters and numbers, with or without dashes, in any case.</p>
+     ${wrong?`<p class="field-error" id="setup-code-error">${icon('alert')}That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.</p>`:''}
+     <p class="hint" id="setup-code-hint">12 letters and numbers, with or without dashes, in any case. Pasting the whole log line works too.</p>
     </div>
     <div class="actions"><button class="button"${locked?' aria-disabled="true"':''}>Continue</button></div>
    </form>
@@ -403,7 +570,7 @@ const screens={
      <div><dt>As a service</dt><dd>In its log file, <code>logs/bosh.log</code> in the server's data folder.</dd></div>
      <div><dt>Started by hand</dt><dd>In the terminal you started it from.</dd></div>
     </dl>
-    <p>Look for the line that starts <code>Setup code:</code>. Restarting the server makes a new code, so use the newest one.</p>
+    <p>Look for the line that says <code>Bosh has no account yet</code>. Open its link, or type the code it gives. From another computer, put the server's name or address in place of <code>localhost</code>. Restarting the server makes a new code, so use the newest line.</p>
    </section>
   </div>`;
  },
@@ -412,10 +579,99 @@ const screens={
  }
 };
 
-function accountScreen({title,lede,profile,button,errors,invite}){
+// Setup's steps after the account. The owner is signed in from here on.
+const setupScreens={
+ server(route){
+  const noKey=!mock.tmdb||route.extra==='nokey';
+  return `<div class="panel">
+   <h1 tabindex="-1">Your server</h1>
+   <p class="lede">Name it, and say where it is, so ratings and streaming services match your country.</p>
+   ${setupNotice(route)}
+   <form id="server-form" novalidate>
+    ${field({id:'server-name',label:'Name',value:server.name,hint:'People see it when they sign in, and in their apps.',extra:'autocomplete="off"'})}
+    <div class="field-pair">
+     ${select({id:'language',label:'Language',options:languages,value:browserPlace.language})}
+     ${select({id:'country',label:'Country',options:countries,value:browserPlace.country})}
+    </div>
+    <p class="from-browser" id="place-hint">${icon('info')}From this browser's settings. Language is for titles and summaries; country is for age ratings and streaming services.</p>
+    ${noKey?`<section class="key-box" aria-labelledby="key-title">
+     <h2 id="key-title">Details for movies and shows</h2>
+     <p>This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.</p>
+     <p><a class="out-link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a key at themoviedb.org${icon('out')}<span class="sr-only"> (opens in a new tab)</span></a></p>
+     ${field({id:'tmdb-key',label:'TMDB API key',optional:true,type:'password',toggle:true,extra:'autocomplete="off" '+plain,hint:'Without one, shows match by name from TVmaze, and movies wait in Needs a match until you add a key in Settings → Connections.'}).replace('<span class="sr-only"> password</span>','<span class="sr-only"> key</span>')}
+    </section>`:''}
+    ${stepActions('Continue','server')}
+   </form>
+   <p class="credit"><span class="credit-logo" role="img" aria-label="TMDB logo">TMDB logo</span><span>This product uses the TMDB API but is not endorsed or certified by TMDB. Artwork also comes from fanart.tv.</span></p>
+  </div>`;
+ },
+ libraries(route){
+  const docker=route.extra==='docker';
+  if(route.extra==='added'&&!setup.libraries.length) setup.libraries=[{name:'Movies',kind:'movies',locations:[{path:'/volume1/media/Movies'}]}];
+  const list=setup.libraries.length?`<ul class="added" aria-label="Libraries added">${setup.libraries.map(l=>`<li><span class="added-icon">${icon(l.kind)}</span><span class="added-text"><span class="added-name">${esc(l.name)}</span>${l.locations.map(x=>`<span class="added-path">${esc(x.path)}</span>`).join('')}</span></li>`).join('')}</ul>`:'';
+  const adding=!setup.libraries.length||route.extra==='another';
+  return `<div class="panel setup-wide">
+   <h1 tabindex="-1">${setup.libraries.length?'Your libraries':'Add a library'}</h1>
+   <p class="lede">${setup.libraries.length?'Bosh starts reading these as soon as setup ends. You can add more now, or later in Settings.':"A library is a kind of media and the folders it's in. Start with one: you can add more now, or later in Settings."}</p>
+   ${setupNotice(route)}
+   ${list}
+   ${adding?`<div class="library-step" id="library-form" data-docker="${docker}"></div>
+    ${setup.libraries.length?'':`<p class="skip-row"><button type="button" class="skip" data-skip="libraries">Skip for now</button><span>Home stays empty until you add a library in Settings.</span></p>`}`
+   :`<form id="libraries-form" novalidate><div class="actions"><button class="button" id="step-button">Continue</button><button type="button" class="button ghost" data-go="#setup/libraries/another">${icon('plus')}Add another library</button></div></form>`}
+  </div>`;
+ },
+ playback(route){
+  const hw=mock.hardware&&route.extra!=='software';
+  const failed=route.extra==='error';
+  const conversions=hw?4:1;
+  const found=failed?'':`<section class="found" aria-labelledby="found-title">
+   <h2 id="found-title">What Bosh found</h2>
+   <dl>
+    <div><dt>Transcoder</dt><dd>${icon('check').replace('class="icon"','class="icon yes"')}<span>Running on this computer</span></dd></div>
+    <div><dt>Video encoder</dt><dd>${hw?`${icon('check').replace('class="icon"','class="icon yes"')}<span>Intel Quick Sync, on the Intel UHD Graphics 600</span>`:`${icon('minus').replace('class="icon"','class="icon no"')}<span>None found, so the processor converts</span>`}</dd></div>
+    <div><dt>Processor</dt><dd>${icon('cpu').replace('class="icon"','class="icon no"')}<span>4 cores</span></dd></div>
+   </dl>
+  </section>`;
+  return `<div class="panel">
+   <h1 tabindex="-1">Playback</h1>
+   <p class="lede">When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.</p>
+   ${setupNotice(route)}
+   ${failed?`<div class="notice problem" id="playback-notice" role="alert" data-say="${esc(`${icon('alert')}<div class="notice-body"><p>The transcoder isn't answering at 127.0.0.1:2675. Bosh started it, and it stopped soon after. Files a device can play as they are still play.</p><button type="button" class="button ghost" data-retry-transcoder>Try again</button></div>`)}"></div>`:''}
+   ${!hw&&!failed?`<div class="notice trouble" role="status">${icon('info')}<p>Converting 4K is slow without a hardware encoder. If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).</p></div>`:''}
+   ${found}
+   <form id="playback-form" novalidate>
+    ${failed?'':`<fieldset class="limits">
+     <legend>At once</legend>
+     <div class="field"><label for="conversions">Video conversions</label><div class="stepper"><button type="button" data-step-for="conversions" data-by="-1" aria-label="Fewer video conversions">${icon('minus')}</button><input id="conversions" class="field-input" inputmode="numeric" value="${conversions}" aria-describedby="conversions-hint"><button type="button" data-step-for="conversions" data-by="1" aria-label="More video conversions">${icon('plus')}</button></div>
+      <p class="hint" id="conversions-hint">${hw?'4 with a hardware encoder.':'1 for every 4 cores without a hardware encoder.'} Each one plays to one device.</p></div>
+     <div class="field"><label for="streams">All streams</label><div class="stepper"><button type="button" data-step-for="streams" data-by="-1" aria-label="Fewer streams">${icon('minus')}</button><input id="streams" class="field-input" inputmode="numeric" value="${conversions*2}" aria-describedby="streams-hint"><button type="button" data-step-for="streams" data-by="1" aria-label="More streams">${icon('plus')}</button></div>
+      <p class="hint" id="streams-hint">Twice the conversions, since playing a file as it is, or converting only its sound, costs little.</p></div>
+    </fieldset>`}
+    <p class="sample-note">Later: whether to look for TVs and speakers to cast to comes here, saying what that means.</p>
+    ${setup.skipped.length?`<p class="hint">You skipped ${setup.skipped.filter(id=>id!=='playback').map(id=>setupSteps[stepIndex(id)].name.toLowerCase()).join(' and ')||'nothing else'}. Skipped steps wait in Settings.</p>`:''}
+    ${stepActions('Finish setup','playback')}
+   </form>
+  </div>`;
+ },
+ // Phase 1c: the choice comes back when moving in from Plex arrives.
+ start(route){
+  return `<div class="panel">
+   <h1 tabindex="-1">How do you want to start?</h1>
+   <p class="lede">Bring over what your Plex server knows, or start with your folders.</p>
+   <div class="start-choices">
+    <button type="button" class="start-choice" data-go="#setup/libraries"><span class="added-icon">${icon('fresh')}</span><span class="start-text"><span class="start-name">Start fresh</span><span class="start-about">Add your folders, and Bosh finds what's in them.</span></span></button>
+    <button type="button" class="start-choice" aria-disabled="true" aria-describedby="plex-later"><span class="added-icon">${icon('move')}</span><span class="start-text"><span class="start-name">Bring over my Plex server <span class="badge" id="plex-later">Coming later</span></span><span class="start-about">Libraries, matches, watch history, playlists and collections, from Plex.</span></span></button>
+   </div>
+   <p class="sample-note">Not part of setup in phase 1a: with Start fresh the only choice, setup goes from Your server straight to Libraries. This step joins setup in phase 1c, when moving in from Plex arrives.</p>
+  </div>`;
+ }
+};
+
+function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
  return `<div class="panel">
   <h1 tabindex="-1">${esc(title)}</h1>
   <p class="lede">${lede}</p>
+  ${fromLink?`<div class="notice good" role="status">${icon('check')}<p>The setup code came with the link, so that step is done.</p></div>`:''}
   ${invite?ssoBlock().replace('Sign in with','Continue with'):''}
   <form id="account-form" novalidate>
    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="${errors?'simon':''}"></div><p class="hint" id="new-name-hint">You'll type it to sign in. Capitals don't matter.</p></div>
@@ -460,7 +716,16 @@ function render(){
  screen.innerHTML=screens[route.page](route);
  screen.firstElementChild.classList.add('enter');
  const titles={signin:'Sign in',setup:'Setup','two-step':'Two-step sign-in',profiles:"Who's watching?",pin:'Enter PIN',invite:'Invitation'};
- document.title=`${titles[route.page]} · ${mock.named&&route.page!=='setup'?server.name:'Bosh'}`;
+ const stepTitle=route.page==='setup'?(route.step==='start'?'How to start':setupSteps[stepIndex(route.step)].name)+' · ':'';
+ document.title=`${stepTitle}${titles[route.page]} · ${mock.named&&route.page!=='setup'?server.name:'Bosh'}`;
+ const libraryHost=document.getElementById('library-form');
+ if(libraryHost) libraryForm.render(libraryHost,{
+  docker:libraryHost.dataset.docker==='true',
+  serverName:server.name,
+  submitLabel:'Add library',
+  onSave(lib){setup.libraries.push(lib);saveSetup();announce(`Added ${lib.name}`);go('#setup/libraries');},
+  onCancel:route.extra==='another'?()=>go('#setup/libraries'):undefined
+ });
  document.querySelectorAll('.mock a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')===(location.hash||'#signin')));
  if(document.getElementById('new-password')) updateRules();
  const pn=document.getElementById('profile-name');
@@ -506,8 +771,30 @@ function clearFieldError(input){
  d?input.setAttribute('aria-describedby',d):input.removeAttribute('aria-describedby');
 }
 
-const go=hash=>{location.hash=hash;};
+const go=hash=>{if(location.hash===hash) render(); else location.hash=hash;};
 const later=(fn,ms=1100)=>setTimeout(fn,ms);
+// After an optional step: on to the next, or Home when it was the last.
+function nextStep(id){
+ setup.skipped=setup.skipped.filter(x=>x!==id);
+ if(setup.lastSkipped===id) delete setup.lastSkipped;
+ saveSetup();
+ const i=stepIndex(id);
+ if(i>=setupSteps.length-1) finishSetup(); else go('#setup/'+setupSteps[i+1].id);
+}
+function skipStep(id){
+ if(!setup.skipped.includes(id)) setup.skipped.push(id);
+ setup.lastSkipped=id;
+ saveSetup();
+ const i=stepIndex(id);
+ announce(`Skipped ${setupSteps[i].name.toLowerCase()}.`);
+ if(i>=setupSteps.length-1) finishSetup(); else go('#setup/'+setupSteps[i+1].id);
+}
+// Done: Home, with the first scan's progress (or empty, with no library yet).
+function finishSetup(){
+ const state=setup.libraries.length?'filling':'empty';
+ try{sessionStorage.removeItem('bosh-setup')}catch{}
+ location.href=`index.html?state=${state}#home`;
+}
 
 screen.addEventListener('submit',e=>{
  e.preventDefault();
@@ -550,6 +837,26 @@ screen.addEventListener('submit',e=>{
   if(raw.length!==12||raw.replace(codeLetters,'').length!==12){showFieldError(input,raw.length===12?"That isn't a setup code. Codes use letters and the numbers 2 to 9.":'Enter all 12 characters of the code.');input.focus();return;}
   setSigning(true,'Checking…');later(()=>go('#setup/account'));
  }
+ if(form.id==='server-form'){
+  const name=form.querySelector('#server-name'),key=form.querySelector('#tmdb-key');
+  [name,key].filter(Boolean).forEach(clearFieldError);
+  if(!name.value.trim()){showFieldError(name,'Name your server, or skip this step to name it later.');name.focus();return;}
+  // The server checks the key with TMDB; this is its answer for a key of the wrong shape.
+  if(key&&key.value.trim()&&!/^[0-9a-f]{32}$/i.test(key.value.trim())){showFieldError(key,"TMDB didn't accept that key. Copy the API key from your TMDB account's API settings, not the longer read access token.");key.focus();return;}
+  server.name=name.value.trim();
+  setSigning(true,'Saving…');later(()=>nextStep('server'),700);
+ }
+ if(form.id==='libraries-form'){setSigning(true,'Saving…');later(()=>nextStep('libraries'),500);}
+ if(form.id==='playback-form'){
+  const c=form.querySelector('#conversions'),st=form.querySelector('#streams');
+  if(c){
+   [c,st].forEach(clearFieldError);
+   const n=Number(c.value),m=Number(st.value);
+   if(!Number.isInteger(n)||n<1||n>32){showFieldError(c,'Use a whole number from 1 to 32.');c.focus();return;}
+   if(!Number.isInteger(m)||m<n||m>64){showFieldError(st,m<n?"All streams can't be fewer than the video conversions.":'Use a whole number up to 64.');st.focus();return;}
+  }
+  setSigning(true,'Finishing setup…');later(finishSetup,900);
+ }
  if(form.id==='account-form'){
   const name=form.querySelector('#new-name'),pw=form.querySelector('#new-password');
   [name,pw].forEach(clearFieldError);
@@ -563,7 +870,7 @@ screen.addEventListener('submit',e=>{
   else if(common.includes(p.toLowerCase())) problems.push([pw,"That's a common password, so it's easy to guess. Choose another."]);
   if(problems.length){problems.forEach(([i,m])=>showFieldError(i,m));problems[0][0].focus();return;}
   setSigning(true,'Creating your account…');
-  later(()=>parse().page==='invite'?go('#profiles'):go('#setup/next'));
+  later(()=>parse().page==='invite'?go('#profiles'):go('#setup/server'));
  }
 });
 
@@ -571,7 +878,10 @@ screen.addEventListener('input',e=>{
  const t=e.target;
  if(t.id==='setup-code'){
   // Show the code the way the log prints it, whatever was typed or pasted.
-  const raw=t.value.toUpperCase().replace(/^.*SETUP CODE:?/,'').replace(/[^A-Z0-9]/g,'').slice(0,12);
+  const up=t.value.toUpperCase();
+  // A pasted log line or link carries the code as XXXX-XXXX-XXXX; take the last one.
+  const found=up.match(/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/g);
+  const raw=(found?found.at(-1):up.replace(/^.*SETUP CODE:?/,'')).replace(/[^A-Z0-9]/g,'').slice(0,12);
   t.value=raw.match(/.{1,4}/g)?.join('-')||'';
  }
  if(t.id==='otp') t.value=t.value.replace(/\D/g,'').slice(0,6);
@@ -593,6 +903,22 @@ screen.addEventListener('click',e=>{
  }
  const goto=e.target.closest('[data-go]');
  if(goto){go(goto.dataset.go);return;}
+ const skip=e.target.closest('[data-skip]');
+ if(skip){skipStep(skip.dataset.skip);return;}
+ const stepBy=e.target.closest('[data-step-for]');
+ if(stepBy){
+  const input=document.getElementById(stepBy.dataset.stepFor);
+  const next=Math.min(64,Math.max(1,(Number(input.value)||0)+Number(stepBy.dataset.by)));
+  input.value=next;
+  clearFieldError(input);
+  announce(`${input.closest('.field').querySelector('label').textContent}: ${next}`);
+  return;
+ }
+ if(e.target.closest('[data-retry-transcoder]')){
+  const b=e.target.closest('[data-retry-transcoder]');b.innerHTML=`${spinner}Trying again…`;b.setAttribute('aria-disabled','true');announce('Trying the transcoder again…');
+  later(()=>go('#setup/playback'),1200);
+  return;
+ }
  const choice=e.target.closest('[data-profile]');
  if(choice){
   const p=profiles.find(x=>x.id===choice.dataset.profile);
@@ -625,7 +951,23 @@ screen.addEventListener('click',e=>{
 document.getElementById('mock-outcome').onchange=e=>{mock.outcome=e.target.value;};
 document.getElementById('mock-named').onchange=e=>{mock.named=e.target.checked;render();};
 document.getElementById('mock-sso').onchange=e=>{mock.sso=e.target.checked;render();};
-addEventListener('hashchange',render);
+// The log's link, /setup?code=…, opens straight at the owner's account with the
+// code checked. Only code leaves the address bar. A wrong or old code goes
+// back to the code step with it filled in.
+const linkCode=new URLSearchParams(location.search).get('code');
+if(linkCode){
+ const url=new URL(location.href);url.searchParams.delete('code');
+ history.replaceState(null,'',url.pathname+url.search+(linkCode==='K7QF-3MXR-9WDF'?'#setup/wrong':'#setup/account'));
+ setup.fromLink=linkCode!=='K7QF-3MXR-9WDF';setup.skipped=[];setup.libraries=[];saveSetup();
+}
+document.getElementById('mock-tmdb').onchange=e=>{mock.tmdb=e.target.checked;render();};
+document.getElementById('mock-hardware').onchange=e=>{mock.hardware=e.target.checked;render();};
+addEventListener('hashchange',()=>{
+ const r=parse();
+ // Starting setup over from the code forgets what this tab remembered.
+ if(r.page==='setup'&&!r.step){setup.skipped=[];setup.libraries=[];setup.fromLink=false;delete setup.lastSkipped;saveSetup();}
+ render();
+});
 render();
 </script>
 </body>
