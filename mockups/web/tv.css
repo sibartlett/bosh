@@ -49,7 +49,7 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 }
 
 /* On a TV, things play on the TV: no casting menu, and no ▾ on Play. */
-html.tv .device-trigger,html.tv .sheet-actions .play-where{display:none}
+html.tv .device-trigger,html.tv .split-play .play-where{display:none}
 html.tv .split-play .action:first-child{border-radius:var(--radius-full)}
 
 /* Who's watching? on a TV takes the whole screen: the doorway's sidebar holds

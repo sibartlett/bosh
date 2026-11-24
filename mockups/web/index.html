@@ -197,7 +197,13 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .sheet-actions{gap:4px 8px;margin:16px 0 12px}.sheet-actions button{font:500 var(--text-base) var(--font-sans);min-height:42px}
 .split-play{display:inline-flex;align-items:stretch}
 .split-play .action:first-child{border-start-end-radius:0;border-end-end-radius:0}
-.sheet-actions .play-where{display:grid;place-items:center;padding:0 12px 0 10px;border-start-start-radius:0;border-end-start-radius:0;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--color-on-night) 28%,transparent)}
+.split-play .play-where{display:grid;place-items:center;padding:0 12px 0 10px;border-start-start-radius:0;border-end-start-radius:0;box-shadow:inset 1px 0 0 color-mix(in srgb,currentColor 26%,transparent)}
+.split-play .action:first-child{padding-inline-end:18px}
+/* The place, beneath Play, as on the Home hero: a bar and the time left. */
+.play-place,.next-note{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.play-place{flex-basis:100%;margin-top:8px;color:var(--color-muted);font-size:var(--text-sm)}
+:is(.play-place,.next-note) progress{flex:none;background:var(--color-well)}
+:is(.play-place,.next-note) progress::-webkit-progress-value{background:var(--color-primary-soft)}:is(.play-place,.next-note) progress::-moz-progress-bar{background:var(--color-primary-soft)}
 .play-where .icon{width:18px;height:18px;stroke-width:2}
 .where-menu button{position:relative;padding-right:36px}
 .where-menu .where-check{position:absolute;right:10px;top:13px;width:18px;height:18px;margin:0;color:var(--color-primary)}
@@ -926,16 +932,17 @@ let detachBackdrop;
 // is split: its ▾ chooses where for this one title (here, or a device).
 const castIcon='M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1';
 const playsOn=()=>selectedDevice===null||document.documentElement.classList.contains('tv')?null:devices[selectedDevice][0];
-function splitPlay(spec,label,rest){
- return `<span class="split-play"><button class="action" data-play="${spec}" data-label="${label}" data-rest="${rest}"><i></i>${label}${rest}</button><button class="action play-where" popovertarget="play-where" data-spec="${spec}" data-verb="${label.split(' ')[0]}" aria-label="Choose where to play" title="Choose where to play"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></span>
+function splitPlay(spec,label,name=''){
+ const named=name?` data-name="${escapeText(name)}" aria-label="${label} ${escapeText(name)}"`:'';
+ return `<span class="split-play"><button class="action" data-play="${spec}" data-label="${label}"${named}><i></i>${label}</button><button class="action play-where" popovertarget="play-where" data-spec="${spec}" data-verb="${label.split(' ')[0]}" aria-label="Choose where to play" title="Choose where to play"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></span>
  <div class="flyout more-menu where-menu" id="play-where" popover aria-label="Where to play"></div>`;
 }
 // Labels and the where menu, drawn from the connection; after every page and every change to it.
 function paintWhere(){
  const on=playsOn();
  view.querySelectorAll('[data-play][data-label]').forEach(b=>{
-   b.innerHTML=`<i></i>${b.dataset.label}${on?` on ${escapeText(on)}`:b.dataset.rest||''}`;
-   if(b.dataset.name)b.setAttribute('aria-label',`${b.dataset.label} ${b.dataset.name}${on?` on ${on}`:b.dataset.restLabel||''}`);
+   b.innerHTML=`<i></i>${b.dataset.label}${on?` on ${escapeText(on)}`:''}`;
+   if(b.dataset.name)b.setAttribute('aria-label',`${b.dataset.label} ${b.dataset.name}${on?` on ${on}`:''}`);
  });
  const where=view.querySelector('.play-where'), menu=document.getElementById('play-where');
  if(!where||!menu)return;
@@ -993,9 +1000,9 @@ function filmDetails(film){
  <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd>${ratingFact(id)}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
- <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play',status==='In progress'?' · '+resumePoint.remaining:'')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
+ <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
- ${moreMenu({id,name,watched:status==='Watched',what:'film'})}</div>
+ ${moreMenu({id,name,watched:status==='Watched',what:'film'})}${status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:''}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
@@ -1128,7 +1135,7 @@ function showDetails(show,seasonParam){
  if(next){
    const code=episodeCode(next.season,next.ep[0]);
    primary=next.state.kind==='playing'?`Resume ${code}`:`Play ${code}`;
-   note=next.state.kind==='playing'?`“${escapeText(next.ep[1])}” · ${next.state.left}`:sum.started?`Up next: “${escapeText(next.ep[1])}”`:`“${escapeText(next.ep[1])}” · ${next.ep[2]} min`;
+   note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${escapeText(next.ep[1])}” · ${next.state.left}`:sum.started?`Up next: “${escapeText(next.ep[1])}”`:`“${escapeText(next.ep[1])}” · ${next.ep[2]} min`;
  }else{
    primary='Play from the start';
    note=upcoming?`You’re caught up. ${episodeCode(upcoming.season,upcoming.ep[0])}, “${escapeText(upcoming.ep[1])}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
@@ -1144,7 +1151,7 @@ function showDetails(show,seasonParam){
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd>${ratingFact(show.id)}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
- <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary,'')}
+ <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary)}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
  ${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}</div>
@@ -1190,7 +1197,7 @@ function homePage(){
      <h2 class="hero-title" id="hero-title"${titleLangOf(featured[0])}><a href="#title/${featured[0]}">${titleText(featured[0],escapeText(featured[1]))}</a></h2>
      <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
      <p class="summary"${langOf(featured[0])}>${escapeText(featured[4])}</p>
-     <div class="hero-actions"><button class="action" data-play="${featured[0]}/resume" data-label="Resume" data-name="${escapeText(featured[1])}" data-rest-label=", ${resumePoint.remaining}" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><i></i>Resume</button><a class="detail-link" href="#title/${featured[0]}">Details</a></div>
+     <div class="hero-actions">${splitPlay(`${featured[0]}/resume`,'Resume',featured[1])}<a class="detail-link" href="#title/${featured[0]}">Details</a></div>
      <div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div>
    </div>
  </section>

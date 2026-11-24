@@ -271,8 +271,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 ### Hero and banner
 
 - The Home hero (`index.html#home`): a backdrop on night, `display` title,
-  meta, summary, the light **Resume** button on art with a quiet
-  **Details** link, and the progress under it; 340–440px tall, so
+  meta, summary, the light **Resume** button on art (split, with its ▾,
+  like every title's Play) and a quiet **Details** link, and the place
+  under it; 340–440px tall, so
   Continue Watching shows on a laptop without scrolling. On phones the
   summary keeps to three lines, for the same reason.
 - A work's banner: the backdrop on `forest`, the back link on art, the
@@ -281,6 +282,12 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
+  **Play is one button everywhere a title has one** (the Home hero, a
+  film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
+  E4", "on Kitchen TV" added while Play goes there), never the time
+  left; the place sits beneath it, a bar and "42 min left" (with the
+  episode's name for a show), as on the hero. Its fill follows the
+  surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "Choose where to
   play") lists This browser and the devices, each with its icon and kind,
   a check on where Play sends things; choosing one plays this title
@@ -322,7 +329,7 @@ listed with when they arrive and can't be played; seasons are tabs
 | Kind | Look | Where |
 |---|---|---|
 | Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
-| On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners; the player's main actions |
+| On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions |
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
 | Quiet | Text with an icon, no fill | Actions in a row (From the start, My List, More), "Skip for now" |
 | Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
