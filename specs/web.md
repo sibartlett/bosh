@@ -47,7 +47,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 ## Shape
 
-- **Navigation**: Home, each library the profile sees, Live TV (where it may
+- **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
   watch), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the profile and its role, which
   opens Account; the account's other profiles, up to four, to switch to in

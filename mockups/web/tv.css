@@ -33,7 +33,7 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
  .tv .rail:focus-within .rail-head{justify-content:flex-start;padding-inline:12px}
  .tv .rail:focus-within .brand-logo{display:block}.tv .rail:focus-within .brand-icon{display:none}
  .tv .rail:focus-within nav a,.tv .rail:focus-within .settings-link{justify-content:flex-start;gap:14px;font-size:var(--text-md)}
- .tv .rail:focus-within .nav-label{height:auto;margin:24px 12px 6px;font-size:var(--text-2xs);background:none}
+ .tv .rail:focus-within .nav-label{height:auto;margin:24px 12px 6px;font-size:var(--text-xs);background:none}
 }
 .brand-icon{display:none}
 

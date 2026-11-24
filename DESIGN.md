@@ -100,8 +100,9 @@ Rules:
 
 ### Sizes
 
-The interface sizes are fixed: `2xs` 11 (section labels, uppercase,
-tracked), `xs` 12 (meta under posters, badges), `sm` 13 (controls,
+The interface sizes are fixed: `2xs` 11 (rating marks, counts), `xs` 12
+(meta under posters, badges, and group labels, muted and in sentence case:
+no uppercase labels anywhere), `sm` 13 (controls,
 captions), `base` 14 (interface body), `md` 15, `lg` 16 (reading text).
 
 Four display sizes, each growing with the window from phone to desktop,
@@ -132,8 +133,9 @@ and balance; numbers that change in place (times, counts) are tabular.
 ### The shell
 
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
-  sticky, `sunken`. The logo; Home; Libraries, listing the profile's
-  libraries and Playlists; Settings at the foot.
+  sticky, `sunken`. The logo; Home; My List; Libraries, listing the
+  profile's libraries and Playlists; Settings at the foot, marked like the
+  rest when current (`tint`).
 - **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
   on the left; on the right the administrator's indicator, casting and
   remote control, then the user menu, always last.

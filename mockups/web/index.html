@@ -72,7 +72,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .rail nav{display:flex;flex-direction:column;align-items:stretch;gap:4px;overflow-y:auto}
 .rail nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;line-height:1.35;border-radius:var(--radius-sm);color:var(--color-ink-soft)}
 .rail nav a:hover{background:var(--color-well)}.rail nav a[aria-current]{color:var(--color-primary-strong);background:var(--color-tint);font-weight:500}
-.nav-label{margin:24px 12px 6px;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
+.nav-label{margin:24px 12px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .rail svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .identity{margin-top:auto;padding:16px 12px 0;border-top:1px solid var(--color-line);display:flex;align-items:center;gap:12px;font-size:var(--text-base)}.identity .profile{margin:0}
 #menu{display:none}main{width:100%;min-width:0;max-width:1480px;padding:var(--space-gutter)}
@@ -88,7 +88,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .workspace{min-width:0}.toolbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:8px;height:60px;padding:0 var(--space-gutter);background:var(--color-paper);border-bottom:1px solid var(--color-line)}
 .toolbar button{border:0;cursor:pointer;margin:0}.toolbar .profile{width:38px;height:38px}.device-trigger{display:grid;place-items:center;width:42px;height:42px;background:transparent;color:var(--color-ink);border-radius:var(--radius-full)}
 .device-trigger:hover,.device-trigger.connected{background:var(--color-tint-soft)}.device-trigger svg{width:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.settings-link{margin-top:auto;display:flex;align-items:center;gap:10px;padding:16px 12px 0;font-size:var(--text-base);font-weight:500}.settings-link[aria-current]{color:var(--color-accent)}
+.settings-link{margin-top:auto;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--radius-sm);color:var(--color-ink-soft);font-size:var(--text-base);font-weight:500}.settings-link:hover{background:var(--color-well)}.settings-link[aria-current]{color:var(--color-primary-strong);background:var(--color-tint)}
 .flyout{position:fixed;inset:54px var(--space-gutter) auto auto;margin:0;color:var(--color-ink);background:var(--color-raised);border:1px solid var(--color-line);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:min(285px,calc(100% - 24px));padding:10px}
 .flyout h2,.flyout>strong,.flyout>small{display:block;padding:4px 10px}.flyout h2{font:500 var(--text-base) var(--font-sans);margin:4px 0 8px}.flyout small{font-size:var(--text-xs);color:var(--color-muted)}
 .flyout a,.flyout button{display:block;text-align:left;width:100%;padding:10px;border:0;border-radius:var(--radius-sm);background:transparent;color:inherit;font:400 var(--text-base) var(--font-sans)}.flyout button small{display:block;font-weight:400}.flyout a:hover,.flyout button:hover,.flyout [aria-pressed=true]{background:var(--color-well)}
@@ -294,7 +294,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 }
 @media(prefers-reduced-motion:reduce){.episode-still img,.play-mark{transition:none}button.episode-still:hover img{transform:none}}
 .theme-choice{margin:8px 0 4px;padding:8px 10px 4px;border:0;border-top:1px solid var(--color-line);min-width:0}
-.theme-choice legend{float:left;width:100%;margin:0 0 6px;padding:0;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
+.theme-choice legend{float:left;width:100%;margin:0 0 6px;padding:0;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .theme-track{clear:both;display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
 .theme-track label{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 6px;border-radius:var(--radius-sm);font:500 var(--text-xs)/1 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
 .theme-track label:hover{color:var(--color-ink)}
@@ -367,7 +367,7 @@ button.episode-still:hover img{transform:scale(1.03)}
  <a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</a>
 </aside><div class="workspace">
 <div class="toolbar" aria-label="Account and playback devices">
- <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search library" placeholder="Search library" autocomplete="off"></form>
+ <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search everything" placeholder="Search everything" autocomplete="off"></form>
  <button class="device-trigger" popovertarget="device-picker" aria-label="Casting and remote control" title="Casting and remote control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V5h18v9M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9"/><rect x="15" y="11" width="6" height="10" rx="1.5"/></svg></button>
  <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
 </div>
@@ -445,7 +445,8 @@ const destinations=document.querySelector('#destinations'),menu=document.querySe
 function navLink(id,name,path){
  return `<a href="#${id}" data-destination="${id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${name}</a>`;
 }
-destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+
+const myListIcon='M7 4h10v16l-5-4-5 4z';
+destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+navLink('my-list','My List',myListIcon)+
  '<p class="nav-label">Libraries</p>'+accessibleLibraries.map(lib=>navLink(lib.id,lib.name,lib.icon)).join('');
 function toggleMenu(open){destinations.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))}
 menu.onclick=()=>toggleMenu(!destinations.classList.contains('open'));
@@ -1108,7 +1109,7 @@ function render(){
  if(page==='profiles')view.innerHTML=`<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>${escapeText(mock.profile.name)}</strong><small>Current profile</small></a>`;
  view.onchange=null;
  if(page==='home'){view.innerHTML=homePage();view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));return}
- if(page==='my-list'){view.className='library';view.innerHTML=`<h1>My List</h1>${myListItems().length?`<div class="grid">${myListItems().join('')}</div>`:emptyState('movie','Your list is empty','Add a movie or show with My List on its page, and it appears here and on Home.')}`;return}
+ if(page==='my-list'){view.className='library';view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${myListIcon}"/></svg><h1>My List</h1></div></div>${myListItems().length?`<div class="grid">${myListItems().join('')}</div>`:emptyState('movie','Your list is empty','Add a movie or show with My List on its page, and it appears here and on Home.')}`;return}
  const section=['recommended','collections'].includes(id)?id:'library';
  if(lib&&page!=='playlists'){
    const heading=`<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;

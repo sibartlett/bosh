@@ -285,7 +285,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .copy-opt.is-off strong{color:var(--color-ink-soft)}
 .copy-opt .off{font-weight:600;color:var(--color-danger)}
 .copy-opt:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:-2px}
-.adm-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
+.adm-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .adm-menu :is(button,a){display:flex!important;gap:12px;align-items:flex-start}
 .adm-menu :is(button,a) .adm-icon{margin-top:2px;color:var(--color-primary-soft)}
 .adm-menu :is(button,a) small{display:block;font-size:var(--text-xs);color:var(--color-muted)}
