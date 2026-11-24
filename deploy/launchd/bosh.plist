@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  From Pley's deploy/launchd/pley.plist (https://github.com/pley-media-server/pley,
+  commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+-->
+<!--
+  launchd agent for Bosh on macOS (runs at login as the current user, so it can
+  read media in your home folder and on mounted volumes). the archive's README.md:
+    brew install ffmpeg-full
+    sudo mkdir -p /usr/local/bin && sudo cp bosh bosh-transcoder /usr/local/bin/
+    cp bosh.plist ~/Library/LaunchAgents/bosh.server.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/bosh.server.plist
+  Stop with: launchctl bootout gui/$(id -u)/bosh.server
+  Data and logs live in ~/Library/Application Support/bosh.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>bosh.server</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/bosh</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <!-- Homebrew's programs (Apple silicon and Intel locations); Bosh
+             finds Homebrew's ffmpeg-full by itself. -->
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ExitTimeOut</key>
+    <integer>45</integer>
+    <!-- No StandardOutPath: Bosh writes its own log, readable only by you, to
+         ~/Library/Application Support/bosh/logs/bosh.log (a file in /tmp could
+         be read, or created beforehand, by other users). -->
+</dict>
+</plist>

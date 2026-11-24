@@ -1,0 +1,13 @@
+# Keep the Docker build context small: sources only.
+target
+dist
+.git
+.github
+node_modules
+bench-results
+mockups
+*.log
+# A Docker install's data folder and media never go to the builder.
+deploy/docker/config
+deploy/docker/media
+**/.env

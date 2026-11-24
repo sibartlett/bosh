@@ -1,0 +1,81 @@
+# From Pley's deploy/docker/compose.yaml (https://github.com/pley-media-server/pley,
+# commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Bosh with Docker Compose. From this folder:
+#
+#   mkdir -p config media && chmod 700 config
+#   docker compose up -d
+#   docker compose logs bosh       the setup code
+#
+# Settings come from the environment or a .env file beside this one; each
+# has a default, so it runs as it is.
+#
+# The container is locked down: it runs as an ordinary user, with no Linux
+# capabilities, a read-only image and the media read-only, so the config
+# folder is the only place it can write; and Bosh is published on this
+# computer only (127.0.0.1), for a reverse proxy in front of it.
+name: bosh
+
+services:
+  bosh:
+    image: ${BOSH_IMAGE:-bosh:local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        BOSH_COMMIT: ${BOSH_COMMIT:-unknown}
+    # "build": `up` builds the image from this checkout. With an image built
+    # in CI (BOSH_IMAGE), use "missing" and `docker compose pull`.
+    pull_policy: ${BOSH_PULL_POLICY:-build}
+    container_name: bosh
+    restart: unless-stopped
+    # Bosh lets what's running finish, then closes the database: give it
+    # the 30 seconds it may take (Docker's default is 10).
+    stop_grace_period: 30s
+
+    # The user that owns the config folder and can read the media.
+    user: "${BOSH_UID:-1000}:${BOSH_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
+    shm_size: ${BOSH_SHM_SIZE:-2gb}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 4096
+
+    environment:
+      # Bosh runs as `user:` above. Only rootless Docker starts it as root
+      # (BOSH_UID=0, which is you outside the container), and then it stays
+      # root rather than becoming another user (bosh.sh).
+      PUID: ${BOSH_UID:-1000}
+      PGID: ${BOSH_GID:-1000}
+      BOSH_LOG: ${BOSH_LOG:-info}
+
+    ports:
+      # 127.0.0.1: only this computer (a reverse proxy here) reaches Bosh.
+      # Docker's port rules go around host firewalls such as ufw, so publish
+      # it on every address (0.0.0.0:2674) only on purpose.
+      - "${BOSH_PUBLISH:-127.0.0.1:2674}:2674"
+
+    volumes:
+      # The data folder: database, keys, logs and backups.
+      - type: bind
+        source: ${BOSH_CONFIG_DIR:-./config}
+        target: /config
+        bind:
+          create_host_path: false
+      # Your media, read-only: libraries are folders under /media.
+      - type: bind
+        source: ${BOSH_MEDIA_DIR:-./media}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

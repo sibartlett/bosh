@@ -18,6 +18,9 @@ cargo deny check advisories
 bun scripts/check-spelling.mjs
 ```
 
+`scripts/build.sh` makes a release archive in `dist/`, and
+[deploy/docker](deploy/docker/README.md) has the Docker image.
+
 `--workspace` includes `tools/iroh-bench`, which builds on Linux and macOS
 only. How it's built, tested and released is in
 [specs/practices.md](specs/practices.md).

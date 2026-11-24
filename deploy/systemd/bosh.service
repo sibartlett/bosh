@@ -1,0 +1,57 @@
+# From Pley's deploy/systemd/pley.service (https://github.com/pley-media-server/pley,
+# commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# systemd unit for Bosh on Linux (the archive's README.md):
+#   sudo useradd --system --user-group --home-dir /var/lib/bosh --shell /usr/sbin/nologin bosh
+#   sudo install -m755 bosh bosh-transcoder /usr/local/bin/
+#   sudo cp bosh.service /etc/systemd/system/ && sudo systemctl enable --now bosh
+[Unit]
+Description=Bosh media server
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bosh
+Group=bosh
+# Intel and AMD hardware transcoding opens /dev/dri, which the render (and
+# on some distributions video) group may use:
+# SupplementaryGroups=render video
+Environment=BOSH_DATA_DIR=/var/lib/bosh
+ExecStart=/usr/local/bin/bosh
+Restart=on-failure
+RestartSec=5
+# Bosh stops its transcoder (which stops ffmpeg) before exiting.
+TimeoutStopSec=45
+StateDirectory=bosh
+StateDirectoryMode=0700
+
+# Hardening. Media folders stay readable; only the state directory is writable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+# No capabilities at all, files only for itself, no other users' processes,
+# and only the network families it uses (netlink: GPU drivers ask with it).
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ProtectProc=invisible
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Not DevicePolicy, MemoryDenyWriteExecute nor SystemCallFilter: GPU drivers
+# and Mesa's shader compilers need what they would take away.
+
+[Install]
+WantedBy=multi-user.target

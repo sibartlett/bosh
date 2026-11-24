@@ -1,0 +1,71 @@
+#!/bin/sh
+# From Pley's deploy/docker/pley.sh (https://github.com/pley-media-server/pley,
+# commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# `bosh` in the image (/usr/local/bin/bosh): runs Bosh, /usr/local/lib/bosh/bosh,
+# as an ordinary user whoever starts the container, so `bosh health` and
+# `docker exec bosh bosh reset-password` run as that user too.
+#
+# Started as an ordinary user (Docker Compose's `user:`, `docker run --user`),
+# it runs Bosh as it is. Started as root, as Unraid, Synology and TrueNAS
+# start containers, it runs Bosh as PUID:PGID (1000:1000 unless set; the
+# Unraid template sets 99:100) instead: on the first start it gives that user
+# the config folder, which Docker created as root's; it adds the groups that
+# may open the GPUs passed in; and Bosh runs with no capabilities, unable to
+# gain any. PUID=0 keeps root, for rootless Docker, where root in the
+# container is the user who runs Docker.
+set -eu
+
+bosh=/usr/local/lib/bosh/bosh
+
+[ "$(id -u)" = 0 ] || exec "$bosh" "$@"
+uid=${PUID:-1000} gid=${PGID:-1000}
+[ "$uid" != 0 ] || exec "$bosh" "$@"
+
+say() { printf 'bosh: %s\n' "$*" >&2; }
+
+# setuid, setgid and setpcap: to become PUID:PGID and drop every capability.
+caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)
+if [ $((0x$caps & 0x1c0)) != $((0x1c0)) ]; then
+    say "started as root without the capabilities to become user $uid; start the container as that user (--user $uid:$gid) or with Docker's default capabilities"
+    exit 1
+fi
+
+if [ "${1:-run}" = run ]; then
+    # The config folder is the only one Bosh writes. Docker creates a missing
+    # one as root's; one used before under another PUID is that user's.
+    data=${BOSH_DATA_DIR:-/config}
+    if [ "$(stat -c %u "$data")" != "$uid" ]; then
+        say "giving $data to user $uid, group $gid"
+        chown -R "$uid:$gid" "$data" || {
+            say "can't give $data to user $uid: change its owner on the host, or set PUID and PGID to its owner"
+            exit 1
+        }
+    fi
+    # A render node only root's group may open stays out of reach: joining
+    # root's group would give far more than the GPU.
+    for node in /dev/dri/renderD*; do
+        [ -c "$node" ] || continue
+        mode=$(stat -c %a "$node")
+        if [ "$(stat -c %g "$node")" = 0 ] && [ $((0$mode & 6)) != 6 ]; then
+            say "can't use the GPU $node: only root may open it (mode $mode). On the host, run: chmod 666 $node"
+        fi
+    done
+fi
+
+# The groups of the GPUs passed in (/dev/dri for Intel and AMD, /dev/nvidia*
+# for NVIDIA), but never root's.
+groups=
+for dev in /dev/dri/* /dev/nvidia*; do
+    [ -c "$dev" ] || continue
+    group=$(stat -c %g "$dev")
+    [ "$group" != 0 ] && [ "$group" != "$gid" ] || continue
+    case ",$groups," in
+        *",$group,"*) ;;
+        *) groups=${groups:+$groups,}$group ;;
+    esac
+done
+if [ -n "$groups" ]; then groups=--groups=$groups; else groups=--clear-groups; fi
+
+exec setpriv --reuid="$uid" --regid="$gid" "$groups" \
+    --inh-caps=-all --bounding-set=-all --no-new-privs -- "$bosh" "$@"
