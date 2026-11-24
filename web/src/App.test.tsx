@@ -126,3 +126,24 @@ test("signing in waits for setup on a new server", async () => {
   start("/sign-in");
   expect(await screen.findByLabelText("Setup code")).toBeTruthy();
 });
+
+test("the link in the server's log fills in the setup code", async () => {
+  let sentCode = "";
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }),
+    "POST /api/v1/auth/setup": (body) => {
+      sentCode = (body as { code: string }).code;
+      return { status: 200, body: me };
+    },
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/setup?code=ABCD-EFGH-JKLM");
+
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Set up" }));
+  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(sentCode).toBe("ABCD-EFGH-JKLM");
+});

@@ -173,8 +173,9 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
         match accounts.setup_code().await {
             Ok(Some(code)) => tracing::warn!(
-                "Bosh has no account yet: open the web client and make the first one with the setup code {code} \
-                 (a restart makes a new code)"
+                "Bosh has no account yet: open {} to make the first one (the setup code is {code}; a restart \
+                 makes a new one)",
+                setup_link(listen, &code)
             ),
             Ok(None) => {}
             Err(err) => tracing::error!("can't tell whether Bosh has an account: {err}"),
@@ -308,5 +309,26 @@ async fn ctrl_c() {
     if let Err(err) = tokio::signal::ctrl_c().await {
         tracing::warn!("can't listen for Ctrl-C: {err}");
         std::future::pending::<()>().await;
+    }
+}
+
+/// The web client's setup page with the code filled in, as the log shows
+/// it. A server listening on every address is reached at `localhost`.
+fn setup_link(listen: SocketAddr, code: &str) -> String {
+    let at = if listen.ip().is_unspecified() { format!("localhost:{}", listen.port()) } else { listen.to_string() };
+    format!("http://{at}/setup?code={code}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_setup_link_fills_in_the_code() {
+        let link = |at: &str| setup_link(at.parse().unwrap(), "ABCD-EFGH-JKLM");
+        assert_eq!(link("0.0.0.0:2674"), "http://localhost:2674/setup?code=ABCD-EFGH-JKLM");
+        assert_eq!(link("[::]:2674"), "http://localhost:2674/setup?code=ABCD-EFGH-JKLM");
+        assert_eq!(link("192.168.1.20:2674"), "http://192.168.1.20:2674/setup?code=ABCD-EFGH-JKLM");
+        assert_eq!(link("[::1]:8080"), "http://[::1]:8080/setup?code=ABCD-EFGH-JKLM");
     }
 }

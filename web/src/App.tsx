@@ -4,7 +4,7 @@
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 
 const setupQuery = { queryKey: ["setup"], queryFn: () => call(api.GET("/api/v1/auth/setup")) };
@@ -46,6 +46,7 @@ function Field(props: {
   type?: string;
   autoComplete: string;
   optional?: boolean;
+  defaultValue?: string;
   error?: string;
 }) {
   const id = useId();
@@ -58,6 +59,7 @@ function Field(props: {
         type={props.type ?? "text"}
         autoComplete={props.autoComplete}
         required={!props.optional}
+        defaultValue={props.defaultValue}
         aria-invalid={props.error ? true : undefined}
         aria-describedby={props.error ? `${id}-error` : undefined}
       />
@@ -111,7 +113,13 @@ function SignInPage() {
 
 function SetupPage() {
   const client = useQueryClient();
-  const [code, setCode] = useState<string | null>(null);
+  // The link in the server's log carries the code (`/setup?code=…`); it's
+  // taken from the address so it doesn't stay in the browser's history.
+  const [search, setSearch] = useSearchParams();
+  const [code, setCode] = useState<string | null>(() => search.get("code")?.trim() || null);
+  useEffect(() => {
+    if (search.has("code")) setSearch({}, { replace: true });
+  }, [search, setSearch]);
   const setUp = useSignIn((f) =>
     call(
       api.POST("/api/v1/auth/setup", {
@@ -135,11 +143,11 @@ function SetupPage() {
         <p>Step 1 of 2: the setup code.</p>
         {wrongCode && setUp.error && <Problem error={setUp.error} />}
         <p>
-          The server printed a setup code in its log when it started, like <code>ABCD-EFGH-JKLM</code>. In
-          Docker, <code>docker logs bosh</code> shows it; as a service, its log file; started by hand, the
-          terminal.
+          The server printed a setup link in its log when it started, with a code like{" "}
+          <code>ABCD-EFGH-JKLM</code>: open the link, or type the code here. In Docker,{" "}
+          <code>docker logs bosh</code> shows it; as a service, its log file; started by hand, the terminal.
         </p>
-        <Field label="Setup code" name="code" autoComplete="off" />
+        <Field label="Setup code" name="code" autoComplete="off" defaultValue={code ?? undefined} />
         <button type="submit">Next</button>
       </form>
     );

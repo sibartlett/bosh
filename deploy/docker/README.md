@@ -30,7 +30,7 @@ phase 1d.
 docker run -d --name bosh --restart unless-stopped --stop-timeout 30 \
   -p 2674:2674 -v /srv/bosh:/config -v /srv/media:/media:ro \
   ghcr.io/<owner>/bosh:main
-docker logs bosh    # the setup code
+docker logs bosh    # the setup link, with its code
 ```
 
 Or with Compose, from this folder, locked down (read-only image, no

@@ -307,7 +307,8 @@ Then:
   quick as it can be: within a second where it can, 5 seconds at most,
   migrations aside, at the target library size ([the overview's
   targets](overview.md#quality-targets)), and a benchmark in CI watches it.
-  The setup code appears in the log until the owner's account exists.
+  The setup code appears in the log, in a link to the setup page, until the
+  owner's account exists ([accounts.md](accounts.md#first-start)).
 - **Stop** (SIGTERM, a service stop, Settings → Server → Restart): stops
   taking requests, tells players and paired servers, saves progress of
   every session, ends recordings at the point reached (kept, marked cut
