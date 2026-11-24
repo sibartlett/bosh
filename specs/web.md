@@ -79,10 +79,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 ## Signing in
 
-- **Sign-in page**: the server's name in the sidebar's place (the
-  product's name until setup names the server), then sign-in name and
-  password, or the single sign-on provider's button above them, set off
-  by "or", where one is set up
+- **Sign-in page**: Bosh's logo in the sidebar's place, and a heading
+  naming the server ("Sign in to Simon's server"; just "Sign in" until
+  setup names it), then sign-in name and password, or the single sign-on
+  provider's button above them, set off by "or", where one is set up
   ([accounts.md](accounts.md#single-sign-on)), then two-step where it's
   on: a 6-digit code, or a recovery code instead.
   - One message for a wrong name or password, never saying which; the
@@ -103,9 +103,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   profile](accounts.md#switching-profile) says. The last profile used on
   this browser is offered first. A PIN is typed, or tapped on a number
   pad.
-- **Invitations** open at their link: choose a name and password, or sign
-  in through the single sign-on provider, then land in the new main
-  profile.
+- **Invitations** open at their link, headed "You've been invited to"
+  the server's name (or just "You've been invited" while it has none):
+  choose a name and password, or sign in through the single sign-on
+  provider, then land in the new main profile.
 - **Quick Connect approval** is a page of its own, reached from Account or
   by its address with the code filled in: the code, the app and device
   asking, and which profile it signs in as.
@@ -127,8 +128,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    are taken on, a passkey offered where it can work. Signed in as the
    owner afterwards. An invitation's page is laid out the same way.
 
-The first two steps show as "Step 1 of 2" in the sidebar's place, with a
-line saying what follows.
+The first two steps show as "Step 1 of 2" in the sidebar, under the logo,
+with a line saying what follows.
 3. **Your server**: its name, language and country (for ratings and
    providers' regions), found from the browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
