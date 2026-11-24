@@ -49,6 +49,26 @@
   --text-base: 14px; /* body copy in the interface */
   --text-md: 15px;
   --text-lg: 16px;   /* reading text: synopses */
+  /* Display sizes, in the display face. Each grows with the window from its
+     phone size to its desktop size. */
+  --text-display: clamp(56px, 6.7vw, 96px);    /* the Home hero only */
+  --text-display--line-height: 1.04;
+  --text-title: clamp(36px, 4.45vw, 64px);     /* every page title, a film's or show's too */
+  --text-title--line-height: 1.03;
+  --text-heading: clamp(26px, 2.8vw, 40px);    /* every section heading; a work's title on phones */
+  --text-heading--line-height: 1.1;
+  --text-subheading: clamp(22px, 1.6vw, 23px); /* menu headings, collection labels, serif body text */
+  --text-subheading--line-height: 1.25;
+  --text-brand: 42px;                          /* the wordmark, until there's a logo */
+
+  /* Space. Fixed values come from one scale: 2, 4, 6, 8, 10, 12, 16, 20,
+     24, 32, 40, 48, 64 (Tailwind's 4px steps, with 2px steps below 12).
+     1px is for borders and outlines only. The page's rhythm comes from
+     four named distances, each growing from its phone to its desktop value. */
+  --space-gutter: clamp(16px, 2.8vw, 40px);  /* page edges */
+  --space-section: clamp(32px, 3.4vw, 48px); /* between sections */
+  --space-stack: clamp(12px, 1.1vw, 16px);   /* a heading to its content */
+  --space-grid: clamp(12px, 1.7vw, 24px);    /* gaps between posters and cards */
 
   /* Corners */
   --radius-xs: 4px;    /* rating badges */
