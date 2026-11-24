@@ -120,13 +120,15 @@ to a relay.
   into it from another, connect directly over their Tailscale addresses,
   as over any VPN. They still know each other by their own keys and
   pairing: being on the same tailnet grants nothing by itself.
-  - Given a path off the tailnet as well (the same local network), iroh
-    takes the faster one, which isn't the tailnet's.
+  - With another way to the same server (the same local network), iroh
+    takes the faster path and moves off the tailnet, even when it was
+    dialed at its tailnet address.
   - Over the tailnet alone, each byte is encrypted twice: by iroh, and by
     WireGuard. On a NAS whose kernel has no WireGuard, such as a Synology
     on Linux 4.4, `tailscaled` does that in software too. The Synology then
-    spends about a third to two thirds of a core per 100 Mbps, where iroh
-    alone costs a fifth
+    spends about two thirds of a core per 100 Mbps, where iroh alone costs
+    a fifth, and carries fewer players than TLS would. That is enough
+    for a home's upload, but heavy
     ([measured](../bench-results/2026-11-24-iroh-tailscale.md)).
 - All of it is one crate, `federation-transport`, on the `iroh` crate
   (1.x, MIT or Apache-2.0). Nothing above that crate uses iroh's types, so

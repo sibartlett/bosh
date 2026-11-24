@@ -127,6 +127,12 @@ struct NetArgs {
     /// for a relay of our own with a certificate from a private CA.
     #[arg(long)]
     relay_ca: Option<PathBuf>,
+    /// Use this local address only (for `serve`, both transports) rather than
+    /// every one. iroh tells the other end every address it's bound to and
+    /// moves to the fastest path, so a run over one path (a tailnet) needs it
+    /// on both ends.
+    #[arg(long)]
+    bind: Option<std::net::IpAddr>,
 }
 
 #[derive(Clone, Copy, ValueEnum, Serialize, PartialEq)]
@@ -317,7 +323,8 @@ async fn endpoint(net: &NetArgs, port: u16, key: SecretKey) -> Result<Endpoint> 
         b = b.ca_tls_config(iroh::tls::CaTlsConfig::custom_roots(roots));
     }
     if !net.relay_only {
-        b = b.bind_addr(SocketAddr::from(([0, 0, 0, 0], port))).map_err(|e| anyhow!("{e}"))?;
+        let ip = net.bind.unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+        b = b.bind_addr(SocketAddr::new(ip, port)).map_err(|e| anyhow!("{e}"))?;
     }
     let ep = b.bind().await.map_err(|e| anyhow!("binding iroh: {e:#}"))?;
     if net.relay != "none" {
@@ -349,7 +356,7 @@ async fn serve(iroh_port: u16, tls_port: u16, net: NetArgs, key_file: PathBuf) -
             PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()).into(),
         )?;
     let acceptor = TlsAcceptor::from(Arc::new(tls));
-    let listener = TcpListener::bind(("0.0.0.0", tls_port)).await?;
+    let listener = TcpListener::bind((net.bind.unwrap_or(std::net::IpAddr::from([0, 0, 0, 0])), tls_port)).await?;
 
     let addr = ep.addr();
     println!(

@@ -4,7 +4,10 @@
 Machines are listed in hosts.json beside this file (not committed; see
 hosts.example.json). A host may name a `sidecar` process, such as
 `tailscaled` for a path over a tailnet, whose CPU is recorded with each
-result as well (over the whole fetch, so best read for bulk runs). Each needs the bench SSH key and a user that can run
+result as well (over the whole fetch, so best read for bulk runs). A host
+with `"bind": true` serves and fetches on its `bench_ip` only: iroh moves
+to the fastest of the addresses it's bound to, so a run over one path (a
+tailnet) needs both ends held to it. Each needs the bench SSH key and a user that can run
 programs in its home folder; nothing here needs root.
 
     run.py deploy [host...]          copy the right binary to each host
@@ -66,6 +69,8 @@ def temperature(h):
 
 
 def start_server(h, serve_args):
+    if h.get("bind"):
+        serve_args = f"--bind {h['bench_ip']} {serve_args}"
     ssh(h, "pkill -f '[.]/iroh-bench serve' || true", check=False)
     cmd = f"nohup ./iroh-bench serve {serve_args} > serve.json 2> serve.err < /dev/null & echo started"
     ssh(h, "rm -f serve.json")
@@ -83,17 +88,34 @@ def stop_server(h):
 
 
 # CPU time of a process beside the measurement, such as tailscaled, which
-# encrypts a tailnet's packets: its clock ticks (user + system) summed over
-# every process of that name. /proc is readable without root, and the
-# Synology has no pgrep.
+# encrypts a tailnet's packets: clock ticks (user + system) per process of
+# that name, by pid. /proc is readable without root, and the Synology has
+# neither pgrep nor getconf; Linux reports these ticks at 100 a second
+# (USER_HZ) whatever the kernel's own rate. A name is matched as /proc
+# shows it, cut to 15 characters.
 TICKS_PER_SEC = 100
 
 
 def sidecar_ticks(h, name):
-    cmd = (f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = {shlex.quote(name)} ] "
-           "&& cut -d' ' -f14,15 $p/stat 2>/dev/null; done")
-    out = ssh(h, cmd, check=False)
-    return sum(int(x) for x in out.split() if x.isdigit()) if out.strip() else None
+    cmd = (f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = {shlex.quote(name[:15])} ] "
+           "&& echo ${p#/proc/} $(cut -d' ' -f14,15 $p/stat 2>/dev/null); done")
+    ticks = {}
+    for line in ssh(h, cmd, check=False).splitlines():
+        parts = line.split()
+        if len(parts) == 3 and all(x.isdigit() for x in parts):
+            ticks[parts[0]] = int(parts[1]) + int(parts[2])
+    if not ticks:
+        print(f"  no {name} running on {h['ssh']}: its CPU isn't recorded", file=sys.stderr)
+    return ticks
+
+
+def sidecar_share(before, after, secs):
+    """CPU share over `secs` of the processes running at both samples; None
+    if none was (a restart in between)."""
+    both = before.keys() & after.keys()
+    if not both:
+        return None
+    return round(sum(after[p] - before[p] for p in both) / TICKS_PER_SEC / secs * 100, 1)
 
 
 def results_file():
@@ -116,6 +138,8 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
             target += ["--addr", f"{ip}:7700"]
     else:
         target = ["--addr", f"{ip}:7701"]
+    if c.get("bind"):
+        target += ["--bind", c["bench_ip"]]
     args = fetch_args[:]
     mode_at = next(i for i, a in enumerate(args) if a in ("bulk", "ramp", "setup"))
     args[mode_at:mode_at] = target + ["--label", label, *extra]
@@ -128,10 +152,10 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
     sidecar_pct = {}
     for k, t0 in ticks.items():
         h = s if k == "server" else c
-        t1 = sidecar_ticks(h, h["sidecar"])
-        if t0 is not None and t1 is not None:
-            # Over the whole fetch, SSH and setup included, so a little low.
-            sidecar_pct[k] = round((t1 - t0) / TICKS_PER_SEC / wall * 100, 1)
+        # Over the whole fetch, SSH and setup included, so a little low.
+        share = sidecar_share(t0, sidecar_ticks(h, h["sidecar"]), wall)
+        if share is not None:
+            sidecar_pct[k] = share
     after = {"server": temperature(s), "client": temperature(c)}
     lines = []
     with results_file().open("a") as f:
@@ -141,8 +165,11 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
             rec = json.loads(line)
             rec.update(server=server_name, client=client_name, temp_before=before, temp_after=after,
                        at=datetime.datetime.now().isoformat(timespec="seconds"))
-            if sidecar_pct:
-                rec.update(sidecar=sidecar or c.get("sidecar"), sidecar_cpu_pct=sidecar_pct, fetch_secs=round(wall, 1))
+            # One figure for the whole fetch, so only on the records that
+            # stand for all of it, not on each step of a ramp.
+            if sidecar_pct and rec["kind"] in ("bulk", "ramp_result"):
+                rec.update(sidecar=sidecar or c.get("sidecar"), sidecar_cpu_pct_whole_fetch=sidecar_pct,
+                           fetch_secs=round(wall, 1))
             f.write(json.dumps(rec) + "\n")
             lines.append(rec)
             show(rec)
@@ -159,7 +186,7 @@ def show(r):
     if r.get("cipher_used"):
         tag += f" {r['cipher_used']}"
     if k == "bulk":
-        side = r.get("sidecar_cpu_pct", {})
+        side = r.get("sidecar_cpu_pct_whole_fetch", {})
         extra = f"  +{r['sidecar']} server {side['server']:.0f}%" if "server" in side else ""
         print(f"  bulk  {tag:20} {r['streams']} streams  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%  client {r['client_cpu_pct']:5.0f}%{extra}")
     elif k == "ramp":
@@ -204,6 +231,8 @@ def main():
     cut = argv.index("--") if "--" in argv else len(argv)
     a = p.parse_args(argv[:cut])
     a.rest = argv[cut + 1:]
+    if a.cmd == "one" and "--transport" not in a.rest:
+        p.error("one: give the fetch arguments after --, starting with --transport")
     if a.cmd == "deploy":
         return deploy(a.hosts)
     hs = hosts()

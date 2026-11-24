@@ -210,10 +210,10 @@ the schema (redesigned for global ids, sources and every kind of media).
   between homes need the relay's address discovery
   ([pairing.md](specs/pairing.md#relays)). The pass mark is now a cost
   per 100 Mbps on the Synology, which iroh meets. A third round measured
-  Tailscale: iroh prefers a path off the tailnet when there is one, and
+  Tailscale: on one home network iroh moves off the tailnet by itself;
   over the tailnet alone the Synology pays for WireGuard in software too,
-  above the pass mark but workable at a home's rates. Still open: real
-  NATs between homes. Port
+  about two thirds of a core per 100 Mbps, short of the pass mark but
+  enough for a home's upload. Still open: real NATs between homes. Port
   mapping is an opt-in, off by default
   ([pairing.md](specs/pairing.md#port-mapping)); the phase 4 beta shows
   whether it helps. The method is in

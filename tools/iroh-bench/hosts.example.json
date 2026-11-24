@@ -2,6 +2,6 @@
   "nas": { "ssh": "agent@192.0.2.10", "ip": "192.0.2.10", "arch": "x86_64" },
   "vm-lan": { "ssh": "agent@192.0.2.11", "ip": "192.0.2.11", "arch": "x86_64" },
   "vm-nat": { "ssh": "agent@192.0.2.12", "port": 2222, "ip": "192.0.2.12", "bench_ip": "10.10.10.2", "arch": "x86_64" },
-  "nas-ts": { "ssh": "agent@192.0.2.10", "ip": "192.0.2.10", "bench_ip": "100.64.0.10", "arch": "x86_64", "sidecar": "tailscaled" },
+  "nas-ts": { "ssh": "agent@192.0.2.10", "ip": "192.0.2.10", "bench_ip": "100.64.0.10", "arch": "x86_64", "sidecar": "tailscaled", "bind": true },
   "pi": { "ssh": "agent@192.0.2.13", "ip": "192.0.2.13", "arch": "aarch64", "pi": true }
 }
