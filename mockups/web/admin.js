@@ -511,6 +511,8 @@
       ? `<strong>${esc(n.parsed.title)}</strong> is now your own. It keeps the name from its path; fill in the rest on its page.`
       : `Matched to <strong>${esc(c.title)} (${c.year})</strong>${alike ? `, with the ${n.alike} other episodes in its folder` : ''}. Bosh is fetching its details; it keeps playing meanwhile.` };
     const li = document.getElementById('item-' + ctx);
+    // Chosen from the work's own page: said there, under its title.
+    if (!li) { dialog.close(); const text = S.matched[ctx].text; view.querySelector('.state-notice.is-match')?.remove(); say(text.replace(/<[^>]+>/g, '')); flashOnPage(text); refreshCounts(); return; }
     li.outerHTML = matchItem(n);
     const fresh = document.getElementById('item-' + ctx);
     fresh.querySelector('[data-undo-match]').focus();
@@ -725,13 +727,14 @@
     // fetched, has no match to fix yet.
     const unmatched = [...serverSample.needsMatch, ...serverSample.noMetadata].some(n => n.id === id);
     const more = view.querySelector('#more-menu') || (() => {
-      view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${svg('manage')}Manage</button><div class="flyout more-menu" id="more-menu" popover aria-label="Manage this movie"></div>`);
+      // The same More as every work's, so administrators find their items in one place.
+      view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for this work"></div>`);
       return view.querySelector('#more-menu');
     })();
     more.insertAdjacentHTML('beforeend', `${more.children.length ? '<hr>' : ''}<div class="adm-items">
         <p class="menu-head">For administrators</p>
         ${unmatched
-          ? `<a href="#settings/libraries/match">${svg('match')}<span>Choose the match<small>${serverSample.needsMatch.some(n => n.id === id) ? 'Waiting in Needs a match' : 'Bosh is still fetching its details'}</small></span></a>`
+          ? (serverSample.needsMatch.some(n => n.id === id) ? `<button type="button" data-open="choose">${svg('match')}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : '')
           : `<button type="button" data-open="fix">${svg('match')}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
         <button type="button" data-open="meta">${svg('pencil')}<span>Edit details<small>Title, summary, genres and more</small></span></button>
         <button type="button" data-open="art">${svg('image')}<span>Choose artwork<small>Poster and backdrop</small></span></button>`}
@@ -782,6 +785,19 @@
       <div class="fix-results" id="fix-list">${candidateList('fix', list, { current: film[0] === 'film-1538251548' ? 'tmdb-577922' : undefined })}</div>
       ${otherWays('fix', { title: name, year: film[2] })}`);
     dialog.querySelector('#mw-fix-title').focus();
+  }
+  // A work waiting for a match, chosen from its own page: the same candidates as Needs a match.
+  function chooseDialog(id) {
+    const n = serverSample.needsMatch.find(x => x.id === id);
+    if (!n) return;
+    const sc = scoring[n.id] || { list: [] };
+    const kind = n.library === 'shows' ? 'Show' : 'Movie';
+    const fileName = n.path.slice(n.path.lastIndexOf('/') + 1);
+    openDialog(`${closeX}<h2 id="adm-dialog-title">Choose the match</h2>
+      <p class="dialog-lede">Bosh read <strong>${esc(n.parsed.title)}${n.parsed.year ? ` (${n.parsed.year})` : ''}</strong> from ${esc(fileName)}, and couldn't tell which ${kind.toLowerCase()} it is.</p>
+      <div class="fix-results">${candidateList(n.id, sc.list.map(([cid, s, r]) => [cid, s, r]))}</div>
+      ${otherWays(n.id, { title: n.parsed.title, year: n.parsed.year, kind })}`);
+    dialog.querySelector('[data-choose], input')?.focus();
   }
   function chooseFix(ctx, candId) {
     const c = byId(candId);
@@ -974,7 +990,9 @@
     const opener = t.closest('.more-menu [data-open]');
     if (opener) {
       document.getElementById('more-menu')?.hidePopover();
-      dialogFilm = films.find(f => f[0] === location.hash.split('/')[1]);
+      const workId = location.hash.split('/')[1];
+      if (opener.dataset.open === 'choose') { chooseDialog(workId); return; }
+      dialogFilm = films.find(f => f[0] === workId);
       ({ fix: fixDialog, meta: metaDialog, art: artDialog })[opener.dataset.open](dialogFilm);
       return;
     }

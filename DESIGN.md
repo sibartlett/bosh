@@ -176,13 +176,16 @@ and balance; numbers that change in place (times, counts) are tabular.
   48px row (a clock, the words, × to remove it) with Clear all, and
   Browse, the profile's libraries as `well` pills with their icons.
   Results lead with the posters: the query is one compact line ("Results
-  for “the”" in `lg` sans, the count beside it in `muted`), the kinds
+  for “the”" in `lg` sans, the count beside it in `muted`, "12 of 16
+  matches" while a kind is chosen), the kinds
   found as a segmented choice with their counts (All 13, Movies 12,
   Collections 1; kept in the address, `#search/the/movies`), then each
   kind under a `subheading`. People come after shows: a round 96px
   photo, the name, and what they're known for with their number of
   titles ("Directing · 2 titles"); a name matches from the start of any of
-  its words, so "rob" finds Robert, not Robinson. A search is kept among
+  its words, so "rob" finds Robert, not Robinson. Under People, the best
+  match's work in the libraries, as posters with their part ("With
+  Christopher Nolan"), leaving out titles already found by name. A search is kept among
   the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   (Home with the app icon, and the library switcher), above the safe area;
@@ -289,7 +292,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   under it; 340–440px tall, so
   Continue Watching shows on a laptop without scrolling. On phones the
   summary keeps to three lines, for the same reason.
-- A work's banner: the backdrop on `forest`, the back link on art, the
+- A work's banner: the backdrop on `forest`, the back link on art (on a
+  `night` pill there, so it reads over any picture; without a backdrop
+  it's the plain "← Movies" every other page uses), the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`). The side facts
   don't repeat the actions: no copy (the playback line has it) and
@@ -328,10 +333,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "More ways to
   play") holds the other ways to play this title, **just this time**:
-  actions, not a setting, so no checks. First **From the start** (when
-  there's a place; "Here", or "On Kitchen TV" while Play goes there),
-  then, under a rule and "Just this time", "Resume here" and "Resume on
-  Kitchen TV", each with its icon, its kind and what's playing there,
+  actions, not a setting, so no checks. Under "Just this time": first
+  **From the start** (when there's a place; "Here", or "On Kitchen TV"
+  while Play goes there), then "Resume here" and "Resume on Kitchen TV",
+  each with its icon, its kind and what's playing there,
   and, under a rule, where Play goes otherwise with a way to change it
   ("Play and Resume go to **This browser**", and **Change**, which opens
   Casting from its own button in the top bar, focus on the chosen
@@ -342,7 +347,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
   administrators; a copy that's offline adds "(4K offline)" in
-  `caution`). It opens **How it plays**, always below its line (the
+  `caution`, for administrators: a watcher can't fix it, and finds why in
+  How it plays). It opens **How it plays**, always below its line (the
   page moves up to make room, never over the top bar), its groups side
   by side from 900px (Copy | Audio | Subtitles) so it fits without
   scrolling; a sheet on phones, with Done. Copy shows only when there are
@@ -356,7 +362,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
   plays on a device, a line under Play says so (the cast icon in
   `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
-  work's page doesn't open the cast menu. The server casts, not the
+  work's page doesn't open the cast menu. While the device Play goes to
+  is already playing this title (the same episode), Play is its pause:
+  "Pause on Kitchen TV" with the pause mark, then "Continue on Kitchen
+  TV"; it never starts it over, which is From the start's, in the ▾. The server casts, not the
   browser: each cast is its own session on its device, so two films can
   play on two TVs at once. The top bar's cast menu, **Casting**, opens on
   **Now playing** when anything casts, then **Play and Resume go to**, which sets
@@ -374,8 +383,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   TV"). The cast icon carries an `accent` dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
   episodes at once) and, for a show, Follow or Stop following (a bell,
-  "Alerts and the calendar when new episodes arrive"), said under the
-  actions with **Undo**. Marking says so under the actions, "Marked as
+  "An alert when new episodes arrive"), said under the actions with
+  **Undo**. A followed show says so after its facts: a bell and
+  "Following" in `primary-strong`, the profile's own state, quiet. Marking says so under the actions, "Marked as
   watched." with **Undo**; a film marked watched part way through keeps
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
@@ -385,11 +395,17 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   or a cast), then one row of the other actions sharing the width, each
   its icon over a short label (My List, 4½ or Rate, More), 60px tall,
   then the playback line; ▾, More and How it plays open as sheets from
-  the bottom. For administrators, Manage's items (Fix the match, Edit
-  details, Choose artwork, Scan its folder) follow under "For
-  administrators", after a rule. The story keeps to 60ch. Credits list a person once,
-  with their jobs together, and each name opens their page: the whole
-  row is the link, and its focus ring goes round the row. For administrators, Copies and files is
+  the bottom. For administrators, their items follow in More under "For
+  administrators", after a rule: Fix the match, Edit details, Choose
+  artwork, Scan its folder; on a work waiting for a match, Choose the
+  match (the same candidates as Needs a match, in a dialog on the page)
+  and Scan its folder. A work no watcher's More would hold still gets
+  More for them, never a button of its own. The story keeps to 60ch.
+  "Directed by" and "Starring" link each name that's in the credits
+  (underlined at 40%, full on hover). Credits list a person once, with
+  their jobs together, and each name opens their page: the whole row is
+  the link, its focus ring goes round the row, and a quiet chevron at its
+  end (`faint`, `ink` on hover) says so without a hover, for touch. For administrators, Copies and files is
   folded at the foot, its copies folded too; a number keeps its unit on
   its line (`68.4&nbsp;Mbps`).
 
@@ -415,7 +431,9 @@ person's work in this house, the posters leading:
 - Their jobs as a segmented choice with counts (All 3, Producing 1; in
   the address, `#person/robert-pattinson/producing`): only the jobs that
   narrow the grid, so one they did in every title isn't offered, and
-  no choice at all when none narrows it.
+  no choice at all when none narrows it. A job in every title names
+  the first choice in place of All ("Acting 3 · Producing 1"), so every
+  job in the facts line is in the choice.
 - Nobody by that name: "Nobody by that name here", with a link to
   Search. Their works outside the libraries come with requests, in
   phase 8.

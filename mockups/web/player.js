@@ -906,6 +906,8 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-play]');
   if (!t || root.contains(t)) return;
   e.preventDefault(); e.stopImmediatePropagation();
+  // Already playing there: Play pauses or continues it, never starts it over.
+  if (t.dataset.castToggle !== undefined && typeof castToggle === 'function') { castToggle(Number(t.dataset.castToggle)); return; }
   // Connected to a device in the top bar: it plays there, not here.
   if (typeof castPlay === 'function' && castPlay(t.dataset.play)) return;
   openPlayer(t.dataset.play);

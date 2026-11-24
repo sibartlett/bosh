@@ -241,7 +241,9 @@ What it shows and in what order comes with the work from the server:
   time here or on a device from the cast list, without changing where
   Play goes ([Casting](#casting-and-remote-control)). A TV's browser has
   no ▾, so from the start is a button of its own there. While the title plays
-  on a device, the page says so under Play, with Stop; for a
+  on a device, the page says so under Play, with Stop, and while that's
+  the device Play goes to, Play pauses and continues it there rather
+  than starting it again; for a
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
   plays from the start and the line beneath says when the next episode
@@ -252,7 +254,8 @@ What it shows and in what order comes with the work from the server:
   watched or unwatched (with Undo; a film marked watched part way
   through keeps its place, so unmarking it brings Resume back). A
   person with several jobs is one credit (Director, Producer, Writer);
-  the credits can be searched when there are more than 24.
+  the credits can be searched when there are more than 24. Each credit,
+  and each name in "Directed by" and "Starring", opens the person's page.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
   English 5.1 · Subtitles off"), and opens one menu to change them:
@@ -263,7 +266,8 @@ What it shows and in what order comes with the work from the server:
     administrators also see HDR, audio, size and where it is (this
     server, the NAS, Alice's server). A copy that's offline is listed,
     can't be chosen, and says why ("Offline: its folder can't be
-    reached"); the line says so too ("1080p (4K offline)"). The choice is remembered per
+    reached"); for administrators the line says so too ("1080p (4K
+    offline)"), since only they can bring it back. The choice is remembered per
     work ([catalog.md](catalog.md#choosing-among-copies)).
   - **Audio and subtitles**, chosen before playing, remembered per show
     or work ([playback.md](playback.md#tracks)).
@@ -294,7 +298,8 @@ What it shows and in what order comes with the work from the server:
   nothing typed, the search page shows them, then the libraries to browse.
   A search is kept when it's sent or one of its results is opened.
 - People are matched from the start of any word of their name, and
-  ordered by how many titles of theirs are in the libraries.
+  ordered by how many titles of theirs are in the libraries; the best
+  match's works follow, so searching a name finds what they made.
 
 ## The player
 
@@ -414,8 +419,9 @@ Requests come in phase 8; until then people ask in Seerr
   list on phones; administrators can see everything. A button gives the
   profile's calendar feed for other calendar apps
   ([automation.md](automation.md#the-calendar)).
-- **Follow**: adding a show to My List follows it, and says so; its More
-  menu has Follow and Stop following
+- **Follow**: adding a show to My List follows it, and says so; a
+  followed show's page says "Following", and its More menu has Follow
+  and Stop following
   ([automation.md](automation.md#following)).
 
 ## Casting and remote control

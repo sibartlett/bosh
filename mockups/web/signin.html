@@ -779,7 +779,9 @@ function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
  </div>`;
 }
 
-// Password rules, checked as the person types; "common" only the server can say.
+// Password rules, checked as the person types; "common" only the server can say,
+// so that one is crossed only for the password it turned down.
+let turnedDown=null;
 function updateRules(){
  const list=document.getElementById('new-password-rules');
  if(!list) return;
@@ -796,7 +798,7 @@ function updateRules(){
  list.innerHTML=
   rule(lengthState,len>256?'At most 256 characters':'At least 8 characters')+
   rule(nameState,'Not your sign-in name')+
-  rule('','Not a common password (checked when you continue)');
+  (pw&&pw===turnedDown?rule('failed','Not a common password'):rule('','Not a common password (checked when you continue)'));
 }
 
 // Into the client as a profile. The mockup keeps the choice for this tab, so
@@ -828,7 +830,8 @@ function render(){
   onCancel:route.extra==='another'?()=>go('#setup/libraries'):undefined
  });
  document.querySelectorAll('.mock a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')===(location.hash||'#signin')));
- if(document.getElementById('new-password')) updateRules();
+ const newPassword=document.getElementById('new-password');
+ if(newPassword){if(newPassword.getAttribute('aria-invalid')==='true')turnedDown=newPassword.value;updateRules();}
  const pn=document.getElementById('profile-name');
  if(pn) pn.placeholder=document.getElementById('new-name').value.trim();
  if(route.page==='signin'&&route.step==='signing') setSigning(true);
@@ -972,7 +975,7 @@ screen.addEventListener('submit',e=>{
   else if(p.length<8) problems.push([pw,'Use at least 8 characters.']);
   else if(p.length>256) problems.push([pw,'Use at most 256 characters.']);
   else if(n&&p.toLowerCase()===n.toLowerCase()) problems.push([pw,"Your password can't be your sign-in name."]);
-  else if(common.includes(p.toLowerCase())) problems.push([pw,"That's a common password, so it's easy to guess. Choose another."]);
+  else if(common.includes(p.toLowerCase())){turnedDown=p;updateRules();problems.push([pw,"That's a common password, so it's easy to guess. Choose another."]);}
   if(problems.length){problems.forEach(([i,m])=>showFieldError(i,m));problems[0][0].focus();return;}
   setSigning(true,'Creating your account…');
   later(()=>parse().page==='invite'?go('#profiles'):go('#setup/server'));

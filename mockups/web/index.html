@@ -42,6 +42,7 @@ h1{font-size:var(--text-title);line-height:var(--text-title--line-height)}
 button,select{font:inherit;cursor:pointer}
 .action,dialog button{border:0;border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);padding:12px 24px;display:inline-flex;align-items:center;gap:10px;font:600 var(--text-base) var(--font-sans);min-height:43px}
 .action i{border-block:5px solid transparent;border-left:8px solid currentColor}
+.action i.pause{width:9px;height:11px;border:0;border-inline:3px solid currentColor}
 .action:hover{background:var(--color-on-night)}.detail-link:hover{text-decoration:underline}
 .progress{display:flex;align-items:center;gap:12px;margin-top:16px;color:var(--color-on-night);font-variant-numeric:tabular-nums}
 progress{appearance:none;border:0;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--color-on-night) 33%,transparent);overflow:hidden;width:94px;height:4px}
@@ -232,6 +233,8 @@ html.tv .search-key{display:none}
 .sheet-info{padding-top:24px}.sheet-info h1{margin:0;font:400 var(--text-title)/var(--text-title--line-height) var(--font-display);letter-spacing:-.04em;text-wrap:balance;overflow-wrap:anywhere}
 .sheet-facts,.sheet-actions{display:flex;align-items:center;flex-wrap:wrap}
 .sheet-facts{gap:6px 10px;margin-top:12px;color:var(--color-muted);font-size:var(--text-base)}
+/* A followed show says so beside its facts: the profile's own state, quiet. */
+.following-mark{display:inline-flex;align-items:center;gap:4px;margin-inline-start:6px;color:var(--color-primary-strong);font-weight:500}.following-mark svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 .sheet-rating{border:1px solid currentColor;border-radius:var(--radius-xs);font-size:var(--text-2xs);padding:0 4px}
 .sheet-actions{gap:4px 8px;margin:16px 0 12px}.sheet-actions button{font:500 var(--text-base) var(--font-sans);min-height:42px}
 .split-play{display:inline-flex;align-items:stretch}
@@ -360,7 +363,11 @@ html.tv .search-key{display:none}
 @media(max-width:900px){.credits{grid-template-columns:1fr}.credit-search{justify-self:start}}
 /* A credit opens its person: the name is the link, the whole row its target. */
 .cast-list li{position:relative}
-.credit-link{color:inherit;text-decoration:none}.credit-link::after{content:"";position:absolute;inset:-4px;border-radius:var(--radius-sm)}
+.credit-link{color:inherit;text-decoration:none}
+/* The row says it opens without a hover, for touch: a quiet chevron at its end. */
+.credit-go{flex:none;align-self:center;width:18px;height:18px;margin-inline-start:auto;fill:none;stroke:var(--color-faint);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cast-list li:hover .credit-go{stroke:var(--color-ink)}
+.byline-link{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}.byline-link:hover{color:var(--color-ink);text-decoration-color:currentColor}.credit-link::after{content:"";position:absolute;inset:-4px;border-radius:var(--radius-sm)}
 .cast-list li:hover .credit-link{text-decoration:underline;text-underline-offset:3px}
 .credit-link:focus-visible{outline:0}.credit-link:focus-visible::after{outline:3px solid var(--color-focus);outline-offset:2px}
 .credit-name .role-toggle{position:relative;z-index:1}
@@ -626,8 +633,10 @@ const titleText=(id,html)=>workLang[id]?`<bdi>${html}</bdi>`:html;
 function escapeText(value){
  return String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 }
+// A title that carries its year to tell it apart ("The Odyssey (2026)") drops it where the year is shown beside it.
+const bareTitle=(title,year)=>title.replace(new RegExp(' \\('+year+'\\)$'),'');
 function entry([id,title,year,genre]) {
- title=escapeText(title);genre=escapeText(genre);
+ title=escapeText(bareTitle(title,year));genre=escapeText(genre);
  return `<a class="entry" href="#title/${id}" aria-label="${title}, ${year}, ${genre}">
    <span class="cover"><img alt="" src="${id}.jpg"></span>
    <strong${titleLangOf(id)}>${titleText(id,title)}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
@@ -866,10 +875,12 @@ function searchStart(){
 function searchResults(query,kind='all'){
  if(!query){searchStart();return}
  const match=name=>name.toLowerCase().includes(query.toLowerCase());
+ // People match from the start of any word of their name, the most titles first.
+ const people=[...peopleAll().values()].filter(p=>p.name.toLowerCase().split(/[\s-]+/).some(w=>w.startsWith(query.toLowerCase()))||p.name.toLowerCase().startsWith(query.toLowerCase())).sort((a,b)=>b.works.size-a.works.size||a.name.localeCompare(b.name));
  const groups=[
    ['Movies',films.filter(f=>match(f[1])).map(entry)],
    ['TV Shows',shows.filter(s=>match(s.title)).map(showEntry)],
-   ['People',[...peopleAll().values()].filter(p=>p.name.toLowerCase().split(/[\s-]+/).some(w=>w.startsWith(query.toLowerCase()))||p.name.toLowerCase().startsWith(query.toLowerCase())).sort((a,b)=>b.works.size-a.works.size||a.name.localeCompare(b.name)).map(personCard)],
+   ['People',people.map(personCard)],
    ['Collections',collections.filter(c=>match(c.name)).map(collectionPoster)],
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
@@ -883,9 +894,14 @@ function searchResults(query,kind='all'){
  const base='#search/'+encodeURIComponent(query);
  const shown=kind==='all'?found:found.filter(([key])=>key===kind);
  const count=kind==='all'?total:shown[0][2].length;
+ // Their work, under the best People match: what a search for a name is usually after.
+ const top=kind==='all'||kind==='people'?people[0]:null;
+ const listed=new Set([...films.filter(f=>match(f[1])).map(f=>f[0]),...shows.filter(x=>match(x.title)).map(x=>x.id)]);
+ const theirs=top?[...top.works.values()].filter(c=>!listed.has(c.id)).sort((a,b)=>b.when.localeCompare(a.when)):[];
+ const withTop=theirs.length?`<section class="movie-shelf"><h2>With ${escapeText(top.name)}</h2><div class="grid">${theirs.map(personWork).join('')}</div></section>`:'';
  const segments=found.length>1?`<nav class="section-links search-kinds" aria-label="Show">${[['all','All',total],...found.map(([key,label,cards])=>[key,label,cards.length])].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===kind?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
- view.innerHTML=`<div class="library-head search-head"><div class="search-line"><h1>Results for “${escapeText(query)}”</h1><p class="result-count" role="status">${count} ${count===1?'match':'matches'}</p></div>${segments}</div>`+
- shown.map(([key,label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${key==='playlists'?'':key==='people'?'people-grid':'grid'}">${cards.join('')}</div></section>`).join('');
+ view.innerHTML=`<div class="library-head search-head"><div class="search-line"><h1>Results for “${escapeText(query)}”</h1><p class="result-count" role="status">${kind==='all'?count:`${count} of ${total}`} ${(kind==='all'?count:total)===1?'match':'matches'}</p></div>${segments}</div>`+
+ shown.map(([key,label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${key==='playlists'?'':key==='people'?'people-grid':'grid'}">${cards.join('')}</div></section>${key==='people'?withTop:''}`).join('');
 }
 function syncShelfControls(row){
  const controls=row.closest('.movie-shelf')?.querySelector('.shelf-controls');
@@ -1121,8 +1137,14 @@ function splitPlay(spec,label,name=''){
 function paintWhere(){
  const on=playsOn();
  view.querySelectorAll('[data-play][data-label]').forEach(b=>{
-   b.innerHTML=`<i></i>${b.dataset.label}${on?` on ${escapeText(on)}`:''}`;
-   if(b.dataset.name)b.setAttribute('aria-label',`${b.dataset.label} ${b.dataset.name}${on?` on ${on}`:''}`);
+   // Already playing this (the same episode) where Play goes: the button is its pause, never a restart.
+   const c=casts.get(selectedDevice), t=titleOf(b.dataset.play);
+   const same=c&&!/\/start$/.test(b.dataset.play)&&c.title[0]===t[0]&&c.title[1]===t[1];
+   const verb=same?(c.paused?'Continue':'Pause'):b.dataset.label;
+   if(same)b.dataset.castToggle=selectedDevice;else delete b.dataset.castToggle;
+   b.innerHTML=`<i${same&&!c.paused?' class="pause"':''}></i>${verb}${on?` on ${escapeText(on)}`:''}`;
+   if(b.dataset.name||same)b.setAttribute('aria-label',`${verb} ${b.dataset.name||t[1]}${on?` on ${on}`:''}`);
+   else b.removeAttribute('aria-label');
  });
  paintCastLine();
  const where=view.querySelector('.play-where'), menu=document.getElementById('play-where');
@@ -1130,7 +1152,8 @@ function paintWhere(){
  const verb=where.dataset.verb, symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5',Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
  const playing=i=>casts.has(i)?` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`:'';
  const startSpec=/\/resume$/.test(where.dataset.spec)?where.dataset.spec.replace(/\/resume$/,'/start'):'';
- menu.innerHTML=`${startSpec?`<button type="button" data-where-start="${startSpec}">${icon('restart')}<span>From the start<small>${on?`On ${escapeText(on)}`:'Here'}</small></span></button><hr>`:''}<p class="menu-head">Just this time</p>
+ // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
+ menu.innerHTML=`<p class="menu-head">Just this time</p>${startSpec?`<button type="button" data-where-start="${startSpec}">${icon('restart')}<span>From the start<small>${on?`On ${escapeText(on)}`:'Here'}</small></span></button>`:''}
  <button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>
  ${devices.map(([name,kind,type],i)=>`<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join('')}
  <div class="where-default"><p>Play and Resume go to <strong>${on?escapeText(on):'This browser'}</strong></p><button type="button" data-where-change aria-label="Change where Play and Resume go">Change</button></div>`;
@@ -1166,6 +1189,12 @@ function castPlay(spec,device=selectedDevice,open=true){
  if(open&&!shown&&!devicePicker.matches(':popover-open')){deviceAnchor=document.querySelector('.device-trigger');devicePicker.showPopover()}
  const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`Playing ${title[1]} on ${devices[device][0]}.`,60);
  return true;
+}
+// Play while its device already plays this title: pause or continue it there.
+function castToggle(device){
+ const c=casts.get(device);if(!c)return;
+ c.paused=!c.paused;updateDevices();
+ const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`${c.paused?'Paused':'Playing'} ${c.title[1]} on ${devices[device][0]}.`,60);
 }
 // updateDevices runs once before these are defined; it repaints only after.
 var whereReady=true;
@@ -1204,7 +1233,8 @@ const prefsOf=id=>playPrefs[id]||={audio:'en51',subs:'off'};
 const trackName=(kind,v)=>tracks[kind].find(t=>t[0]===v)[1];
 function playSummary(id,quality){
  const p=prefsOf(id), copy=window.boshCopies?.(id);
- const q=copy?`${escapeText(copy.summary)}${copy.offline?` <span class="off">(${escapeText(copy.offline)} offline)</span>`:''}`:escapeText(quality);
+ // A copy that's offline is the administrators' to fix: watchers find why in How it plays.
+ const q=copy?`${escapeText(copy.summary)}${copy.offline&&mock.admin?` <span class="off">(${escapeText(copy.offline)} offline)</span>`:''}`:escapeText(quality);
  const subs=p.subs==='off'?'Subtitles off':`${trackName('subs',p.subs)} subtitles`;
  return `${q} · ${escapeText(trackName('audio',p.audio))} · ${escapeText(subs)}`;
 }
@@ -1240,14 +1270,14 @@ function moreMenu({id,name,watched,what,aired,follows}){
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
  <button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
- ${what==='show'?`<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows?' M4 4l16 16':''}"/></svg><span>${follows?'Stop following<small>No alerts or calendar for its new episodes</small>':'Follow<small>Alerts and the calendar when new episodes arrive</small>'}</span></button>`:''}
+ ${what==='show'?`<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows?' M4 4l16 16':''}"/></svg><span>${follows?'Stop following<small>No more alerts for its new episodes</small>':'Follow<small>An alert when new episodes arrive</small>'}</span></button>`:''}
  </div>`;
 }
 function filmDetails(film){
  const [id,title,year,genre,synopsis]=film;
  const meta=filmCredits[id], [status,resolution,range]=formats[id];
  const minutes=meta.minutes%60, hours=Math.floor(meta.minutes/60);
- const name=title.replace(new RegExp(' \\('+year+'\\)$'),'');
+ const name=bareTitle(title,year);
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
@@ -1257,7 +1287,7 @@ function filmDetails(film){
  <div class="sheet-actions">${playGroup(splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play'),status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:'')}${status==='In progress'?`<button class="sheet-secondary tv-start" data-play="${id}/start" aria-label="Play from the start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
  ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film'})}${playLine(id,name,'movie',plainCopy(`${resolution} · ${range}`))}</div>
- <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
+ <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${meta.director.split(/\s*,\s*|\s+and\s+/).map(personLink).join(' and ')}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
 
@@ -1279,7 +1309,7 @@ const showProgress={
 // Vision, HDR10) are for administrators, in Copies and files.
 const plainCopy=c=>{const [res,range='SDR']=c.split(' · ');return range==='SDR'?res:`${res} · HDR`};
 const showCopies={'show-slow-horses':'4K · Dolby Vision','show-ted-lasso':'4K · Dolby Vision','show-silo':'4K · HDR10','show-shrinking':'1080p · SDR'};
-// A show is followed (alerts and the calendar for its new episodes) once
+// A show is followed (an alert for its new episodes; the calendar when it has a page) once
 // it's in My List or recently watched, or by hand from More; stopping by
 // hand wins until the profile follows again (specs/automation.md#following).
 const following=new Set(['show-slow-horses','show-stick']), unfollowed=new Set();
@@ -1351,7 +1381,12 @@ function creditItem([person,role,image],index){
  const more=rest.length?`<span id="roles-${index}" class="extra-roles" hidden>, ${escapeText(rest.join(', '))}</span>`:'';
  const toggle=rest.length?`<button type="button" class="role-toggle" data-more="+${rest.length} more" aria-controls="roles-${index}" aria-expanded="false">+${rest.length} more</button>`:'';
  const portrait=image?`<img src="${escapeText(image)}" alt="" loading="lazy">`:`<span class="cast-initial" aria-hidden="true">${escapeText(person[0])}</span>`;
- return `<li>${portrait}<div class="credit-name"><a class="credit-link" href="#person/${personId(person)}">${escapeText(person)}</a><small>${escapeText(first)}${more}</small>${toggle}</div></li>`;
+ return `<li>${portrait}<div class="credit-name"><a class="credit-link" href="#person/${personId(person)}">${escapeText(person)}</a><small>${escapeText(first)}${more}</small>${toggle}</div><svg class="credit-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></li>`;
+}
+// A name in a byline: a link to their page when they're in the libraries' credits.
+function personLink(name){
+ const id=personId(name);
+ return peopleAll().has(id)?`<a class="byline-link" href="#person/${id}">${escapeText(name)}</a>`:escapeText(name);
 }
 function castSection(cast){
  if(!cast.length)return '';
@@ -1409,7 +1444,7 @@ const personPortrait=(person,cls)=>person.image?`<img class="${cls}" src="${esca
 function personWork(credit){
  const part=escapeText(partIn(credit));
  if(credit.kind==='show')return showEntry(credit.show).replace(/<small>.*<\/small><\/a>$/s,`<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small></a>`).replace(/aria-label="([^"]*)"/,(m,label)=>`aria-label="${label}, ${part}"`);
- const [id,title,year]=credit.film, name=escapeText(title);
+ const [id,title,year]=credit.film, name=escapeText(bareTitle(title,year));
  return `<a class="entry" href="#title/${id}" aria-label="${name}, ${year}, ${part}">
    <span class="cover"><img alt="" src="${id}.jpg" loading="lazy"></span>
    <strong${titleLangOf(id)}>${titleText(id,name)}</strong><small><span class="media-meta">${year}</span> · <span class="credit-part">${part}</span></small></a>`;
@@ -1427,11 +1462,14 @@ extraPages.person={
    const facts=personFacts[id]||{}, roles=knownFor(person);
    // The choice holds only the jobs that narrow the list: one in every title adds nothing.
    const narrowing=roles.filter(([,,n])=>n<person.works.size);
+   // A job in every title is the whole list: it names the first choice, so the facts line's jobs are all there.
+   const whole=roles.filter(([,,n])=>n===person.works.size);
+   const allLabel=whole.length===1?whole[0][1]:'All';
    const dept=narrowing.some(([key])=>key===only)?only:'all';
    const credits=[...person.works.values()].filter(c=>dept==='all'||c.roles.some(r=>departmentOf(r)===dept)).sort((a,b)=>b.when.localeCompare(a.when));
    const born=facts.born?`Born ${dateLabel(facts.born,{dateStyle:'long'})}${facts.place?`, <span class="nowrap">${escapeText(facts.place)}</span>`:''}`:'';
    const base='#person/'+id;
-   const choice=narrowing.length?`<nav class="section-links person-roles" aria-label="Show their work in">${[['all','All',person.works.size],...narrowing].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===dept?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
+   const choice=narrowing.length?`<nav class="section-links person-roles" aria-label="Show their work in">${[['all',allLabel,person.works.size],...narrowing].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===dept?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
    view.innerHTML=`${back}<div class="person-head">${personPortrait(person,'person-photo')}
     <div class="person-info"><h1 tabindex="-1">${escapeText(person.name)}</h1>
      <p class="person-facts">${[roles.map(([,label])=>label).join(' · '),born].filter(Boolean).map(t=>`<span>${t}</span>`).join('')}</p></div>
@@ -1479,7 +1517,7 @@ function showDetails(show,seasonParam){
    primary='Play from the start';
    note=upcoming?`You’re caught up. ${episodeCode(upcoming.season,upcoming.ep[0])}, “${escapeText(upcoming.ep[1])}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
  }
- const actors=show.cast.filter(c=>c[1]&&!/Producer|Director|Writer|Creator/.test(c[1])).slice(0,3).map(c=>escapeText(c[0]));
+ const actors=show.cast.filter(c=>c[1]&&!/Producer|Director|Writer|Creator/.test(c[1])).slice(0,3).map(c=>personLink(c[0]));
  const starring=actors.length?`Starring ${actors.length>1?actors.slice(0,-1).join(', ')+' and '+actors.at(-1):actors[0]}`:'';
  const seasons=show.seasons.length+(show.seasons.length===1?' season':' seasons');
  const years=show.year+(sum.endYear>show.year?'–'+sum.endYear:'');
@@ -1489,7 +1527,7 @@ function showDetails(show,seasonParam){
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span>${following.has(show.id)?`<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>`:''}</div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary),playing?`<p class="next-note">${note}</p>`:'')}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length,follows:following.has(show.id)})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
@@ -1705,7 +1743,7 @@ view.addEventListener('click',e=>{
  if(follow){
    const id=follow.dataset.follow, on=follow.dataset.following!=='true', was=unfollowed.has(id);
    if(on){following.add(id);unfollowed.delete(id)}else{following.delete(id);unfollowed.add(id)}
-   rerenderWork(on?'Following: new episodes come to your alerts and calendar.':'Stopped following. No alerts for its new episodes.','.sheet-more',()=>{if(on){following.delete(id);if(was)unfollowed.add(id)}else{following.add(id);unfollowed.delete(id)}});
+   rerenderWork(on?'Following: Bosh will tell you when new episodes arrive.':'Stopped following. No alerts for its new episodes.','.sheet-more',()=>{if(on){following.delete(id);if(was)unfollowed.add(id)}else{following.add(id);unfollowed.delete(id)}});
    return;
  }
  // Change, in the ▾: the setting itself, in Casting at the top, opened from its own button.
