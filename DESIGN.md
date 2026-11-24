@@ -27,8 +27,8 @@ the design they come out as:
   player get the room and the art; setup and Settings are plain and quiet,
   on the same tokens.
 - **The same shell everywhere.** The sidebar, top bar and bottom bar don't
-  change between pages; sign-in keeps the sidebar's shape with the logo in
-  it.
+  change between pages; setup keeps the sidebar's shape with the logo in
+  it, and sign-in keeps the logo in its corner.
 - **Draw what the server sends.** Labels, reasons, errors and the quality
   menu are the server's words. The client adds no wording of its own to a
   server decision.
@@ -49,7 +49,8 @@ new value is a new token, not a one-off.
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
   dark` on the root, so the page follows the system.
 - A person can pin it under **Appearance** (System, Light, Dark): in the
-  user menu, and at the foot of the sign-in pages. `theme.js` runs first in
+  user menu, and at the foot of the setup pages; sign-in shows none and
+  follows the system, or what was pinned before. `theme.js` runs first in
   `<head>`, reads `bosh-theme` from local storage and sets `data-theme` on
   the root, which pins `color-scheme`; nothing flashes.
 - Night colors are plain values, the same in both themes.
@@ -191,13 +192,17 @@ and balance; numbers that change in place (times, counts) are tabular.
   now, about 9 minutes for a first look"), and Go to Home; Home doesn't
   open by itself. With no library yet, Add a library leads and Go to Home
   follows.
-- **Sign-in** (`signin.html#signin`): the form on a `paper` card over one
-  of the server's backdrops, dimmed to `night` in both themes; without
-  one, plain `night`.
+- **Sign-in** (`signin.html#signin`): the form on a `paper` card, centered
+  on the whole window, over one of the server's backdrops run full-bleed
+  behind the logo. The backdrop is blurred heavily (36px) so it reads as
+  colour and light, not as a face or a scene, under a light `night` tint
+  that deepens toward the edges; the logo turns white over it. Without a
+  backdrop, or with the owner's switch off, plain `night`. No Appearance
+  here: the page follows the system.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
-  for wide forms; Appearance at the sidebar's foot. Sign-in's panels are
-  centered; setup's start level with the sidebar's step list, so the title
+  for wide forms; Appearance at the sidebar's foot on setup. Sign-in's
+  panels are centered; setup's start level with the sidebar's step list, so the title
   stays put from step to step. On phones the sidebar becomes a band at the
   top.
 - **Fields side by side** share their rows, so the controls line up
@@ -212,7 +217,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
 | TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it; the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
-| Container queries | Components that sit in narrow places (Appearance in the sign-in foot, the scan status) reflow by their own width |
+| Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
 
 ### The player
 
@@ -309,7 +314,7 @@ listed with when they arrive and can't be played; seasons are tabs
      second row.
   2. Settings (on phones), and Appearance on one line: its label, and the
      three choices as icons, each named for screen readers and in a
-     tooltip. The sign-in pages keep the labelled choices.
+     tooltip. The setup pages keep the labelled choices.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,

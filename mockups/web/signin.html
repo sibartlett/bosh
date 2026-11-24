@@ -95,11 +95,18 @@ main:focus{outline:0}
 .who .profile-name{font-size:var(--text-md);font-weight:500}
 .who .aside{margin-top:40px}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
-/* Sign-in: the form on a card, over the server's own art, dimmed to night
-   in both themes as all art is. */
-main:has(>.door-art){position:relative;isolation:isolate;overflow:hidden}
-.door-art{position:absolute;inset:0;z-index:-1;background:var(--color-night) center/cover no-repeat}
-.door-art::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,color-mix(in srgb,var(--color-night) 55%,transparent),color-mix(in srgb,var(--color-night) 82%,transparent) 70%)}
+/* Sign-in: the form on a card over the server's own art. The art fills the
+   window, sidebar's place too, blurred to colour and light (no face sits
+   behind the form, and little of what's on the server shows) and dimmed
+   to night in both themes. Appearance follows the system here. */
+.door:has(.door-art){isolation:isolate}
+.door-art{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--color-night)}
+.door-art::before{content:"";position:absolute;inset:-64px;background:var(--art) center/cover no-repeat;filter:blur(36px) saturate(1.25);transform:scale(1.05)}
+.door-art::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 70% 70% at 50% 50%,color-mix(in srgb,var(--color-night) 30%,transparent),color-mix(in srgb,var(--color-night) 62%,transparent))}
+.door:has(.door-art) .side{position:relative;z-index:1;background:transparent;border-color:transparent}
+.door:has(.door-art) .brand-logo{filter:brightness(0) invert(1)}
+.door:has(.door-art) .foot{display:none}
+.door:has(.door-art) main{grid-column:1/-1}
 .panel.signin{justify-self:center;padding:clamp(24px,4vw,40px);border-radius:var(--radius-lg);background:var(--color-paper);box-shadow:var(--shadow-lg)}
 
 /* The end of setup: centred, under the same light as Who's watching?, with
@@ -569,7 +576,7 @@ const screens={
   const state=route.step;
   // The server's own art behind the form: a backdrop from a library every
   // profile sees. The owner can turn it off (Settings → Server).
-  return `<div class="door-art" aria-hidden="true" style="background-image:url(backdrops/1538251548.webp)"></div><div class="panel signin">
+  return `<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div><div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ''}</h1>
    ${ssoBlock()}
    <div class="notice ${state&&notices[state]?notices[state][0]:''}" id="signin-notice" role="alert" data-say="${state&&notices[state]?esc(noticeHTML(state)):''}"></div>
