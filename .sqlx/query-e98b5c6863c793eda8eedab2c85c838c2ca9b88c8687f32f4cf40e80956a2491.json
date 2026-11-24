@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM job_kinds_paused WHERE kind = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e98b5c6863c793eda8eedab2c85c838c2ca9b88c8687f32f4cf40e80956a2491"
+}

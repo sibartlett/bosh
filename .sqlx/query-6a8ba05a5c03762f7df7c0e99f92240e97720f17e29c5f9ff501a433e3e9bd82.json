@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET class = class - 1, class_since = ?1\n         WHERE running = 0 AND ((class = 3 AND class_since <= ?2) OR (class = 4 AND class_since <= ?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6a8ba05a5c03762f7df7c0e99f92240e97720f17e29c5f9ff501a433e3e9bd82"
+}

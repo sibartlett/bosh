@@ -66,6 +66,9 @@ fn listen_hint(err: &io::Error) -> &'static str {
 /// How long requests still running at a stop may take to finish; what's
 /// still running after it ends with the process (the runtime drops it).
 const STOP_WAIT: Duration = Duration::from_secs(10);
+/// How long the job queue may take to stop: its jobs' wait, and a little
+/// more to record how they ended.
+const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_secs(5));
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
@@ -124,6 +127,17 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let listen = listener.local_addr().unwrap_or(config.listen);
         let api = api::Api::new(context.clone(), db.clone(), Arc::new(api::NoAccounts));
         let mut serving = tokio::spawn(api.serve(listener));
+        // The parts register their jobs' handlers and schedules here as
+        // they're built.
+        let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+        let mut working = tokio::spawn({
+            let jobs = jobs.clone();
+            async move {
+                if let Err(err) = jobs.run().await {
+                    tracing::error!("the job queue stopped: {err}");
+                }
+            }
+        });
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
 
         let ended = tokio::select! {
@@ -132,6 +146,10 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         };
         if let Some(ended) = ended {
             // Serving ends only after a stop; anything else is a failure.
+            jobs.stop();
+            if tokio::time::timeout(JOBS_STOP_WAIT, &mut working).await.is_err() {
+                tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
+            }
             db.close().await;
             let err = match ended {
                 Ok(Ok(())) => io::Error::other("it ended by itself"),
@@ -143,13 +161,25 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
         tracing::info!("Bosh stopping");
         api.stop();
-        match tokio::time::timeout(STOP_WAIT, &mut serving).await {
+        jobs.stop();
+        let (served, worked) = tokio::join!(
+            tokio::time::timeout(STOP_WAIT, &mut serving),
+            tokio::time::timeout(JOBS_STOP_WAIT, &mut working)
+        );
+        match served {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(err))) => tracing::warn!("serving ended with an error: {err}"),
             Ok(Err(err)) => tracing::warn!("serving failed: {err}"),
             Err(_) => {
                 tracing::warn!("requests still running after {} s end with the server, unfinished", STOP_WAIT.as_secs())
             }
+        }
+        // The queue gives its jobs their own wait, and says if any were
+        // left; this one is longer, to let it record their ends.
+        match worked {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => tracing::warn!("the job queue failed: {err}"),
+            Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.

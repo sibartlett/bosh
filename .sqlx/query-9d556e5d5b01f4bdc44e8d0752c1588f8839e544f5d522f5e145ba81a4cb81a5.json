@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_run FROM schedule_runs WHERE name = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_run",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "schedule_runs",
+            "name": "last_run"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d556e5d5b01f4bdc44e8d0752c1588f8839e544f5d522f5e145ba81a4cb81a5"
+}
