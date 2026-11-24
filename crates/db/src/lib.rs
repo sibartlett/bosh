@@ -190,6 +190,12 @@ impl Db {
         Ok(())
     }
 
+    /// Whether the database answers a read: for the server's readiness.
+    pub async fn ping(&self) -> Result<(), DbError> {
+        sqlx::query("SELECT 1").execute(&self.read).await?;
+        Ok(())
+    }
+
     /// Close every connection, letting SQLite fold the WAL back into the
     /// file. Writes already begun finish first.
     pub async fn close(&self) {

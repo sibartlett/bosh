@@ -12,12 +12,13 @@ name = "bosh"
 path = "src/main.rs"
 
 [dependencies]
+api.workspace = true
 clap.workspace = true
 context.workspace = true
 db.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

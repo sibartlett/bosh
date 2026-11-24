@@ -1,0 +1,420 @@
+//! The event stream ([api.md](../../../specs/api.md#events)): what the
+//! server's parts publish, kept for an hour so a client that reconnects
+//! gets what it missed, and streamed to each signed-in client by
+//! server-sent events.
+//!
+//! Each event takes the stream's next number, its `id`. The numbers start
+//! at each start from the clock's time (milliseconds × 1024), so they rise
+//! across restarts as well: a client back from before a restart is behind
+//! what's kept and gets `reset`, and one ahead of the server (the clock was
+//! put back) does too. They stay below 2^53, JavaScript's largest exact
+//! integer, until the year 2248.
+//!
+//! The hub starts here, in `api`, the one part that reads it; it moves to
+//! a crate of its own when the first other part publishes to it.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use context::Context;
+use futures_util::Stream;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tokio::sync::watch;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::error::ApiError;
+use crate::{AppState, Viewer};
+
+/// How long events are kept for clients that reconnect.
+pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
+/// The most events kept, whatever their age: a burst bigger than this
+/// sends clients that were away `reset` sooner than an hour.
+pub const KEPT_AT_MOST: usize = 65_536;
+/// How often a comment line keeps proxies from closing a quiet stream.
+pub const KEEP_ALIVE: Duration = Duration::from_secs(30);
+
+/// The event types the server sends. More will come: a client ignores a
+/// type it doesn't know.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EventType {
+    /// The client missed more than the server keeps: it reloads what it
+    /// shows, then carries on from this event's `id`.
+    Reset,
+    /// The server is stopping; the stream ends after this.
+    ServerStopping,
+}
+
+impl EventType {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Reset => "reset",
+            Self::ServerStopping => "server_stopping",
+        }
+    }
+}
+
+/// Who may see an event ([api.md](../../../specs/api.md#events)): a profile
+/// sees only what's about what it may see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    Everyone,
+    Administrators,
+    Profile(Uuid),
+}
+
+impl Audience {
+    pub fn includes(self, viewer: &Viewer) -> bool {
+        match self {
+            Self::Everyone => true,
+            Self::Administrators => viewer.admin,
+            Self::Profile(id) => viewer.profile == id,
+        }
+    }
+}
+
+/// An event to publish: its type, who sees it, and its data (a JSON
+/// object, to which the hub adds `seq`).
+#[derive(Debug, Clone)]
+pub struct Event {
+    kind: EventType,
+    audience: Audience,
+    data: Map<String, Value>,
+}
+
+impl Event {
+    pub fn new(kind: EventType, audience: Audience, data: Map<String, Value>) -> Self {
+        Self { kind, audience, data }
+    }
+}
+
+/// An event as kept: its number, when, and its data written once for
+/// every stream.
+#[derive(Debug)]
+struct Kept {
+    seq: u64,
+    at_ms: u128,
+    kind: EventType,
+    audience: Audience,
+    data: String,
+}
+
+struct Ring {
+    events: VecDeque<Arc<Kept>>,
+    next: u64,
+}
+
+/// Where the server's parts publish events, and streams read them. Cheap to
+/// clone.
+#[derive(Clone)]
+pub struct Hub {
+    context: Context,
+    ring: Arc<Mutex<Ring>>,
+    latest: Arc<watch::Sender<u64>>,
+}
+
+/// What a client missed since the number it gave.
+enum Since {
+    Events(Vec<Arc<Kept>>),
+    /// More than is kept, or a number from a later stream.
+    TooMuch,
+}
+
+impl Hub {
+    pub fn new(context: Context) -> Self {
+        let now = unix_ms(&context);
+        let first = u64::try_from(now).unwrap_or(u64::MAX / 1024).saturating_mul(1024).max(1);
+        Self {
+            context,
+            ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first })),
+            latest: Arc::new(watch::Sender::new(first - 1)),
+        }
+    }
+
+    /// Publishes an event to every stream whose viewer it's for, and keeps
+    /// it for those that reconnect. Returns its number.
+    pub fn publish(&self, event: Event) -> u64 {
+        let now = unix_ms(&self.context);
+        let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+        let seq = ring.next;
+        ring.next += 1;
+        let mut data = event.data;
+        data.insert("seq".to_owned(), Value::from(seq));
+        let data = Value::Object(data).to_string();
+        ring.events.push_back(Arc::new(Kept { seq, at_ms: now, kind: event.kind, audience: event.audience, data }));
+        let kept_for = KEPT_FOR.as_millis();
+        while ring.events.len() > KEPT_AT_MOST
+            || ring.events.front().is_some_and(|e| now.saturating_sub(e.at_ms) > kept_for)
+        {
+            ring.events.pop_front();
+        }
+        drop(ring);
+        self.latest.send_replace(seq);
+        seq
+    }
+
+    /// The last event's number (or the one before the first, before any).
+    pub fn latest(&self) -> u64 {
+        self.ring.lock().unwrap_or_else(PoisonError::into_inner).next - 1
+    }
+
+    fn since(&self, last: u64) -> Since {
+        let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = ring.next - 1;
+        if last == latest {
+            return Since::Events(Vec::new());
+        }
+        if last > latest {
+            return Since::TooMuch;
+        }
+        // Numbers are kept in order with no gaps, so the first missed is at
+        // a known place, if it's still kept.
+        match ring.events.front() {
+            Some(front) if front.seq <= last + 1 => {
+                let skip = usize::try_from(last + 1 - front.seq).unwrap_or(usize::MAX);
+                Since::Events(ring.events.iter().skip(skip).cloned().collect())
+            }
+            _ => Since::TooMuch,
+        }
+    }
+}
+
+fn unix_ms(context: &Context) -> u128 {
+    context.clock().now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EventsQuery {
+    /// The last event's `id` the client saw, to get what it missed; the
+    /// `Last-Event-ID` header does the same, and this wins.
+    after: Option<u64>,
+}
+
+/// The signed-in client's events, as server-sent events.
+///
+/// Each event's `id` is its number: a client that reconnects sends the last
+/// one as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`
+/// when that's more than the server keeps (at least an hour). A comment
+/// line comes every 30 seconds. The stream ends when the server stops,
+/// after `server_stopping`.
+#[utoipa::path(
+    get,
+    path = "/events",
+    operation_id = "get_events",
+    tag = "events",
+    params(
+        EventsQuery,
+        ("Last-Event-ID" = Option<u64>, Header, description = "The last event's `id` the client saw"),
+    ),
+    responses(
+        (status = 200, description = "The stream; each event's `event` is one of `EventType`", content_type = "text/event-stream", body = String),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn stream(
+    State(state): State<AppState>,
+    Query(query): Query<EventsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let after = query
+        .after
+        .or_else(|| headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()));
+    let events = events(state.hub.clone(), viewer, after, state.stopping.subscribe());
+    let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)).into_response();
+    // nginx buffers answers unless told not to, which holds events back.
+    response.headers_mut().insert("x-accel-buffering", axum::http::HeaderValue::from_static("no"));
+    response
+}
+
+struct Reader {
+    hub: Hub,
+    viewer: Viewer,
+    last: u64,
+    pending: VecDeque<SseEvent>,
+    latest: watch::Receiver<u64>,
+    stopping: watch::Receiver<bool>,
+}
+
+/// The events for `viewer` after `after` (or from now), until the server
+/// stops.
+fn events(
+    hub: Hub,
+    viewer: Viewer,
+    after: Option<u64>,
+    stopping: watch::Receiver<bool>,
+) -> impl Stream<Item = Result<SseEvent, Infallible>> + Send + 'static {
+    // Subscribed before the first read, so nothing published between the
+    // two is missed.
+    let latest = hub.latest.subscribe();
+    let last = after.unwrap_or_else(|| hub.latest());
+    let reader = Reader { hub, viewer, last, pending: VecDeque::new(), latest, stopping };
+    futures_util::stream::unfold(reader, |mut r| async move {
+        loop {
+            if let Some(event) = r.pending.pop_front() {
+                return Some((Ok(event), r));
+            }
+            match r.hub.since(r.last) {
+                Since::Events(events) => {
+                    for e in events {
+                        r.last = e.seq;
+                        if e.audience.includes(&r.viewer) {
+                            r.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
+                        }
+                    }
+                }
+                Since::TooMuch => {
+                    r.last = r.hub.latest();
+                    r.pending.push_back(sse(r.last, EventType::Reset, format!("{{\"seq\":{}}}", r.last)));
+                }
+            }
+            if !r.pending.is_empty() {
+                continue;
+            }
+            if *r.stopping.borrow() {
+                return None;
+            }
+            tokio::select! {
+                changed = r.latest.changed() => if changed.is_err() { return None },
+                changed = r.stopping.changed() => if changed.is_err() { return None },
+            }
+        }
+    })
+}
+
+fn sse(seq: u64, kind: EventType, data: String) -> SseEvent {
+    SseEvent::default().id(seq.to_string()).event(kind.name()).data(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::SystemTime;
+
+    use context::{ManualClock, SeededRandom};
+    use futures_util::StreamExt;
+
+    use super::*;
+
+    fn hub() -> (Arc<ManualClock>, Hub) {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+        let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
+        (clock, Hub::new(context))
+    }
+
+    fn stopping() -> (watch::Sender<bool>, watch::Receiver<bool>) {
+        watch::channel(false)
+    }
+
+    fn viewer(admin: bool) -> Viewer {
+        Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin }
+    }
+
+    fn event(audience: Audience) -> Event {
+        Event::new(EventType::ServerStopping, audience, Map::new())
+    }
+
+    fn seqs(events: Since) -> Option<Vec<u64>> {
+        match events {
+            Since::Events(events) => Some(events.iter().map(|e| e.seq).collect()),
+            Since::TooMuch => None,
+        }
+    }
+
+    #[test]
+    fn numbers_start_from_the_clock_and_rise_across_restarts() {
+        let (clock, first) = hub();
+        let a = first.publish(event(Audience::Everyone));
+        assert_eq!(a, 1_795_000_000_000 * 1024);
+        assert_eq!(first.publish(event(Audience::Everyone)), a + 1);
+        clock.advance(Duration::from_millis(1));
+        let restarted = Hub::new(Context::new(clock, Arc::new(SeededRandom::new(1))));
+        assert!(restarted.publish(event(Audience::Everyone)) > a + 1);
+        assert!(matches!(restarted.since(a + 1), Since::TooMuch), "a number from before the restart");
+    }
+
+    #[test]
+    fn what_was_missed_comes_from_what_is_kept() {
+        let (clock, hub) = hub();
+        let before = hub.latest();
+        let a = hub.publish(event(Audience::Everyone));
+        let b = hub.publish(event(Audience::Everyone));
+        assert_eq!(seqs(hub.since(before)), Some(vec![a, b]));
+        assert_eq!(seqs(hub.since(a)), Some(vec![b]));
+        assert_eq!(seqs(hub.since(b)), Some(vec![]));
+        assert_eq!(seqs(hub.since(b + 1)), None, "a number the server hasn't reached");
+
+        // An hour on, the next event pushes out those older than an hour.
+        clock.advance(KEPT_FOR + Duration::from_millis(1));
+        let c = hub.publish(event(Audience::Everyone));
+        assert_eq!(seqs(hub.since(b)), Some(vec![c]), "what's kept still follows on from b");
+        assert_eq!(seqs(hub.since(a)), None, "b is gone, so a's reader missed too much");
+    }
+
+    #[test]
+    fn a_clock_put_back_keeps_events() {
+        let (clock, hub) = hub();
+        let a = hub.publish(event(Audience::Everyone));
+        clock.set(SystemTime::UNIX_EPOCH);
+        hub.publish(event(Audience::Everyone));
+        assert_eq!(seqs(hub.since(a - 1)).map(|s| s.len()), Some(2));
+    }
+
+    #[test]
+    fn audiences() {
+        let (sam, alex) = (viewer(true), Viewer { profile: Uuid::from_u128(3), ..viewer(false) });
+        assert!(Audience::Everyone.includes(&alex));
+        assert!(Audience::Administrators.includes(&sam) && !Audience::Administrators.includes(&alex));
+        assert!(Audience::Profile(sam.profile).includes(&sam) && !Audience::Profile(sam.profile).includes(&alex));
+    }
+
+    async fn next(stream: &mut (impl Stream<Item = Result<SseEvent, Infallible>> + Unpin)) -> Option<String> {
+        let event = tokio::time::timeout(Duration::from_secs(5), stream.next()).await.ok()??;
+        let Ok(event) = event;
+        Some(format!("{event:?}"))
+    }
+
+    #[tokio::test]
+    async fn a_stream_sends_what_its_viewer_may_see_then_ends_when_the_server_stops() {
+        let (_clock, hub) = hub();
+        let (stop, stopping) = stopping();
+        let mut stream = Box::pin(events(hub.clone(), viewer(false), None, stopping));
+        hub.publish(event(Audience::Administrators));
+        let mine = hub.publish(event(Audience::Profile(viewer(false).profile)));
+        let sent = next(&mut stream).await.unwrap_or_default();
+        assert!(sent.contains(&mine.to_string()), "{sent}");
+
+        let last = hub.publish(event(Audience::Everyone));
+        stop.send_replace(true);
+        let sent = next(&mut stream).await.unwrap_or_default();
+        assert!(sent.contains(&last.to_string()), "what was published before the stop still goes: {sent}");
+        assert!(next(&mut stream).await.is_none(), "then the stream ends");
+    }
+
+    #[tokio::test]
+    async fn a_reconnecting_client_gets_what_it_missed_or_reset() {
+        let (_clock, hub) = hub();
+        let a = hub.publish(event(Audience::Everyone));
+        let b = hub.publish(event(Audience::Everyone));
+
+        let (_stop, stopping) = stopping();
+        let mut caught_up = Box::pin(events(hub.clone(), viewer(false), Some(a), stopping.clone()));
+        let sent = next(&mut caught_up).await.unwrap_or_default();
+        assert!(sent.contains(&format!("id: {b}")), "{sent}");
+
+        let mut from_elsewhere = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping));
+        let sent = next(&mut from_elsewhere).await.unwrap_or_default();
+        assert!(sent.contains("event: reset") && sent.contains(&format!("id: {b}")), "{sent}");
+    }
+}

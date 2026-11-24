@@ -1,6 +1,8 @@
 # API
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/api`: the
+error shape, the event stream, the headers, the time and body limits,
+`/api/v1/server`, the health routes and the OpenAPI document.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the
@@ -143,9 +145,11 @@ Every answer that isn't a success carries:
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
 | `confirmation_required` | 403 | Administration needs the account's password, a passkey or a single sign-on sign-in again ([accounts.md](accounts.md#confirming-for-administration)); `POST /api/v1/auth/confirm` confirms |
 | `not_found` | 404 | Not there, or not the profile's to see |
+| `method_not_allowed` | 405 | The route doesn't take that method |
 | `conflict` | 409 | The thing changed meanwhile, or the action can't happen now (`details` says why: every Live TV connection in use, say) |
 | `gone` | 410 | A session or stream that was ended (taken over, stopped from elsewhere) |
 | `precondition_failed` | 412 | `If-Match` didn't match |
+| `too_large` | 413 | The request's body is over the route's [limit](#limits) |
 | `too_many_requests` | 429 | Attempt limits or rate limits; `Retry-After` says when |
 | `internal` | 500 | |
 | `unavailable` | 503 | Starting, shutting down, or a part it needs is down (the transcoder) |
@@ -240,11 +244,18 @@ event: live_taken_back
 data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 ```
 
-- Each event has the catalog's `seq` ([catalog.md](catalog.md#changes))
-  or the stream's own, as its `id`, so a reconnecting client sends
-  `Last-Event-ID` (or `after`) and gets what it missed.
-- If it missed too much (beyond what the server keeps, at least an hour),
-  the first event is `reset`: the client reloads what it shows.
+- Each event has the stream's own number as its `id` (and in its data, as
+  `seq`), so a reconnecting client sends `Last-Event-ID` (or `after`) and
+  gets what it missed. An event about a change carries the catalog's
+  number for it too ([catalog.md](catalog.md#changes)).
+- The numbers start at each start from the time (milliseconds × 1024), so
+  they rise across restarts, and stay below 2^53, JavaScript's largest
+  exact integer, until 2248.
+- If it missed too much (beyond what the server keeps: an hour, or the
+  last 65,536 events in a burst), or gives a number from before a restart
+  or one the server hasn't reached, the first event is `reset`: the client
+  reloads what it shows, then carries on from the `reset`'s `id`.
+- When the server stops, every stream gets `server_stopping`, then ends.
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.
 - Event types are listed in the OpenAPI document, as a list that grows; a
@@ -325,8 +336,10 @@ media from other origins.
 
 ## The OpenAPI document
 
-- Generated from the server's Rust types and routes (`utoipa` or `aide`),
-  never written by hand, so it can't drift from the code.
+- Generated from the server's Rust types and routes (`utoipa`), never
+  written by hand, so it can't drift from the code. It's committed as
+  `crates/api/openapi.json`, and a test fails when the code and the file
+  differ (`BOSH_WRITE_OPENAPI=1 cargo test -p api` writes it).
 - Served at `GET /api/v1/openapi.json`, and published with each release.
 - Carries, for each route: its access (`x-access`), its errors, its
   listing's sorts and filters where they're fixed, and examples.
