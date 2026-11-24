@@ -76,6 +76,7 @@
   /* On artwork and the hero. These stay the same in both themes, because
      what's behind them is a picture. */
   --color-forest: #244236;      /* behind artwork while it loads */
+  --color-letterbox: #000000;   /* around the picture in the player: black on every screen */
   --color-night: #0c1f19;       /* overlays and shadows, mixed with transparency */
   --color-on-night: #ffffff;    /* text on night, on artwork and on primary */
   --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */

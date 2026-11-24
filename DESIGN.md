@@ -211,7 +211,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it; the Home hero's story keeps to three lines; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it; the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Appearance in the sign-in foot, the scan status) reflow by their own width |
 
 ### The player
@@ -344,7 +344,7 @@ listed with when they arrive and can't be played; seasons are tabs
 
 ### The player's controls
 
-All on night (`index.html#play/film-1538251548/resume`):
+All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`) around the picture, as on any screen that shows a film:
 
 - **Top**: back to the small player, the title (and "S5 E4 · Title"),
   keyboard help, close.

@@ -16,9 +16,14 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 :is(.tv,.pad) .entry:focus-visible .cover,:is(.tv,.pad) .resume-card:focus-visible img{transform:scale(1.06);box-shadow:0 0 0 4px var(--color-paper),0 0 0 8px var(--color-focus),var(--shadow-lg)}
 :is(.tv,.pad) .entry:focus-visible strong,:is(.tv,.pad) .resume-card:focus-visible strong{color:var(--color-primary-strong)}
 :is(.tv,.pad) .poster-row{padding-block:14px 18px}
-:is(.tv,.pad) .resume-hide{opacity:1}
-/* The hero's story kept to three lines, so the first screen shows a row below it. */
-.tv .hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* Continue Watching's ×: only on the card with focus, so the remote reaches
+   it from that card alone (Up), never by passing over the row. */
+:is(.tv,.pad) .resume-hide{opacity:0;visibility:hidden}
+:is(.tv,.pad) .resume-item:focus-within .resume-hide{opacity:1;visibility:visible}
+/* A shorter hero, its story kept to two lines, so the first screen shows
+   Continue Watching below it. */
+.tv .hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.tv .hero{min-height:280px}.tv .hero-title{font-size:var(--text-title)}
 
 /* The rail keeps to its icons, and opens over the page when focus reaches it. */
 @media(min-width:681px){
