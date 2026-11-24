@@ -50,6 +50,8 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 
 /* On a TV, things play on the TV: no casting menu, and no ▾ on Play. */
 html.tv .device-trigger,html.tv .split-play .play-where{display:none}
+/* With no ▾, From the start is a button of its own. */
+html.tv .sheet-actions .tv-start{display:inline-flex}
 html.tv .split-play .action:first-child{border-radius:var(--radius-full)}
 /* Play alone is narrower, so its place stacks: the bar at its width, the time beneath. */
 html.tv .play-group>:is(.play-place,.progress){flex-wrap:wrap;row-gap:6px}

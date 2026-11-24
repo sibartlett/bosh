@@ -230,11 +230,12 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 
 What it shows and in what order comes with the work from the server:
 
-- **Play** (or Resume, with the place), and Play from the start; Play
-  says where it plays while the cast button sends Play to a device
-  ("Resume on Kitchen TV"), and its ▾ plays this title just this time
-  here or on a device from the cast list, without changing where Play
-  goes ([Casting](#casting-and-remote-control)). While the title plays
+- **Play** (or Resume, with the place); Play says where it plays while
+  the cast button sends Play to a device ("Resume on Kitchen TV"), and
+  its ▾ holds the other ways to play it: from the start, and just this
+  time here or on a device from the cast list, without changing where
+  Play goes ([Casting](#casting-and-remote-control)). A TV's browser has
+  no ▾, so from the start is a button of its own there. While the title plays
   on a device, the page says so under Play, with Stop; for a
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
@@ -247,17 +248,17 @@ What it shows and in what order comes with the work from the server:
   through keeps its place, so unmarking it brings Resume back). A
   person with several jobs is one credit (Director, Producer, Writer);
   the credits can be searched when there are more than 24.
-- **Copies**: when there are several, a picker by edition, then
-  resolution, HDR, audio, size and where it is (this server, the NAS,
-  Alice's server), starting with "Best for each device", where the server
-  chooses. The picker itself says what plays here in a word or two
-  ("1080p, best for this device"), with a line beneath only when there's
-  something to say (a copy is offline, or the choice is the person's). A
-  copy that's offline is listed and marked, and can't be chosen. The
-  choice is remembered per work
-  ([catalog.md](catalog.md#choosing-among-copies)).
-- **Audio and subtitles** chosen before playing, remembered per show or
-  work ([playback.md](playback.md#tracks)).
+- **How it plays**: one line under the actions says what will play
+  here, the copy in plain words, the audio and the subtitles ("1080p ·
+  English 5.1 · Subtitles off"), and opens one menu to change them:
+  - **Copy**, when there are several: by edition, then resolution, HDR,
+    audio, size and where it is (this server, the NAS, Alice's server),
+    starting with "Best for each device", where the server chooses. A
+    copy that's offline is listed and marked, can't be chosen, and the
+    line says so ("1080p (4K offline)"). The choice is remembered per
+    work ([catalog.md](catalog.md#choosing-among-copies)).
+  - **Audio and subtitles**, chosen before playing, remembered per show
+    or work ([playback.md](playback.md#tracks)).
 - **Seasons and episodes** for a show: seasons as tabs, opening on the
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of

@@ -216,7 +216,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -279,14 +279,15 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A work's banner: the backdrop on `forest`, the back link on art, the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`). The side facts
-  don't repeat the actions: the copy in plain words ("4K · HDR",
-  "1080p"; format names like Dolby Vision are for administrators), and
-  none at all when the copy picker shows; Watch status only once it's
-  watched (the bar under Resume says the rest).
+  don't repeat the actions: no copy (the playback line has it) and
+  Watch status only once it's watched (the bar under Resume says the
+  rest).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
-  with their icons, and no more than four sit beside it: From the start
-  (when there's a place), My List (and Follow, for a show), the rating,
-  and **More**.
+  with their icons, and no more than three sit beside it: My List (and
+  Follow, for a show), the rating, and **More**. They keep to one line:
+  when the row has less than 600px (a container query on the row, so a
+  narrow window gets it as a phone does), it becomes the phone's layout
+  below, never a row that half wraps.
   **The profile's rating** is one of those actions, before More: a star
   and the number ("★ **4½**", the star filled `primary`), or an outlined
   star and "Rate"; its name says "Your rating" to screen readers and as
@@ -309,12 +310,26 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   alone, with the episode and time beneath; on a TV, where Play has no ▾,
   the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
-  The filled button is split: its ▾ (a hairline apart, "Choose where to
-  play") is for **just this time**: actions, not a setting, so no checks
-  ("Resume here", "Resume on Kitchen TV", each with its icon, its kind
-  and what's playing there), and a note under a rule naming where Play
-  goes otherwise ("as set in Casting at the top"). Choosing one plays
-  this title there at once and changes nothing else. While the title
+  The filled button is split: its ▾ (a hairline apart, "More ways to
+  play") holds the other ways to play this title, **just this time**:
+  actions, not a setting, so no checks. First **From the start** (when
+  there's a place; "Here", or "On Kitchen TV" while Play goes there),
+  then, under a rule and "Just this time", "Resume here" and "Resume on
+  Kitchen TV", each with its icon, its kind and what's playing there,
+  and a note under a rule naming where Play goes otherwise ("as set in
+  Casting at the top"). Choosing one plays this title there at once and
+  changes nothing else. On a TV, which has no ▾, From the start is a
+  quiet button of its own after Play.
+  **The playback line**, under the actions: one quiet button saying how
+  it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
+  icon, the copy in plain words (format names like Dolby Vision are for
+  administrators; a copy that's offline adds "(4K offline)" in
+  `caution`). It opens **How it plays** (a sheet on phones, with Done):
+  Copy (only when there are several: "Best for each device" first, then
+  each copy with its edition, formats, size and library, an offline one
+  marked and not choosable), Audio and Subtitles as radio groups, and
+  "Bosh remembers these for this film." Focus opens on the checked
+  choice; a change says so to screen readers and rewrites the line. While the title
   plays on a device, a line under Play says so (the cast icon in
   `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
   work's page doesn't open the cast menu. The server casts, not the
@@ -335,11 +350,13 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   watched." with **Undo**; a film marked watched part way through keeps
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
-  On phones, Play is full width with its place hanging right under it
-  (the bar across the button's width and the time at its end, "“Missiles”
-  · 14 min left" for a show; or a cast), then one row of the other
-  actions sharing the width, each its icon over a short label (Restart,
-  My List, 4½ or Rate, More), 60px tall; ▾, More and the copy picker open as sheets from the bottom. For administrators, Manage's items (Fix the match, Edit
+  On phones (and wherever the row is under 600px), Play is full width
+  with its place hanging right under it (the bar across the button's
+  width and the time at its end, "“Missiles” · 14 min left" for a show;
+  or a cast), then one row of the other actions sharing the width, each
+  its icon over a short label (My List, 4½ or Rate, More), 60px tall,
+  then the playback line; ▾, More and How it plays open as sheets from
+  the bottom. For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For
   administrators", after a rule. The story keeps to 60ch. Credits list a person once,
   with their jobs together. For administrators, Copies and files is
@@ -367,7 +384,7 @@ listed with when they arrive and can't be played; seasons are tabs
 | Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
 | On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions |
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
-| Quiet | Text with an icon, no fill | Actions in a row (From the start, My List, More), "Skip for now" |
+| Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
 | Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
 | Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
 

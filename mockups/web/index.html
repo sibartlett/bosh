@@ -128,8 +128,8 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 #device-picker .dp-done{display:none;width:auto;padding:8px 14px;border-radius:var(--radius-full);font-weight:500;color:var(--color-primary-strong)}
 #remote:not(:empty){margin:0 0 8px;padding:0 0 8px;border-top:0;border-bottom:1px solid var(--color-line)}
 @media(max-width:680px){
- :is(#device-picker,.more-menu,.copy-menu){inset:auto 0 0 0;width:100%;max-width:none;max-height:85dvh;margin:0;padding:8px 12px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
- :is(#device-picker,.more-menu,.copy-menu)::backdrop{background:color-mix(in srgb,var(--color-night) 40%,transparent)}
+ :is(#device-picker,.more-menu){inset:auto 0 0 0;width:100%;max-width:none;max-height:85dvh;margin:0;padding:8px 12px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+ :is(#device-picker,.more-menu)::backdrop{background:color-mix(in srgb,var(--color-night) 40%,transparent)}
  .more-menu :is(button,a){min-height:48px}
  .rate-menu .my-stars{justify-content:center}.rate-menu .star{--d:40px;--p:8px}.rate-menu .rate-value{text-align:center}
  #device-picker .dp-done{display:inline-flex}
@@ -244,7 +244,25 @@ html.tv .search-key{display:none}
 .rate-chip{font-variant-numeric:tabular-nums}
 .rate-chip.is-rated svg{fill:var(--color-primary);stroke:var(--color-primary)}
 .rate-chip b{font-weight:500;color:var(--color-ink)}
-.act-short{display:none}
+/* How it plays: copy, audio and subtitles, in a line under Play's place. */
+.play-line{flex-basis:100%;display:flex;margin-top:12px}
+.play-settings{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:32px;padding:4px 8px;margin-inline-start:-8px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-muted);font:400 var(--text-sm) var(--font-sans);text-align:start}
+.sheet-actions .play-settings{min-height:32px;font:400 var(--text-sm) var(--font-sans)}
+.play-settings:hover{background:color-mix(in srgb,var(--color-primary-soft) 12%,transparent);color:var(--color-ink-soft)}
+.play-settings span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.play-settings svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.play-settings .off{color:var(--color-caution)}
+@media(pointer:coarse){.sheet-actions .play-settings{min-height:44px}}
+.settings-menu{width:min(360px,calc(100vw - 24px))}
+.menu-top{display:flex;align-items:center;justify-content:space-between;padding:2px 0}.menu-top h2{margin:0}
+.more-menu .menu-done{display:none;width:auto;padding:8px 14px;border-radius:var(--radius-full);font-weight:500;color:var(--color-primary-strong)}
+@media(max-width:680px){.more-menu .menu-done{display:inline-flex}}
+.tv-start{display:none}
+.settings-menu fieldset{min-width:0;margin:0;padding:0 0 6px;border:0}
+.settings-menu fieldset+fieldset{padding-top:6px;border-top:1px solid var(--color-line)}
+.settings-menu legend{padding:8px 10px 4px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
+.settings-menu .copy-opt{padding:8px 10px}
+.settings-menu .picker-note{padding:8px 10px 2px;font-size:var(--text-xs)}
 /* The five stars, in the rating's menu: each a 44px target, so a half is 22px. */
 .rate-menu{width:auto;min-width:260px}.rate-menu [hidden]{display:none}
 .my-stars{display:flex;align-items:center;margin:0 0 2px;padding:0 4px;border-radius:var(--radius-sm);cursor:pointer;color:var(--color-primary-soft)}
@@ -269,16 +287,24 @@ html.tv .search-key{display:none}
 .sheet-info{grid-column:2;grid-row:1;padding-top:12px}.sheet-info h1{font-size:var(--text-heading)}.sheet-facts{margin-top:8px;gap:4px 8px;font-size:var(--text-xs)}
 .sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
-.sheet-actions{gap:4px}.sheet-actions>*{order:3}
+.sheet-actions{gap:4px}
+}
+/* When the row can't hold Play and the quiet actions on one line (phones,
+   or a narrow window), Play takes the width with its place under it, and
+   the quiet actions share one row beneath, each its icon over its label. */
+.sheet-actions{container:actions/inline-size}
+@container actions (max-width:600px){
+.sheet-actions>*{order:3}
 .sheet-actions .split-play{order:0;flex:1 1 100%}
 .sheet-actions .play-group{order:0;flex:1 1 100%;display:grid}.play-group .next-note{flex-wrap:nowrap}.play-group .next-note progress{flex-basis:0}
 .sheet-actions .sheet-secondary{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:60px;padding:6px 2px;font-size:var(--text-xs);white-space:nowrap}
 .sheet-actions .sheet-secondary svg{width:20px;height:20px}
-.act-long{display:none}.act-short{display:inline}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
+.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
 .sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}
 /* The place hangs from Play: a bar as wide as the line allows, then the time. */
 .sheet-actions :is(.play-place,.next-note):has(progress){margin:4px 0 6px;padding-inline:4px;gap:10px;white-space:nowrap}
-.sheet-actions :is(.play-place,.next-note) progress{flex:1 1 0;min-width:64px;width:auto;height:4px}.sheet-actions .work-note{order:4}
+.sheet-actions :is(.play-place,.next-note) progress{flex:1 1 0;min-width:64px;width:auto;height:4px}
+.sheet-actions .play-line{order:4;margin-top:8px}.sheet-actions .work-note{order:5}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
 
@@ -980,7 +1006,7 @@ const playsOn=()=>selectedDevice===null||document.documentElement.classList.cont
 const playGroup=(play,place)=>place?`<div class="play-group">${play}${place}</div>`:play;
 function splitPlay(spec,label,name=''){
  const named=name?` data-name="${escapeText(name)}" aria-label="${label} ${escapeText(name)}"`:'';
- return `<span class="split-play"><button class="action" data-play="${spec}" data-label="${label}"${named}><i></i>${label}</button><button class="action play-where" popovertarget="play-where" data-spec="${spec}" data-verb="${label.split(' ')[0]}" aria-label="Choose where to play" title="Choose where to play"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></span>
+ return `<span class="split-play"><button class="action" data-play="${spec}" data-label="${label}"${named}><i></i>${label}</button><button class="action play-where" popovertarget="play-where" data-spec="${spec}" data-verb="${label.split(' ')[0]}" aria-label="More ways to play" title="More ways to play"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></span>
  <div class="flyout more-menu where-menu" id="play-where" popover aria-label="Where to play"></div>`;
 }
 // Labels and the where menu, drawn from the connection; after every page and every change to it.
@@ -995,7 +1021,8 @@ function paintWhere(){
  if(!where||!menu)return;
  const verb=where.dataset.verb, symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5',Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
  const playing=i=>casts.has(i)?` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`:'';
- menu.innerHTML=`<p class="menu-head">Just this time</p>
+ const startSpec=/\/resume$/.test(where.dataset.spec)?where.dataset.spec.replace(/\/resume$/,'/start'):'';
+ menu.innerHTML=`${startSpec?`<button type="button" data-where-start="${startSpec}">${icon('restart')}<span>From the start<small>${on?`On ${escapeText(on)}`:'Here'}</small></span></button><hr>`:''}<p class="menu-head">Just this time</p>
  <button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>
  ${devices.map(([name,kind,type],i)=>`<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join('')}
  <p class="where-note">Otherwise ${verb} goes to ${on?escapeText(on):'this browser'}, as set in Casting at the top.</p>`;
@@ -1059,6 +1086,41 @@ function ratingChip(id,name){
  return `<button type="button" class="sheet-secondary rate-chip${r?' is-rated':''}" popovertarget="rate-menu" aria-label="${chipLabel(r)}" title="Your rating">${chipInner(r)}</button>
  <div class="flyout more-menu rate-menu" id="rate-menu" popover aria-label="Your rating for ${escapeText(name)}">${rateBody(id)}</div>`;
 }
+// How a work plays: its copy (admin.js offers the choice when there are
+// several), audio and subtitles; remembered per work, or per show
+// (playback.md → Tracks).
+const tracks={audio:[['en51','English 5.1','Original'],['en20','English stereo',''],['ad','English, audio description',''],['fr51','Français 5.1','French']],
+ subs:[['off','Off',''],['en','English',''],['sdh','English (SDH)','With sounds and speakers'],['fr','Français','French'],['es','Español','Spanish']]};
+const playPrefs={};
+const prefsOf=id=>playPrefs[id]||={audio:'en51',subs:'off'};
+const trackName=(kind,v)=>tracks[kind].find(t=>t[0]===v)[1];
+function playSummary(id,quality){
+ const p=prefsOf(id), copy=window.boshCopies?.(id);
+ const q=copy?`${escapeText(copy.summary)}${copy.offline?` <span class="off">(${escapeText(copy.offline)} offline)</span>`:''}`:escapeText(quality);
+ const subs=p.subs==='off'?'Subtitles off':`${trackName('subs',p.subs)} subtitles`;
+ return `${q} · ${escapeText(trackName('audio',p.audio))} · ${escapeText(subs)}`;
+}
+function playLine(id,name,what,quality){
+ const p=prefsOf(id), copy=window.boshCopies?.(id);
+ const group=(kind,legend)=>`<fieldset><legend>${legend}</legend>${tracks[kind].map(([v,label,note])=>`<label class="copy-opt"><input type="radio" name="${kind}" value="${v}"${p[kind]===v?' checked':''}><span><strong>${escapeText(label)}</strong>${note?`<small>${escapeText(note)}</small>`:''}</span></label>`).join('')}</fieldset>`;
+ return `<div class="play-line" data-quality="${escapeText(quality)}"><button type="button" class="play-settings" popovertarget="play-settings" data-work="${id}" aria-label="How it plays: ${playSummary(id,quality).replace(/<[^>]+>/g,'')}. Change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4"/></svg><span>${playSummary(id,quality)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></div>
+ <div class="flyout more-menu settings-menu" id="play-settings" popover aria-labelledby="ps-title"><div class="menu-top"><h2 id="ps-title">How it plays</h2><button type="button" class="menu-done" popovertarget="play-settings" popovertargetaction="hide">Done</button></div>${copy?copy.fieldset:''}${group('audio','Audio')}${group('subs','Subtitles')}<p class="picker-note">Bosh remembers these for this ${what}.</p></div>`;
+}
+// After a choice: the line says the new one.
+window.boshPlaybackChanged=()=>{
+ const b=view.querySelector('.play-settings');if(!b)return;
+ const id=b.dataset.work, q=b.parentElement.dataset.quality;
+ b.querySelector('span').innerHTML=playSummary(id,q);
+ b.setAttribute('aria-label',`How it plays: ${playSummary(id,q).replace(/<[^>]+>/g,'')}. Change`);
+};
+document.addEventListener('change',e=>{
+ const t=e.target;if(!t.closest?.('#play-settings')||!['audio','subs'].includes(t.name))return;
+ const id=view.querySelector('.play-settings').dataset.work;
+ prefsOf(id)[t.name]=t.value;boshPlaybackChanged();
+ const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`${t.name==='audio'?'Audio':'Subtitles'}: ${trackName(t.name,t.value)}.`,60);
+});
+// Enter on a choice closes the menu.
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest?.('#play-settings input')){e.preventDefault();document.getElementById('play-settings').hidePopover();view.querySelector('.play-settings')?.focus()}});
 // A film marked watched part way through keeps its place: unmarking it
 // brings Resume back.
 const heldPlace={};
@@ -1080,12 +1142,12 @@ function filmDetails(film){
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${plainCopy(`${resolution} · ${range}`)}</dd>${status==='Watched'?'<dt>Watch status</dt><dd>Watched</dd>':''}</dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd>${status==='Watched'?'<dt>Watch status</dt><dd>Watched</dd>':''}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
- <div class="sheet-actions">${playGroup(splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play'),status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:'')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start" aria-label="Play from the start">${icon('restart')}<span class="act-long">From the start</span><span class="act-short">Restart</span></button>`:''}
+ <div class="sheet-actions">${playGroup(splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play'),status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:'')}${status==='In progress'?`<button class="sheet-secondary tv-start" data-play="${id}/start" aria-label="Play from the start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
- ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film'})}</div>
+ ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film'})}${playLine(id,name,'movie',plainCopy(`${resolution} · ${range}`))}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
@@ -1237,13 +1299,13 @@ function showDetails(show,seasonParam){
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${plainCopy(showCopies[show.id]||'1080p · SDR')}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary),playing?`<p class="next-note">${note}</p>`:'')}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
- ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}
+ ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
  ${playing?'':`<p class="next-note">${note}</p>`}</div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
@@ -1457,6 +1519,13 @@ view.addEventListener('click',e=>{
    const id=follow.dataset.follow;
    if(following.has(id))following.delete(id);else following.add(id);
    follow.setAttribute('aria-pressed',String(following.has(id)));follow.innerHTML=followLabel(following.has(id));return;
+ }
+ const fromStart=e.target.closest('[data-where-start]');
+ if(fromStart){
+   document.getElementById('play-where').hidePopover();
+   // Where Play goes, as Play would.
+   if(!castPlay(fromStart.dataset.whereStart))openPlayer(fromStart.dataset.whereStart);
+   return;
  }
  const where=e.target.closest('[data-where]');
  if(where){

@@ -271,16 +271,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .adm-attention a.attn-problem .adm-icon{color:var(--color-danger)}.adm-attention a.attn-trouble .adm-icon{color:var(--color-caution)}
 .adm-attention small{display:block;margin-top:2px;font-size:var(--text-xs);color:var(--color-muted);overflow-wrap:anywhere}
 
-/* A work's page: the copies picker, Manage, and each copy's files */
-.copy-pick{grid-column:2;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:0 0 16px}
-.copy-label{font-size:var(--text-sm);color:var(--color-muted)}
-.copy-button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 8px 4px 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink);font:500 var(--text-sm) var(--font-sans);cursor:pointer}
-.copy-button:hover{background:var(--color-well)}
-.copy-button .adm-icon{width:16px;height:16px}
-.copy-note{flex-basis:100%;font-size:var(--text-sm);color:var(--color-muted)}.copy-note:empty{display:none}
-.copy-menu{width:min(340px,calc(100vw - 24px));overflow:auto}
-.copy-menu fieldset{border:0;margin:0;padding:0;min-width:0}
-.copy-menu legend{padding:4px 10px 8px;font:500 var(--text-base) var(--font-sans)}
+/* A work's page: the copies (in its playback menu), Manage, and each copy's files */
 .copy-opt{display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--text-base)}
 .copy-opt:hover,.copy-opt:has(:checked){background:var(--color-well)}
 .copy-opt input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--color-primary);flex:none}
@@ -367,9 +358,6 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
  .cand{grid-template-columns:52px minmax(0,1fr);gap:12px}
  .cand-act{grid-column:2}
  .adm .facts>div{grid-template-columns:1fr;gap:2px}
- .copy-pick{grid-column:1/-1;grid-row:3;margin:0 0 12px}
- .film-sheet:has(.copy-pick) .sheet-story{grid-row:4}
- .film-sheet:has(.copy-pick) .sheet-side dl{grid-row:5}
  .at-index{display:flex;flex-direction:column}
  .at-index .settings-body{order:-1}
  .page-flash{grid-column:1/-1}

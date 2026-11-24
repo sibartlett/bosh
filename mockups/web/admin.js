@@ -680,9 +680,25 @@
   }
   const online = copy => locById(copy.location)?.online !== false;
   const copyWhere = copy => { const l = locById(copy.location); return l ? `${l.lib.name}${l.path.startsWith('//') ? ' on ' + l.path.split('/')[2] : ''}` : 'This server'; };
-  // The picker says what plays here in a word or two; the menu has the detail.
-  const copyLabel = (choice, c) => choice === 'auto' ? `${c.resolution}, best for this device` : `${c.edition} · ${c.resolution}`;
-  const copyNote = (choice, offline) => choice !== 'auto' ? 'Your choice for this movie.' : offline.length ? `The ${offline.map(c => c.resolution).join(' and ')} copy is offline.` : '';
+  // The copy, for the work's playback menu (index.html → playLine), when
+  // there are several: what plays here in a word, which are offline, and
+  // the choice as radios.
+  window.boshCopies = id => {
+    const film = films.find(f => f[0] === id); if (!film) return null;
+    const copies = copiesOf(film); if (copies.length < 2) return null;
+    const choice = S.copyChoice[id] || 'auto';
+    const auto = copies.find(online) || copies[0];
+    const playing = choice === 'auto' ? auto : copies.find(c => c.id === choice);
+    const offline = copies.filter(c => !online(c)).map(c => c.resolution).join(' and ');
+    return {
+      summary: choice === 'auto' ? playing.resolution : `${playing.edition} ${playing.resolution}`,
+      offline,
+      fieldset: `<fieldset><legend>Copy</legend>
+          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh chooses. Here, ${esc(auto.resolution)}.</small></span></label>
+          ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
+        </fieldset>`,
+    };
+  };
   // A number keeps its unit on the same line.
   const units = text => esc(text).replace(/ (Mbps|kbps|fps|GB|MB)\b/g, '\u00a0$1');
 
@@ -694,25 +710,6 @@
     if (m?.title?.value) view.querySelector('.sheet-info h1').textContent = m.title.value;
     if (S.art[id]?.poster) view.querySelector('.sheet-poster').src = S.art[id].poster;
 
-    // The copies picker, for everyone, when there are several.
-    if (copies.length > 1) {
-      const choice = S.copyChoice[id] || 'auto';
-      const auto = copies.find(online) || copies[0];
-      const playing = choice === 'auto' ? auto : copies.find(c => c.id === choice);
-      const offlineOnes = copies.filter(c => !online(c));
-      const picker = document.createElement('div');
-      picker.className = 'adm copy-pick';
-      picker.innerHTML = `<span class="copy-label" id="copy-label">Copy</span>
-        <button type="button" class="copy-button" popovertarget="copy-menu" aria-describedby="copy-label copy-note"><span>${esc(copyLabel(choice, playing))}</span>${svg('down')}</button>
-        <p class="copy-note" id="copy-note">${copyNote(choice, offlineOnes)}</p>
-        <div class="flyout copy-menu" id="copy-menu" popover aria-label="Choose a copy"><fieldset><legend>Copy to play</legend>
-          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh chooses. Here, ${esc(auto.resolution)}.</small></span></label>
-          ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
-        </fieldset></div>`;
-      view.querySelector('.sheet-actions').after(picker);
-      // The picker says which copies there are; the side facts needn't again.
-      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Copy') { dt.nextElementSibling.remove(); dt.remove(); } });
-    }
     if (!mock.admin) return;
 
     // For administrators: Manage's items at the foot of the work's More menu,
@@ -1025,12 +1022,8 @@
     if (t.name === 'copy') {
       const film = films.find(f => f[0] === location.hash.split('/')[1]);
       S.copyChoice[film[0]] = t.value;
-      const copies = copiesOf(film), c = copies.find(x => x.id === t.value);
-      const auto = copies.find(online) || copies[0], offlineOnes = copies.filter(x => !online(x));
-      const button = view.querySelector('.copy-button');
-      button.firstChild.textContent = copyLabel(t.value, t.value === 'auto' ? auto : c);
-      view.querySelector('.copy-note').textContent = copyNote(t.value, offlineOnes);
-      if (performance.now() - lastPointer < 600) { document.getElementById('copy-menu').hidePopover(); button.focus(); }
+      const c = copiesOf(film).find(x => x.id === t.value);
+      window.boshPlaybackChanged?.();
       say(t.value === 'auto' ? 'Best for each device: Bosh chooses the copy that plays best.' : `Plays the ${c.resolution} copy. Bosh remembers it for this movie.`);
       return;
     }
@@ -1172,14 +1165,6 @@
     if (r) { const form = (r.dataset.retryLookup === 'fix' ? dialog : document).querySelector(`[data-lookup="${r.dataset.retryLookup}"]`); form.requestSubmit(); }
   });
 
-  // The copies menu closes on a click, or on Enter; arrows only move the choice.
-  let lastPointer = -1e9;
-  document.addEventListener('pointerdown', () => { lastPointer = performance.now(); }, true);
-  document.addEventListener('keydown', e => {
-    const menu = e.target.closest?.('.copy-menu');
-    if (menu && e.key === 'Enter') { e.preventDefault(); menu.hidePopover(); view.querySelector('.copy-button')?.focus(); }
-  });
-
   // Dragging libraries by their handles (the arrows do the same without a pointer).
   let dragging;
   document.addEventListener('pointerdown', e => {
@@ -1230,10 +1215,10 @@
   }
   document.addEventListener('toggle', e => {
     const pop = e.target;
-    if (e.newState !== 'open' || !pop.matches?.('.copy-menu, .more-menu')) return;
+    if (e.newState !== 'open' || !pop.matches?.('.more-menu')) return;
     const anchor = document.querySelector(`[popovertarget="${pop.id}"]`);
     if (anchor) placeBy(pop, anchor);
-    pop.querySelector(pop.matches('.rate-menu') ? '[role=slider]' : pop.matches('.more-menu') ? 'button, a' : 'input:checked, button')?.focus();
+    pop.querySelector(pop.matches('.rate-menu') ? '[role=slider]' : pop.matches('.settings-menu') ? 'input:checked' : 'button, a')?.focus();
   }, true);
 
   /* ---------- Wiring into the mockup ---------- */
