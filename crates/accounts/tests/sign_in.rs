@@ -120,6 +120,25 @@ async fn failures_are_limited_from_each_address_and_from_all() {
 }
 
 #[tokio::test]
+async fn guesses_sent_at_once_are_limited_too() {
+    let s = setup().await;
+    with_owner(&s).await;
+    let guesses = (0..20).map(|n| {
+        let accounts = s.accounts.clone();
+        tokio::spawn(async move { accounts.sign_in("Sam", &format!("guess number {n}"), &device("10.0.0.6")).await })
+    });
+    let mut checked = 0;
+    for guess in guesses {
+        match guess.await.unwrap() {
+            Err(AccountsError::WrongNameOrPassword) => checked += 1,
+            Err(AccountsError::TooManyAttempts { .. }) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(checked, 5, "only 5 were checked");
+}
+
+#[tokio::test]
 async fn a_session_ends_when_idle_a_month_or_a_year_old() {
     let s = setup().await;
     let owner = with_owner(&s).await;

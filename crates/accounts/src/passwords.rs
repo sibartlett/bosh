@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::{Algorithm, Argon2, Params, Version};
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::Semaphore;
 
 /// The shortest password, in characters.
 pub const PASSWORD_AT_LEAST: usize = 8;
@@ -22,6 +22,11 @@ const MEMORY_KIB: u32 = 19 * 1024;
 const PASSES: u32 = 2;
 const LANES: u32 = 1;
 const SALT_LEN: usize = 16;
+/// A hash no password matches, checked for names with no account, so they
+/// take as long as real ones. Made with the parameters above (a test
+/// checks), and fixed, so even the first check after a start costs the
+/// same.
+const DECOY: &str = "$argon2id$v=19$m=19456,t=2,p=1$WlpaWlpaWlpaWlpaWlpaWg$URSXByywADKbRt7e3V3UuOO4LMv3rVcc/aPn1r+AjvU";
 
 /// Passwords people choose most, at least 8 characters, compared ignoring
 /// case.
@@ -52,7 +57,7 @@ pub fn check_password(password: &str, name: &str) -> Result<(), WeakPassword> {
     if password.trim().to_lowercase() == name.trim().to_lowercase() {
         return Err(WeakPassword::IsTheName);
     }
-    let lower = password.to_lowercase();
+    let lower = password.trim().to_lowercase();
     if COMMON.lines().map(str::trim).any(|common| common == lower) {
         return Err(WeakPassword::Common);
     }
@@ -72,9 +77,6 @@ pub enum HashError {
 #[derive(Clone)]
 pub struct Passwords {
     turns: Arc<Semaphore>,
-    /// A hash no password matches, checked for names with no account, so
-    /// they take as long as real ones.
-    decoy: Arc<OnceCell<String>>,
 }
 
 impl Default for Passwords {
@@ -90,7 +92,7 @@ fn argon2() -> Result<Argon2<'static>, HashError> {
 
 impl Passwords {
     pub fn new() -> Self {
-        Self { turns: Arc::new(Semaphore::new(AT_ONCE)), decoy: Arc::new(OnceCell::new()) }
+        Self { turns: Arc::new(Semaphore::new(AT_ONCE)) }
     }
 
     /// Runs `work` on a blocking thread when a turn is free.
@@ -123,7 +125,7 @@ impl Passwords {
     pub async fn verify(&self, password: &str, hash: Option<&str>) -> Result<bool, HashError> {
         let (hash, real) = match hash {
             Some(hash) => (hash.to_owned(), true),
-            None => (self.decoy().await?, false),
+            None => (DECOY.to_owned(), false),
         };
         let password = password.to_owned();
         let matches = self
@@ -132,16 +134,6 @@ impl Passwords {
             })
             .await?;
         Ok(real && matches)
-    }
-
-    async fn decoy(&self) -> Result<String, HashError> {
-        self.decoy
-            .get_or_try_init(|| async {
-                // A fixed salt is fine: the decoy only has to cost as much.
-                self.hash("no password is this one", [0x5a; SALT_LEN]).await
-            })
-            .await
-            .cloned()
     }
 }
 
@@ -155,8 +147,15 @@ mod tests {
         assert_eq!(check_password(&"x".repeat(257), "sam"), Err(WeakPassword::TooLong));
         assert_eq!(check_password("SamSmith1", "samsmith1"), Err(WeakPassword::IsTheName));
         assert_eq!(check_password("Password1", "sam"), Err(WeakPassword::Common));
+        assert_eq!(check_password(" password1 ", "sam"), Err(WeakPassword::Common), "spaces around don't hide it");
         assert_eq!(check_password("correct horse battery", "sam"), Ok(()));
         assert_eq!(check_password("ééééééé", "sam"), Err(WeakPassword::TooShort), "characters, not bytes");
+    }
+
+    #[tokio::test]
+    async fn the_decoy_is_made_with_the_same_parameters() {
+        let made = Passwords::new().hash("no password is this one", [0x5a; SALT_LEN]).await.unwrap();
+        assert_eq!(made, DECOY, "so it costs what a real check does");
     }
 
     #[tokio::test]

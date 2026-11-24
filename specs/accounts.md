@@ -498,6 +498,9 @@ in from Pley: the two servers stay separate.
   forwarded header, or PROXY protocol on the local PROXY port,
   [remote.md](remote.md#setting-it-up)), never by a forwarded header from
   anywhere else.
+  Until proxies can be named (with remote access, phase 1d), limits count
+  by the connection's own address. Behind a proxy every request shares
+  that address, so the limits per address act as limits for everyone.
 - Sign-in names, passwords, PINs, codes, tokens and keys never appear in
   logs, errors or answers.
 - The pages that sign in, approve and manage accounts load nothing from

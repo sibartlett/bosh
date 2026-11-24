@@ -362,34 +362,53 @@ impl Accounts {
     pub async fn sign_in(&self, name: &str, password: &str, device: &Device) -> Result<SignedIn, AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
+        // The attempt is counted before the password is checked, so many
+        // at once can't all pass before the first fails; it's taken back if
+        // it was right, or couldn't be checked.
+        let at = self.elapsed();
         {
-            let now = self.elapsed();
             let mut attempts = self.attempts();
-            let wait = attempts.from_an_address.wait(&by_address, now).or(attempts.from_all.wait(&key, now));
+            let wait = attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at));
             if let Some(retry_after) = wait {
                 return Err(AccountsError::TooManyAttempts { retry_after });
             }
+            attempts.from_an_address.count(by_address.clone(), at);
+            attempts.from_all.count(key.clone(), at);
         }
+        let take_back = || {
+            let mut attempts = self.attempts();
+            attempts.from_an_address.uncount(&by_address, at);
+            attempts.from_all.uncount(&key, at);
+        };
         let trimmed = name.trim();
         let row = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, password_hash, disabled AS "disabled: bool" FROM accounts WHERE name = ?1"#,
             trimmed
         )
         .fetch_optional(self.inner.db.read())
-        .await?;
-        let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
-        // A check that can't run now (busy) counts against no limit.
-        let matches = self.inner.passwords.verify(password, hash).await?;
-        let account = match row {
-            Some(row) if matches && !row.disabled => row,
-            _ => {
-                let now = self.elapsed();
-                let mut attempts = self.attempts();
-                attempts.from_an_address.count(by_address, now);
-                attempts.from_all.count(key, now);
-                return Err(AccountsError::WrongNameOrPassword);
+        .await;
+        let row = match row {
+            Ok(row) => row,
+            Err(err) => {
+                take_back();
+                return Err(err.into());
             }
         };
+        let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
+        // A check that can't run now (busy) counts against no limit.
+        let matches = match self.inner.passwords.verify(password, hash).await {
+            Ok(matches) => matches,
+            Err(err) => {
+                take_back();
+                return Err(err.into());
+            }
+        };
+        let account = match row {
+            Some(row) if matches && !row.disabled => row,
+            _ => return Err(AccountsError::WrongNameOrPassword),
+        };
+        // Right: this address's failures for the name start again.
+        take_back();
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(
@@ -401,14 +420,10 @@ impl Accounts {
         .ok_or(AccountsError::WrongNameOrPassword)?;
         let mut tx = self.inner.db.write().await?;
         let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        sqlx::query!(
-            "DELETE FROM sessions WHERE account_id = ?1 AND (last_used < ?2 OR created < ?3)",
-            account.id,
-            idle_since,
-            began_after
-        )
-        .execute(&mut *tx)
-        .await?;
+        // Every account's ended sessions go, not only this one's.
+        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut *tx)
+            .await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
         let me = Me {
@@ -472,17 +487,17 @@ impl Accounts {
         let now = self.now();
         let ended = now - row.last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
         if ended || row.disabled {
-            if ended {
-                let mut tx = self.inner.db.write().await?;
-                sqlx::query!("DELETE FROM sessions WHERE id = ?1", row.id).execute(&mut *tx).await?;
-                tx.commit().await?;
+            if ended && let Err(err) = self.remove_session(row.id).await {
+                tracing::warn!("can't remove an ended session: {err}");
             }
             return Ok(None);
         }
-        if now - row.last_used > ms(TOUCH_EVERY) {
-            let mut tx = self.inner.db.write().await?;
-            sqlx::query!("UPDATE sessions SET last_used = ?2 WHERE id = ?1", row.id, now).execute(&mut *tx).await?;
-            tx.commit().await?;
+        // Writing when it was last used is for showing people; a session
+        // that can't be touched now still works.
+        if now - row.last_used > ms(TOUCH_EVERY)
+            && let Err(err) = self.touch_session(row.id, now).await
+        {
+            tracing::warn!("can't record a session's use: {err}");
         }
         Ok(Some(SessionViewer {
             session: row.id,
@@ -491,6 +506,20 @@ impl Accounts {
             role: Role::from_number(row.role),
             confirmed: row.confirmed_until > now,
         }))
+    }
+
+    async fn remove_session(&self, id: Uuid) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("DELETE FROM sessions WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn touch_session(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE sessions SET last_used = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Ends the session with `token`, if there is one.
