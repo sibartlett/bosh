@@ -225,10 +225,11 @@ listed with when they arrive and can't be played; seasons are tabs
 ### Menus and dialogs
 
 - The user menu (`profiles.js`), in three groups split by two rules:
-  1. Who you are: your avatar, name and role in one row with a chevron,
-     the whole row opening Account; under it the account's other profiles
-     as 40px avatars, up to four in a row, each a "Switch to …" button (a
-     lock badge only where switching will ask for a PIN).
+  1. Who you are: your 44px avatar, name and role in one row with a
+     chevron, the whole row opening Account; under it, smaller and quieter,
+     the account's other profiles as 30px avatars with `ink-soft` names in
+     `text-xs`, up to four in a row, each a "Switch to …" button (a lock
+     badge only where switching will ask for a PIN).
   2. Settings (on phones), and Appearance on one line: its label, and the
      three choices as icons, each named for screen readers and in a
      tooltip. The sign-in pages keep the labelled choices.
