@@ -54,7 +54,9 @@ pub(crate) async fn serve(request: Request) -> Response {
 /// Whether `path` names a file inside the client's folder, and nothing
 /// outside it.
 fn is_plain(path: &str) -> bool {
-    !path.contains('\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+    // No `\` or `:`, so not a Windows path or drive either (debug builds
+    // read from disk).
+    !path.contains(['\\', ':']) && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// Whether a path names one of the build's files rather than one of the
@@ -166,7 +168,9 @@ mod tests {
 
     #[test]
     fn nothing_outside_the_folder_is_reached() {
-        for path in ["/../Cargo.toml", "/assets/../../secret.key", "/assets//x.js", "/a\\..\\b.js"] {
+        for path in
+            ["/../Cargo.toml", "/assets/../../secret.key", "/assets//x.js", "/a\\..\\b.js", "/C:/Windows/win.ini"]
+        {
             let answer = get(&built(), path);
             assert_ne!(
                 answer.headers().get(header::CONTENT_TYPE).map(|t| t.to_str().unwrap()),
