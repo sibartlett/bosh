@@ -140,9 +140,13 @@ and balance; numbers that change in place (times, counts) are tabular.
   Settings moves into the user menu.
 - **Content** (`main`): at most 1480px, `space-gutter` padding.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
-  logo (and setup's steps); the panel sits centered in the rest, 28rem, or
-  34rem for wide forms; Appearance at the sidebar's foot. On phones the
-  sidebar becomes a band at the top.
+  logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
+  for wide forms; Appearance at the sidebar's foot. Sign-in's panels are
+  centered; setup's start level with the sidebar's step list, so the title
+  stays put from step to step. On phones the sidebar becomes a band at the
+  top.
+- **Fields side by side** share their rows, so the controls line up
+  however their labels wrap; they stack on phones.
 
 ### Breakpoints
 
@@ -398,6 +402,10 @@ What the mockup uses, and the rules for the client:
   touch icon) are full-bleed for masking, listed in
   [`manifest.webmanifest`](mockups/web/manifest.webmanifest).
 - Earlier ideas for the mark are in `mockups/brand/`.
+- **Credits**: TMDB's own logo ([`credits/tmdb.svg`](mockups/web/credits/tmdb.svg),
+  its "primary short", unchanged, in its own colors) beside the line its
+  terms ask for, wherever Bosh credits it: setup's Your server step, and
+  the About page.
 
 ## Mapping to the stack
 
