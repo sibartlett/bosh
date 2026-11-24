@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mock.css">
 <style>
 *{box-sizing:border-box}
 @view-transition{navigation:auto}
@@ -171,19 +172,6 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
 
 .sample-note{margin-top:24px;padding:12px 16px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-md);font-size:var(--text-sm);color:var(--color-muted)}
 
-/* The mockup's own controls, apart from the design */
-.mock{position:fixed;right:16px;bottom:16px;z-index:10;max-width:min(320px,calc(100% - 32px));font:400 var(--text-sm)/1.4 var(--font-sans);color:var(--color-on-night)}
-.mock summary{margin-left:auto;width:max-content;padding:8px 14px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 92%,transparent);box-shadow:var(--shadow-md);cursor:pointer;list-style:none;font-weight:500}
-.mock summary::-webkit-details-marker{display:none}
-.mock-body{margin-bottom:8px;max-height:min(70dvh,560px);overflow:auto;padding:12px 16px 16px;border-radius:var(--radius-lg);background:color-mix(in srgb,var(--color-night) 95%,transparent);box-shadow:var(--shadow-lg)}
-.mock[open]{display:flex;flex-direction:column-reverse}
-.mock h2{margin:12px 0 4px;font:600 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-spring)}
-.mock h2:first-child{margin-top:0}
-.mock a{display:block;padding:3px 0;color:var(--color-on-night);text-decoration:none}
-.mock a:hover,.mock a[aria-current]{color:var(--color-spring)}
-.mock label{display:flex;gap:8px;align-items:center;padding:3px 0}
-.mock select{margin-left:auto;padding:2px 4px;border-radius:var(--radius-xs);border:0;background:var(--color-on-night);color:var(--color-night);font-size:var(--text-xs)}
-.mock :focus-visible{outline-color:var(--color-spring)}
 
 @media(max-width:680px){
  .door{display:block}
