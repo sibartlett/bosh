@@ -3,46 +3,68 @@
    --radius-*, --shadow-*), so the web client can take them into its theme
    with `@theme inline` and get utilities such as bg-paper or rounded-md.
    Every value in the mockup comes from here; add a token rather than a
-   one-off value. */
+   one-off value.
+
+   Colours come in light and dark, as light-dark(light, dark). The page
+   follows the system's setting unless someone picks one: data-theme on
+   the root element pins it. */
 :root {
-  /* Surfaces, lightest to darkest */
-  --color-raised: #fbfcf5;      /* menus, the selected segment, fields */
-  --color-paper: #f5f5ed;       /* the page */
-  --color-sunken: #e9eee3;      /* the sidebar, panels, empty states */
-  --color-well: #e2e8db;        /* segmented tracks, hovered and chosen rows */
-  --color-tint-soft: #dce6d5;   /* icon chips, avatars without a photo */
-  --color-tint: #d0dfc7;        /* where you are: the current destination, selection */
+  color-scheme: light dark;
+
+  /* Surfaces, lowest to highest. In light they get lighter as they rise;
+     in dark, too, so a menu always sits above the page. */
+  --color-paper: light-dark(#f5f5ed, #0f1a16);     /* the page */
+  --color-sunken: light-dark(#e9eee3, #15221d);    /* the sidebar, panels, empty states */
+  --color-well: light-dark(#e2e8db, #1b2a24);      /* segmented tracks, hovered and chosen rows */
+  --color-raised: light-dark(#fbfcf5, #22332c);    /* menus, the selected segment, fields */
+  --color-tint-soft: light-dark(#dce6d5, #203328); /* icon chips, avatars without a photo */
+  --color-tint: light-dark(#d0dfc7, #29432f);      /* where you are: the current destination, selection */
 
   /* Lines */
-  --color-line: #c7d0c4;
-  --color-line-strong: #aebfa5;
+  --color-line: light-dark(#c7d0c4, #2b3d35);         /* dividers, which only group */
+  --color-line-strong: light-dark(#aebfa5, #3d5248);
+  --color-line-control: light-dark(#6f8274, #7d9184); /* fields and controls, at 3:1 or more */
 
-  /* Text on light surfaces, strongest to faintest */
-  --color-ink: #172c26;
-  --color-ink-soft: #405347;    /* labels and inactive controls */
-  --color-muted: #52645a;       /* secondary text: years, counts, meta */
-  --color-faint: #92a08f;       /* separators only, never text people read */
+  /* Text, strongest to faintest */
+  --color-ink: light-dark(#172c26, #e5ede2);
+  --color-ink-soft: light-dark(#405347, #c0cdbf); /* labels and inactive controls */
+  --color-muted: light-dark(#52645a, #9aab9e);    /* secondary text: years, counts, meta */
+  --color-faint: light-dark(#92a08f, #55685d);    /* separators only, never text people read */
 
   /* Greens */
-  --color-primary: #294936;         /* the main action, checks and badges */
-  --color-primary-strong: #183829;  /* its hover, and text on tints */
-  --color-primary-soft: #365742;    /* icons in chips */
-  --color-accent: #317252;          /* link hover, what's coming */
+  --color-primary: light-dark(#294936, #3c7a57);        /* the main action's fill, checks and badges, under on-night text */
+  --color-primary-hover: light-dark(#183829, #2f6a4b);  /* its hover */
+  --color-primary-strong: light-dark(#183829, #cfe6bf); /* text on tints and raised segments */
+  --color-primary-soft: light-dark(#365742, #a9c99d);   /* icons in chips */
+  --color-accent: light-dark(#317252, #8ccfa5);         /* link hover, what's coming */
 
-  /* Focus, on light surfaces */
-  --color-focus: #b4510b;
+  /* Profiles without a picture, beside tint, under primary-strong initials */
+  --color-profile-sky: light-dark(#d8e4ef, #22364a);
+  --color-profile-sand: light-dark(#ecdcc4, #45372a);
+  --color-profile-heather: light-dark(#e5d6e6, #3d2c42);
 
-  /* Dark surfaces: artwork placeholders, the hero, overlays on images */
+  /* Focus */
+  --color-focus: light-dark(#b4510b, #f0a65c);
+
+  /* Problems: errors and refusals, as text and as a field's border, and
+     a soft fill behind a message */
+  --color-danger: light-dark(#a8361e, #ff9d86);
+  --color-danger-soft: light-dark(#f6e3da, #3a1f18);
+
+  /* On artwork and the hero. These stay the same in both themes, because
+     what's behind them is a picture. */
   --color-forest: #244236;      /* behind artwork while it loads */
   --color-night: #0c1f19;       /* overlays and shadows, mixed with transparency */
-  --color-on-night: #ffffff;    /* text on night and on artwork */
+  --color-on-night: #ffffff;    /* text on night, on artwork and on primary */
   --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */
-  --color-spring-soft: #eef5df; /* the light button on dark, count badges */
+  --color-spring-soft: #eef5df; /* the light button on art, count badges */
+  --color-on-spring: #183829;   /* text on spring and spring-soft */
 
   /* Type */
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif;
   --font-brand: Georgia, serif; /* the wordmark and the profile initial, until there's a logo */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* commands and file paths */
   --text-2xs: 11px;  /* section labels */
   --text-xs: 12px;   /* meta under posters, badges */
   --text-sm: 13px;   /* controls, captions */
@@ -55,7 +77,7 @@
   --text-display--line-height: 1.04;
   --text-title: clamp(36px, 4.45vw, 64px);     /* every page title, a film's or show's too */
   --text-title--line-height: 1.03;
-  --text-heading: clamp(26px, 2.8vw, 40px);    /* every section heading; a work's title on phones */
+  --text-heading: clamp(26px, 2.8vw, 40px);    /* every section heading; a work's title on phones; titles before signing in */
   --text-heading--line-height: 1.1;
   --text-subheading: clamp(22px, 1.6vw, 23px); /* menu headings, collection labels, serif body text */
   --text-subheading--line-height: 1.25;
@@ -84,3 +106,6 @@
   --shadow-lg: 0 12px 36px color-mix(in srgb, var(--color-night) 16%, transparent);
   --shadow-on-art: 0 1px 4px color-mix(in srgb, var(--color-night) 25%, transparent);
 }
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

@@ -72,19 +72,37 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **No downloads**: the web client streams and never offers a file to
   keep. Downloads are for Jellyfin's apps and the native apps
   ([playback.md](playback.md#downloads)).
+- **Light and dark**: the web client follows the system's setting, or
+  light or dark as the person picks it under Appearance, in the user menu
+  and at the foot of the sign-in pages. The choice is kept in the browser,
+  so it applies before signing in.
 
 ## Signing in
 
-- **Sign-in page**: name and password, or the single sign-on provider's
-  button where one is set up ([accounts.md](accounts.md#single-sign-on)),
-  then two-step where it's on. If passkeys are taken on, a passkey where the browser
+- **Sign-in page**: the server's name in the sidebar's place (the
+  product's name until setup names the server), then sign-in name and
+  password, or the single sign-on provider's button above them, set off
+  by "or", where one is set up
+  ([accounts.md](accounts.md#single-sign-on)), then two-step where it's
+  on: a 6-digit code, or a recovery code instead.
+  - One message for a wrong name or password, never saying which; the
+    password is cleared and the name kept. Too many tries says how many
+    minutes to wait; a busy server says to try again in a moment; a server
+    that can't be reached says so. While signing in, the button shows it
+    and the fields can't change.
+  - No "remember me": a line says the browser stays signed in for 30 days
+    after its last use. No reset link either: "Forgot your password? Ask
+    the server's owner to reset it."
+  - Fields carry `username` and `current-password` for password managers,
+    and the password can be shown. If passkeys are taken on, a passkey where the browser
   and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
   message when passkeys can't work at this address, saying to open the
   server at its HTTPS address.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
-  this browser is offered first.
+  this browser is offered first. A PIN is typed, or tapped on a number
+  pad.
 - **Invitations** open at their link: choose a name and password, or sign
   in through the single sign-on provider, then land in the new main
   profile.
@@ -99,9 +117,18 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)), with where to find it for
-   Docker, a service and a desktop start.
-2. **The owner's account**: name, password; if passkeys are taken
-   on, a passkey offered where it can work.
+   Docker (`docker logs bosh`), a service (`logs/bosh.log` in the data
+   folder) and a start by hand (the terminal), and that a restart makes a
+   new code. The field shows the code as the log prints it, whatever was
+   typed or pasted, a whole log line included.
+2. **The owner's account**: name, password and an optional profile name
+   that defaults to the sign-in name; the password's rules listed under
+   it and checked as it's typed, errors beside their fields; if passkeys
+   are taken on, a passkey offered where it can work. Signed in as the
+   owner afterwards. An invitation's page is laid out the same way.
+
+The first two steps show as "Step 1 of 2" in the sidebar's place, with a
+line saying what follows.
 3. **Your server**: its name, language and country (for ratings and
    providers' regions), found from the browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with

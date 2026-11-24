@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Simon's server</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+*{box-sizing:border-box}
+@view-transition{navigation:auto}
+@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
+body{margin:0;background:var(--color-paper);color:var(--color-ink);font:400 var(--text-lg)/1.5 var(--font-sans)}
+h1,h2,p,dl,dd,ol,ul,fieldset{margin:0}
+ol,ul{padding:0;list-style:none}
+a{color:inherit;text-underline-offset:.2em}
+a:hover{color:var(--color-accent)}
+button,input,select{font:inherit;color:inherit}
+::selection{background:var(--color-tint);color:var(--color-ink)}
+:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+input{caret-color:var(--color-accent)}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* The doorway: the sidebar's place and colour, before there's anything to put in it */
+.door{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr);grid-template-rows:1fr auto;min-height:100dvh}
+.side{grid-row:1/3;grid-column:1;display:flex;flex-direction:column;gap:24px;padding:32px 16px 16px;background:var(--color-sunken);border-right:1px solid var(--color-line);view-transition-name:rail}
+.side-head{padding:0 12px}
+.brand{display:inline-block;font:900 italic var(--text-brand)/.9 var(--font-brand);letter-spacing:-.09em;padding-right:4px;color:var(--color-ink);text-decoration:none}
+.server-name{font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere}
+.host{margin-top:8px;font-size:var(--text-sm);color:var(--color-muted);overflow-wrap:anywhere}
+
+.steps{padding:0 0 0}
+.steps-label,.theme-choice legend{margin:0 12px 6px;padding:0;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
+.steps ol{display:grid;gap:4px}
+.steps li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--radius-sm);font-size:var(--text-base);line-height:1.35;color:var(--color-ink-soft)}
+.steps li[aria-current]{background:var(--color-tint);color:var(--color-primary-strong);font-weight:500}
+.step-mark{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:var(--radius-full);border:1px solid var(--color-line-control);font:600 var(--text-xs)/1 var(--font-sans);font-variant-numeric:tabular-nums}
+.steps li[aria-current] .step-mark{border-color:currentColor}
+.steps .done .step-mark{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-night)}
+.step-mark .icon{width:14px;height:14px;stroke-width:2.4}
+.steps-then{margin:16px 12px 0;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.step-count{display:none}
+
+.foot{grid-row:2;grid-column:1;padding:16px;z-index:1}
+.theme-choice{border:0;padding:0;min-width:0}
+.theme-track{display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
+.theme-track label{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 6px;border-radius:var(--radius-sm);font:500 var(--text-xs)/1 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
+.theme-track label:hover{color:var(--color-ink)}
+.theme-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
+.theme-track label:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:1px}
+.theme-track input{position:absolute;opacity:0;pointer-events:none}
+.theme-track .icon{width:15px;height:15px;stroke-width:1.7}
+
+/* The screen */
+main{grid-row:1/3;grid-column:2;display:grid;align-content:center;padding:var(--space-section) clamp(16px,7vw,112px)}
+main:focus{outline:0}
+.panel{width:min(100%,28rem)}
+.panel.wide{width:min(100%,34rem)}
+.panel h1{font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance}
+.panel h1:focus{outline:0}
+.lede{margin-top:12px;color:var(--color-ink-soft);text-wrap:pretty}
+.panel form{margin-top:32px}
+.enter{animation:enter .32s cubic-bezier(.16,1,.3,1)}
+@keyframes enter{from{opacity:0;transform:translateY(8px)}}
+
+.field+.field{margin-top:20px}
+.field label,.field .label{display:block;margin-bottom:6px;font:500 var(--text-base)/1.4 var(--font-sans)}
+.optional{font-weight:400;color:var(--color-muted)}
+.control{position:relative;display:flex;align-items:center}
+.field input{width:100%;height:48px;padding:0 16px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background:var(--color-raised);font:400 var(--text-md) var(--font-sans);color:var(--color-ink)}
+.field input:hover{border-color:var(--color-ink-soft)}
+.field input:focus-visible{outline:3px solid var(--color-focus);outline-offset:1px;border-color:var(--color-ink-soft)}
+.field input[aria-invalid=true]{border-color:var(--color-danger);box-shadow:inset 0 0 0 1px var(--color-danger)}
+.field input[readonly]{background:var(--color-well);color:var(--color-ink-soft)}
+.field input.has-toggle{padding-right:80px}
+.reveal{position:absolute;right:6px;height:36px;padding:0 12px;border:0;border-radius:var(--radius-sm);background:transparent;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
+.reveal:hover{background:var(--color-well);color:var(--color-ink)}
+.field input::placeholder{color:var(--color-muted);opacity:1}
+.hint{margin-top:6px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.field-error{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font:500 var(--text-sm)/1.45 var(--font-sans);color:var(--color-danger)}
+.field-error .icon{width:16px;height:16px;margin-top:1px}
+
+input.code{height:56px;font:500 22px/1 var(--font-sans);letter-spacing:.14em;font-variant-numeric:tabular-nums;text-transform:uppercase}
+input.code::placeholder{color:var(--color-muted);letter-spacing:.14em}
+
+.actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:32px}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:12px 24px;border:0;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:600 var(--text-base)/1.2 var(--font-sans);cursor:pointer;transition:background-color .15s}
+.button:hover{background:var(--color-primary-hover)}
+.button[aria-disabled=true]{cursor:not-allowed}
+.button.waiting{background:var(--color-well);color:var(--color-ink-soft)}
+.button.busy{cursor:progress}
+.button.secondary{width:100%;background:var(--color-raised);color:var(--color-ink);border:1px solid var(--color-line-control)}
+.button.secondary:hover{background:var(--color-well)}
+.spinner{width:18px;height:18px;animation:spin .9s linear infinite}
+.spinner circle{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-dasharray:38 100}
+@keyframes spin{to{transform:rotate(360deg)}}
+.text-button{padding:8px 0;border:0;background:none;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.text-button:hover{color:var(--color-accent)}
+.aside{margin-top:24px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.aside p+p{margin-top:4px}
+.back-link{display:inline-flex;align-items:center;gap:4px;margin-top:24px;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);text-decoration:none}
+.back-link .icon{width:16px;height:16px}
+
+.or{display:flex;align-items:center;gap:12px;margin:24px 0 0;font-size:var(--text-sm);color:var(--color-muted)}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--color-line)}
+.sso{margin-top:32px}
+
+.notice{display:flex;gap:12px;align-items:flex-start;margin-top:24px;padding:12px 16px;border-radius:var(--radius-md);font-size:var(--text-base);line-height:1.45}
+.notice:empty:not([data-say]:not([data-say=""])){display:none}
+.notice.problem{background:var(--color-danger-soft);color:var(--color-ink)}
+.notice.problem .icon{color:var(--color-danger)}
+.notice.trouble{background:var(--color-well);color:var(--color-ink)}
+.notice.trouble .icon{color:var(--color-ink-soft)}
+.notice strong{font-weight:600}
+.notice:not(:empty)+form,.notice[data-say]:not([data-say=""])+form,.or+.notice:empty+form{margin-top:24px}
+
+.rules{display:grid;gap:4px;margin-top:8px;font-size:var(--text-sm);color:var(--color-muted)}
+.rules li{display:flex;gap:8px;align-items:center}
+.rules .icon{width:16px;height:16px;stroke-width:2.2}
+.rules .met{color:var(--color-ink-soft)}
+.rules .met .icon{color:var(--color-accent)}
+.rules .failed{color:var(--color-danger);font-weight:500}
+
+.where{margin-top:40px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
+.where h2{font:600 var(--text-md)/1.4 var(--font-sans);letter-spacing:0}
+.where dl{margin-top:12px}
+.where dl>div{padding:12px 0;border-top:1px solid var(--color-line)}
+.where dl>div:first-child{border-top:0;padding-top:4px}
+.where dt{font:600 var(--text-sm)/1.4 var(--font-sans);color:var(--color-ink-soft)}
+.where dd{margin-top:4px;font-size:var(--text-base)}
+.where p{margin-top:12px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+code{font:500 .92em var(--font-mono);padding:2px 6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink);overflow-wrap:anywhere}
+.command{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.copy{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);font:500 var(--text-xs)/1.2 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
+.copy:hover{color:var(--color-ink);background:var(--color-well)}
+.copy .icon{width:14px;height:14px}
+
+/* Choosing a profile */
+.profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:24px 16px;margin-top:32px}
+.profile-choice{display:grid;justify-items:center;gap:8px;padding:8px 4px;border:0;border-radius:var(--radius-md);background:none;cursor:pointer;text-align:center}
+.profile-choice:focus-visible{outline:0}
+.profile-choice:focus-visible .avatar{outline:3px solid var(--color-focus);outline-offset:3px}
+.avatar{position:relative;display:grid;place-items:center;width:88px;height:88px;border-radius:var(--radius-full);font:italic 500 38px/1 var(--font-brand);color:var(--color-primary-strong);transition:box-shadow .2s}
+.profile-choice:hover .avatar{box-shadow:0 0 0 3px var(--color-paper),0 0 0 5px var(--color-line-strong)}
+.tone-1{background:var(--color-tint)}
+.tone-2{background:var(--color-profile-sky)}
+.tone-3{background:var(--color-profile-sand)}
+.tone-4{background:var(--color-profile-heather)}
+.lock{position:absolute;right:-2px;bottom:-2px;display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink-soft);box-shadow:0 0 0 2px var(--color-paper),var(--shadow-sm)}
+.lock .icon{width:15px;height:15px}
+.profile-name{font:500 var(--text-md)/1.3 var(--font-sans);color:var(--color-ink)}
+.profile-note{margin-top:-6px;font-size:var(--text-xs);color:var(--color-muted)}
+
+.pin-head{display:flex;align-items:center;gap:16px}
+.pin-head .avatar{width:56px;height:56px;font-size:24px}
+input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);letter-spacing:.4em;text-align:center}
+.keypad{display:grid;grid-template-columns:repeat(3,64px);gap:12px;margin-top:24px}
+.keypad button{height:64px;border:1px solid var(--color-line);border-radius:var(--radius-full);background:var(--color-raised);font:500 22px/1 var(--font-sans);font-variant-numeric:tabular-nums;cursor:pointer}
+.keypad button:hover{background:var(--color-well)}
+.keypad button:active{background:var(--color-tint)}
+.keypad .key-quiet{border-color:transparent;background:transparent;display:grid;place-items:center}
+.keypad .key-quiet .icon{width:24px;height:24px}
+
+.sample-note{margin-top:24px;padding:12px 16px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-md);font-size:var(--text-sm);color:var(--color-muted)}
+
+/* The mockup's own controls, apart from the design */
+.mock{position:fixed;right:16px;bottom:16px;z-index:10;max-width:min(320px,calc(100% - 32px));font:400 var(--text-sm)/1.4 var(--font-sans);color:var(--color-on-night)}
+.mock summary{margin-left:auto;width:max-content;padding:8px 14px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 92%,transparent);box-shadow:var(--shadow-md);cursor:pointer;list-style:none;font-weight:500}
+.mock summary::-webkit-details-marker{display:none}
+.mock-body{margin-bottom:8px;max-height:min(70dvh,560px);overflow:auto;padding:12px 16px 16px;border-radius:var(--radius-lg);background:color-mix(in srgb,var(--color-night) 95%,transparent);box-shadow:var(--shadow-lg)}
+.mock[open]{display:flex;flex-direction:column-reverse}
+.mock h2{margin:12px 0 4px;font:600 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-spring)}
+.mock h2:first-child{margin-top:0}
+.mock a{display:block;padding:3px 0;color:var(--color-on-night);text-decoration:none}
+.mock a:hover,.mock a[aria-current]{color:var(--color-spring)}
+.mock label{display:flex;gap:8px;align-items:center;padding:3px 0}
+.mock select{margin-left:auto;padding:2px 4px;border-radius:var(--radius-xs);border:0;background:var(--color-on-night);color:var(--color-night);font-size:var(--text-xs)}
+.mock :focus-visible{outline-color:var(--color-spring)}
+
+@media(max-width:680px){
+ .door{display:block}
+ .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:16px var(--space-gutter);border-right:0;border-bottom:1px solid var(--color-line)}
+ .side-head{padding:0}
+ .brand{font-size:34px}
+ .server-name{font-size:var(--text-subheading);line-height:1.2}
+ .host{margin-top:2px;font-size:var(--text-xs)}
+ .steps{width:100%}
+ .steps ol,.steps-label{display:none}
+ .steps-then{margin:6px 0 0;font-size:var(--text-xs)}
+ .step-count{display:flex;align-items:center;gap:12px;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft)}
+ .step-bar{display:flex;gap:4px;flex:1}
+ .step-bar span{flex:1;height:4px;border-radius:var(--radius-full);background:var(--color-line)}
+ .step-bar .on{background:var(--color-primary)}
+ main{display:block;padding:32px var(--space-gutter) 40px}
+ .foot{padding:16px var(--space-gutter) 88px;border-top:1px solid var(--color-line)}
+ .theme-choice{max-width:20rem}
+ .actions .button{width:100%}
+ .actions{gap:8px}
+ .where{padding:20px 16px;margin-top:32px}
+ .profiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .keypad{grid-template-columns:repeat(3,72px);justify-content:start}
+ .keypad button{height:72px}
+}
+@media(prefers-reduced-motion:reduce){
+ .enter{animation:none}
+ .spinner{animation:none}
+ .button,.avatar{transition:none}
+}
+</style>
+</head>
+<body>
+<div class="door">
+ <aside class="side" id="side" aria-label="Server"></aside>
+ <main id="screen" tabindex="-1"></main>
+ <div class="foot">
+  <fieldset class="theme-choice">
+   <legend>Appearance</legend>
+   <div class="theme-track">
+    <label><input type="radio" name="theme" value="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v11h-17zM8.5 20h7M12 16v4"/></svg>System</label>
+    <label><input type="radio" name="theme" value="light"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>Light</label>
+    <label><input type="radio" name="theme" value="dark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg>Dark</label>
+   </div>
+  </fieldset>
+ </div>
+</div>
+
+<details class="mock">
+ <summary>Mockup states</summary>
+ <div class="mock-body">
+  <h2>Sign in</h2>
+  <a href="#signin">Ready</a>
+  <a href="#signin/signing">Signing in</a>
+  <a href="#signin/wrong">Wrong name or password</a>
+  <a href="#signin/locked">Too many tries</a>
+  <a href="#signin/busy">Server busy</a>
+  <a href="#signin/offline">Can't reach the server</a>
+  <label>Next sign-in
+   <select id="mock-outcome">
+    <option value="profiles">Works, several profiles</option>
+    <option value="home">Works, one profile</option>
+    <option value="two-step">Asks for a code</option>
+    <option value="wrong">Wrong name or password</option>
+    <option value="locked">Too many tries</option>
+    <option value="busy">Server busy</option>
+    <option value="offline">Can't reach the server</option>
+   </select>
+  </label>
+  <label><input type="checkbox" id="mock-named" checked> Server has a name</label>
+  <label><input type="checkbox" id="mock-sso"> Single sign-on is set up</label>
+  <h2>First start</h2>
+  <a href="#setup">Setup code</a>
+  <a href="#setup/wrong">Setup code, wrong</a>
+  <a href="#setup/locked">Setup code, too many tries</a>
+  <a href="#setup/account">Owner's account</a>
+  <a href="#setup/account/errors">Owner's account, with errors</a>
+  <h2>Later phases</h2>
+  <a href="#two-step">Two-step code</a>
+  <a href="#two-step/recovery">Recovery code</a>
+  <a href="#two-step/wrong">Two-step code, wrong</a>
+  <a href="#profiles">Choosing a profile</a>
+  <a href="#pin/alex">Profile PIN</a>
+  <a href="#pin/alex/wrong">Profile PIN, wrong</a>
+  <a href="#invite">Invitation</a>
+ </div>
+</details>
+
+<script>
+const paths={
+ alert:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 7.5v5.5M12 16.4v.1',
+ info:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
+ check:'M5 12.5l4.5 4.5L19 7.5',
+ cross:'M7 7l10 10M17 7 7 17',
+ pending:'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z',
+ lock:'M7.5 11V8a4.5 4.5 0 0 1 9 0v3M5.5 11h13v9.5h-13z',
+ copy:'M9 9h11v11H9zM5 15H4V4h11v1',
+ back:'M14.5 6l-6 6 6 6',
+ enter:'M14 4h5v16h-5M3 12h11M10 8l4 4-4 4',
+ erase:'M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5'
+};
+const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name]}"/></svg>`;
+const spinner='<svg class="spinner" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/></svg>';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const mock={named:true,sso:false,outcome:'profiles'};
+const server={name:"Simon's server",host:location.host||'192.168.1.20:8096',provider:'Authentik'};
+const profiles=[
+ {id:'simon',name:'Simon',tone:1,last:true},
+ {id:'alex',name:'Alex',tone:2,pin:true},
+ {id:'robin',name:'Robin',tone:3},
+ {id:'kids',name:'Kids',tone:4}
+];
+const common=['password','password1','12345678','123456789','qwertyuiop','iloveyou','letmein1','bosh1234','sunshine'];
+const codeLetters=/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
+
+const side=document.getElementById('side');
+const screen=document.getElementById('screen');
+let firstRender=true;
+
+// The side panel: who you're signing in to, or where you are in setup.
+function renderSide(route){
+ if(route.page==='setup'){
+  const at=route.step==='account'?2:1;
+  const step=(n,label)=>{
+   const state=n<at?'done':n===at?'current':'';
+   return `<li class="${state}"${state==='current'?' aria-current="step"':''}><span class="step-mark">${state==='done'?icon('check')+'<span class="sr-only">Done: </span>':n}</span>${label}</li>`;
+  };
+  side.innerHTML=`<div class="side-head"><span class="brand">bosh</span></div>
+   <nav class="steps" aria-label="Setup">
+    <p class="steps-label">Setup</p>
+    <ol>${step(1,'Setup code')}${step(2,'Your account')}</ol>
+    <p class="step-count"><span>Step ${at} of 2</span><span class="step-bar" aria-hidden="true"><span class="on"></span><span class="${at===2?'on':''}"></span></span></p>
+    <p class="steps-then">Then your server's name, your libraries and playback. Each of those can wait.</p>
+   </nav>`;
+  return;
+ }
+ side.innerHTML=mock.named
+  ?`<div class="side-head"><p class="server-name">${esc(server.name)}</p><p class="host">${esc(server.host)}</p></div>`
+  :`<div class="side-head"><span class="brand">bosh</span><p class="host">${esc(server.host)}</p></div>`;
+}
+
+const field=({id,label,type='text',auto,hint,optional,value='',extra='',toggle,cls=''})=>`
+ <div class="field">
+  <label for="${id}">${label}${optional?' <span class="optional">(optional)</span>':''}</label>
+  <div class="control"><input id="${id}" name="${id}" type="${type}" class="${cls}${toggle?' has-toggle':''}" ${auto?`autocomplete="${auto}"`:''} value="${esc(value)}" ${hint?`aria-describedby="${id}-hint"`:''} ${extra}>${toggle?`<button type="button" class="reveal" data-reveal="${id}" aria-controls="${id}" aria-pressed="false">Show<span class="sr-only"> password</span></button>`:''}</div>
+  ${hint?`<p class="hint" id="${id}-hint">${hint}</p>`:''}
+ </div>`;
+
+const plain='autocapitalize="none" autocorrect="off" spellcheck="false"';
+
+const notices={
+ wrong:['problem','alert',"That sign-in name and password don't match. Check both and try again."],
+ locked:['problem','alert','Too many tries. Try again in 14 minutes.'],
+ busy:['trouble','info','The server is checking too many passwords right now. Try again in a moment.'],
+ offline:['trouble','info',"Can't reach the server. Check your connection, then try again."]
+};
+const noticeHTML=kind=>{const[,ic,text]=notices[kind];return `${icon(ic)}<p>${text}</p>`;};
+
+const ssoBlock=()=>mock.sso?`<button type="button" class="button secondary sso" data-sso>${icon('enter')}Sign in with ${esc(server.provider)}</button><p class="or">or</p>`:'';
+
+const screens={
+ signin(route){
+  const state=route.step;
+  return `<div class="panel">
+   <h1 tabindex="-1">Sign in</h1>
+   ${ssoBlock()}
+   <div class="notice ${state&&notices[state]?notices[state][0]:''}" id="signin-notice" role="alert" data-say="${state&&notices[state]?esc(noticeHTML(state)):''}"></div>
+   <form id="signin-form" novalidate>
+    ${field({id:'name',label:'Sign-in name',auto:'username',extra:plain+(state==='wrong'?' aria-invalid="true" aria-describedby="signin-notice"':''),value:state?'simon':''})}
+    ${field({id:'password',label:'Password',type:'password',auto:'current-password',toggle:true,extra:state==='wrong'?'aria-invalid="true" aria-describedby="signin-notice"':'',value:state&&state!=='wrong'?'••••••••••':''})}
+    <div class="actions"><button class="button" id="signin-button"${state==='locked'?' aria-disabled="true"':''}>Sign in</button></div>
+   </form>
+   <div class="aside"><p>Forgot your password? Ask the server's owner to reset it.</p><p>You stay signed in on this browser for 30 days after you last use it.</p></div>
+  </div>`;
+ },
+ 'two-step'(route){
+  const recovery=route.step==='recovery';
+  const wrong=route.step==='wrong';
+  return `<div class="panel">
+   <h1 tabindex="-1">Two-step sign-in</h1>
+   <p class="lede">${recovery?'Enter one of the recovery codes you saved when you turned on two-step sign-in. Each works once.':'Enter the 6-digit code from your authenticator app.'}</p>
+   <form id="code-form" novalidate>
+    ${recovery
+     ?field({id:'recovery',label:'Recovery code',auto:'off',extra:plain})
+     :`<div class="field"><label for="otp">Code</label><div class="control"><input id="otp" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" ${wrong?'aria-invalid="true" aria-describedby="otp-error" value="481 930"':''}></div>${wrong?`<p class="field-error" id="otp-error">${icon('alert')}That code didn't work. Codes change every 30 seconds, so enter the newest one.</p>`:''}</div>`}
+    <div class="actions"><button class="button">Continue</button><button type="button" class="text-button" data-go="${recovery?'#two-step':'#two-step/recovery'}">${recovery?'Use a code from your app':'Use a recovery code'}</button></div>
+   </form>
+   <a class="back-link" href="#signin">${icon('back')}Back to sign in</a>
+  </div>`;
+ },
+ profiles(){
+  return `<div class="panel wide">
+   <h1 tabindex="-1">Who's watching?</h1>
+   <ul class="profiles">${profiles.map(p=>`<li><button class="profile-choice" data-profile="${p.id}"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}${p.pin?`<span class="lock">${icon('lock')}</span>`:''}</span><span class="profile-name">${esc(p.name)}${p.pin?'<span class="sr-only">, asks for a PIN</span>':''}</span>${p.last?'<span class="profile-note">Last used here</span>':''}</button></li>`).join('')}</ul>
+   <div class="aside"><a href="#signin" data-signout>Sign out</a></div>
+  </div>`;
+ },
+ pin(route){
+  const p=profiles.find(x=>x.id===route.step)||profiles[1];
+  const wrong=route.extra==='wrong';
+  return `<div class="panel">
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">Enter ${esc(p.name)}'s PIN</h1></div>
+   <form id="pin-form" novalidate>
+    <div class="field"><label for="pin">PIN</label><div class="control"><input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="${wrong?'pin-error':'pin-hint'}" ${wrong?'aria-invalid="true"':''}></div>
+     ${wrong?`<p class="field-error" id="pin-error">${icon('alert')}That PIN didn't work. Try again.</p>`:`<p class="hint" id="pin-hint">4 to 6 digits.</p>`}</div>
+    <div class="keypad" role="group" aria-label="Number pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" tabindex="-1" data-key="${n}">${n}</button>`).join('')}<span></span><button type="button" tabindex="-1" data-key="0">0</button><button type="button" tabindex="-1" class="key-quiet" data-key="erase" aria-label="Delete">${icon('erase')}</button></div>
+    <div class="actions"><button class="button">Continue</button></div>
+   </form>
+   <a class="back-link" href="#profiles">${icon('back')}Choose another profile</a>
+  </div>`;
+ },
+ setup(route){
+  if(route.step==='account') return accountScreen({title:'Create your account',lede:"This is the owner's account. It manages the server and everyone you invite.",profile:true,button:'Create account',errors:route.extra==='errors'});
+  if(route.step==='next') return `<div class="panel"><h1 tabindex="-1">Name your server</h1><p class="lede">You're signed in as the owner.</p><p class="sample-note">The rest of setup (your server's name, libraries and playback) isn't part of this mockup yet. <a href="index.html#home">Go to Home</a></p></div>`;
+  const wrong=route.step==='wrong', locked=route.step==='locked';
+  return `<div class="panel wide">
+   <h1 tabindex="-1">Enter the setup code</h1>
+   <p class="lede">Bosh printed a setup code when it started. It proves you're the one running the server.</p>
+   <div class="notice ${locked?'problem':''}" id="code-notice" role="alert" data-say="${locked?esc(`${icon('alert')}<p>Too many tries. Try again in 12 minutes.</p>`):''}"></div>
+   <form id="setup-form" novalidate>
+    <div class="field"><label for="setup-code">Setup code</label>
+     <div class="control"><input id="setup-code" class="code" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="${wrong?'setup-code-error ':''}setup-code-hint" ${wrong?'aria-invalid="true" value="K7QF-3MXR-9WDF"':''} ${locked?'value="K7QF-3MXR-9WDT"':''}></div>
+     ${wrong?`<p class="field-error" id="setup-code-error">${icon('alert')}That code doesn't match. Check it against the newest one in the log.</p>`:''}
+     <p class="hint" id="setup-code-hint">12 letters and numbers, with or without dashes, in any case.</p>
+    </div>
+    <div class="actions"><button class="button"${locked?' aria-disabled="true"':''}>Continue</button></div>
+   </form>
+   <section class="where" aria-labelledby="where-title">
+    <h2 id="where-title">Where to find the code</h2>
+    <dl>
+     <div><dt>In Docker</dt><dd class="command">Run <code id="docker-command">docker logs bosh</code><button type="button" class="copy" data-copy="docker-command">${icon('copy')}<span>Copy</span></button></dd></div>
+     <div><dt>As a service</dt><dd>In its log file, <code>logs/bosh.log</code> in the server's data folder.</dd></div>
+     <div><dt>Started by hand</dt><dd>In the terminal you started it from.</dd></div>
+    </dl>
+    <p>Look for the line that starts <code>Setup code:</code>. Restarting the server makes a new code, so use the newest one.</p>
+   </section>
+  </div>`;
+ },
+ invite(){
+  return accountScreen({title:`You've been invited to ${server.name}`,lede:'Choose a sign-in name and password. This invitation works once, until December 1.',button:'Create account',invite:true});
+ }
+};
+
+function accountScreen({title,lede,profile,button,errors,invite}){
+ return `<div class="panel">
+  <h1 tabindex="-1">${esc(title)}</h1>
+  <p class="lede">${lede}</p>
+  ${invite?ssoBlock().replace('Sign in with','Continue with'):''}
+  <form id="account-form" novalidate>
+   <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="${errors?'simon':''}"></div><p class="hint" id="new-name-hint">You'll type it to sign in. Capitals don't matter.</p></div>
+   <div class="field"><label for="new-password">Password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="${errors?'new-password-error ':''}new-password-rules" ${errors?'aria-invalid="true" value="password1"':''}><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div>
+    ${errors?`<p class="field-error" id="new-password-error">${icon('alert')}That's a common password, so it's easy to guess. Choose another.</p>`:''}
+    <ul class="rules" id="new-password-rules" aria-label="Password rules"></ul>
+   </div>
+   ${profile?`<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" aria-describedby="profile-name-hint"></div><p class="hint" id="profile-name-hint">What Home calls you. Leave it empty to use your sign-in name.</p></div>`:''}
+   <div class="actions"><button class="button" id="account-button">${button}</button></div>
+  </form>
+ </div>`;
+}
+
+// Password rules, checked as the person types; "common" only the server can say.
+function updateRules(){
+ const list=document.getElementById('new-password-rules');
+ if(!list) return;
+ const pw=document.getElementById('new-password').value;
+ const name=document.getElementById('new-name').value.trim().toLowerCase();
+ const rule=(state,text)=>{
+  const mark=state==='met'?icon('check'):state==='failed'?icon('cross'):icon('pending');
+  const said=state==='met'?'Done: ':state==='failed'?'Not yet: ':'';
+  return `<li class="${state}">${mark}<span><span class="sr-only">${said}</span>${text}</span></li>`;
+ };
+ const len=pw.length;
+ const lengthState=!len?'':len>256?'failed':len>=8?'met':'';
+ const nameState=!len?'':name&&pw.toLowerCase()===name?'failed':'met';
+ list.innerHTML=
+  rule(lengthState,len>256?'At most 256 characters':'At least 8 characters')+
+  rule(nameState,'Not your sign-in name')+
+  rule('','Not a common password (checked when you continue)');
+}
+
+function parse(){
+ const [page='signin',step='',extra='']=location.hash.slice(1).split('/');
+ return {page:screens[page]?page:'signin',step,extra};
+}
+
+function render(){
+ const route=parse();
+ renderSide(route);
+ screen.innerHTML=screens[route.page](route);
+ screen.firstElementChild.classList.add('enter');
+ const titles={signin:'Sign in',setup:'Setup','two-step':'Two-step sign-in',profiles:"Who's watching?",pin:'Enter PIN',invite:'Invitation'};
+ document.title=`${titles[route.page]} · ${mock.named&&route.page!=='setup'?server.name:'Bosh'}`;
+ document.querySelectorAll('.mock a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')===(location.hash||'#signin')));
+ if(document.getElementById('new-password')) updateRules();
+ const pn=document.getElementById('profile-name');
+ if(pn) pn.placeholder=document.getElementById('new-name').value.trim();
+ if(route.page==='signin'&&route.step==='signing') setSigning(true);
+ boshTheme.show();
+ // On arrival, put the cursor where typing starts; after that, move focus to the new screen's title.
+ const invalid=screen.querySelector('[aria-invalid=true]');
+ const first=screen.querySelector('input');
+ if(route.page==='signin'&&route.step==='wrong'){const pw=document.getElementById('password');pw.value='';pw.focus();}
+ else if(invalid) invalid.focus();
+ else if(firstRender&&first&&!route.step) first.focus();
+ else if(!firstRender) screen.querySelector('h1').focus();
+ firstRender=false;
+ // Fill alerts a moment after the screen and its focus settle, so they're announced.
+ setTimeout(()=>screen.querySelectorAll('.notice[data-say]').forEach(n=>{if(n.dataset.say) n.innerHTML=n.dataset.say;}),120);
+}
+
+function setSigning(on,label='Signing in…'){
+ const form=screen.querySelector('form');
+ const button=form.querySelector('.button:not(.secondary)');
+ form.setAttribute('aria-busy',on);
+ form.querySelectorAll('input').forEach(i=>i.readOnly=on);
+ if(on){button.dataset.label=button.textContent;button.innerHTML=`${spinner}${label}`;button.classList.add('busy');button.setAttribute('aria-disabled','true');}
+ announce(on?label:'');
+}
+const live=document.createElement('p');live.className='sr-only';live.setAttribute('aria-live','polite');document.body.append(live);
+const announce=text=>{live.textContent=text;};
+
+function showFieldError(input,message){
+ const id=input.id+'-error';
+ let el=document.getElementById(id);
+ if(!el){el=document.createElement('p');el.className='field-error';el.id=id;input.closest('.control').after(el);}
+ el.innerHTML=icon('alert')+message;
+ input.setAttribute('aria-invalid','true');
+ const described=(input.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!==id);
+ input.setAttribute('aria-describedby',[id,...described].join(' '));
+}
+function clearFieldError(input){
+ document.getElementById(input.id+'-error')?.remove();
+ input.removeAttribute('aria-invalid');
+ const d=(input.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!==input.id+'-error').join(' ');
+ d?input.setAttribute('aria-describedby',d):input.removeAttribute('aria-describedby');
+}
+
+const go=hash=>{location.hash=hash;};
+const later=(fn,ms=1100)=>setTimeout(fn,ms);
+
+screen.addEventListener('submit',e=>{
+ e.preventDefault();
+ const form=e.target;
+ if(form.querySelector('[aria-busy=true]')||form.getAttribute('aria-busy')==='true') return;
+ const disabled=form.querySelector('.button[aria-disabled=true]');
+ if(disabled) return;
+ if(form.id==='signin-form'){
+  const name=form.querySelector('#name'),pw=form.querySelector('#password');
+  [name,pw].forEach(clearFieldError);
+  const missing=[!name.value.trim()&&[name,'Enter your sign-in name.'],!pw.value&&[pw,'Enter your password.']].filter(Boolean);
+  if(missing.length){missing.forEach(([i,m])=>showFieldError(i,m));missing[0][0].focus();return;}
+  setSigning(true);
+  later(()=>{
+   const o=mock.outcome;
+   if(o==='profiles') go('#profiles');
+   else if(o==='home') location.href='index.html#home';
+   else if(o==='two-step') go('#two-step');
+   else go('#signin/'+o);
+  });
+ }
+ if(form.id==='code-form'){
+  const input=form.querySelector('input');
+  clearFieldError(input);
+  const v=input.value.replace(/\s/g,'');
+  if(input.id==='otp'&&!/^\d{6}$/.test(v)){showFieldError(input,'Enter all 6 digits of the code.');input.focus();return;}
+  if(input.id==='recovery'&&!v){showFieldError(input,'Enter a recovery code.');input.focus();return;}
+  setSigning(true,'Checking…');later(()=>go('#profiles'));
+ }
+ if(form.id==='pin-form'){
+  const input=form.querySelector('#pin');
+  clearFieldError(input);
+  if(!/^\d{4,6}$/.test(input.value)){showFieldError(input,'Enter your PIN: 4 to 6 digits.');input.focus();return;}
+  setSigning(true,'Checking…');later(()=>{location.href='index.html#home';},700);
+ }
+ if(form.id==='setup-form'){
+  const input=form.querySelector('#setup-code');
+  clearFieldError(input);
+  const raw=input.value.toUpperCase().replace(/[\s-]/g,'');
+  if(raw.length!==12||raw.replace(codeLetters,'').length!==12){showFieldError(input,raw.length===12?"That isn't a setup code. Codes use letters and the numbers 2 to 9.":'Enter all 12 characters of the code.');input.focus();return;}
+  setSigning(true,'Checking…');later(()=>go('#setup/account'));
+ }
+ if(form.id==='account-form'){
+  const name=form.querySelector('#new-name'),pw=form.querySelector('#new-password');
+  [name,pw].forEach(clearFieldError);
+  const n=name.value.trim(),p=pw.value;
+  const problems=[];
+  if(!n) problems.push([name,'Choose a sign-in name.']);
+  if(!p) problems.push([pw,'Choose a password.']);
+  else if(p.length<8) problems.push([pw,'Use at least 8 characters.']);
+  else if(p.length>256) problems.push([pw,'Use at most 256 characters.']);
+  else if(n&&p.toLowerCase()===n.toLowerCase()) problems.push([pw,"Your password can't be your sign-in name."]);
+  else if(common.includes(p.toLowerCase())) problems.push([pw,"That's a common password, so it's easy to guess. Choose another."]);
+  if(problems.length){problems.forEach(([i,m])=>showFieldError(i,m));problems[0][0].focus();return;}
+  setSigning(true,'Creating your account…');
+  later(()=>parse().page==='invite'?go('#profiles'):go('#setup/next'));
+ }
+});
+
+screen.addEventListener('input',e=>{
+ const t=e.target;
+ if(t.id==='setup-code'){
+  // Show the code the way the log prints it, whatever was typed or pasted.
+  const raw=t.value.toUpperCase().replace(/^.*SETUP CODE:?/,'').replace(/[^A-Z0-9]/g,'').slice(0,12);
+  t.value=raw.match(/.{1,4}/g)?.join('-')||'';
+ }
+ if(t.id==='otp') t.value=t.value.replace(/\D/g,'').slice(0,6);
+ if(t.id==='pin') t.value=t.value.replace(/\D/g,'').slice(0,6);
+ if(t.id==='new-password'||t.id==='new-name') updateRules();
+ if(t.id==='new-name'){const pn=document.getElementById('profile-name');if(pn) pn.placeholder=t.value.trim();}
+ if(t.getAttribute('aria-invalid')==='true'&&t.closest('.field')?.querySelector('.field-error')) clearFieldError(t);
+});
+
+screen.addEventListener('click',e=>{
+ const reveal=e.target.closest('[data-reveal]');
+ if(reveal){
+  const input=document.getElementById(reveal.dataset.reveal);
+  const shown=input.type==='password';
+  input.type=shown?'text':'password';
+  reveal.setAttribute('aria-pressed',shown);
+  reveal.firstChild.textContent=shown?'Hide':'Show';
+  return;
+ }
+ const goto=e.target.closest('[data-go]');
+ if(goto){go(goto.dataset.go);return;}
+ const choice=e.target.closest('[data-profile]');
+ if(choice){
+  const p=profiles.find(x=>x.id===choice.dataset.profile);
+  if(p.pin) go('#pin/'+p.id); else location.href='index.html#home';
+  return;
+ }
+ const key=e.target.closest('[data-key]');
+ if(key){
+  const pin=document.getElementById('pin');
+  pin.value=key.dataset.key==='erase'?pin.value.slice(0,-1):(pin.value+key.dataset.key).slice(0,6);
+  pin.dispatchEvent(new Event('input',{bubbles:true}));
+  return;
+ }
+ const copy=e.target.closest('[data-copy]');
+ if(copy){
+  const text=document.getElementById(copy.dataset.copy).textContent;
+  navigator.clipboard?.writeText(text).catch(()=>{});
+  copy.querySelector('span').textContent='Copied';
+  announce('Copied');
+  setTimeout(()=>{copy.querySelector('span').textContent='Copy';},2000);
+  return;
+ }
+ if(e.target.closest('[data-sso]')){
+  announce(`Opening ${server.provider}`);
+  e.target.closest('[data-sso]').innerHTML=`${spinner}Opening ${esc(server.provider)}…`;
+  later(()=>go('#profiles'),900);
+ }
+});
+
+document.getElementById('mock-outcome').onchange=e=>{mock.outcome=e.target.value;};
+document.getElementById('mock-named').onchange=e=>{mock.named=e.target.checked;render();};
+document.getElementById('mock-sso').onchange=e=>{mock.sso=e.target.checked;render();};
+addEventListener('hashchange',render);
+render();
+</script>
+</body>
+</html>
