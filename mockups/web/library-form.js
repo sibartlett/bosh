@@ -113,10 +113,7 @@
             <span class="lf-kind-text"><span class="lf-kind-name">${k.name}</span><span class="lf-kind-about">${k.about}</span></span>
           </label>`).join('')}
         </div>
-        <ul class="lf-later" aria-label="Kinds that come later">${kinds.filter(k => k.later).map(k => `
-          <li>${icon(k.id)}${k.name}<span class="lf-sr">, not available yet</span></li>`).join('')}
-        </ul>
-        <p class="lf-hint">Home videos, music, audiobooks and podcasts come in later versions. Until then, mark home videos as your own under Needs a match.</p>
+        <p class="lf-hint">For home videos, choose Movies, then mark them as your own under Needs a match.</p>
       </fieldset>`;
 
     const nameHTML = () => `

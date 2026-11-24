@@ -255,9 +255,7 @@ function build() {
       <div class="p-view-head p-sheet-head"><h3>Audio and subtitles</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-columns">
         <fieldset class="p-list"><legend>Audio</legend>${radios('p-audio', tracks, P.audio)}</fieldset>
-        <fieldset class="p-list"><legend>Subtitles</legend>${radios('p-sub', SUB_TRACKS, P.sub)}
-          <button class="p-row p-reserved" aria-disabled="true" aria-describedby="p-find-note">${pIcon('search')}<span>Find subtitles…<small id="p-find-note">Searching subtitle sites comes in a later version.</small></span></button>
-        </fieldset>
+        <fieldset class="p-list"><legend>Subtitles</legend>${radios('p-sub', SUB_TRACKS, P.sub)}</fieldset>
       </div>
       <div class="p-rows">
         <button class="p-row" data-goto="style">Subtitle style<span class="p-value" data-value="style"></span>${pIcon('right')}</button>

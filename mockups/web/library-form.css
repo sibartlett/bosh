@@ -37,9 +37,6 @@
 .lf-kind-about{font-size:var(--text-sm);line-height:1.35;color:var(--color-muted)}
 .lf-kind:has(:checked) .lf-kind-name{color:var(--color-primary-strong)}
 .lf-kind:has(:checked) .lf-kind-about{color:var(--color-ink-soft)}
-.lf-later{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.lf-later li{display:inline-flex;align-items:center;gap:6px;padding:4px 12px 4px 8px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-full);font-size:var(--text-sm);color:var(--color-muted)}
-.lf-later .lf-icon{width:16px;height:16px}
 
 /* Folders */
 .lf-chosen{display:grid;gap:8px}

@@ -742,7 +742,6 @@ const setupScreens={
      <div class="field"><label for="streams">All streams</label><div class="stepper"><button type="button" data-step-for="streams" data-by="-1" aria-label="Fewer streams">${icon('minus')}</button><input id="streams" class="field-input" inputmode="numeric" value="${conversions*2}" aria-describedby="streams-hint"><button type="button" data-step-for="streams" data-by="1" aria-label="More streams">${icon('plus')}</button></div>
       <p class="hint" id="streams-hint">Twice the conversions, since playing a file as it is, or converting only its sound, costs little.</p></div>
     </fieldset>`}
-    <p class="sample-note">Later: whether to look for TVs and speakers to cast to comes here, saying what that means.</p>
     ${setup.skipped.length?`<p class="hint">You skipped ${setup.skipped.filter(id=>id!=='playback').map(id=>setupSteps[stepIndex(id)].name.toLowerCase()).join(' and ')||'nothing else'}. Skipped steps wait in Settings.</p>`:''}
     ${stepActions('Finish setup','playback')}
    </form>
