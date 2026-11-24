@@ -200,4 +200,25 @@
 }
 :where(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am)) { line-height: 1.7; }
 /* Text inside the page that only inherits its face picks up the lists above. */
+/* Arabic and Hebrew letters draw small beside Latin at the same size, so
+   text in them is set larger. tv.css scales its own sizes the same way. */
+:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd) { --script-scale: 1.18; }
+:lang(he), :lang(yi) { --script-scale: 1.1; }
+:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi) {
+  --text-2xs: calc(11px * var(--script-scale));
+  --text-xs: calc(12px * var(--script-scale));
+  --text-sm: calc(13px * var(--script-scale));
+  --text-base: calc(14px * var(--script-scale));
+  --text-md: calc(15px * var(--script-scale));
+  --text-lg: calc(16px * var(--script-scale));
+  --text-display: calc(clamp(56px, 6.7vw, 96px) * var(--script-scale));
+  --text-title: calc(clamp(36px, 4.45vw, 64px) * var(--script-scale));
+  --text-heading: calc(clamp(26px, 2.8vw, 40px) * var(--script-scale));
+  --text-subheading: calc(clamp(22px, 1.6vw, 23px) * var(--script-scale));
+}
+/* The headings' tight tracking suits Newsreader's Latin, not other scripts. */
+:is(:lang(ja), :lang(zh), :lang(ko), :lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el), :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am))[lang], :is(:lang(ja), :lang(zh), :lang(ko), :lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el), :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am))[lang] * { letter-spacing: 0; }
+/* Japanese and Chinese titles break between phrases, not inside a word, and
+   balance their lines; a phrase too long for the line still wraps. */
+:is(h1, h2, h3, strong):is(:lang(ja), :lang(zh)) { word-break: keep-all; word-break: auto-phrase; text-wrap: balance; overflow-wrap: anywhere; }
 :where([lang]:not(html)) { font-family: var(--font-sans); }

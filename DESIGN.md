@@ -120,6 +120,10 @@ listing Apple's, then Windows', then Noto (Android, TVs):
 
 - Where neither face has a script's letters, the whole text moves to a
   system face, rather than mixing faces inside a word.
+- Arabic is set 18% larger and Hebrew 10%, as their letters draw small
+  beside Latin at the same size. Other scripts drop the headings' tight
+  tracking. Japanese and Chinese titles break between phrases and balance
+  their lines.
 - A summary sets its own direction (`dir="auto"`), so Arabic and Hebrew
   read right to left. A title keeps the page's side and isolates its text
   (`<bdi>`), as does a title inside a sentence ("Starting تينيت", "Back

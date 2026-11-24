@@ -416,7 +416,7 @@ function sync() {
 // The overlay: the resume question, starting, errors, the end.
 function overlay() {
   const o = $('.p-overlay'), it = P.item;
-  const back = `<button class="p-quiet" data-p="leave-to-work">Back to <bdi${titleLangOf(it.id)}>${escapeText(it.backLabel)}</bdi></button>`;
+  const back = `<button class="p-quiet" data-p="leave-to-work"><span>Back to <bdi${titleLangOf(it.id)}>${escapeText(it.backLabel)}</bdi></span></button>`;
   let html = '';
   if (P.state === 'ask') {
     html = `<div class="p-card"><h3 id="p-overlay-title">Resume ${escapeText(it.kind === 'episode' ? it.line : it.title)}?</h3>

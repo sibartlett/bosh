@@ -59,3 +59,13 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
  .tv .rail,:is(.tv,.pad) .entry .cover,:is(.tv,.pad) .resume-card img{transition:none}
  :is(.tv,.pad) .entry:focus-visible .cover,:is(.tv,.pad) .resume-card:focus-visible img{transform:none}
 }
+
+/* Arabic and Hebrew set larger (tokens.css), from the TV's sizes. */
+.tv :is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi)) {
+  --text-2xs: calc(13px * var(--script-scale));
+  --text-xs: calc(15px * var(--script-scale));
+  --text-sm: calc(16px * var(--script-scale));
+  --text-base: calc(17px * var(--script-scale));
+  --text-md: calc(18px * var(--script-scale));
+  --text-lg: calc(20px * var(--script-scale));
+}
