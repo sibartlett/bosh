@@ -234,12 +234,10 @@ html.tv .search-key{display:none}
 .more-menu :is(button,a)>svg{flex:none;width:18px;height:18px;margin-top:3px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--color-primary-soft)}
 .more-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .more-menu hr{margin:6px 0;border:0;border-top:1px solid var(--color-line)}
-.rate-chip{display:inline-flex;align-items:center;gap:6px;margin-top:12px;min-height:32px;padding:4px 12px 4px 9px;border:1px solid var(--color-line);border-radius:var(--radius-full);background:transparent;color:var(--color-muted);font:400 var(--text-sm) var(--font-sans);font-variant-numeric:tabular-nums}
-.rate-chip:hover{background:color-mix(in srgb,var(--color-primary-soft) 12%,transparent);color:var(--color-ink-soft)}
-.rate-chip svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--color-primary-soft);stroke-width:1.6;stroke-linejoin:round}
+.rate-chip{font-variant-numeric:tabular-nums}
 .rate-chip.is-rated svg{fill:var(--color-primary);stroke:var(--color-primary)}
-.rate-chip b{font-weight:600;color:var(--color-ink)}
-@media(pointer:coarse){.rate-chip{min-height:40px}}
+.rate-chip b{font-weight:500;color:var(--color-ink)}
+.act-short{display:none}
 /* The five stars, in the rating's menu: each a 44px target, so a half is 22px. */
 .rate-menu{width:auto;min-width:260px}.rate-menu [hidden]{display:none}
 .my-stars{display:flex;align-items:center;margin:0 0 2px;padding:0 4px;border-radius:var(--radius-sm);cursor:pointer;color:var(--color-primary-soft)}
@@ -265,7 +263,10 @@ html.tv .search-key{display:none}
 .sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
 .sheet-actions{gap:4px}.sheet-actions>*{order:3}
-.sheet-actions .split-play{order:0;flex:1 1 100%}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
+.sheet-actions .split-play{order:0;flex:1 1 100%}
+.sheet-actions .sheet-secondary{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:60px;padding:6px 2px;font-size:var(--text-xs);white-space:nowrap}
+.sheet-actions .sheet-secondary svg{width:20px;height:20px}
+.act-long{display:none}.act-short{display:inline}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
 .sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}.sheet-actions .work-note{order:4}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
@@ -1031,17 +1032,18 @@ const starWords=n=>{if(!n)return 'Not rated';const w=Math.floor(n/2),h=n%2;if(!w
 const starShort=n=>`${Math.floor(n/2)||''}${n%2?'½':''}`;
 const starPath='M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
 const starSvg=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg>`;
-const chipInner=r=>`${starSvg}${r?`<b>${starShort(r)}</b> Your rating`:'Rate it'}`;
+const chipInner=r=>`${starSvg}${r?`<b>${starShort(r)}</b>`:'Rate'}`;
 const chipLabel=r=>r?`Your rating: ${starWords(r).toLowerCase()}. Change it`:'Rate it';
 function starsFor(id){
  const r=ratings[id]||0;
  return `<div class="my-stars" data-stars="${id}" role="slider" tabindex="0" aria-label="Your rating" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${r}" aria-valuetext="${starWords(r)}">${[0,1,2,3,4].map(i=>`<span class="star" style="--f:${Math.max(0,Math.min(2,r-i*2))*50}">${starSvg}<span class="star-fill">${starSvg}</span></span>`).join('')}</div>`;
 }
 const rateBody=id=>{const r=ratings[id]||0;return `<p class="menu-head">Your rating</p>${starsFor(id)}<p class="rate-value" aria-hidden="true">${r?starWords(r):'Not rated yet'}</p><button type="button" data-rate-clear="${id}"${r?'':' hidden'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span>Clear rating</span></button>`};
-// The profile's rating as one star and its number; the stars are in its menu.
+// The profile's rating, among the work's quiet actions: one star and its
+// number (or Rate); the five stars are in its menu.
 function ratingChip(id,name){
  const r=ratings[id]||0;
- return `<button type="button" class="rate-chip${r?' is-rated':''}" popovertarget="rate-menu" aria-label="${chipLabel(r)}">${chipInner(r)}</button>
+ return `<button type="button" class="sheet-secondary rate-chip${r?' is-rated':''}" popovertarget="rate-menu" aria-label="${chipLabel(r)}" title="Your rating">${chipInner(r)}</button>
  <div class="flyout more-menu rate-menu" id="rate-menu" popover aria-label="Your rating for ${escapeText(name)}">${rateBody(id)}</div>`;
 }
 // A film marked watched part way through keeps its place: unmarking it
@@ -1067,10 +1069,10 @@ function filmDetails(film){
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${plainCopy(`${resolution} · ${range}`)}</dd>${status==='Watched'?'<dt>Watch status</dt><dd>Watched</dd>':''}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
- <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div>${ratingChip(id,name)}</div>
- <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
+ <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
+ <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start" aria-label="Play from the start">${icon('restart')}<span class="act-long">From the start</span><span class="act-short">Restart</span></button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
- ${moreMenu({id,name,watched:status==='Watched',what:'film'})}${status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:''}</div>
+ ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film'})}${status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:''}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
@@ -1224,11 +1226,11 @@ function showDetails(show,seasonParam){
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${plainCopy(showCopies[show.id]||'1080p · SDR')}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div>${ratingChip(show.id,show.title)}</div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary)}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
- ${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}
+ ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}
  <p class="next-note">${note}</p></div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">

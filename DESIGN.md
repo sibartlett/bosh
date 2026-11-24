@@ -284,22 +284,23 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   none at all when the copy picker shows; Watch status only once it's
   watched (the bar under Resume says the rest).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
-  with their icons, and no more than three sit beside it: From the start
-  (when there's a place), My List (and Follow, for a show), and **More**.
-  **The profile's rating** sits under the facts, above Play, as one
-  chip: a star and the number with "Your rating" ("★ **4½** Your
-  rating", the star filled `primary`), or an outlined star and "Rate it".
-  The words stay, since the catalog also has critics' and audiences'
-  ratings. The chip opens a menu (a sheet on phones) with the five stars,
-  32px drawn in 44px targets (40px in 56px on phones), the value in words
-  ("4 and a half stars") and Clear rating. A star's left half is one
-  point and its right half two, so halves give 1 to 10; hovering shows
-  what a click gives, a click sets it and closes the menu, and clicking
-  the rating it has clears it. The stars are one slider for keys, the
-  remote and a controller (`aria-valuetext` "4 and a half stars"): Left
-  and Right move half a star, 1 to 5 give whole stars, 0 or Home clears,
-  Enter closes. Focus goes back to the chip. Since the chip is a button,
-  a remote passing over it can't change the rating.
+  with their icons, and no more than four sit beside it: From the start
+  (when there's a place), My List (and Follow, for a show), the rating,
+  and **More**.
+  **The profile's rating** is one of those actions, before More: a star
+  and the number ("★ **4½**", the star filled `primary`), or an outlined
+  star and "Rate"; its name says "Your rating" to screen readers and as
+  its tooltip. Beside My List it reads as the profile's own, not a
+  critics' score. It opens a menu (a sheet on phones) with the five
+  stars, 32px drawn in 44px targets (40px in 56px on phones), the value
+  in words ("4 and a half stars") and Clear rating. A star's left half is
+  one point and its right half two, so halves give 1 to 10; hovering
+  shows what a click gives, a click sets it and closes the menu, and
+  clicking the rating it has clears it. The stars are one slider for
+  keys, the remote and a controller (`aria-valuetext` "4 and a half
+  stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
+  Home clears, Enter closes, and focus goes back to the button. A remote
+  passing over the button can't change the rating.
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
@@ -333,8 +334,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
   On phones, Play is full width with its place right under it (a film's
-  bar, a show's next episode, a cast), then one quiet row of the other
-  actions; ▾, More and the copy picker open as sheets from the bottom. For administrators, Manage's items (Fix the match, Edit
+  bar, a show's next episode, a cast), then one row of the other
+  actions sharing the width, each its icon over a short label (Restart,
+  My List, 4½ or Rate, More), 60px tall; ▾, More and the copy picker open as sheets from the bottom. For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For
   administrators", after a rule. The story keeps to 60ch. Credits list a person once,
   with their jobs together. For administrators, Copies and files is
