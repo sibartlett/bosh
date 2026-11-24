@@ -344,6 +344,13 @@ enter an id, or Mark as your own.
   (`index.html#play/film-1538251548/resume/state-not-playable`).
 - **Offline**: what's on screen stays; a bar says so and retries
   (`?state=offline#home`).
+- **A rule stops it**: when something can't happen because of a setting
+  (the server converts no video, a profile's limits), the message says
+  why in plain words, offers what still works (another copy, Play on…),
+  and says who can change the rule by name ("Simon, who runs this
+  server, can turn video conversion on"). An administrator gets the
+  setting itself as a link instead (`#play/…/state-not-playable`,
+  `state-not-playable-profile`).
 
 ### Confirming before what can't be undone
 

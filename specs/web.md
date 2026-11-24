@@ -276,6 +276,12 @@ reports what it sees and does what the server answers.
 - **A failing decoder** at start (a codec the profile claimed but the
   browser can't play) is reported, and the player asks again; the server
   avoids it from then on ([playback.md](playback.md#device-profiles)).
+- **A copy that can't play here**, with nothing to convert it (the server
+  converts no video, or the profile isn't converted): the player says
+  what the copy is and why, offers another copy that plays here as it
+  is, or Play on… (the work's page, with the device picker open), and
+  names who can change it. An administrator gets a link to the setting:
+  Settings → Playback, or the profile's limits in Settings → Users.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
   (for videos too), and next and previous in a show or playlist.

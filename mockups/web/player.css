@@ -279,3 +279,8 @@ body.has-mini:not(.player-full) .mock{bottom:calc(var(--space-gutter) + 280px)}
  .p-top,.p-bottom,.p-center,.p-scrim,.p-cue,.p-track,.p-thumb,.p-volume input,.p-ring circle{transition:none}
  .p-card-spinner,.p-spinner svg{animation:none}
 }
+/* Who can change what stops a copy playing here; for an administrator, the setting itself */
+.p-error{width:min(540px,100%)}
+.p-who{margin-top:8px;font-size:var(--text-sm);color:var(--color-on-night-soft);text-wrap:pretty}
+.p-link{padding:0;border:0;background:none;color:var(--color-spring);font:500 var(--text-sm)/1.4 var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.p-link:hover{color:var(--color-on-night)}

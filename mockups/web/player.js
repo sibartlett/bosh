@@ -34,6 +34,7 @@ const P_ICONS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   skip: 'M4.5 6.5v11l7-5.5zM12.5 6.5v11l7-5.5z',
   alert: 'M12 3.8L2.8 19.5h18.4z M12 9.8v4.6M12 17v.1',
+  cast: 'M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1',
   retry: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5',
   restart: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5',
   chapters: 'M9 6h11M9 12h11M9 18h11M4.5 6h.5M4.5 12h.5M4.5 18h.5',
@@ -429,8 +430,8 @@ function overlay() {
   } else if (P.state === 'error') {
     const e = P.error;
     html = `<div class="p-card p-error"><span class="p-error-mark">${pIcon('alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
-      ${e.reasons ? `<ul>${e.reasons.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
-      <div class="p-card-actions">${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
+      ${e.who ? `<p class="p-who">${e.who}</p>` : ''}
+      <div class="p-card-actions">${e.actions || ''}${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
   } else if (P.state === 'ended') {
     html = `<div class="p-card"><h3 id="p-overlay-title">You’ve finished ${escapeText(it.kind === 'episode' ? it.line : it.title)}</h3><p>It’s marked as watched.</p>
       <div class="p-card-actions"><button class="p-action" data-p="start-over">${pIcon('restart')}Play again</button>${back}</div></div>`;
@@ -484,18 +485,43 @@ function errorFor(kind) {
   const it = P.item, name = escapeText(it.kind === 'episode' ? `${it.title}, ${it.line}` : it.title);
   const offline = serverSample.libraries.flatMap(l => l.locations).find(l => !l.online);
   return {
-    'not-playable': { title: 'This can’t play in this browser', message: `No copy of ${name} plays on this device.`, reasons: ['This browser can’t play HEVC video with Dolby Vision, and this server converts no video.', 'Converting isn’t allowed for your profile.'] },
+    'not-playable': notPlayable(it, name, 'server', '1080p'),
+    'not-playable-profile': notPlayable(it, name, 'profile', null),
     'unavailable': { title: `${name} is unavailable`, message: `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.`, retry: 'Try again' },
     'no-transcoder': { title: `${name} can’t start right now`, message: 'This copy needs converting for this browser, and the transcoder isn’t answering.', retry: 'Try again' },
     'limit': { title: 'Too many streams', message: 'This server is playing 4 streams, as many as it allows at once. Try again when one ends.', retry: 'Try again' },
     'ended': { title: 'Playback stopped', message: 'This playback session ended on the server. It may have restarted.', retry: `Play again from ${fmt(P.time)}` },
   }[kind];
 }
+// A copy this browser can't play, with nothing to convert it: the server
+// converts no video (playback.md → Quality), or the profile may not be
+// converted (accounts.md → Limits). The card offers what still plays, and
+// says who can change the rule; an administrator gets the setting itself.
+function notPlayable(it, name, cause, other) {
+  const c = it.copy, video = `HEVC video with ${c.range}`;
+  const owner = Object.values(sampleProfiles).find(p => p.role === 'Owner');
+  const because = cause === 'server' ? 'this server doesn’t convert video' : 'video isn’t converted for your profile';
+  const who = mock.admin
+    ? cause === 'server'
+      ? '<button class="p-link" data-p="to-settings" data-to="#settings/playback">Turn on video conversion in Settings → Playback</button>'
+      : '<button class="p-link" data-p="to-settings" data-to="#settings/users">Change your profile’s limits in Settings → Users</button>'
+    : cause === 'server'
+      ? `${escapeText(owner.name)}, who runs this server, can turn video conversion on.`
+      : `${escapeText(owner.name)}, who runs this server, can turn video conversion on for your profile.`;
+  const playOn = primary => `<button class="${primary ? 'p-action' : 'p-quiet'}" data-p="play-on">${pIcon('cast')}Play on…</button>`;
+  return other
+    ? { title: `The ${c.resolution} copy can’t play in this browser`,
+        message: `Its video, ${video.replace(' video', '')}, doesn’t play in this browser, and ${because}. The ${other} copy plays here as it is.`,
+        who, actions: `<button class="p-action" data-p="other-copy" data-copy="${other}">${pIcon('play')}Play the ${other} copy</button>${playOn(false)}` }
+    : { title: 'This can’t play in this browser',
+        message: `${name} has one copy, ${video}. This browser doesn’t play it, and ${because}. Another device, such as a TV, may.`,
+        who, actions: playOn(true) };
+}
 function fail(kind) {
   P.state = 'error'; P.playing = false; P.error = errorFor(kind); P.errorKind = kind;
   overlay(); sync();
   const alert = $('[data-alert]'); alert.textContent = ''; setTimeout(() => { alert.textContent = `${P.error.title}. ${P.error.message.replace(/<[^>]+>/g, '')}`; }, 60);
-  setTimeout(() => (root.querySelector('.p-error [data-p="retry"]') || root.querySelector('.p-error [data-p="leave-to-work"]'))?.focus(), 80);
+  setTimeout(() => root.querySelector('.p-error .p-card-actions button')?.focus(), 80);
 }
 
 // ---- Playing ---------------------------------------------------------------
@@ -616,6 +642,8 @@ function sampleState(s) {
   if (s === 'mini') { play(at); location.replace(it.back); return; }
   if (s === 'ask') { P.time = it.resumeAt || at; it.resumeAt = P.time; P.state = 'ask'; overlay(); sync(); focusPlayer(); return; }
   if (s === 'ended-title') { play(it.duration - 3); return; }
+  // The copy that can't play here: HEVC with Dolby Vision.
+  if (s.startsWith('not-playable')) it.copy = { ...copyFor('4K', 'Dolby Vision'), path: it.copy.path.replace('1080p', '2160p') };
   P.time = at; fail(s);
 }
 function minimize() {
@@ -774,6 +802,13 @@ root.addEventListener('click', e => {
     'start-over': startOver,
     retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); setTimeout(() => fail('unavailable'), 900); return; } start(t); },
     leave: () => leave(), 'leave-to-work': () => { stop(); location.hash = it.back; },
+    'other-copy': () => { const q = b.dataset.copy; it.copy = { ...copyFor(q, 'SDR'), path: it.copy.path.replace('2160p', '1080p') }; it.sample = ''; P.hold = false; announce(`Playing the ${q} copy`); start(P.time); },
+    // Casting picks its device on the work's page, from its own Play on…
+    'play-on': () => {
+      stop(); location.hash = it.back;
+      setTimeout(() => document.querySelector('#view [data-cast-film], #view [data-cast-show]')?.click(), 120);
+    },
+    'to-settings': () => { const to = b.dataset.to; stop(); location.hash = to; },
     close: () => { const full = P.open; const back = it.back; stop(); if (full) location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
     expand: () => { location.hash = '#play/' + P.item.key; },
   })[b.dataset.p]?.();
@@ -898,7 +933,8 @@ const markers = [
   ['Finished', `#play/${film}/resume/state-ended-title`],
 ];
 const errors = [
-  ['Not playable here', `#play/${film}/resume/state-not-playable`],
+  ['Can’t play here, another copy can', `#play/${film}/resume/state-not-playable`],
+  ['Can’t play here, profile not converted', `#play/${film}/resume/state-not-playable-profile`],
   ['Unavailable: folder offline', `#play/film-6830390267/start`],
   ['Unavailable: no transcoder', `#play/${film}/resume/state-no-transcoder`],
   ['Stream limit reached', `#play/${film}/resume/state-limit`],
