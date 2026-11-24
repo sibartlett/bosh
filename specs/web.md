@@ -69,6 +69,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a
   phone's home screen or a computer's dock; no offline use.
+- **No downloads**: the web client streams and never offers a file to
+  keep. Downloads are for Jellyfin's apps and the native apps
+  ([playback.md](playback.md#downloads)).
 
 ## Signing in
 

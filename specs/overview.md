@@ -161,9 +161,11 @@ keeps its number; one dropped is marked dropped, not reused.
   written once per profile, in the web client, through Jellyfin's
   SyncPlay and in the native apps. Groups across accounts are under
   consideration.
-- **PLAY-9** Downloads: a copy's file as it is, or converted smaller to
-  keep, from the web client; kept on the server a week, never as a
-  version of the library.
+- **PLAY-9** Downloads, for apps that keep files offline: a copy's file
+  as it is through the Jellyfin-compatible API, and from phase 6 in the
+  native apps, as it is or converted smaller; converted ones kept on the
+  server a week, never as a version of the library. The web client has
+  no downloads.
 
 ### Casting (CAST)
 

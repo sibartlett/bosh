@@ -435,7 +435,7 @@ join the other's.
   ([casting.md](casting.md)).
 - Lyrics, instant mixes, theme songs and videos, intros before a title.
 - Downloads converted for a device: `/Items/{id}/Download` hands over the
-  file as it is. Converted downloads are the web client's
+  file as it is. Converted downloads are the native apps', from phase 6
   ([playback.md](playback.md#converted-downloads)).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.
