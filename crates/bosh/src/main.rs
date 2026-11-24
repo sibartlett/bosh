@@ -173,8 +173,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
         match accounts.setup_code().await {
             Ok(Some(code)) => tracing::warn!(
-                "Bosh has no account yet: open {} to make the first one (the setup code is {code}; a restart \
-                 makes a new one)",
+                "Bosh has no account yet: open {} to make the first one (from another computer, use this one's \
+                 name or address for localhost; the setup code is {code}, and a restart makes a new one)",
                 setup_link(listen, &code)
             ),
             Ok(None) => {}
@@ -313,9 +313,17 @@ async fn ctrl_c() {
 }
 
 /// The web client's setup page with the code filled in, as the log shows
-/// it. A server listening on every address is reached at `localhost`.
+/// it. A server listening on every address is reached at `localhost`; the
+/// port is the one it listens on, which Docker's or a proxy's may differ
+/// from.
 fn setup_link(listen: SocketAddr, code: &str) -> String {
-    let at = if listen.ip().is_unspecified() { format!("localhost:{}", listen.port()) } else { listen.to_string() };
+    let port = listen.port();
+    let at = match listen {
+        _ if listen.ip().is_unspecified() => format!("localhost:{port}"),
+        // A zone is written `%25` in an address (RFC 6874).
+        SocketAddr::V6(v6) if v6.scope_id() != 0 => format!("[{}%25{}]:{port}", v6.ip(), v6.scope_id()),
+        _ => listen.to_string(),
+    };
     format!("http://{at}/setup?code={code}")
 }
 
@@ -330,5 +338,6 @@ mod tests {
         assert_eq!(link("[::]:2674"), "http://localhost:2674/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("192.168.1.20:2674"), "http://192.168.1.20:2674/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("[::1]:8080"), "http://[::1]:8080/setup?code=ABCD-EFGH-JKLM");
+        assert_eq!(link("[fe80::1%2]:2674"), "http://[fe80::1%252]:2674/setup?code=ABCD-EFGH-JKLM");
     }
 }

@@ -114,11 +114,14 @@ function SignInPage() {
 function SetupPage() {
   const client = useQueryClient();
   // The link in the server's log carries the code (`/setup?code=…`); it's
-  // taken from the address so it doesn't stay in the browser's history.
+  // taken out of the address bar, so it isn't left on screen or copied on.
   const [search, setSearch] = useSearchParams();
   const [code, setCode] = useState<string | null>(() => search.get("code")?.trim() || null);
   useEffect(() => {
-    if (search.has("code")) setSearch({}, { replace: true });
+    if (!search.has("code")) return;
+    const rest = new URLSearchParams(search);
+    rest.delete("code");
+    setSearch(rest, { replace: true });
   }, [search, setSearch]);
   const setUp = useSignIn((f) =>
     call(
