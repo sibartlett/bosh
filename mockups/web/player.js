@@ -893,6 +893,10 @@ renderHooks.push(parts => {
   if (P.open) minimize();
   else if (P.mini) sync();
 });
+// What plays in this browser now (its play address), and stopping it: the cast
+// menu moves it to a device when one is chosen there.
+window.boshPlayingHere = () => (P.open || P.mini) && P.item ? P.item.key : null;
+window.boshStopHere = () => { const full = P.open, back = P.item?.back; stop(); if (full && back) location.hash = back; };
 // The play triggers: data-play="<id>[/<season>/<episode>][/resume|/start]".
 window.openPlayer = value => {
   if (!value) { const [route, id] = location.hash.slice(1).split('/'); value = (route === 'title' || route === 'show') && id ? id : `${featured[0]}/resume`; }

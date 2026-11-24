@@ -231,8 +231,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 What it shows and in what order comes with the work from the server:
 
 - **Play** (or Resume, with the place), and Play from the start; Play
-  says where it plays while a device is connected ("Resume on Kitchen
-  TV"), and its ▾ chooses where for this title: this browser or a device
+  says where it plays while the cast button sends Play to a device
+  ("Resume on Kitchen TV"), and its ▾ chooses where for this title: this browser or a device
   from the cast list ([Casting](#casting-and-remote-control)); for a
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
@@ -406,16 +406,20 @@ the device name and playback protocol.
 - **The cast button** lists what the profile may cast to: the account's
   other players, and the household's Cast and AirPlay devices (and DLNA
   TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
-  what plays there, from where it is, and stays connected: from then on
-  every Play and Resume in the client says the device's name and plays
-  there, until it's disconnected: This browser, first in the cast
-  button's list and in a Play button's ▾, or the connected device chosen
-  again, or Disconnect. A TV's browser has no cast button.
+  what plays in this browser there, and makes it where this browser's
+  Play and Resume send things: each says the device's name and casts
+  there. This browser (first in the list, and in a Play button's ▾), or
+  the same device chosen again, sends Play back here and stops nothing:
+  the server casts, not the browser, and each cast is a session of its
+  own ([casting.md](casting.md#the-cast-session)), so several devices
+  can play different things at once. A TV's browser has no cast button.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).
-- **Controlling**: while something casts or plays on another player, the
-  web client shows it as a bar with its controls (play, pause, seek,
+- **Controlling**: each cast, or anything playing on another of the
+  account's players, is listed under Now playing in the cast menu with
+  its own controls (pause and stop there), and shown as a bar with its
+  controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
 - **Playing together**: "Play together" in the cast menu ticks several of
