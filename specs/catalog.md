@@ -260,8 +260,8 @@ lose its edits.
 - **Catalog ids**: UUIDv7 for every row a client or another server sees:
   works, copies, files, libraries, collections, people.
 - **External ids**: each work keeps every provider id it has (`tmdb`,
-  `tvdb`, `imdb`, `musicbrainz`, `isbn`, `asin`, `podcast_guid`, `itunes`),
-  unique per provider and kind. Two works with the same external id are the
+  `tvdb`, `imdb`, `tvmaze`, `musicbrainz`, `isbn`, `asin`, `openlibrary`,
+  `podcast_guid`, `itunes`), unique per provider and kind. Two works with the same external id are the
   same work: matching merges them.
 - **Merging and splitting**: the owner can merge two works (a movie matched
   twice) and split a copy off into a work of its own. A split stays split
@@ -570,7 +570,8 @@ From Pley's search, which finds what people mean through slips.
   first.
 - **Chinese and Japanese**, written without spaces, are matched by
   characters (FTS5's trigram tokenizer on those names); slips don't apply
-  to them.
+  to them. A query of one or two characters, shorter than a trigram, scans
+  the names instead.
 - **How**: an FTS5 index for words as typed, and an index of every word of
   every name and its pieces for slips, kept in memory, rebuilt from the
   catalog's changes ([Changes](#changes)) at most every 30 seconds, never
@@ -640,7 +641,21 @@ number of one catalog counter (`catalog_seq`), so that:
   the owner or a provider set it.
 - The schema is written whole for this spec before phase 0's first
   migration, and reviewed against Pley's 66 migrations as a list of what a
-  media server ends up needing.
+  media server ends up needing:
+  [`20261124000000_catalog.sql`](../crates/db/migrations/20261124000000_catalog.sql),
+  whose comments give the conventions every part's tables follow. From
+  that review it also keeps:
+  - each file's prober version, so a better prober reads again what an
+    older one read, and the version of the marker search, likewise;
+  - intro and credits markers per file, since one work's files can be
+    different cuts;
+  - the age a content rating is for, worked out once and inherited by a
+    show's episodes, so age limits filter on a number;
+  - when each work's metadata and credits were last fetched, for the
+    refresh schedule;
+  - pairs the owner keeps apart, so a split survives matching alike;
+  - a collection's position as a fraction, so a book sits at 2.5 in its
+    series.
 
 ## Open questions
 

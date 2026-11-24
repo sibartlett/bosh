@@ -491,7 +491,9 @@ interfaces settle before they're split.
   accounts, `live` its channels and rules, `jobs` its queue); `db` owns
   only the file, its connections and migrations. A part reads another's
   data through that part's interface, never its tables, so a schema
-  change stays inside one part.
+  change stays inside one part. Foreign keys hold within a part; another
+  part's ids (a profile, a connection) are plain columns, and that part
+  tells this one when they go.
 - **Writes** go through one writer task, which batches them into short
   transactions; reads come from a pool of connections, so they never
   wait on writes. Players' progress reports are held in memory and
