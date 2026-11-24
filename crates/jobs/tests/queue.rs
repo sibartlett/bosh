@@ -1,0 +1,345 @@
+//! The queue with a database and handlers, as the server's parts use it.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use context::{Context, ManualClock, SeededRandom};
+use jobs::{ATTEMPTS, BoxFuture, Claim, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, Schedule};
+use tokio::sync::Notify;
+
+/// A handler that does what each subject's script says, and records it.
+#[derive(Default)]
+struct Scripted {
+    log: Mutex<Vec<String>>,
+    /// Subjects that fail, retryably.
+    failing: Mutex<Vec<String>>,
+    /// Subjects that wait for `release` (or a request to stop).
+    holding: Mutex<Vec<String>>,
+    release: Notify,
+    gave_up: Mutex<Vec<String>>,
+    checkpoints: Mutex<HashMap<String, Option<Vec<u8>>>>,
+}
+
+impl Scripted {
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+impl Handler for Scripted {
+    fn kind(&self) -> &'static str {
+        "test.step"
+    }
+
+    fn claims(&self, subject: &str) -> Vec<Claim> {
+        // "a1" holds disk a; "b1" disk b; others nothing.
+        match subject.chars().next() {
+            Some(d @ ('a' | 'b')) => vec![Claim::new(format!("disk:{d}"), 1)],
+            _ => Vec::new(),
+        }
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            self.checkpoints.lock().unwrap().insert(job.subject.clone(), job.checkpoint.clone());
+            self.log.lock().unwrap().push(format!("start {}", job.subject));
+            if self.holding.lock().unwrap().contains(&job.subject) {
+                loop {
+                    tokio::select! {
+                        () = self.release.notified() => break,
+                        () = tokio::time::sleep(Duration::from_millis(10)) => {
+                            if job.should_stop() {
+                                job.checkpoint(b"halfway").await?;
+                                self.log.lock().unwrap().push(format!("stopped {}", job.subject));
+                                return Ok(Done::Stopped);
+                            }
+                        }
+                    }
+                }
+            }
+            if self.failing.lock().unwrap().contains(&job.subject) {
+                return Err(JobError::retry("the provider is down"));
+            }
+            self.log.lock().unwrap().push(format!("done {}", job.subject));
+            Ok(Done::Finished)
+        })
+    }
+
+    fn gave_up<'a>(&'a self, subject: &'a str, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.gave_up.lock().unwrap().push(subject.to_owned()) })
+    }
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    clock: Arc<ManualClock>,
+    context: Context,
+    handler: Arc<Scripted>,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(5)));
+    Setup { _dir: dir, db, clock, context, handler: Arc::new(Scripted::default()) }
+}
+
+impl Setup {
+    fn jobs(&self) -> Jobs {
+        self.builder().build()
+    }
+
+    fn builder(&self) -> jobs::Builder {
+        Jobs::builder(self.context.clone(), self.db.clone()).handler(self.handler.clone()).cpu(CpuPool::new(1))
+    }
+}
+
+/// Runs the queue in the background; stopped when dropped.
+struct Running(Jobs, Option<tokio::task::JoinHandle<()>>);
+
+impl Running {
+    fn start(jobs: &Jobs) -> Self {
+        let runner = jobs.clone();
+        Self(jobs.clone(), Some(tokio::spawn(async move { runner.run().await.unwrap() })))
+    }
+
+    async fn stop(mut self) {
+        self.0.stop();
+        if let Some(task) = self.1.take() {
+            tokio::time::timeout(Duration::from_secs(15), task).await.unwrap().unwrap();
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// Waits (5 s at most) until `done` holds.
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..500 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting until {what}");
+}
+
+#[tokio::test]
+async fn a_job_is_queued_once_and_raised_not_doubled() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.pause("test.step").await.unwrap();
+    jobs.queue("test.step", "x", Class::Idle, false).await.unwrap();
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    jobs.queue("test.step", "x", Class::Upkeep, true).await.unwrap();
+    let list = jobs.list(10).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].class, list[0].soon), (Class::New, true), "raised to the highest class asked, never lowered");
+}
+
+#[tokio::test]
+async fn jobs_run_by_class_one_at_a_time_per_disk() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.pause("test.step").await.unwrap();
+    jobs.queue("test.step", "a-idle", Class::Idle, false).await.unwrap();
+    jobs.queue("test.step", "a-new", Class::New, false).await.unwrap();
+    jobs.queue("test.step", "a-wait", Class::Waiting, false).await.unwrap();
+    jobs.quiet_hours(true);
+    jobs.resume("test.step").await.unwrap();
+    let running = Running::start(&jobs);
+    until("all ran", async || s.handler.log().len() == 6).await;
+    let log = s.handler.log();
+    assert_eq!(
+        log,
+        ["start a-wait", "done a-wait", "start a-new", "done a-new", "start a-idle", "done a-idle"],
+        "one at a time on disk a, best class first"
+    );
+    // The handler logs before the queue records the end.
+    until("finished jobs go", async || jobs.list(10).await.unwrap().is_empty()).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_queued_while_it_runs_runs_again() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("x started", async || s.handler.log().contains(&"start x".to_owned())).await;
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    s.handler.holding.lock().unwrap().clear();
+    s.handler.release.notify_waiters();
+    until("x ran twice", async || s.handler.log().iter().filter(|l| *l == "done x").count() == 2).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_failing_job_waits_longer_each_time_then_is_given_up_on() {
+    let s = setup().await;
+    s.handler.failing.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("the first failure is recorded", async || {
+        jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == 1)
+    })
+    .await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!(job.last_error.as_deref(), Some("the provider is down"));
+    assert!(!job.running);
+
+    // Each delay passes on the clock; the queue is told to look.
+    for attempt in 2..=ATTEMPTS {
+        s.clock.advance(jobs::retry_delay(attempt - 1));
+        jobs.wake();
+        if attempt < ATTEMPTS {
+            until("the next failure", async || {
+                jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == attempt)
+            })
+            .await;
+        }
+    }
+    until("given up", async || !s.handler.gave_up.lock().unwrap().is_empty()).await;
+    assert_eq!(*s.handler.gave_up.lock().unwrap(), ["x"]);
+    until("dropped from the queue", async || jobs.list(10).await.unwrap().is_empty()).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_better_job_stops_a_worse_one_at_its_checkpoint() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("a-long".into());
+    let jobs = s.jobs();
+    jobs.quiet_hours(true);
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "a-long", Class::Idle, false).await.unwrap();
+    until("the long job started", async || s.handler.log().contains(&"start a-long".to_owned())).await;
+    jobs.queue("test.step", "a-now", Class::Waiting, false).await.unwrap();
+    until("the waiting job ran", async || s.handler.log().contains(&"done a-now".to_owned())).await;
+    let log = s.handler.log();
+    let stopped = log.iter().position(|l| l == "stopped a-long").unwrap();
+    let started = log.iter().position(|l| l == "start a-now").unwrap();
+    assert!(stopped < started, "{log:?}");
+
+    // The long job goes on afterwards, from its checkpoint.
+    until("the long job went on", async || log_count(&s, "start a-long") == 2).await;
+    assert_eq!(s.handler.checkpoints.lock().unwrap()["a-long"].as_deref(), Some(&b"halfway"[..]));
+    running.stop().await;
+}
+
+fn log_count(s: &Setup, line: &str) -> usize {
+    s.handler.log().iter().filter(|l| *l == line).count()
+}
+
+#[tokio::test]
+async fn idle_work_waits_for_playback_to_end_and_a_minute_more() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.quiet_hours(true);
+    jobs.playing(true);
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "idle", Class::Idle, false).await.unwrap();
+    jobs.queue("test.step", "upkeep", Class::Upkeep, false).await.unwrap();
+    until("upkeep ran", async || s.handler.log().contains(&"done upkeep".to_owned())).await;
+    jobs.playing(false);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!s.handler.log().contains(&"start idle".to_owned()), "not within a minute of playback");
+    s.clock.advance(jobs::AFTER_PLAYING);
+    jobs.wake();
+    until("idle ran", async || s.handler.log().contains(&"done idle".to_owned())).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn jobs_that_wait_too_long_move_up() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.pause("test.step").await.unwrap();
+    jobs.queue("test.step", "u", Class::Upkeep, false).await.unwrap();
+    let running = Running::start(&jobs);
+    s.clock.advance(jobs::UPKEEP_WAITS_AT_MOST + Duration::from_secs(61));
+    jobs.wake();
+    until("upkeep moved to new", async || jobs.list(1).await.unwrap()[0].class == Class::New).await;
+    s.clock.advance(jobs::NEW_WAITS_AT_MOST + Duration::from_secs(61));
+    jobs.wake();
+    until("new moved to live", async || jobs.list(1).await.unwrap()[0].class == Class::Live).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_restart_goes_on_from_the_checkpoint() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("x started", async || s.handler.log().contains(&"start x".to_owned())).await;
+    // A stop asks it to stop at its checkpoint.
+    running.stop().await;
+    assert!(s.handler.log().contains(&"stopped x".to_owned()));
+    s.handler.holding.lock().unwrap().clear();
+
+    let again = s.jobs();
+    let running = Running::start(&again);
+    until("x finished", async || s.handler.log().contains(&"done x".to_owned())).await;
+    assert_eq!(s.handler.checkpoints.lock().unwrap()["x"].as_deref(), Some(&b"halfway"[..]));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn cancelling_and_running_now() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.pause("test.step").await.unwrap();
+    jobs.queue("test.step", "gone", Class::Idle, false).await.unwrap();
+    jobs.queue("test.step", "now", Class::Idle, false).await.unwrap();
+    let list = jobs.list(10).await.unwrap();
+    let gone = list.iter().find(|j| j.subject == "gone").unwrap().id;
+    let now = list.iter().find(|j| j.subject == "now").unwrap().id;
+    assert!(jobs.cancel(gone).await.unwrap());
+    assert!(jobs.run_now(now).await.unwrap());
+    let list = jobs.list(10).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].class, Class::Waiting);
+    assert_eq!(jobs.paused().await.unwrap(), ["test.step"]);
+}
+
+#[tokio::test]
+async fn a_schedule_missed_while_off_runs_a_minute_after_start() {
+    let s = setup().await;
+    let schedule = Schedule {
+        name: "nightly".into(),
+        every: Duration::from_secs(86_400),
+        kind: "test.step",
+        subject: "scheduled".into(),
+        class: Class::Upkeep,
+    };
+    let jobs = s.builder().schedule(schedule).build();
+    let running = Running::start(&jobs);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(s.handler.log().is_empty(), "not at start");
+    s.clock.advance(jobs::MISSED_RUN_DELAY);
+    jobs.wake();
+    until("the scheduled job ran", async || s.handler.log().contains(&"done scheduled".to_owned())).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn the_processor_pool_is_a_resource_the_size_of_the_pool() {
+    let s = setup().await;
+    let jobs = s.builder().cpu(CpuPool::new(3)).build();
+    assert_eq!(jobs.cpu().threads(), 3);
+    assert_eq!(jobs.cpu().run(|| 6 * 7).await.unwrap(), 42);
+}

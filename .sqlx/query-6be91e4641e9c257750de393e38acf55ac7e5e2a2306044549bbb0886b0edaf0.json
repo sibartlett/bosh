@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO schedule_runs (name, last_run) VALUES (?1, ?2)\n         ON CONFLICT (name) DO UPDATE SET last_run = excluded.last_run",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6be91e4641e9c257750de393e38acf55ac7e5e2a2306044549bbb0886b0edaf0"
+}

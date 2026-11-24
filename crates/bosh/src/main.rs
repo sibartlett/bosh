@@ -124,6 +124,17 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let listen = listener.local_addr().unwrap_or(config.listen);
         let api = api::Api::new(context.clone(), db.clone(), Arc::new(api::NoAccounts));
         let mut serving = tokio::spawn(api.serve(listener));
+        // The parts register their jobs' handlers and schedules here as
+        // they're built.
+        let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+        let mut working = tokio::spawn({
+            let jobs = jobs.clone();
+            async move {
+                if let Err(err) = jobs.run().await {
+                    tracing::error!("the job queue stopped: {err}");
+                }
+            }
+        });
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
 
         let ended = tokio::select! {
@@ -143,13 +154,20 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
         tracing::info!("Bosh stopping");
         api.stop();
-        match tokio::time::timeout(STOP_WAIT, &mut serving).await {
+        jobs.stop();
+        let (served, worked) =
+            tokio::join!(tokio::time::timeout(STOP_WAIT, &mut serving), tokio::time::timeout(STOP_WAIT, &mut working));
+        match served {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(err))) => tracing::warn!("serving ended with an error: {err}"),
             Ok(Err(err)) => tracing::warn!("serving failed: {err}"),
             Err(_) => {
                 tracing::warn!("requests still running after {} s end with the server, unfinished", STOP_WAIT.as_secs())
             }
+        }
+        // The queue gives its jobs the same wait, and says if any were left.
+        if let Ok(Err(err)) = worked {
+            tracing::warn!("the job queue failed: {err}");
         }
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.

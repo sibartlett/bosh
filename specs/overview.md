@@ -543,7 +543,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
 - **Within a class**, what is likely to be watched soon goes first (as
   [scanning.md](scanning.md#background-work) says), then the oldest. A
   job waiting longer than its class allows (an hour for New, a day for
-  Upkeep) moves up one, so nothing waits forever.
+  Upkeep) moves up one, so nothing waits forever. Idle doesn't move up:
+  the four quietest hours a day are always open to it.
 - **Resources.** A job says what it holds while it runs: a disk's slot
   (one at a time per hard disk, array or network server, up to four per
   solid-state disk), transcoder slots, a connection's budget
@@ -561,8 +562,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   ([ops.md](ops.md#backups)), clean-up ([ops.md](ops.md#disk-space)), the
   update check where it's on. A run missed while the server was off runs
   once, a minute after start, so start stays quick.
-- **Failures** are retried with growing delays (a minute, then up to a
-  day), then recorded on their subject (a file with problems, a
+- **Failures** are retried with growing delays (a minute, doubling up to
+  a day: 12 tries, about two days in all), then recorded on their subject (a file with problems, a
   connection unhealthy) and dropped from the queue. One failing job never
   stops the others.
 - **Restarts**: a running job starts again from its last checkpoint;
