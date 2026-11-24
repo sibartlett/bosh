@@ -1,0 +1,66 @@
+/* Bosh's design tokens, as the mockup settles them.
+   Names follow Tailwind 4's theme namespaces (--color-*, --font-*, --text-*,
+   --radius-*, --shadow-*), so the web client can take them into its theme
+   with `@theme inline` and get utilities such as bg-paper or rounded-md.
+   Every value in the mockup comes from here; add a token rather than a
+   one-off value. */
+:root {
+  /* Surfaces, lightest to darkest */
+  --color-raised: #fbfcf5;      /* menus, the selected segment, fields */
+  --color-paper: #f5f5ed;       /* the page */
+  --color-sunken: #e9eee3;      /* the sidebar, panels, empty states */
+  --color-well: #e2e8db;        /* segmented tracks, hovered and chosen rows */
+  --color-tint-soft: #dce6d5;   /* icon chips, avatars without a photo */
+  --color-tint: #d0dfc7;        /* where you are: the current destination, selection */
+
+  /* Lines */
+  --color-line: #c7d0c4;
+  --color-line-strong: #aebfa5;
+
+  /* Text on light surfaces, strongest to faintest */
+  --color-ink: #172c26;
+  --color-ink-soft: #405347;    /* labels and inactive controls */
+  --color-muted: #52645a;       /* secondary text: years, counts, meta */
+  --color-faint: #92a08f;       /* separators only, never text people read */
+
+  /* Greens */
+  --color-primary: #294936;         /* the main action, checks and badges */
+  --color-primary-strong: #183829;  /* its hover, and text on tints */
+  --color-primary-soft: #365742;    /* icons in chips */
+  --color-accent: #317252;          /* link hover, what's coming */
+
+  /* Focus, on light surfaces */
+  --color-focus: #b4510b;
+
+  /* Dark surfaces: artwork placeholders, the hero, overlays on images */
+  --color-forest: #244236;      /* behind artwork while it loads */
+  --color-night: #0c1f19;       /* overlays and shadows, mixed with transparency */
+  --color-on-night: #ffffff;    /* text on night and on artwork */
+  --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */
+  --color-spring-soft: #eef5df; /* the light button on dark, count badges */
+
+  /* Type */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif;
+  --font-brand: Georgia, serif; /* the wordmark and the profile initial, until there's a logo */
+  --text-2xs: 11px;  /* section labels */
+  --text-xs: 12px;   /* meta under posters, badges */
+  --text-sm: 13px;   /* controls, captions */
+  --text-base: 14px; /* body copy in the interface */
+  --text-md: 15px;
+  --text-lg: 16px;   /* reading text: synopses */
+
+  /* Corners */
+  --radius-xs: 4px;    /* rating badges */
+  --radius-sm: 9px;    /* posters, stills, rows */
+  --radius-md: 12px;   /* segmented tracks, secondary buttons */
+  --radius-lg: 16px;   /* the hero, banners, dialogs, panels */
+  --radius-full: 999px; /* pills and circles */
+
+  /* Depth: all shadows are night, at strengths that grow with distance */
+  --shadow-xs: 0 1px 3px color-mix(in srgb, var(--color-night) 10%, transparent);
+  --shadow-sm: 0 3px 7px color-mix(in srgb, var(--color-night) 9%, transparent);
+  --shadow-md: 0 5px 12px color-mix(in srgb, var(--color-night) 12%, transparent);
+  --shadow-lg: 0 12px 36px color-mix(in srgb, var(--color-night) 16%, transparent);
+  --shadow-on-art: 0 1px 4px color-mix(in srgb, var(--color-night) 25%, transparent);
+}
