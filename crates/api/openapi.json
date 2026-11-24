@@ -200,7 +200,8 @@
         "description": "The event types the server sends. More will come: a client ignores a\ntype it doesn't know.",
         "enum": [
           "reset",
-          "server_stopping"
+          "server_stopping",
+          "connection_health"
         ]
       },
       "ServerInfo": {

@@ -52,6 +52,9 @@ pub enum EventType {
     Reset,
     /// The server is stopping; the stream ends after this.
     ServerStopping,
+    /// A connection's health changed: its `connection` id and `health`
+    /// (administrators only).
+    ConnectionHealth,
 }
 
 impl EventType {
@@ -59,6 +62,7 @@ impl EventType {
         match self {
             Self::Reset => "reset",
             Self::ServerStopping => "server_stopping",
+            Self::ConnectionHealth => "connection_health",
         }
     }
 }

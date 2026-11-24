@@ -1,6 +1,10 @@
 # Integrations
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/integrations`:
+the `Integration` and `Connection` traits, the registry, settings and
+secrets, health and its check, budgets, `OutsideClient` and `Locator`. The
+role crates and the read proxy come with the first integrations that use
+them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an
@@ -171,6 +175,14 @@ rest.
   sending a secret keeps the saved one.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
+- A secret is a top-level setting of text that the schema marks
+  `"writeOnly": true`. Sending one as `null` removes it.
+- Each secret is sealed with XChaCha20-Poly1305, under a key derived from
+  `secret.key` by HKDF-SHA256 for this purpose alone. It is bound to its
+  connection and its name, so a sealed value moved elsewhere doesn't open.
+  Secrets sealed with another `secret.key` don't open either: their
+  connection shows offline (`secrets_unreadable`) until they're entered
+  again.
 
 ## Health
 
@@ -185,7 +197,9 @@ pub enum Health {
 - `Reason` is a key and values the server translates, never text from the
   outside service shown as it is.
 - The server checks health on a schedule and when calls fail, and sends a
-  change on the event stream. Administrators see every connection's health in
+  change on the event stream. A connection that couldn't open is tried
+  again at each check, and one waiting after a "slow down" shows as
+  degraded at once. Administrators see every connection's health in
   one place, and with each library, Live TV and automation's settings.
 - What each role does while its connection is offline is in its spec (copies
   shown unavailable, feeds skipped when tuning, downloads waiting).
@@ -219,6 +233,18 @@ Integrations make HTTP requests only through `OutsideClient`, which:
   or to the server itself; a connection set up with a local address (a
   tuner, a NAS) may reach the local network;
 - redacts secrets from everything it logs.
+
+Which addresses a connection may reach is checked when a name is looked up
+(only allowed addresses are kept) and for each address given as it is, the
+first request's and every redirect's. *Public* means neither this computer,
+the local network, nor an address set aside for something else (the
+shared, link-local, documentation and similar ranges, and those inside
+IPv6 forms of them). The connection's reach comes from the address its
+integration says it was set up with. A system proxy isn't used, as it
+would bypass these checks. Redirects are followed by the client itself, at
+most five: one from https to plain http fails, and one to another origin
+goes without the headers the call set (an API key in a header stays with
+its own service).
 
 Integrations that don't speak HTTP (`local`, `smb`, HDHomeRun discovery)
 use their own I/O, with the same bounds.

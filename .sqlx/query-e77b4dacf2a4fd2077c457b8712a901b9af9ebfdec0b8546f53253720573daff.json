@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO connection_secrets (connection_id, name, nonce, sealed) VALUES (?1, ?2, ?3, ?4)\n                         ON CONFLICT (connection_id, name) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e77b4dacf2a4fd2077c457b8712a901b9af9ebfdec0b8546f53253720573daff"
+}

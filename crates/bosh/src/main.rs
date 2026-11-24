@@ -2,8 +2,9 @@
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
-//! opens the database, then serves the API until it's stopped; the
-//! server's other parts come next.
+//! opens the database, then serves the API and runs the job queue and the
+//! connections to what's outside until it's stopped; the server's other
+//! parts come next.
 
 mod config;
 mod data;
@@ -99,7 +100,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let folder = DataFolder::lock(&config.data_dir)?;
     logging::init(filter, config.log_format, &logging::log_file(folder.path()));
     let context = Context::system();
-    let _keys = folder.keys(context.random())?;
+    let keys = folder.keys(context.random())?;
+    let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
     let result = runtime.block_on(async {
@@ -127,9 +129,20 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let listen = listener.local_addr().unwrap_or(config.listen);
         let api = api::Api::new(context.clone(), db.clone(), Arc::new(api::NoAccounts));
         let mut serving = tokio::spawn(api.serve(listener));
+        // Integrations register here as they're built.
+        let connections = integrations::Connections::new(
+            context.clone(),
+            db.clone(),
+            integrations::Registry::new(),
+            secret_key,
+            folder.path().join("cache").join("connections"),
+        );
+        tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         // The parts register their jobs' handlers and schedules here as
         // they're built.
-        let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+        let (health_check, health_schedule) = connections.health_check();
+        let jobs =
+            jobs::Jobs::builder(context.clone(), db.clone()).handler(health_check).schedule(health_schedule).build();
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {
@@ -139,6 +152,15 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             }
         });
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
+        // Opened after start, so a slow service never holds it up.
+        let opening = tokio::spawn({
+            let connections = connections.clone();
+            async move {
+                if let Err(err) = connections.open_all().await {
+                    tracing::error!("can't read the saved connections: {err}");
+                }
+            }
+        });
 
         let ended = tokio::select! {
             () = &mut stop => None,
@@ -150,6 +172,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             if tokio::time::timeout(JOBS_STOP_WAIT, &mut working).await.is_err() {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
+            opening.abort();
+            close_connections(&connections).await;
             db.close().await;
             let err = match ended {
                 Ok(Ok(())) => io::Error::other("it ended by itself"),
@@ -181,6 +205,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Ok(Err(err)) => tracing::warn!("the job queue failed: {err}"),
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
+        opening.abort();
+        close_connections(&connections).await;
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.
         if tokio::time::timeout(CLOSE_WAIT, db.close()).await.is_err() {
@@ -193,6 +219,32 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Closes the connections to what's outside, waiting no longer than
+/// [`CLOSE_WAIT`].
+async fn close_connections(connections: &integrations::Connections) {
+    if tokio::time::timeout(CLOSE_WAIT, connections.close_all()).await.is_err() {
+        tracing::warn!("connections still closing after {} s are left", CLOSE_WAIT.as_secs());
+    }
+}
+
+/// Sends each change of a connection's health on the event stream, to
+/// administrators.
+async fn send_health_changes(mut changes: tokio::sync::broadcast::Receiver<integrations::HealthChange>, hub: api::Hub) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match changes.recv().await {
+            Ok(change) => {
+                if let Ok(serde_json::Value::Object(data)) = serde_json::to_value(&change) {
+                    hub.publish(api::Event::new(api::EventType::ConnectionHealth, api::Audience::Administrators, data));
+                }
+            }
+            // Changes missed in a burst: the next check sends the latest.
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
 }
 
 /// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service
