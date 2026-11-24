@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+accounts.workspace = true
 axum.workspace = true
 context.workspace = true
 db.workspace = true
@@ -18,7 +19,7 @@ tokio = { workspace = true, features = ["net", "sync", "time", "macros"] }
 tracing.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }

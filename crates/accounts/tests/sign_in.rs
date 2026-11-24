@@ -1,0 +1,198 @@
+//! The first account, signing in, and sessions.
+
+#![allow(clippy::unwrap_used)]
+
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use accounts::{Accounts, AccountsError, Device, Role};
+use context::{Context, ManualClock, SeededRandom};
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    clock: Arc<ManualClock>,
+    accounts: Accounts,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(11)));
+    let accounts = Accounts::new(context, db.clone());
+    Setup { _dir: dir, db, clock, accounts }
+}
+
+fn device(address: &str) -> Device {
+    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()) }
+}
+
+const PASSWORD: &str = "correct horse battery";
+
+/// Sets the server up with the owner "Sam".
+async fn with_owner(s: &Setup) -> accounts::SignedIn {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    s.accounts.setup(&code, "Sam", PASSWORD, None, &device("192.168.1.2")).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_first_account_needs_the_setup_code_and_is_the_owner() {
+    let s = setup().await;
+    assert!(s.accounts.setup_needed().await.unwrap());
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    assert_eq!(code.len(), 14, "{code}");
+    assert_eq!(s.accounts.setup_code().await.unwrap().unwrap(), code, "the same until it's used");
+
+    let wrong = s.accounts.setup("AAAA-AAAA-AAAA", "Sam", PASSWORD, None, &device("10.0.0.1")).await;
+    assert!(matches!(wrong, Err(AccountsError::WrongCode)), "{wrong:?}");
+    let weak = s.accounts.setup(&code, "Sam", "password1", None, &device("10.0.0.1")).await;
+    assert!(matches!(weak, Err(AccountsError::Invalid { field: "password", .. })), "{weak:?}");
+
+    // Typed in lower case, without dashes.
+    let typed = code.replace('-', "").to_lowercase();
+    let signed_in = s.accounts.setup(&typed, " Sam ", PASSWORD, Some("Sam's"), &device("10.0.0.1")).await.unwrap();
+    assert_eq!(signed_in.me.account_name, "Sam");
+    assert_eq!(signed_in.me.profile_name, "Sam's");
+    assert_eq!(signed_in.me.role, Role::Owner);
+    assert!(!s.accounts.setup_needed().await.unwrap());
+    assert_eq!(s.accounts.setup_code().await.unwrap(), None);
+    let again = s.accounts.setup(&code, "Alex", PASSWORD, None, &device("10.0.0.1")).await;
+    assert!(matches!(again, Err(AccountsError::SetupDone)), "{again:?}");
+
+    let viewer = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    assert_eq!((viewer.account, viewer.profile), (signed_in.me.account, signed_in.me.profile));
+    assert!(viewer.role.is_admin() && viewer.confirmed, "signing in counts as confirming");
+}
+
+#[tokio::test]
+async fn wrong_setup_codes_are_limited_by_address() {
+    let s = setup().await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    for _ in 0..5 {
+        let wrong = s.accounts.setup("AAAA-AAAA-AAAA", "Sam", PASSWORD, None, &device("10.0.0.1")).await;
+        assert!(matches!(wrong, Err(AccountsError::WrongCode)));
+    }
+    let held = s.accounts.setup(&code, "Sam", PASSWORD, None, &device("10.0.0.1")).await;
+    assert!(matches!(held, Err(AccountsError::TooManyAttempts { .. })), "even the right code waits: {held:?}");
+    s.accounts.setup(&code, "Sam", PASSWORD, None, &device("10.0.0.2")).await.unwrap();
+}
+
+#[tokio::test]
+async fn signing_in_with_the_password() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let signed_in = s.accounts.sign_in("SAM", PASSWORD, &device("10.0.0.5")).await.unwrap();
+    assert_eq!(signed_in.me.profile, owner.me.profile, "the main profile");
+    assert_ne!(signed_in.token, owner.token, "a session of its own");
+    assert!(format!("{:?}", signed_in.token).contains('…'), "a token never prints");
+
+    for (name, password) in [("Sam", "wrong password"), ("Nobody", PASSWORD)] {
+        let wrong = s.accounts.sign_in(name, password, &device("10.0.0.5")).await;
+        assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)), "{name}: {wrong:?}");
+    }
+}
+
+#[tokio::test]
+async fn failures_are_limited_from_each_address_and_from_all() {
+    let s = setup().await;
+    with_owner(&s).await;
+    for _ in 0..5 {
+        assert!(s.accounts.sign_in("Sam", "wrong password", &device("10.0.0.6")).await.is_err());
+    }
+    let held = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.6")).await;
+    assert!(matches!(held, Err(AccountsError::TooManyAttempts { .. })), "{held:?}");
+    s.accounts
+        .sign_in("Sam", PASSWORD, &device("10.0.0.7"))
+        .await
+        .expect("someone guessing elsewhere doesn't lock Sam out");
+
+    // 50 from all addresses: then every address waits.
+    for n in 0..45 {
+        let _ = s.accounts.sign_in("Sam", "wrong password", &device(&format!("10.1.{}.{}", n / 4, n % 4 + 1))).await;
+    }
+    let everywhere = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.8")).await;
+    assert!(matches!(everywhere, Err(AccountsError::TooManyAttempts { .. })), "{everywhere:?}");
+    s.clock.advance(Duration::from_secs(15 * 60));
+    s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.8")).await.expect("after the window");
+}
+
+#[tokio::test]
+async fn guesses_sent_at_once_are_limited_too() {
+    let s = setup().await;
+    with_owner(&s).await;
+    let guesses = (0..20).map(|n| {
+        let accounts = s.accounts.clone();
+        tokio::spawn(async move { accounts.sign_in("Sam", &format!("guess number {n}"), &device("10.0.0.6")).await })
+    });
+    let mut checked = 0;
+    for guess in guesses {
+        match guess.await.unwrap() {
+            Err(AccountsError::WrongNameOrPassword) => checked += 1,
+            Err(AccountsError::TooManyAttempts { .. }) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(checked, 5, "only 5 were checked");
+}
+
+#[tokio::test]
+async fn a_session_ends_when_idle_a_month_or_a_year_old() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let token = owner.token.expose().to_owned();
+
+    s.clock.advance(Duration::from_secs(29 * 24 * 3600));
+    let viewer = s.accounts.session(&token).await.unwrap().unwrap();
+    assert!(!viewer.confirmed, "confirming lasts 30 minutes");
+    for _ in 0..12 {
+        s.clock.advance(Duration::from_secs(29 * 24 * 3600));
+        if s.accounts.session(&token).await.unwrap().is_none() {
+            break;
+        }
+    }
+    assert!(s.accounts.session(&token).await.unwrap().is_none(), "used every month, it still ends within a year");
+
+    let fresh = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.9")).await.unwrap();
+    s.clock.advance(Duration::from_secs(31 * 24 * 3600));
+    assert!(s.accounts.session(fresh.token.expose()).await.unwrap().is_none(), "idle 31 days");
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_session_at_once() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    s.accounts.sign_out(owner.token.expose()).await.unwrap();
+    assert!(s.accounts.session(owner.token.expose()).await.unwrap().is_none());
+    assert!(s.accounts.session("not a token").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_disabled_account_can_neither_sign_in_nor_use_its_sessions() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET disabled = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(s.accounts.session(owner.token.expose()).await.unwrap().is_none());
+    let wrong = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.5")).await;
+    assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)));
+}
+
+#[tokio::test]
+async fn the_token_and_password_are_never_stored_as_they_are() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let stored: Vec<(Vec<u8>, String)> =
+        sqlx::query_as("SELECT s.token_hash, a.password_hash FROM sessions s JOIN accounts a ON a.id = s.account_id")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    for (token_hash, password_hash) in stored {
+        assert_eq!(token_hash.len(), 32);
+        assert!(!String::from_utf8_lossy(&token_hash).contains(owner.token.expose()));
+        assert!(password_hash.starts_with("$argon2id$") && !password_hash.contains(PASSWORD));
+    }
+}

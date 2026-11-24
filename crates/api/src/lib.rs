@@ -2,12 +2,13 @@
 //! the OpenAPI document made from them, and the event stream.
 //!
 //! So far it answers health ([ops.md](../../../specs/ops.md#health)), what
-//! the server is (`/api/v1/server`), its OpenAPI document and the event
-//! stream; each part's routes join as the part is built. Every answer
+//! the server is (`/api/v1/server`), its OpenAPI document, the event
+//! stream, and signing in; each part's routes join as the part is built. Every answer
 //! carries the security headers, `Cache-Control: no-store` unless a route
 //! says otherwise, and an `X-Request-Id`; errors have the one shape in
 //! [`ApiError`].
 
+mod auth;
 mod error;
 pub mod events;
 mod layers;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use accounts::Accounts;
 use axum::Json;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
@@ -34,6 +36,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+pub use auth::{SESSION_COOKIE, SessionAuth};
 pub use error::{ApiError, ErrorCode};
 pub use events::{Audience, Event, EventType, Hub};
 
@@ -55,13 +58,13 @@ pub struct Viewer {
     pub admin: bool,
 }
 
-/// Works out who a request is from, from its cookie or token. The
-/// `accounts` part gives the real one; until then, [`NoAccounts`].
+/// Works out who a request is from, from its cookie or token: the server
+/// uses [`SessionAuth`]; tests may stand in their own.
 pub trait Auth: Send + Sync + 'static {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
 }
 
-/// No one is signed in: there are no accounts yet.
+/// No one is ever signed in.
 pub struct NoAccounts;
 
 impl Auth for NoAccounts {
@@ -84,6 +87,7 @@ pub(crate) struct Inner {
     db: Db,
     pub(crate) hub: Hub,
     pub(crate) auth: Arc<dyn Auth>,
+    pub(crate) accounts: Accounts,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -97,13 +101,14 @@ impl std::ops::Deref for AppState {
 }
 
 impl Api {
-    pub fn new(context: Context, db: Db, auth: Arc<dyn Auth>) -> Self {
+    pub fn new(context: Context, db: Db, accounts: Accounts, auth: Arc<dyn Auth>) -> Self {
         let hub = Hub::new(context.clone());
         let state = AppState(Arc::new(Inner {
             context,
             db,
             hub,
             auth,
+            accounts,
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -128,7 +133,10 @@ impl Api {
     /// running then finish.
     pub fn serve(&self, listener: TcpListener) -> impl Future<Output = io::Result<()>> + Send + 'static {
         let mut stopping = self.state.stopping.subscribe();
-        let serve = axum::serve(listener, self.router()).with_graceful_shutdown(async move {
+        // Each request knows the address it came from, for the sign-in
+        // limits.
+        let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
             // Ends on the stop, or if the API is gone.
             let _ = stopping.wait_for(|&stop| stop).await;
         });
@@ -157,6 +165,7 @@ impl Api {
     tags(
         (name = "server", description = "The server itself: health, what it is, this document"),
         (name = "events", description = "The event stream"),
+        (name = "auth", description = "Setting up, signing in and out, and who is signed in"),
     ),
     components(schemas(ErrorCode, EventType)),
 )]
@@ -166,6 +175,10 @@ fn routes() -> OpenApiRouter<AppState> {
     let api = OpenApiRouter::new()
         .routes(routes!(server))
         .routes(routes!(openapi))
+        .routes(routes!(auth::setup_state, auth::setup))
+        .routes(routes!(auth::sign_in))
+        .routes(routes!(auth::sign_out))
+        .routes(routes!(auth::me))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream));

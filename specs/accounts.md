@@ -1,6 +1,9 @@
 # Accounts
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/accounts`: the
+first account with the setup code, passwords, signing in with them, and
+sessions (without their list, or switching profile). The rest comes in
+phases 1b and 1d.
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -145,7 +148,8 @@ so every rule that reads it compares ages.
   the server's log, whatever address the request seems to come from (Docker,
   proxies and DNS rebinding can make the internet look local).
 - 5 wrong codes in 15 minutes per address, 1,000 overall; a restart makes a
-  new code.
+  new code. The code is 12 characters with no 0, O, 1 or I, written
+  `XXXX-XXXX-XXXX`, and read in any case, with or without dashes.
 - That account's main profile is the owner.
 
 ## Invitations
@@ -164,8 +168,8 @@ so every rule that reads it compares ages.
 
 As Pley's:
 
-- Hashed with Argon2id; at least 8 characters, not the sign-in name, not a
-  common password.
+- Hashed with Argon2id (19 MiB, two passes, one lane); at least 8
+  characters and at most 256, not the sign-in name, not a common password.
 - Sign-ins limited to 5 failures in 15 minutes per account from each
   address, and 50 from all addresses, so someone guessing elsewhere doesn't
   lock the owner out.
@@ -300,8 +304,10 @@ As Pley's:
 The web client's sign-ins:
 
 - A session token is 256 random bits, stored hashed, kept in an
-  `HttpOnly`, `Secure`, `SameSite=Lax` cookie no script can read
-  ([api.md](api.md#signing-in)).
+  `HttpOnly`, `SameSite=Lax` cookie no script can read
+  ([api.md](api.md#signing-in)). The cookie is also `Secure` when the
+  page is on HTTPS. Over plain HTTP, which a server on the local network
+  often is, browsers drop a `Secure` cookie.
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address, where
   it was first and last used. The person sees and ends their sessions in
@@ -492,6 +498,9 @@ in from Pley: the two servers stay separate.
   forwarded header, or PROXY protocol on the local PROXY port,
   [remote.md](remote.md#setting-it-up)), never by a forwarded header from
   anywhere else.
+  Until proxies can be named (with remote access, phase 1d), limits count
+  by the connection's own address. Behind a proxy every request shares
+  that address, so the limits per address act as limits for everyone.
 - Sign-in names, passwords, PINs, codes, tokens and keys never appear in
   logs, errors or answers.
 - The pages that sign in, approve and manage accounts load nothing from

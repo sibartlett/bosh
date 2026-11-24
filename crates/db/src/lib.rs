@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{ConnectOptions, Sqlite, Transaction};
+use sqlx::{ConnectOptions, Connection, Sqlite, Transaction};
 
 /// The schema, brought up to date by [`Db::migrate`].
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -182,8 +182,11 @@ impl Db {
         };
         sqlx::query("VACUUM INTO ?").bind(target).execute(&self.write).await.map_err(fail)?;
         let mut copy = SqliteConnectOptions::new().filename(to).read_only(true).connect().await.map_err(fail)?;
-        let check: Vec<String> =
-            sqlx::query_scalar("PRAGMA integrity_check").fetch_all(&mut copy).await.map_err(fail)?;
+        let check = sqlx::query_scalar::<_, String>("PRAGMA integrity_check").fetch_all(&mut copy).await;
+        // Closed before returning, not dropped: a dropped connection closes
+        // later on its own thread, and Windows can't rename a file still open.
+        copy.close().await.map_err(fail)?;
+        let check = check.map_err(fail)?;
         if check != ["ok"] {
             return Err(DbError::CopyDamaged(to.to_owned(), check.join("; ")));
         }

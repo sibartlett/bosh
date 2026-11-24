@@ -31,7 +31,8 @@ async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
-    (dir, Api::new(context, db, auth))
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    (dir, Api::new(context, db, accounts, auth))
 }
 
 async fn api() -> (tempfile::TempDir, Api) {

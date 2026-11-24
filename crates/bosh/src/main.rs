@@ -2,8 +2,9 @@
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
-//! opens the database, then serves the API and runs the job queue and the
-//! connections to what's outside until it's stopped; the server's other
+//! opens the database, prints the setup code while there's no account,
+//! then serves the API and runs the job queue and the connections to
+//! what's outside until it's stopped; the server's other
 //! parts come next.
 
 mod config;
@@ -127,7 +128,9 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             }
         };
         let listen = listener.local_addr().unwrap_or(config.listen);
-        let api = api::Api::new(context.clone(), db.clone(), Arc::new(api::NoAccounts));
+        let accounts = accounts::Accounts::new(context.clone(), db.clone());
+        let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
+        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), auth);
         let mut serving = tokio::spawn(api.serve(listener));
         // Integrations register here as they're built.
         let connections = integrations::Connections::new(
@@ -152,6 +155,14 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             }
         });
         tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
+        match accounts.setup_code().await {
+            Ok(Some(code)) => tracing::warn!(
+                "Bosh has no account yet: open the web client and make the first one with the setup code {code} \
+                 (a restart makes a new code)"
+            ),
+            Ok(None) => {}
+            Err(err) => tracing::error!("can't tell whether Bosh has an account: {err}"),
+        }
         // Opened after start, so a slow service never holds it up.
         let opening = tokio::spawn({
             let connections = connections.clone();
