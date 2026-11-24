@@ -368,7 +368,7 @@ Kept per profile, on works, never on copies or files:
 | Progress | Position in milliseconds, the copy and edition it was in, when; one per edition (copies with no edition share one); for audiobooks and podcasts, the position in the whole work across its parts |
 | Watched | Watched or not, times watched, last watched |
 | History | One row per play: the work, copy, device, when, how long, how it played |
-| Rating | The person's own, stored as 1 to 10 for every kind; shown as five stars, half stars allowed, for music, books and podcasts, and as 10 points for the rest. The API and imports use 1 to 10 |
+| Rating | The person's own, stored as 1 to 10 for every kind; shown as five stars, half stars allowed (a half star is one point), for every kind. The API and imports use 1 to 10 |
 | My List | Works saved to watch, in the order added |
 | Edition | The edition last chosen, per work |
 | Tracks | Audio and subtitle choices, per show or per work |

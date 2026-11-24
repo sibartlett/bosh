@@ -239,7 +239,9 @@ What it shows and in what order comes with the work from the server:
   plays from the start and the line beneath says when the next episode
   arrives.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
-  crew, the profile's rating, My List, mark watched or unwatched. A
+  crew, the profile's rating (five stars with halves, under the title,
+  rated in place: [catalog.md](catalog.md#peoples-data)), My List, mark
+  watched or unwatched. A
   person with several jobs is one credit (Director, Producer, Writer);
   the credits can be searched when there are more than 24.
 - **Copies**: when there are several, a picker by edition, then

@@ -114,6 +114,12 @@
     return false;
   }
   function padAdjusts(el, step) {
+    // A slider of its own (a rating's stars) takes the arrows as keys.
+    if (el.matches('[role=slider]:not(input)')) {
+      const before = el.getAttribute('aria-valuenow');
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: step > 0 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }));
+      return document.activeElement?.getAttribute?.('aria-valuenow') !== before;
+    }
     if (el.matches('select')) {
       const i = el.selectedIndex + step;
       if (i < 0 || i >= el.options.length) return false;

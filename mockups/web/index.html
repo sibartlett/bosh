@@ -215,18 +215,16 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .more-menu :is(button,a)>svg{flex:none;width:18px;height:18px;margin-top:3px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--color-primary-soft)}
 .more-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .more-menu hr{margin:6px 0;border:0;border-top:1px solid var(--color-line)}
-.rate{margin:0;padding:8px 10px 10px;border:0;min-width:0}
-.rate legend{display:flex;justify-content:space-between;align-items:baseline;width:100%;padding:0;font:400 var(--text-base) var(--font-sans)}
-.rate-now{font-size:var(--text-sm);color:var(--color-muted)}
-.rate-points{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:8px}
-.rate-points label{position:relative;display:block}
-.rate-points input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.rate-points span{display:grid;place-items:center;height:32px;border-radius:var(--radius-sm);background:var(--color-well);font:500 var(--text-sm) var(--font-sans);font-variant-numeric:tabular-nums;color:var(--color-ink-soft)}
-.rate-points label:hover span{background:color-mix(in srgb,var(--color-primary-soft) 22%,var(--color-well))}
-.rate-points:has(:checked) label:has(~label :checked) span{background:color-mix(in srgb,var(--color-primary-soft) 30%,var(--color-well));color:var(--color-ink)}
-.rate-points input:checked+span{background:var(--color-primary);color:var(--color-on-night)}
-.rate-points input:focus-visible+span{outline:3px solid var(--color-focus);outline-offset:2px}
-.more-menu .rate-clear{display:inline;width:auto;padding:0;margin-left:8px;font-size:var(--text-sm);color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:2px}
+.my-stars{display:inline-flex;align-items:center;gap:2px;margin-top:10px;padding:2px 4px 2px 0;border-radius:var(--radius-sm);cursor:pointer;color:var(--color-primary-soft)}
+.my-stars:focus-visible{outline:3px solid var(--color-focus);outline-offset:3px}
+.star{position:relative;display:block;width:22px;height:22px}
+.star svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.star-fill{position:absolute;inset:0 auto 0 0;width:calc(var(--f)*1%);overflow:hidden}
+.star-fill svg{fill:var(--color-primary);stroke:var(--color-primary)}
+.my-stars.is-hover .star-fill{width:calc(var(--h,0)*1%)}
+.my-stars.is-hover .star-fill svg{fill:var(--color-primary-soft);stroke:var(--color-primary-soft)}
+.stars-label{margin-left:8px;font-size:var(--text-sm);color:var(--color-muted)}
+[dir=rtl] .star-fill{inset:0 0 0 auto}
 .sheet-more .icon{stroke-width:3.2}
 .sheet-secondary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .sheet-story p{max-width:60ch;margin:0;font-size:var(--text-lg);line-height:1.63}.sheet-story .sheet-byline{margin-top:12px;color:var(--color-muted);font-size:var(--text-base)}
@@ -975,18 +973,23 @@ var whereReady=true;
 // A work's other actions, in one menu: watched, the profile's rating.
 // Administrators' Manage items join it (admin.js).
 const ratings={};
-const ratingWords=n=>n?n+' of 10':'Not rated';
-const ratingFact=id=>ratings[id]?`<dt>Your rating</dt><dd class="my-rating">${ratingWords(ratings[id])}</dd>`:'';
+// The profile's rating: stored 1 to 10, shown as five stars with halves
+// (catalog.md → People's data). Each star's left half is one point, its right
+// half two; choosing the rating it already has clears it.
+const starWords=n=>{if(!n)return 'Not rated';const w=Math.floor(n/2),h=n%2;if(!w)return 'Half a star';return `${w}${h?' and a half':''} star${w===1&&!h?'':'s'}`};
+const starPath='M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
+function starsFor(id){
+ const r=ratings[id]||0;
+ return `<div class="my-stars" data-stars="${id}" role="slider" tabindex="0" aria-label="Your rating" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${r}" aria-valuetext="${starWords(r)}" title="Your rating">${[0,1,2,3,4].map(i=>`<span class="star" style="--f:${Math.max(0,Math.min(2,r-i*2))*50}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg><span class="star-fill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${starPath}"/></svg></span></span>`).join('')}<span class="stars-label">${r?'Your rating':'Rate it'}</span></div>`;
+}
 function moreMenu({id,name,watched,what,aired}){
  const mark=what==='show'
   ?(watched?['Mark all as unwatched','Every episode shows as not seen']:['Mark all as watched',`All ${aired} episodes out so far`])
   :(watched?['Mark as unwatched','It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
- const r=ratings[id]||0, label=escapeText(name);
+ const label=escapeText(name);
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
  <button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
- <hr><fieldset class="rate" data-rate="${id}"><legend><span>Your rating</span><span class="rate-now">${ratingWords(r)}${r?'<button type="button" class="rate-clear" data-rate-clear>Clear</button>':''}</span></legend>
- <div class="rate-points">${Array.from({length:10},(_,i)=>i+1).map(n=>`<label><input type="radio" name="rate-${id}" value="${n}"${r===n?' checked':''} aria-label="${n} of 10"><span aria-hidden="true">${n}</span></label>`).join('')}</div></fieldset>
  </div>`;
 }
 function filmDetails(film){
@@ -997,9 +1000,9 @@ function filmDetails(film){
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd>${ratingFact(id)}</dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
- <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
+ <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div>${starsFor(id)}</div>
  <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
  ${moreMenu({id,name,watched:status==='Watched',what:'film'})}${status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:''}</div>
@@ -1148,9 +1151,9 @@ function showDetails(show,seasonParam){
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd>${ratingFact(show.id)}</dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div>${starsFor(show.id)}</div>
  <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary)}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
@@ -1386,7 +1389,14 @@ view.addEventListener('click',e=>{
    else{const show=shows.find(x=>x.id===id);showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming')episodeMarks[`${id}/${season}/${ep[0]}`]=on})}
    rerenderWork(on?'Marked as watched.':'Marked as unwatched.');return;
  }
- if(e.target.closest('[data-rate-clear]')){setRating(e.target.closest('[data-rate]').dataset.rate,0);return}
+ const stars=e.target.closest('[data-stars]');
+ if(stars){
+   const star=e.target.closest('.star');if(!star)return;
+   const i=[...stars.querySelectorAll('.star')].indexOf(star), b=star.getBoundingClientRect();
+   const left=document.dir==='rtl'?e.clientX>b.left+b.width/2:e.clientX<b.left+b.width/2;
+   const n=i*2+(left?1:2), id=stars.dataset.stars;
+   setRating(id,ratings[id]===n?0:n);return;
+ }
  const seen=e.target.closest('[data-ep-seen]');
  if(seen){
    episodeMarks[seen.dataset.epSeen]=seen.getAttribute('aria-pressed')!=='true';
@@ -1415,14 +1425,30 @@ function rerenderWork(message,focusSel='.sheet-more'){
 }
 function setRating(id,n){
  if(n)ratings[id]=n;else delete ratings[id];
- const set=document.querySelector(`[data-rate="${id}"]`);
- set.querySelector('.rate-now').innerHTML=ratingWords(n)+(n?'<button type="button" class="rate-clear" data-rate-clear>Clear</button>':'');
- if(!n)set.querySelectorAll('input').forEach(i=>i.checked=false);
- const dl=view.querySelector('.sheet-side dl'), dd=dl.querySelector('.my-rating');
- if(!n){dd?.previousElementSibling.remove();dd?.remove()}else if(dd)dd.textContent=ratingWords(n);else dl.insertAdjacentHTML('beforeend',ratingFact(id));
- if(!n)set.querySelector('input')?.focus();
+ const old=view.querySelector(`[data-stars="${id}"]`), had=document.activeElement===old;
+ old.outerHTML=starsFor(id);
+ if(had)view.querySelector(`[data-stars="${id}"]`).focus();
 }
-view.addEventListener('change',e=>{const r=e.target.closest('[data-rate] input');if(r)setRating(r.closest('[data-rate]').dataset.rate,Number(r.value))});
+// Keys: Right and Up add half a star, Left and Down take one away; Home or
+// 0 clears, End gives five; 1 to 5 give that many stars.
+view.addEventListener('keydown',e=>{
+ const stars=e.target.closest?.('[data-stars]');if(!stars)return;
+ const id=stars.dataset.stars, r=ratings[id]||0, rtl=getComputedStyle(stars).direction==='rtl';
+ const step={ArrowRight:rtl?-1:1,ArrowUp:1,ArrowLeft:rtl?1:-1,ArrowDown:-1}[e.key];
+ let n=step!==undefined?Math.max(0,Math.min(10,r+step)):e.key==='Home'||e.key==='0'||e.key==='Delete'||e.key==='Backspace'?0:e.key==='End'?10:/^[1-5]$/.test(e.key)?Number(e.key)*2:null;
+ if(n===null)return;
+ e.preventDefault();setRating(id,n);
+});
+// Hovering shows what a click would give.
+view.addEventListener('pointermove',e=>{
+ const stars=e.target.closest?.('[data-stars]');if(!stars)return;
+ const star=e.target.closest('.star');if(!star){stars.style.removeProperty('--hover');return}
+ const i=[...stars.querySelectorAll('.star')].indexOf(star), b=star.getBoundingClientRect();
+ const n=i*2+(e.clientX<b.left+b.width/2?1:2);
+ stars.querySelectorAll('.star').forEach((s,k)=>s.style.setProperty('--h',Math.max(0,Math.min(2,n-k*2))*50));
+ stars.classList.add('is-hover');
+});
+view.addEventListener('pointerout',e=>{const stars=e.target.closest?.('[data-stars]');if(stars&&!stars.contains(e.relatedTarget))stars.classList.remove('is-hover')});
 addEventListener('hashchange',()=>{route();scrollTo(0,0);view.focus({preventScroll:true})});
 addEventListener('DOMContentLoaded',route)
 </script>

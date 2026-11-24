@@ -282,6 +282,14 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
+  **The profile's rating** sits under the facts, above Play: five 22px
+  stars, outlined in `primary-soft` and filled `primary`, then "Your
+  rating" (or "Rate it" when there's none) in `muted`. A star's left half
+  is one point and its right half two, so halves give 1 to 10; hovering
+  shows what a click gives, and clicking the rating it has clears it.
+  It's one slider for keys, the remote and a controller (`aria-valuetext`
+  "4 and a half stars"): Left and Right move half a star, 1 to 5 give
+  whole stars, 0 or Home clears.
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
@@ -305,9 +313,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and Stop buttons of its own. The cast icon carries an `accent`
   dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
-  episodes at once), and the profile's rating, 1 to 10 as a row of ten
-  numbers with Clear; a rating also shows under the poster as "Your
-  rating". For administrators, Manage's items (Fix the match, Edit
+  episodes at once). For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For
   administrators", after a rule. The story keeps to 60ch. Credits list a person once,
   with their jobs together. For administrators, Copies and files is
