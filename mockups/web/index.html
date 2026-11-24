@@ -358,6 +358,43 @@ html.tv .search-key{display:none}
 .credit-search:focus-within{outline:2px solid var(--color-accent);outline-offset:2px}
 .no-credit{grid-column:1/-1;margin:0}.no-credit button{border:0;background:none;color:inherit;text-decoration:underline}
 @media(max-width:900px){.credits{grid-template-columns:1fr}.credit-search{justify-self:start}}
+/* A credit opens its person: the name is the link, the whole row its target. */
+.cast-list li{position:relative}
+.credit-link{color:inherit;text-decoration:none}.credit-link::after{content:"";position:absolute;inset:-4px;border-radius:var(--radius-sm)}
+.cast-list li:hover .credit-link{text-decoration:underline;text-underline-offset:3px}
+.credit-link:focus-visible{outline:0}.credit-link:focus-visible::after{outline:3px solid var(--color-focus);outline-offset:2px}
+.credit-name .role-toggle{position:relative;z-index:1}
+/* A person's page: their face and facts, then their work in the libraries. */
+.person-head{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:clamp(20px,3vw,40px);align-items:center;margin:8px 0 var(--space-section)}
+.person-photo{width:clamp(112px,11vw,152px);aspect-ratio:1;border-radius:var(--radius-full);object-fit:cover;background:var(--color-tint-soft);box-shadow:var(--shadow-sm)}
+.person-initials{display:grid;place-items:center;color:var(--color-primary-strong);font:400 clamp(36px,4vw,52px)/1 var(--font-display)}
+.person-info h1{margin:0;font:400 var(--text-title)/var(--text-title--line-height) var(--font-display);letter-spacing:-.04em;text-wrap:balance;overflow-wrap:anywhere}
+.person-facts .nowrap{white-space:nowrap}
+.person-facts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 0;color:var(--color-media-meta);font-size:var(--text-sm)}
+.person-story{grid-column:2;margin-top:16px}
+.person-bio{max-width:50ch;margin:0;font-size:var(--text-md);line-height:1.6;text-wrap:pretty;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.person-bio.open{display:block}
+.bio-more{margin-top:6px}
+.person-works-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-bottom:var(--space-stack)}
+.person-works-head h2{margin:0;font-size:var(--text-subheading);line-height:var(--text-subheading--line-height);letter-spacing:-.01em}
+.person-works-head .credit-count{margin-left:8px;font:400 var(--text-sm) var(--font-sans);color:var(--color-media-meta);letter-spacing:0}
+.person-roles a{display:flex;gap:6px;align-items:baseline}.person-roles small{font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.credit-part{color:var(--color-ink-soft)}
+.people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:24px 16px}
+.person-card{display:grid;justify-items:center;text-align:center;gap:4px;padding:8px 4px;border-radius:var(--radius-md);color:var(--color-ink)}
+.person-card:hover strong{text-decoration:underline;text-underline-offset:3px}
+.person-card-photo{width:96px;height:96px;margin-bottom:6px;border-radius:var(--radius-full);object-fit:cover;background:var(--color-tint-soft)}
+.person-card .person-initials{font-size:34px}
+.person-card strong{font-weight:500}.person-card small{font-size:var(--text-xs);color:var(--color-media-meta)}
+@media(max-width:680px){
+ .person-head{grid-template-columns:96px minmax(0,1fr);column-gap:16px}
+ .person-photo{width:96px}
+ .person-info h1{font-size:var(--text-heading)}
+ .person-story{grid-column:1/-1}
+ .person-roles{width:100%}.person-roles a{flex:1;justify-content:center;padding-inline:4px}
+ /* Their works stay a grid, two up as in a library, not a shelf that scrolls sideways. */
+ .person-works .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;padding:0}
+}
 
 
 .title .film-banner.poster-only{height:auto;overflow:visible;background:transparent;border-radius:0;margin-bottom:16px}
@@ -812,13 +849,17 @@ function remember(query,keep=true){
  recent=[...(keep?[query]:[]),...recent.filter(q=>q.toLowerCase()!==query.toLowerCase())].slice(0,8);
  try{localStorage.setItem(recentKey,JSON.stringify(recent))}catch{}
 }
-const kinds=[['all','All'],['movies','Movies'],['shows','TV Shows'],['collections','Collections'],['playlists','Playlists']];
+const kinds=[['all','All'],['movies','Movies'],['shows','TV Shows'],['people','People'],['collections','Collections'],['playlists','Playlists']];
+function personCard(person){
+ const label=knownFor(person)[0]?.[1]||'', n=person.works.size;
+ return `<a class="person-card" href="#person/${person.id}" aria-label="${escapeText(person.name)}, ${label}, ${n} ${n===1?'title':'titles'}">${personPortrait(person,'person-card-photo')}<strong>${escapeText(person.name)}</strong><small>${label} · ${n} ${n===1?'title':'titles'}</small></a>`;
+}
 // Search with nothing typed: recent searches to go back to, and the libraries to browse.
 function searchStart(){
  const clock='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7.5V12l3 2 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0"/></svg>';
  const recents=recent.length?`<section class="search-recent" aria-labelledby="recent-title"><div class="heading"><h2 id="recent-title">Recent searches</h2><button type="button" class="recent-clear" data-clear-recent>Clear all</button></div>
   <ul class="recent-list">${recent.map(q=>`<li><a href="#search/${encodeURIComponent(q)}">${clock}<span>${escapeText(q)}</span></a><button type="button" data-forget="${escapeText(q)}" aria-label="Remove “${escapeText(q)}” from recent searches">${icon('close')}</button></li>`).join('')}</ul></section>`
-  :'<p class="search-hint">Search movies, shows, collections and playlists by name.</p>';
+  :'<p class="search-hint">Search movies, shows, people, collections and playlists by name.</p>';
  view.innerHTML=`<div class="library-head"><h1>Search</h1></div>${recents}
   <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map(lib=>`<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${lib.name}</a>`).join('')}</nav></section>`;
 }
@@ -828,12 +869,13 @@ function searchResults(query,kind='all'){
  const groups=[
    ['Movies',films.filter(f=>match(f[1])).map(entry)],
    ['TV Shows',shows.filter(s=>match(s.title)).map(showEntry)],
+   ['People',[...peopleAll().values()].filter(p=>p.name.toLowerCase().split(/[\s-]+/).some(w=>w.startsWith(query.toLowerCase()))||p.name.toLowerCase().startsWith(query.toLowerCase())).sort((a,b)=>b.works.size-a.works.size||a.name.localeCompare(b.name)).map(personCard)],
    ['Collections',collections.filter(c=>match(c.name)).map(collectionPoster)],
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
  // With nothing found, the empty state is the page: said once, with a way on.
- if(!total){view.innerHTML='<p class="sr-only" role="status">No matches</p>'+emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button><a class="empty-link" href="#home">Go to Home</a>','h1');return}
+ if(!total){view.innerHTML='<p class="sr-only" role="status">No matches</p>'+emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, person, collection, or playlist name.','<button data-edit-search>Edit search</button><a class="empty-link" href="#home">Go to Home</a>','h1');return}
  // A compact query line, the kinds found as a segmented choice (with
  // their counts), then the groups: the posters lead, not the query.
  const found=groups.map(([label,cards],i)=>[kinds[i+1][0],label,cards]).filter(([,,cards])=>cards.length);
@@ -843,7 +885,7 @@ function searchResults(query,kind='all'){
  const count=kind==='all'?total:shown[0][2].length;
  const segments=found.length>1?`<nav class="section-links search-kinds" aria-label="Show">${[['all','All',total],...found.map(([key,label,cards])=>[key,label,cards.length])].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===kind?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
  view.innerHTML=`<div class="library-head search-head"><div class="search-line"><h1>Results for “${escapeText(query)}”</h1><p class="result-count" role="status">${count} ${count===1?'match':'matches'}</p></div>${segments}</div>`+
- shown.map(([key,label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${key==='playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('');
+ shown.map(([key,label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${key==='playlists'?'':key==='people'?'people-grid':'grid'}">${cards.join('')}</div></section>`).join('');
 }
 function syncShelfControls(row){
  const controls=row.closest('.movie-shelf')?.querySelector('.shelf-controls');
@@ -1309,7 +1351,7 @@ function creditItem([person,role,image],index){
  const more=rest.length?`<span id="roles-${index}" class="extra-roles" hidden>, ${escapeText(rest.join(', '))}</span>`:'';
  const toggle=rest.length?`<button type="button" class="role-toggle" data-more="+${rest.length} more" aria-controls="roles-${index}" aria-expanded="false">+${rest.length} more</button>`:'';
  const portrait=image?`<img src="${escapeText(image)}" alt="" loading="lazy">`:`<span class="cast-initial" aria-hidden="true">${escapeText(person[0])}</span>`;
- return `<li>${portrait}<div class="credit-name"><span>${escapeText(person)}</span><small>${escapeText(first)}${more}</small>${toggle}</div></li>`;
+ return `<li>${portrait}<div class="credit-name"><a class="credit-link" href="#person/${personId(person)}">${escapeText(person)}</a><small>${escapeText(first)}${more}</small>${toggle}</div></li>`;
 }
 function castSection(cast){
  if(!cast.length)return '';
@@ -1325,6 +1367,83 @@ function castSection(cast){
  ${people>24?'<label class="credit-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Find a person or role in these credits" placeholder="Find a person or role"></label>':''}
  ${groups}<p class="no-credit" hidden>No matching credits. <button type="button" data-clear-credits>Clear search</button></p></section>`;
 }
+// People: everyone credited on a work the profile can see, gathered from
+// the works' credits (the server keeps them as people, specs/catalog.md#people).
+const personId=name=>name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const departments=[['acting','Acting'],['directing','Directing'],['writing','Writing'],['producing','Producing'],['music','Music']];
+const departmentOf=role=>role==='Director'?'directing':role==='Writer'||role==='Creator'?'writing':/Producer$/.test(role)?'producing':role==='Music'?'music':'acting';
+// What the metadata gives for a person: shown when it's there.
+const personFacts={
+ 'christopher-nolan':{born:'1970-07-30',place:'London, England',bio:'Christopher Nolan is a British and American filmmaker. His films include Memento, the Dark Knight trilogy, Inception, Interstellar and Oppenheimer, which won him the Academy Awards for Best Director and Best Picture. He often writes and produces his films with Emma Thomas, and favours shooting on large-format film, with practical effects in place of digital ones where he can.'},
+ 'anne-hathaway':{born:'1982-11-12',place:'Brooklyn, New York',bio:'Anne Hathaway is an American actor. She came to notice in The Princess Diaries, and went on to The Devil Wears Prada, Rachel Getting Married, Interstellar and Les Misérables, for which she won the Academy Award for Best Supporting Actress. She also produces some of the films she stars in.'},
+ 'robert-pattinson':{born:'1986-05-13',place:'London, England',bio:'Robert Pattinson is an English actor. After the Twilight films he chose smaller, stranger work, among it Good Time, The Lighthouse and The Lost City of Z, before Tenet and The Batman. He produces some of his films too.'},
+ 'gary-oldman':{born:'1958-03-21',place:'London, England',bio:'Gary Oldman is an English actor and filmmaker, known for Sid and Nancy, Léon, Tinker Tailor Soldier Spy and the Dark Knight trilogy. He won the Academy Award for Best Actor for Darkest Hour, as Winston Churchill.'}
+};
+let peopleIndex=null;
+function peopleAll(){
+ if(peopleIndex)return peopleIndex;
+ const index=new Map();
+ const add=(name,role,image,work)=>{
+   const id=personId(name), person=index.get(id)||{id,name,image:null,works:new Map()};
+   person.image||=image;
+   const credit=person.works.get(work.id)||{...work,roles:[]};
+   if(!credit.roles.includes(role))credit.roles.push(role);
+   person.works.set(work.id,credit);index.set(id,person);
+ };
+ films.forEach(film=>(filmCredits[film[0]]?.cast||[]).forEach(([name,role,image])=>add(name,role,image,{id:film[0],kind:'film',film,when:filmCredits[film[0]].released||String(film[2])})));
+ shows.forEach(show=>(show.cast||[]).forEach(([name,role,image])=>add(name,role,image,{id:show.id,kind:'show',show,when:String(show.year)})));
+ return peopleIndex=index;
+}
+// What they did in it: "as Neil", "Director, Writer", or both.
+function partIn(credit){
+ const acted=credit.roles.filter(r=>departmentOf(r)==='acting'), jobs=credit.roles.filter(r=>departmentOf(r)!=='acting');
+ return [acted.length?'as '+acted.map(r=>r.split('/').map(x=>x.trim()).join(' / ')).join(' / '):'',jobs.join(', ')].filter(Boolean).join(' · ');
+}
+// Their departments, most credits first: what they're known for.
+function knownFor(person){
+ const counts=new Map();
+ person.works.forEach(credit=>new Set(credit.roles.map(departmentOf)).forEach(d=>counts.set(d,(counts.get(d)||0)+1)));
+ return departments.filter(([key])=>counts.has(key)).sort((a,b)=>counts.get(b[0])-counts.get(a[0])).map(([key,label])=>[key,label,counts.get(key)]);
+}
+const personPortrait=(person,cls)=>person.image?`<img class="${cls}" src="${escapeText(person.image)}" alt="">`:`<span class="${cls} person-initials" aria-hidden="true">${escapeText(person.name.split(/\s+/).map(w=>w[0]).slice(0,2).join(''))}</span>`;
+function personWork(credit){
+ const part=escapeText(partIn(credit));
+ if(credit.kind==='show')return showEntry(credit.show).replace(/<small>.*<\/small><\/a>$/s,`<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small></a>`).replace(/aria-label="([^"]*)"/,(m,label)=>`aria-label="${label}, ${part}"`);
+ const [id,title,year]=credit.film, name=escapeText(title);
+ return `<a class="entry" href="#title/${id}" aria-label="${name}, ${year}, ${part}">
+   <span class="cover"><img alt="" src="${id}.jpg" loading="lazy"></span>
+   <strong${titleLangOf(id)}>${titleText(id,name)}</strong><small><span class="media-meta">${year}</span> · <span class="credit-part">${part}</span></small></a>`;
+}
+let personFrom=null;
+extraPages.person={
+ title:parts=>peopleAll().get(parts[1])?.name||'Person',
+ active:'',
+ render:([,id,only])=>{
+   const person=peopleAll().get(id);
+   // Back to where they came from; a visit by address goes back to Search.
+   const from=personFrom?.id===id?personFrom:{href:'#search',label:'Search'};
+   const back=`<a class="back" href="${escapeText(from.href)}">← ${escapeText(from.label)}</a>`;
+   if(!person){view.innerHTML=emptyState('search','Nobody by that name here','They may have been removed from the work they were in, or the address is out of date.','<a class="empty-link" href="#search">Search</a>','h1');return}
+   const facts=personFacts[id]||{}, roles=knownFor(person);
+   // The choice holds only the jobs that narrow the list: one in every title adds nothing.
+   const narrowing=roles.filter(([,,n])=>n<person.works.size);
+   const dept=narrowing.some(([key])=>key===only)?only:'all';
+   const credits=[...person.works.values()].filter(c=>dept==='all'||c.roles.some(r=>departmentOf(r)===dept)).sort((a,b)=>b.when.localeCompare(a.when));
+   const born=facts.born?`Born ${dateLabel(facts.born,{dateStyle:'long'})}${facts.place?`, <span class="nowrap">${escapeText(facts.place)}</span>`:''}`:'';
+   const base='#person/'+id;
+   const choice=narrowing.length?`<nav class="section-links person-roles" aria-label="Show their work in">${[['all','All',person.works.size],...narrowing].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===dept?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
+   view.innerHTML=`${back}<div class="person-head">${personPortrait(person,'person-photo')}
+    <div class="person-info"><h1 tabindex="-1">${escapeText(person.name)}</h1>
+     <p class="person-facts">${[roles.map(([,label])=>label).join(' · '),born].filter(Boolean).map(t=>`<span>${t}</span>`).join('')}</p></div>
+    ${facts.bio?`<div class="person-story"><p class="person-bio" id="person-bio">${escapeText(facts.bio)}</p><button type="button" class="link-button bio-more" aria-controls="person-bio" aria-expanded="false" hidden>More</button></div>`:''}</div>
+    <section class="person-works" aria-labelledby="works-title"><div class="person-works-head"><h2 id="works-title">In your libraries <span class="credit-count">${person.works.size} ${person.works.size===1?'title':'titles'}</span></h2>${choice}</div>
+    <div class="grid">${credits.map(personWork).join('')}</div></section>`;
+   const bio=view.querySelector('.person-bio'), more=view.querySelector('.bio-more');
+   // More only when the clamp hides something: checked again once the fonts are in.
+   const fits=()=>{if(bio&&!bio.classList.contains('open'))more.hidden=bio.scrollHeight<=bio.clientHeight+2};
+   fits();document.fonts?.ready.then(fits);
+ }
+};
 function episodeRow(show,season,ep){
  const state=episodeState(show,season,ep), [number,name,minutes,aired,summary,still]=ep;
  const code=episodeCode(season,number), title=escapeText(name);
@@ -1544,7 +1663,7 @@ function filterCredits(input){
  const cards=view.querySelectorAll('.cast-list li');
  let count=0;
  cards.forEach(card=>{
-   const name=card.querySelector('.credit-name span').textContent;
+   const name=card.querySelector('.credit-link').textContent;
    const roles=card.querySelector('small').textContent;
    card.hidden=!(name+' '+roles).toLocaleLowerCase().includes(query);
    const extra=card.querySelector('.extra-roles');
@@ -1679,6 +1798,9 @@ view.addEventListener('click',e=>{
  }
 
  if(e.target.closest('[data-edit-search]')){searchBox.focus();searchBox.select();return}
+ if(e.target.closest('.credit-link, .person-card')&&!location.hash.startsWith('#person/'))personFrom={id:(e.target.closest('.credit-link, .person-card').getAttribute('href')||'').split('/')[1],href:location.hash,label:location.hash.startsWith('#search')?'Search':document.querySelector('.sheet-info h1')?.textContent||'Back'};
+ const bioMore=e.target.closest('.bio-more');
+ if(bioMore){const open=bioMore.getAttribute('aria-expanded')!=='true';view.querySelector('.person-bio').classList.toggle('open',open);bioMore.setAttribute('aria-expanded',String(open));bioMore.textContent=open?'Less':'More';return}
  const forget=e.target.closest('[data-forget]');
  if(forget){
    const item=forget.closest('li'),next=item.nextElementSibling||item.previousElementSibling;

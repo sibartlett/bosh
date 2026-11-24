@@ -224,7 +224,12 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
-- **People**: a person's page with their works across libraries.
+- **People**: every name in a work's credits opens the person's page:
+  their photo, name, what they're known for, birth and biography, then
+  their works in the libraries the profile may see, newest first, each
+  with their part ("as Neil", "Director"), and their jobs to filter by
+  when more than one. Works outside the libraries come with requests
+  (phase 8).
 
 ## A work's page
 
@@ -288,6 +293,8 @@ What it shows and in what order comes with the work from the server:
 - Recent searches per profile, each removable and all clearable: with
   nothing typed, the search page shows them, then the libraries to browse.
   A search is kept when it's sent or one of its results is opened.
+- People are matched from the start of any word of their name, and
+  ordered by how many titles of theirs are in the libraries.
 
 ## The player
 

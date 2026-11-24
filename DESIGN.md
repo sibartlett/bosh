@@ -179,8 +179,11 @@ and balance; numbers that change in place (times, counts) are tabular.
   for “the”" in `lg` sans, the count beside it in `muted`), the kinds
   found as a segmented choice with their counts (All 13, Movies 12,
   Collections 1; kept in the address, `#search/the/movies`), then each
-  kind under a `subheading`. A search is kept among the recent ones when
-  it's sent or one of its results is opened.
+  kind under a `subheading`. People come after shows: a round 96px
+  photo, the name, and what they're known for with their number of
+  titles ("Directing · 2 titles"); a name matches from the start of any of
+  its words, so "rob" finds Robert, not Robinson. A search is kept among
+  the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   (Home with the app icon, and the library switcher), above the safe area;
   Settings moves into the user menu.
@@ -385,9 +388,40 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   the bottom. For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For
   administrators", after a rule. The story keeps to 60ch. Credits list a person once,
-  with their jobs together. For administrators, Copies and files is
+  with their jobs together, and each name opens their page: the whole
+  row is the link, and its focus ring goes round the row. For administrators, Copies and files is
   folded at the foot, its copies folded too; a number keeps its unit on
   its line (`68.4&nbsp;Mbps`).
+
+### Person page
+
+`index.html#person/robert-pattinson`, from a credit or from search. The
+person's work in this house, the posters leading:
+
+- A back link to where they came from ("← Tenet"); opened from its
+  address, "← Search".
+- The head: a round photo (`clamp(112px, 11vw, 152px)`, `shadow-sm`; their
+  initials on `tint-soft` without one) beside the name in the display
+  face at `title`, then what they're known for, by how many titles
+  ("Acting · Producing"), and when and where they were born, in
+  `media-meta`. Their biography sits under the name at 50ch of its own size
+  (about 70 characters a line, a TV's too), kept to three
+  lines with More when it runs longer (More shows only when the clamp
+  hides something).
+- **In your libraries** (`subheading`, the count beside it): every work
+  of theirs this profile may see, newest first, as the library's poster
+  grid. Under each title, the year and their part ("as Neil",
+  "Director, Producer, Writer"); a show's card keeps its badges.
+- Their jobs as a segmented choice with counts (All 3, Producing 1; in
+  the address, `#person/robert-pattinson/producing`): only the jobs that
+  narrow the grid, so one they did in every title isn't offered, and
+  no choice at all when none narrows it.
+- Nobody by that name: "Nobody by that name here", with a link to
+  Search. Their works outside the libraries come with requests, in
+  phase 8.
+- Phones: the photo at 96px, the name at `heading`, the biography and
+  the jobs across the width, the posters two up as in a library (not a
+  shelf). TV: the same page at the TV's sizes.
 
 ### Episode row
 
