@@ -2,7 +2,9 @@
 """Runs iroh-bench across the test machines from this computer.
 
 Machines are listed in hosts.json beside this file (not committed; see
-hosts.example.json). Each needs the bench SSH key and a user that can run
+hosts.example.json). A host may name a `sidecar` process, such as
+`tailscaled` for a path over a tailnet, whose CPU is recorded with each
+result as well (over the whole fetch, so best read for bulk runs). Each needs the bench SSH key and a user that can run
 programs in its home folder; nothing here needs root.
 
     run.py deploy [host...]          copy the right binary to each host
@@ -80,6 +82,20 @@ def stop_server(h):
     ssh(h, "pkill -f '[.]/iroh-bench serve' || true", check=False)
 
 
+# CPU time of a process beside the measurement, such as tailscaled, which
+# encrypts a tailnet's packets: its clock ticks (user + system) summed over
+# every process of that name. /proc is readable without root, and the
+# Synology has no pgrep.
+TICKS_PER_SEC = 100
+
+
+def sidecar_ticks(h, name):
+    cmd = (f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = {shlex.quote(name)} ] "
+           "&& cut -d' ' -f14,15 $p/stat 2>/dev/null; done")
+    out = ssh(h, cmd, check=False)
+    return sum(int(x) for x in out.split() if x.isdigit()) if out.strip() else None
+
+
 def results_file():
     d = ROOT / "bench-results/raw"
     d.mkdir(parents=True, exist_ok=True)
@@ -104,7 +120,18 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
     mode_at = next(i for i, a in enumerate(args) if a in ("bulk", "ramp", "setup"))
     args[mode_at:mode_at] = target + ["--label", label, *extra]
     before = {"server": temperature(s), "client": temperature(c)}
+    sidecar = s.get("sidecar")
+    ticks = {k: sidecar_ticks(h, h["sidecar"]) for k, h in (("server", s), ("client", c)) if h.get("sidecar")}
+    started = time.monotonic()
     out, err = ssh(c, "./iroh-bench fetch " + " ".join(shlex.quote(a) for a in args), check=False, stderr=True)
+    wall = time.monotonic() - started
+    sidecar_pct = {}
+    for k, t0 in ticks.items():
+        h = s if k == "server" else c
+        t1 = sidecar_ticks(h, h["sidecar"])
+        if t0 is not None and t1 is not None:
+            # Over the whole fetch, SSH and setup included, so a little low.
+            sidecar_pct[k] = round((t1 - t0) / TICKS_PER_SEC / wall * 100, 1)
     after = {"server": temperature(s), "client": temperature(c)}
     lines = []
     with results_file().open("a") as f:
@@ -114,6 +141,8 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
             rec = json.loads(line)
             rec.update(server=server_name, client=client_name, temp_before=before, temp_after=after,
                        at=datetime.datetime.now().isoformat(timespec="seconds"))
+            if sidecar_pct:
+                rec.update(sidecar=sidecar or c.get("sidecar"), sidecar_cpu_pct=sidecar_pct, fetch_secs=round(wall, 1))
             f.write(json.dumps(rec) + "\n")
             lines.append(rec)
             show(rec)
@@ -130,7 +159,9 @@ def show(r):
     if r.get("cipher_used"):
         tag += f" {r['cipher_used']}"
     if k == "bulk":
-        print(f"  bulk  {tag:20} {r['streams']} streams  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%  client {r['client_cpu_pct']:5.0f}%")
+        side = r.get("sidecar_cpu_pct", {})
+        extra = f"  +{r['sidecar']} server {side['server']:.0f}%" if "server" in side else ""
+        print(f"  bulk  {tag:20} {r['streams']} streams  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%  client {r['client_cpu_pct']:5.0f}%{extra}")
     elif k == "ramp":
         ok = "ok   " if r["ok"] else "STALL"
         print(f"  ramp  {tag:20} {r['rate_mbps']:.0f} Mbps x {r['players']:2}  {ok}  {r['mbps']:7.0f} Mbps  server {r['server_cpu_pct']:5.0f}%")
@@ -167,15 +198,12 @@ def main():
         q.add_argument("--serve-args", default="", help="extra arguments for `serve`")
         q.add_argument("--label", default="")
         q.add_argument("--fetch-args", default="", help="extra arguments for every `fetch`")
-        q.add_argument("rest", nargs=argparse.REMAINDER)
-    a = p.parse_args()
-    if a.cmd != "deploy":
-        # argparse.REMAINDER keeps any options given after the positionals; take ours back out.
-        cut = a.rest.index("--") if "--" in a.rest else len(a.rest)
-        opts, tail = a.rest[:cut], a.rest[cut + 1:]
-        if opts:
-            a = p.parse_args([a.cmd, *opts, a.server, a.client])
-        a.rest = tail
+    # The fetch arguments after `--` are split off by hand: argparse's own
+    # handling of `--` and REMAINDER differs between Python versions.
+    argv = sys.argv[1:]
+    cut = argv.index("--") if "--" in argv else len(argv)
+    a = p.parse_args(argv[:cut])
+    a.rest = argv[cut + 1:]
     if a.cmd == "deploy":
         return deploy(a.hosts)
     hs = hosts()

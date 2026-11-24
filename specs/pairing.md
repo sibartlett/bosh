@@ -110,6 +110,8 @@ to a relay.
   Tailscale's and other VPNs' ranges and interfaces), uses no relay, and
   learns no public address. An invitation from such a server says so, and
   pairing fails with a plain message when the two share no such network.
+  The setting says what a tailnet costs where WireGuard isn't in the
+  kernel (below).
 - **What each side sees.** Settings → Servers and Sharing show each
   pairing's path: direct (and over which network, naming Tailscale when
   it's Tailscale's 100.64.0.0/10 range or its `tailscale0` interface) or
@@ -118,6 +120,14 @@ to a relay.
   into it from another, connect directly over their Tailscale addresses,
   as over any VPN. They still know each other by their own keys and
   pairing: being on the same tailnet grants nothing by itself.
+  - Given a path off the tailnet as well (the same local network), iroh
+    takes the faster one, which isn't the tailnet's.
+  - Over the tailnet alone, each byte is encrypted twice: by iroh, and by
+    WireGuard. On a NAS whose kernel has no WireGuard, such as a Synology
+    on Linux 4.4, `tailscaled` does that in software too. The Synology then
+    spends about a third to two thirds of a core per 100 Mbps, where iroh
+    alone costs a fifth
+    ([measured](../bench-results/2026-11-24-iroh-tailscale.md)).
 - All of it is one crate, `federation-transport`, on the `iroh` crate
   (1.x, MIT or Apache-2.0). Nothing above that crate uses iroh's types, so
   the transport could be replaced without changing the protocol.
@@ -523,7 +533,9 @@ against TLS over TCP on the same machines and paths as the baseline.
   to change is decided from it. The second round, the same day, in
   [bench-results/2026-11-23-iroh-round-2.md](../bench-results/2026-11-23-iroh-round-2.md),
   covers several connections, UDP buffers, harder NATs, blocked UDP and
-  the cipher used.
+  the cipher used. The third, on 2026-11-24, in
+  [bench-results/2026-11-24-iroh-tailscale.md](../bench-results/2026-11-24-iroh-tailscale.md),
+  measures pairings over Tailscale.
 
 ## Open questions
 

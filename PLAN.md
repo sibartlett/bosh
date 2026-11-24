@@ -71,8 +71,8 @@ languages come with the version 1 release.
 design pass. The image built in CI from `main` at 38fc6c5 ran on the
 Synology, set up its first account with the setup code, and showed the
 empty library in the web client. iroh's measurement is written up
-([pairing.md](specs/pairing.md#measuring-the-transport)), with real NATs
-between homes and Tailscale still open (under Risks). The design pass is in
+([pairing.md](specs/pairing.md#measuring-the-transport)), Tailscale
+included, with real NATs between homes still open (under Risks). The design pass is in
 progress, and phase 1a starts from it. This note goes when phase 0 closes.
 
 ## Under consideration
@@ -209,14 +209,18 @@ the schema (redesigned for global ids, sources and every kind of media).
   which both ends must agree on. A second round found that direct paths
   between homes need the relay's address discovery
   ([pairing.md](specs/pairing.md#relays)). The pass mark is now a cost
-  per 100 Mbps on the Synology, which iroh meets. Still open: real NATs
-  between homes, and Tailscale. Port
+  per 100 Mbps on the Synology, which iroh meets. A third round measured
+  Tailscale: iroh prefers a path off the tailnet when there is one, and
+  over the tailnet alone the Synology pays for WireGuard in software too,
+  above the pass mark but workable at a home's rates. Still open: real
+  NATs between homes. Port
   mapping is an opt-in, off by default
   ([pairing.md](specs/pairing.md#port-mapping)); the phase 4 beta shows
   whether it helps. The method is in
   [pairing.md](specs/pairing.md#measuring-the-transport), the results in
-  [bench-results](bench-results/2026-11-23-iroh.md) and its
-  [second round](bench-results/2026-11-23-iroh-round-2.md).
+  [bench-results](bench-results/2026-11-23-iroh.md), its
+  [second round](bench-results/2026-11-23-iroh-round-2.md) and
+  [third](bench-results/2026-11-24-iroh-tailscale.md).
 - **Copies elsewhere relayed to players.** Players don't speak iroh, so
   without a source's player address the home server relays, using its
   upload for people watching away from home.
