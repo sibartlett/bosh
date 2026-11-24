@@ -1,0 +1,5 @@
+node_modules
+dist
+# Generated from crates/api/openapi.json by `bun run generate`.
+src/schema.d.ts
+*.tsbuildinfo

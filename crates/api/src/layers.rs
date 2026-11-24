@@ -96,8 +96,9 @@ async fn record_route(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-async fn not_found(uri: Uri) -> Response {
-    if is_api(uri.path()) { ApiError::not_found().into_response() } else { StatusCode::NOT_FOUND.into_response() }
+/// No route: the API's not-found, or else the web client's address.
+async fn not_found(request: Request) -> Response {
+    if is_api(request.uri().path()) { ApiError::not_found().into_response() } else { crate::web::serve(request).await }
 }
 
 async fn method_not_allowed(uri: Uri) -> Response {

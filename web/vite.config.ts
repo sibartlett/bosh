@@ -1,0 +1,19 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+// `bun run dev` serves the client on 5173 and passes the API to a server
+// started with `cargo run -p bosh` (port 2674).
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    proxy: { "/api": "http://127.0.0.1:2674" },
+  },
+  build: {
+    // No inline script for the preload polyfill: the server's
+    // Content-Security-Policy allows only its own files.
+    modulePreload: { polyfill: false },
+  },
+  test: {
+    environment: "jsdom",
+  },
+});

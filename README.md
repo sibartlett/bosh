@@ -18,6 +18,9 @@ cargo deny check advisories
 bun scripts/check-spelling.mjs
 ```
 
+The web client is in [web/](web/README.md): `bun install`, then `bun run dev`
+beside `cargo run -p bosh`.
+
 `scripts/build.sh` makes a release archive in `dist/`, and
 [deploy/docker](deploy/docker/README.md) has the Docker image.
 

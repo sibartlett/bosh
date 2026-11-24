@@ -3,7 +3,7 @@
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
 //! opens the database, prints the setup code while there's no account,
-//! then serves the API and runs the job queue and the connections to
+//! then serves the API and the web client and runs the job queue and the connections to
 //! what's outside until it's stopped; `bosh health` asks a running server
 //! whether it's ready. The server's other parts come next.
 
@@ -145,7 +145,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let listen = listener.local_addr().unwrap_or(config.listen);
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
-        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), auth);
+        let catalog = catalog::Catalog::new(db.clone());
+        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), catalog, auth);
         let mut serving = tokio::spawn(api.serve(listener));
         // Integrations register here as they're built.
         let connections = integrations::Connections::new(

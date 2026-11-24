@@ -22,7 +22,13 @@ async fn api() -> (tempfile::TempDir, Api, Accounts) {
     db.migrate().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = Accounts::new(context.clone(), db.clone());
-    let api = Api::new(context, db, accounts.clone(), Arc::new(SessionAuth::new(accounts.clone())));
+    let api = Api::new(
+        context,
+        db.clone(),
+        accounts.clone(),
+        catalog::Catalog::new(db),
+        Arc::new(SessionAuth::new(accounts.clone())),
+    );
     (dir, api, accounts)
 }
 
@@ -185,4 +191,15 @@ async fn a_made_up_cookie_opens_nothing() {
     let made_up = format!("bosh_session={}", "ab".repeat(32));
     assert_eq!(send(&api, Method::GET, "/api/v1/me", Some(&made_up), None).await.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(send(&api, Method::GET, "/api/v1/me", None, None).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_libraries_need_a_session() {
+    let (_dir, api, accounts) = api().await;
+    let cookie = set_up(&api, &accounts).await;
+    let list = send(&api, Method::GET, "/api/v1/libraries", Some(&cookie), None).await;
+    assert_eq!(list.status(), StatusCode::OK);
+    assert_eq!(json(list).await, json!({ "items": [] }), "a new server has none");
+    let anyone = send(&api, Method::GET, "/api/v1/libraries", None, None).await;
+    assert_eq!(anyone.status(), StatusCode::UNAUTHORIZED);
 }
