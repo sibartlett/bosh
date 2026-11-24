@@ -251,11 +251,14 @@ What it shows and in what order comes with the work from the server:
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
   English 5.1 · Subtitles off"), and opens one menu to change them:
-  - **Copy**, when there are several: by edition, then resolution, HDR,
-    audio, size and where it is (this server, the NAS, Alice's server),
-    starting with "Best for each device", where the server chooses. A
-    copy that's offline is listed and marked, can't be chosen, and the
-    line says so ("1080p (4K offline)"). The choice is remembered per
+  - **Copy**, when there are several, starting with "Best for each
+    device", where the server chooses. Watchers see each copy in plain
+    words (its resolution, its edition when they differ, and what it's
+    like: "Best picture, in HDR", "Plays on every device");
+    administrators also see HDR, audio, size and where it is (this
+    server, the NAS, Alice's server). A copy that's offline is listed,
+    can't be chosen, and says why ("Offline: its folder can't be
+    reached"); the line says so too ("1080p (4K offline)"). The choice is remembered per
     work ([catalog.md](catalog.md#choosing-among-copies)).
   - **Audio and subtitles**, chosen before playing, remembered per show
     or work ([playback.md](playback.md#tracks)).
@@ -280,8 +283,11 @@ What it shows and in what order comes with the work from the server:
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people and collections), best match first
   ([catalog.md](catalog.md#search)).
-- Enter opens a full results page with filters by kind and library.
-- Recent searches per profile, clearable.
+- Enter opens a full results page with filters by kind and library: the
+  kinds found, with their counts, in the address.
+- Recent searches per profile, each removable and all clearable: with
+  nothing typed, the search page shows them, then the libraries to browse.
+  A search is kept when it's sent or one of its results is opened.
 
 ## The player
 
@@ -401,7 +407,8 @@ Requests come in phase 8; until then people ask in Seerr
   list on phones; administrators can see everything. A button gives the
   profile's calendar feed for other calendar apps
   ([automation.md](automation.md#the-calendar)).
-- **Follow**: a show's page has Follow and Unfollow
+- **Follow**: adding a show to My List follows it, and says so; its More
+  menu has Follow and Stop following
   ([automation.md](automation.md#following)).
 
 ## Casting and remote control

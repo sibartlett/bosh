@@ -181,6 +181,29 @@ html.tv .search-key{display:none}
 :is(.resume-card:focus-visible img,.entry:focus-visible .cover){outline:3px solid var(--color-focus);outline-offset:3px}
 :is(.resume-card,.entry):focus-visible strong{text-decoration:underline;text-underline-offset:3px}
 .result-count{margin:12px 0;color:var(--color-muted)}
+/* Search: the query as one compact line beside its kinds, so the posters lead. */
+.search-head{align-items:center}
+.search-line{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:12px}
+.library-head .search-line h1{font:600 var(--text-lg)/1.3 var(--font-sans);letter-spacing:0}
+.search-line .result-count{margin:0}
+.search-kinds a{display:flex;gap:6px;align-items:baseline}.search-kinds small{font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.search-recent{max-width:560px;margin-bottom:40px}
+.search-recent .heading{display:flex;align-items:baseline;margin-bottom:8px}
+.recent-clear{border:0;background:transparent;padding:8px 0;font:500 var(--text-sm) var(--font-sans);color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:.2em}
+.recent-list{list-style:none;margin:0;padding:0}
+.recent-list li{display:flex;align-items:center;border-bottom:1px solid var(--color-line)}
+.recent-list a{flex:1;display:flex;align-items:center;gap:12px;min-height:48px;padding:0 8px;color:var(--color-ink);font-size:var(--text-base)}
+.recent-list a:hover{background:var(--color-sunken)}
+.recent-list svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--color-muted);stroke-width:1.6;stroke-linecap:round}
+.recent-list button{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:var(--radius-full);background:transparent;color:var(--color-muted)}
+.recent-list button:hover{background:var(--color-well);color:var(--color-ink)}
+.recent-list button svg{width:16px;height:16px;stroke:currentColor}
+.search-hint{color:var(--color-muted);margin:0 0 32px}
+.search-browse h2{font-size:var(--text-subheading);line-height:var(--text-subheading--line-height);margin-bottom:12px}
+.browse-links{display:flex;flex-wrap:wrap;gap:8px}
+.browse-links a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border-radius:var(--radius-full);background:var(--color-well);color:var(--color-ink);font-weight:500;font-size:var(--text-sm)}
+.browse-links a:hover{background:var(--color-tint-soft)}
+.browse-links svg{width:20px;height:20px;fill:none;stroke:var(--color-primary);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .entry strong{overflow-wrap:anywhere}
 .shelf-controls{display:flex;gap:4px}.shelf-controls button{border:1px solid var(--color-line);border-radius:var(--radius-full);background:var(--color-paper);color:var(--color-ink);width:32px;height:32px;font:var(--text-lg)/1 var(--font-sans)}
 .shelf-controls[hidden]{display:none}.shelf-controls button:disabled{opacity:.35;cursor:default}
@@ -263,6 +286,13 @@ html.tv .search-key{display:none}
 .settings-menu legend{padding:8px 10px 4px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .settings-menu .copy-opt{padding:8px 10px}
 .settings-menu .picker-note{padding:8px 10px 2px;font-size:var(--text-xs)}
+/* On a desk, How it plays sets its groups side by side (Copy | Audio |
+   Subtitles), so it fits below its line without scrolling. */
+@media(min-width:900px){
+.settings-menu{width:min(560px,calc(100vw - 24px))}.settings-menu:has(.ps-groups>:nth-child(3)){width:min(800px,calc(100vw - 24px))}
+.ps-groups{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:start}
+.ps-groups fieldset+fieldset{padding:0 0 6px 8px;border-top:0;border-inline-start:1px solid var(--color-line)}
+}
 /* The five stars, in the rating's menu: each a 44px target, so a half is 22px. */
 .rate-menu{width:auto;min-width:260px}.rate-menu [hidden]{display:none}
 .my-stars{display:flex;align-items:center;margin:0 0 2px;padding:0 4px;border-radius:var(--radius-sm);cursor:pointer;color:var(--color-primary-soft)}
@@ -276,7 +306,7 @@ html.tv .search-key{display:none}
 .rate-value{padding:2px 10px 6px;font-size:var(--text-sm);color:var(--color-ink-soft)}
 .sheet-more .icon{stroke-width:3.2}
 .sheet-secondary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.sheet-story p{max-width:60ch;margin:0;font-size:var(--text-lg);line-height:1.63}.sheet-story .sheet-byline{margin-top:12px;color:var(--color-muted);font-size:var(--text-base)}
+.sheet-story p{max-width:60ch;margin:0;text-wrap:pretty;font-size:var(--text-lg);line-height:1.63}.sheet-story .sheet-byline{margin-top:12px;color:var(--color-muted);font-size:var(--text-base)}
 .sheet-side dl{margin:16px 0 0;display:grid;gap:2px}.sheet-side dt{font-size:var(--text-xs);color:var(--color-muted)}.sheet-side dd{margin:0 0 8px;font-size:var(--text-base)}
 .title h2{font-size:var(--text-heading)}
 @media(max-width:680px){
@@ -759,13 +789,33 @@ function runSearch(){
  const query=searchBox.value.trim();
  const isSearch=location.hash.startsWith('#search/');
  if(!query&&!isSearch)return;
- const hash=query?'#search/'+encodeURIComponent(query):'#library';
+ const hash='#search'+(query?'/'+encodeURIComponent(query):'');
  history[isSearch?'replaceState':'pushState'](null,'',location.pathname+location.search+hash);
  render();scrollTo(0,0);
 }
 searchBox.addEventListener('input',runSearch);
-searchForm.onsubmit=e=>{e.preventDefault();runSearch();view.focus()};
-function searchResults(query){
+searchForm.onsubmit=e=>{e.preventDefault();remember(searchBox.value.trim());runSearch();view.focus()};
+// Recent searches, per profile (here, per browser): kept when a search is
+// sent or one of its results opened, newest first, each removable.
+const recentKey='bosh-recent-searches';
+let recent=(()=>{try{const r=JSON.parse(localStorage.getItem(recentKey));if(Array.isArray(r))return r}catch{}return ['nolan','slow horses','christmas']})();
+function remember(query,keep=true){
+ if(!query)return;
+ recent=[...(keep?[query]:[]),...recent.filter(q=>q.toLowerCase()!==query.toLowerCase())].slice(0,8);
+ try{localStorage.setItem(recentKey,JSON.stringify(recent))}catch{}
+}
+const kinds=[['all','All'],['movies','Movies'],['shows','TV Shows'],['collections','Collections'],['playlists','Playlists']];
+// Search with nothing typed: recent searches to go back to, and the libraries to browse.
+function searchStart(){
+ const clock='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7.5V12l3 2 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0"/></svg>';
+ const recents=recent.length?`<section class="search-recent" aria-labelledby="recent-title"><div class="heading"><h2 id="recent-title">Recent searches</h2><button type="button" class="recent-clear" data-clear-recent>Clear all</button></div>
+  <ul class="recent-list">${recent.map(q=>`<li><a href="#search/${encodeURIComponent(q)}">${clock}<span>${escapeText(q)}</span></a><button type="button" data-forget="${escapeText(q)}" aria-label="Remove “${escapeText(q)}” from recent searches">${icon('close')}</button></li>`).join('')}</ul></section>`
+  :'<p class="search-hint">Search movies, shows, collections and playlists by name.</p>';
+ view.innerHTML=`<div class="library-head"><h1>Search</h1></div>${recents}
+  <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map(lib=>`<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${lib.name}</a>`).join('')}</nav></section>`;
+}
+function searchResults(query,kind='all'){
+ if(!query){searchStart();return}
  const match=name=>name.toLowerCase().includes(query.toLowerCase());
  const groups=[
    ['Movies',films.filter(f=>match(f[1])).map(entry)],
@@ -776,8 +826,16 @@ function searchResults(query){
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
  // With nothing found, the empty state is the page: said once, with a way on.
  if(!total){view.innerHTML='<p class="sr-only" role="status">No matches</p>'+emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button><a class="empty-link" href="#home">Go to Home</a>','h1');return}
- view.innerHTML='<h1>Results for “'+escapeText(query)+'”</h1><p class="result-count" role="status">'+total+' '+(total===1?'match':'matches')+'</p>'+
- groups.filter(([,cards])=>cards.length).map(([label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${label==='Playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('');
+ // A compact query line, the kinds found as a segmented choice (with
+ // their counts), then the groups: the posters lead, not the query.
+ const found=groups.map(([label,cards],i)=>[kinds[i+1][0],label,cards]).filter(([,,cards])=>cards.length);
+ if(!found.some(([key])=>key===kind))kind='all';
+ const base='#search/'+encodeURIComponent(query);
+ const shown=kind==='all'?found:found.filter(([key])=>key===kind);
+ const count=kind==='all'?total:shown[0][2].length;
+ const segments=found.length>1?`<nav class="section-links search-kinds" aria-label="Show">${[['all','All',total],...found.map(([key,label,cards])=>[key,label,cards.length])].map(([key,label,n])=>`<a href="${key==='all'?base:base+'/'+key}"${key===kind?' aria-current="page"':''}>${label}<small>${n}</small></a>`).join('')}</nav>`:'';
+ view.innerHTML=`<div class="library-head search-head"><div class="search-line"><h1>Results for “${escapeText(query)}”</h1><p class="result-count" role="status">${count} ${count===1?'match':'matches'}</p></div>${segments}</div>`+
+ shown.map(([key,label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${key==='playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('');
 }
 function syncShelfControls(row){
  const controls=row.closest('.movie-shelf')?.querySelector('.shelf-controls');
@@ -1104,7 +1162,7 @@ function playLine(id,name,what,quality){
  const p=prefsOf(id), copy=window.boshCopies?.(id);
  const group=(kind,legend)=>`<fieldset><legend>${legend}</legend>${tracks[kind].map(([v,label,note])=>`<label class="copy-opt"><input type="radio" name="${kind}" value="${v}"${p[kind]===v?' checked':''}><span><strong>${escapeText(label)}</strong>${note?`<small>${escapeText(note)}</small>`:''}</span></label>`).join('')}</fieldset>`;
  return `<div class="play-line" data-quality="${escapeText(quality)}"><button type="button" class="play-settings" popovertarget="play-settings" data-work="${id}" aria-label="How it plays: ${playSummary(id,quality).replace(/<[^>]+>/g,'')}. Change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4"/></svg><span>${playSummary(id,quality)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></div>
- <div class="flyout more-menu settings-menu" id="play-settings" popover aria-labelledby="ps-title"><div class="menu-top"><h2 id="ps-title">How it plays</h2><button type="button" class="menu-done" popovertarget="play-settings" popovertargetaction="hide">Done</button></div>${copy?copy.fieldset:''}${group('audio','Audio')}${group('subs','Subtitles')}<p class="picker-note">Bosh remembers these for this ${what}.</p></div>`;
+ <div class="flyout more-menu settings-menu" id="play-settings" popover aria-labelledby="ps-title"><div class="menu-top"><h2 id="ps-title">How it plays</h2><button type="button" class="menu-done" popovertarget="play-settings" popovertargetaction="hide">Done</button></div><div class="ps-groups">${copy?copy.fieldset:''}${group('audio','Audio')}${group('subs','Subtitles')}</div><p class="picker-note">Bosh remembers these for this ${what}.</p></div>`;
 }
 // After a choice: the line says the new one.
 window.boshPlaybackChanged=()=>{
@@ -1124,7 +1182,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest?.('
 // A film marked watched part way through keeps its place: unmarking it
 // brings Resume back.
 const heldPlace={};
-function moreMenu({id,name,watched,what,aired}){
+function moreMenu({id,name,watched,what,aired,follows}){
  const mark=what==='show'
   ?(watched?['Mark all as unwatched','Every episode shows as not seen']:['Mark all as watched',`All ${aired} episodes out so far`])
   :(watched?['Mark as unwatched',heldPlace[id]?`Back to Resume, ${resumePoint.remaining}`:'It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
@@ -1132,6 +1190,7 @@ function moreMenu({id,name,watched,what,aired}){
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
  <button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
+ ${what==='show'?`<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows?' M4 4l16 16':''}"/></svg><span>${follows?'Stop following<small>No alerts or calendar for its new episodes</small>':'Follow<small>Alerts and the calendar when new episodes arrive</small>'}</span></button>`:''}
  </div>`;
 }
 function filmDetails(film){
@@ -1156,7 +1215,6 @@ const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M1
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${iconPaths[name]}"/></svg>`;
 const shelfControls=name=>`<span class="shelf-controls"><button data-step="-1" aria-label="Scroll ${name} left">${icon('left')}</button><button data-step="1" aria-label="Scroll ${name} right">${icon('right')}</button></span>`;
 const listLabel=on=>on?icon('check')+'In My List':icon('plus')+'My List';
-const followLabel=on=>on?icon('check')+'Following':icon('plus')+'Follow';
 // TV: illustrative watch state for Simon's profile. `through` is the last
 // episode watched to the end; `playing` is [season, episode, percent].
 const today='2026-11-24';
@@ -1171,7 +1229,10 @@ const showProgress={
 // Vision, HDR10) are for administrators, in Copies and files.
 const plainCopy=c=>{const [res,range='SDR']=c.split(' · ');return range==='SDR'?res:`${res} · HDR`};
 const showCopies={'show-slow-horses':'4K · Dolby Vision','show-ted-lasso':'4K · Dolby Vision','show-silo':'4K · HDR10','show-shrinking':'1080p · SDR'};
-const following=new Set(['show-slow-horses','show-stick']);
+// A show is followed (alerts and the calendar for its new episodes) once
+// it's in My List or recently watched, or by hand from More; stopping by
+// hand wins until the profile follows again (specs/automation.md#following).
+const following=new Set(['show-slow-horses','show-stick']), unfollowed=new Set();
 shows.forEach(s=>{if(s.backdrop?.src)providerBackdrops[s.id]=s.backdrop});
 const episodeCode=(season,number)=>`S${season} E${number}`;
 const dateLabel=(day,opts={dateStyle:'medium'})=>new Intl.DateTimeFormat('en',{...opts,timeZone:'UTC'}).format(new Date(day));
@@ -1304,8 +1365,7 @@ function showDetails(show,seasonParam){
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary),playing?`<p class="next-note">${note}</p>`:'')}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
- <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
- ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
+ ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length,follows:following.has(show.id)})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
  ${playing?'':`<p class="next-note">${note}</p>`}</div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
@@ -1413,7 +1473,7 @@ function render(){
  if(page==='search'){
    let query;try{query=decodeURIComponent(id||'')}catch{query=id||''}
    if(searchBox.value.trim()!==query)searchBox.value=query;
-   view.onchange=null;searchResults(query);return;
+   view.onchange=null;searchResults(query,collectionId);return;
  }
  if(searchBox.value.trim()||document.activeElement!==searchBox)searchBox.value='';
  if(page==='settings')view.innerHTML=`<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p><p>Address: ${escapeText(location.host || '192.168.1.20:8096')}</p></section>`;
@@ -1516,9 +1576,10 @@ view.addEventListener('click',e=>{
  if(seasonTab){selectSeason(seasonTab);return}
  const follow=e.target.closest('[data-follow]');
  if(follow){
-   const id=follow.dataset.follow;
-   if(following.has(id))following.delete(id);else following.add(id);
-   follow.setAttribute('aria-pressed',String(following.has(id)));follow.innerHTML=followLabel(following.has(id));return;
+   const id=follow.dataset.follow, on=follow.dataset.following!=='true', was=unfollowed.has(id);
+   if(on){following.add(id);unfollowed.delete(id)}else{following.delete(id);unfollowed.add(id)}
+   rerenderWork(on?'Following: new episodes come to your alerts and calendar.':'Stopped following. No alerts for its new episodes.','.sheet-more',()=>{if(on){following.delete(id);if(was)unfollowed.add(id)}else{following.add(id);unfollowed.delete(id)}});
+   return;
  }
  const fromStart=e.target.closest('[data-where-start]');
  if(fromStart){
@@ -1592,10 +1653,27 @@ view.addEventListener('click',e=>{
  if(save){
    const id=save.dataset.saveFilm;
    if(myList.has(id))myList.delete(id);else myList.add(id);
+   // A show added to My List is followed too, unless the profile stopped by hand: said under the actions.
+   if(id.startsWith('show-')&&myList.has(id)&&!following.has(id)&&!unfollowed.has(id)){
+     following.add(id);
+     rerenderWork('Added to My List. Bosh will tell you when new episodes arrive.','[data-save-film]');
+     view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend','<p class="work-note">Added to My List. Bosh will tell you when new episodes arrive (stop in More).</p>');
+     return;
+   }
    save.setAttribute('aria-pressed',String(myList.has(id)));save.innerHTML=listLabel(myList.has(id));
  }
 
  if(e.target.closest('[data-edit-search]')){searchBox.focus();searchBox.select();return}
+ const forget=e.target.closest('[data-forget]');
+ if(forget){
+   const item=forget.closest('li'),next=item.nextElementSibling||item.previousElementSibling;
+   remember(forget.dataset.forget,false);item.remove();
+   if(next)next.querySelector('a').focus();else{searchStart();view.querySelector('.search-browse a')?.focus()}
+   return;
+ }
+ if(e.target.closest('[data-clear-recent]')){recent=[];try{localStorage.removeItem(recentKey)}catch{}searchStart();view.querySelector('.search-browse a')?.focus();return}
+ // Opening a result keeps its search among the recent ones.
+ if(location.hash.startsWith('#search/')&&e.target.closest('.movie-shelf a, .movie-shelf button')){let q;try{q=decodeURIComponent(location.hash.split('/')[1])}catch{}remember(q)}
  const step=e.target.closest('[data-step]');
  if(step){
    const row=step.closest('section').querySelector('.poster-row');

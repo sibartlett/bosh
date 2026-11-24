@@ -690,12 +690,20 @@
     const auto = copies.find(online) || copies[0];
     const playing = choice === 'auto' ? auto : copies.find(c => c.id === choice);
     const offline = copies.filter(c => !online(c)).map(c => c.resolution).join(' and ');
+    // Watchers get the copy in plain words: what it's like, not its formats
+    // (those, the size and the library are for administrators).
+    const editions = new Set(copies.map(c => c.edition)).size > 1;
+    const label = c => `${editions ? esc(c.edition) + ' · ' : ''}${esc(c.resolution)}`;
+    const plain = c => c.resolution === '4K' ? `Best picture${c.hdr !== 'SDR' ? ', in HDR' : ''}` : c.hdr === 'SDR' ? 'Plays on every device' : 'HDR';
+    const detail = c => mock.admin
+      ? `<small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small>`
+      : online(c) ? `<small>${plain(c)}</small>` : `<small>${plain(c)}</small><small class="off">Offline: its folder can't be reached</small>`;
     return {
       summary: choice === 'auto' ? playing.resolution : `${playing.edition} ${playing.resolution}`,
       offline,
       fieldset: `<fieldset><legend>Copy</legend>
-          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh chooses. Here, ${esc(auto.resolution)}.</small></span></label>
-          ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
+          <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh picks what plays best on each screen. Here, ${esc(auto.resolution)}.</small></span></label>
+          ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${label(c)}</strong>${detail(c)}</span></label>`).join('')}
         </fieldset>`,
     };
   };
@@ -1204,11 +1212,21 @@
   function placeBy(pop, anchor) {
     // On phones menus are sheets from the bottom (index.html), not placed by their button.
     if (matchMedia('(max-width:680px)').matches) { pop.style.cssText = ''; return; }
-    const a = anchor.getBoundingClientRect(), gap = 8, edge = 12;
+    const gap = 8, edge = 12;
     const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
     pop.style.inset = 'auto';
+    let a = anchor.getBoundingClientRect();
+    // How it plays is long: it always opens below its line, the page moving
+    // up to make room (as far as the top bar), so it never covers the bar or
+    // its own button.
+    const long = pop.matches('.settings-menu');
+    if (long) {
+      const bar = document.querySelector('.toolbar')?.getBoundingClientRect().bottom || 0;
+      const short = pop.scrollHeight - (h - a.bottom - gap - edge);
+      if (short > 0) { window.scrollBy({ top: Math.max(0, Math.min(short, a.top - bar - gap)), behavior: 'instant' }); a = anchor.getBoundingClientRect(); }
+    }
     const below = h - a.bottom - gap - edge, above = a.top - gap - edge;
-    const up = below < pop.scrollHeight && above > below;
+    const up = !long && below < pop.scrollHeight && above > below;
     pop.style.maxHeight = Math.max(160, up ? above : below) + 'px';
     pop.style.top = Math.max(edge, up ? a.top - gap - pop.offsetHeight : a.bottom + gap) + 'px';
     pop.style.left = Math.max(edge, Math.min(a.left, w - edge - pop.offsetWidth)) + 'px';

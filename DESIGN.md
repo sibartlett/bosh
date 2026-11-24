@@ -171,6 +171,16 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
   on the left; on the right the administrator's indicator, casting and
   remote control, then the user menu, always last.
+- **Search** (`index.html#search`): with nothing typed (or the field
+  cleared), the page is **Search**: Recent searches, newest first, each a
+  48px row (a clock, the words, × to remove it) with Clear all, and
+  Browse, the profile's libraries as `well` pills with their icons.
+  Results lead with the posters: the query is one compact line ("Results
+  for “the”" in `lg` sans, the count beside it in `muted`), the kinds
+  found as a segmented choice with their counts (All 13, Movies 12,
+  Collections 1; kept in the address, `#search/the/movies`), then each
+  kind under a `subheading`. A search is kept among the recent ones when
+  it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   (Home with the app icon, and the library switcher), above the safe area;
   Settings moves into the user menu.
@@ -283,8 +293,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Watch status only once it's watched (the bar under Resume says the
   rest).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
-  with their icons, and no more than three sit beside it: My List (and
-  Follow, for a show), the rating, and **More**. They keep to one line:
+  with their icons, and no more than three sit beside it: My List, the
+  rating, and **More**. A show has no Follow beside them: adding it to My
+  List follows it too ("Added to My List. Bosh will tell you when new
+  episodes arrive (stop in More)."), and More holds Follow or Stop
+  following. They keep to one line:
   when the row has less than 600px (a container query on the row, so a
   narrow window gets it as a phone does), it becomes the phone's layout
   below, never a row that half wraps.
@@ -324,12 +337,18 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
   administrators; a copy that's offline adds "(4K offline)" in
-  `caution`). It opens **How it plays** (a sheet on phones, with Done):
-  Copy (only when there are several: "Best for each device" first, then
-  each copy with its edition, formats, size and library, an offline one
-  marked and not choosable), Audio and Subtitles as radio groups, and
-  "Bosh remembers these for this film." Focus opens on the checked
-  choice; a change says so to screen readers and rewrites the line. While the title
+  `caution`). It opens **How it plays**, always below its line (the
+  page moves up to make room, never over the top bar), its groups side
+  by side from 900px (Copy | Audio | Subtitles) so it fits without
+  scrolling; a sheet on phones, with Done. Copy shows only when there are
+  several: "Best for each device" first ("Bosh picks what plays best on
+  each screen. Here, 1080p."), then each copy as a watcher needs it, its
+  resolution (and edition, when they differ) and what it's like ("Best
+  picture, in HDR", "Plays on every device"); formats, size and library
+  are for administrators. An offline copy can't be chosen and says why in
+  `caution` ("Offline: its folder can't be reached"). Then Audio and
+  Subtitles as radio groups, and "Bosh remembers these for this film."
+  Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
   plays on a device, a line under Play says so (the cast icon in
   `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
   work's page doesn't open the cast menu. The server casts, not the
@@ -346,7 +365,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and Stop buttons of its own. The cast icon carries an `accent`
   dot while anything casts. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
-  episodes at once). Marking says so under the actions, "Marked as
+  episodes at once) and, for a show, Follow or Stop following (a bell,
+  "Alerts and the calendar when new episodes arrive"), said under the
+  actions with **Undo**. Marking says so under the actions, "Marked as
   watched." with **Undo**; a film marked watched part way through keeps
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
