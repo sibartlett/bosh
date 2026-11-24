@@ -28,7 +28,7 @@ main:focus{outline:0}
 h1,h2,h3,p{margin:0}
 h1,h2{font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em}
 h1{font-size:var(--text-title);line-height:var(--text-title--line-height)}
-.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;align-items:end;min-height:clamp(360px,35vw,510px);border-radius:var(--radius-lg);background:var(--color-forest);color:var(--color-on-night)}
+.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;align-items:end;min-height:clamp(340px,29vw,440px);border-radius:var(--radius-lg);background:var(--color-forest);color:var(--color-on-night)}
 .backdrop,.hero:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:center 54%}
 .hero:after{content:"";z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--color-night) 92%,transparent),color-mix(in srgb,var(--color-night) 69%,transparent) 32%,transparent 75%),linear-gradient(0deg,color-mix(in srgb,var(--color-night) 33%,transparent),transparent 65%)}
 .hero-copy{padding:clamp(24px,3.8vw,64px)}
@@ -136,7 +136,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 /* Shelves scroll natively with touch, trackpad and focus navigation. */
 .poster-row,.grid{scrollbar-width:none}
 .poster-row::-webkit-scrollbar,.grid::-webkit-scrollbar{display:none}
-.poster-row{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(135px,16vw,210px);gap:16px;overflow-x:auto;padding:4px 4px 10px;scroll-snap-type:x proximity}.poster-row .entry{scroll-snap-align:start}
+.poster-row{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(135px,16vw,210px);gap:16px;overflow-x:auto;margin-inline:-8px;padding:6px 8px 10px;scroll-padding-inline:8px;scroll-snap-type:x proximity}.poster-row .entry{scroll-snap-align:start}
 .collection-cover .lettering{font-size:17cqw;line-height:1;letter-spacing:-.035em}
 .resume-card{display:grid;text-align:left;width:min(305px,100%);padding:0;border:0;background:transparent;color:inherit}
 .resume-card img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:var(--radius-sm)}.resume-card progress{width:100%;margin-top:-4px}.resume-card strong{margin-top:8px}.resume-card small{color:var(--color-muted)}
@@ -233,6 +233,17 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .count-badge.done{background:var(--color-primary);color:var(--color-on-night);padding:0}
 .resume-row{grid-auto-columns:clamp(240px,24vw,320px)}
 .resume-row .resume-card{width:100%}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.resume-item{position:relative}
+.resume-hide{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 72%,transparent);color:var(--color-on-night);opacity:0;transition:opacity .15s;cursor:pointer}
+.resume-hide .icon{width:16px;height:16px}
+.resume-item:hover .resume-hide,.resume-hide:focus-visible{opacity:1}
+@media(hover:none){.resume-hide{opacity:1}}
+.resume-hide:hover{background:var(--color-night)}
+.row-note{margin:-4px 0 12px;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.row-note:empty{display:none}
+.link-button{padding:0;border:0;background:none;color:var(--color-ink);font:inherit;font-weight:500;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.home .hero+.movie-shelf{margin-top:var(--space-section)}
 .resume-card img{background:var(--color-forest)}
 .extras-row{grid-auto-columns:clamp(200px,20vw,260px)}
 .next-note{margin:-4px 0 16px;color:var(--color-muted);font-size:var(--text-base)}
@@ -481,7 +492,7 @@ devicePicker.onclick=e=>{
 };
 updateDevices();
 document.querySelector('#user-panel').addEventListener('click',e=>{if(e.target.closest('a'))e.currentTarget.hidePopover()});
-const utilityPages={search:'Search',settings:'Settings',profiles:'Switch profile',account:'Account'};
+const utilityPages={search:'Search',settings:'Settings',profiles:'Switch profile',account:'Account','my-list':'My List'};
 // Pages the feature scripts add: extraPages[route]={title:parts=>'Settings', active:'settings', render:parts=>{...}}.
 // The shell (navigation, title, closing menus) is updated first; then render draws into view.
 const extraPages={};
@@ -603,7 +614,7 @@ function searchResults(query){
  (total?'':emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button>'));
 }
 function syncShelfControls(row){
- const controls=row.previousElementSibling?.querySelector('.shelf-controls');
+ const controls=row.closest('.movie-shelf')?.querySelector('.shelf-controls');
  if(!controls)return;
  const end=row.scrollWidth-row.clientWidth;
  controls.hidden=end<=1;
@@ -838,7 +849,7 @@ function filmDetails(film){
  ${castSection(meta.cast)}`;
 }
 
-const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6'};
+const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6',close:'M6.5 6.5l11 11M17.5 6.5l-11 11'};
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${iconPaths[name]}"/></svg>`;
 const shelfControls=name=>`<span class="shelf-controls"><button data-step="-1" aria-label="Scroll ${name} left">${icon('left')}</button><button data-step="1" aria-label="Scroll ${name} right">${icon('right')}</button></span>`;
 const listLabel=on=>on?icon('check')+'In My List':icon('plus')+'My List';
@@ -999,6 +1010,55 @@ function selectSeason(tab,focus){
  history.replaceState(null,'',`#show/${show.id}/season-${number}`);
 }
 
+// Home, in catalog.md's order: the most recent thing in progress as the
+// hero, the rest of Continue Watching, My List, then the rows administrators
+// put on Home. Empty rows are left out.
+const hiddenResume=new Set();
+const myListItems=()=>films.filter(f=>myList.has(f[0])).map(entry).concat(shows.filter(s=>myList.has(s.id)).map(showEntry));
+function continueItems(){
+ return shows.filter(s=>{const x=showSummary(s);return x.started&&x.next&&!hiddenResume.has(s.id)});
+}
+function homePage(){
+ const rest=continueItems();
+ const list=myListItems();
+ const pinned=collections.filter(c=>c.category==='Spotlight');
+ return `<h1 class="sr-only">Home</h1>
+ <section class="hero" aria-labelledby="hero-title">
+   <img class="backdrop" src="tenet-still.jpg" alt="">
+   <div class="hero-copy">
+     <h2 class="hero-title" id="hero-title"><a href="#title/${featured[0]}">${featured[1]}</a></h2>
+     <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
+     <p class="summary">${escapeText(featured[4])}</p>
+     <div class="hero-actions"><button class="action" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><i></i>Resume</button><a class="detail-link" href="#title/${featured[0]}">Details</a></div>
+     <div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div>
+   </div>
+ </section>
+ ${rest.length?`<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls('Continue Watching')}</div><p class="row-note" role="status"></p>
+   <div class="poster-row resume-row">${rest.map(s=>`<div class="resume-item" data-show="${s.id}">${episodeResumeCard(s)}<button type="button" class="resume-hide" data-hide="${s.id}" aria-label="Remove ${escapeText(s.title)} from Continue Watching" title="Remove from Continue Watching">${icon('close')}</button></div>`).join('')}</div></section>`:''}
+ ${list.length?shelf('My List',list.join(''),'<a href="#my-list">All of My List</a>'):''}
+ ${pinned.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('')}`;
+}
+document.addEventListener('click',e=>{
+ const hide=e.target.closest('[data-hide]');
+ if(hide){
+   const id=hide.dataset.hide, show=shows.find(s=>s.id===id);
+   hiddenResume.add(id);
+   const item=hide.closest('.resume-item'), row=item.parentElement, section=item.closest('.home-continue');
+   const next=item.nextElementSibling||item.previousElementSibling;
+   item.remove();
+   const note=section.querySelector('.row-note');
+   note.innerHTML=`Removed ${escapeText(show.title)}. <button type="button" class="link-button" data-unhide="${id}">Undo</button>`;
+   (next?.querySelector('.resume-card')||note.querySelector('button')).focus();
+   return;
+ }
+ const unhide=e.target.closest('[data-unhide]');
+ if(unhide){
+   hiddenResume.delete(unhide.dataset.unhide);
+   render();
+   document.querySelector(`.resume-item[data-show="${unhide.dataset.unhide}"] .resume-card`)?.focus();
+ }
+});
+
 function render(){
  detachBackdrop?.();
  detachBackdrop=null;
@@ -1042,20 +1102,8 @@ function render(){
  if(page==='account')view.innerHTML=`<h1>Account</h1><section class="story"><h2>${escapeText(mock.profile.name)}</h2><p>${escapeText(document.querySelector('#user-panel small').textContent)}</p></section>`;
  if(page==='profiles')view.innerHTML=`<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>${escapeText(mock.profile.name)}</strong><small>Current profile</small></a>`;
  view.onchange=null;
- if(page==='home') view.innerHTML=`
- <section class="hero">
-   <img class="backdrop" src="tenet-still.jpg" alt="">
-   <div class="hero-copy">
-     <h1 class="eyebrow">Continue watching</h1>
-     <h2 class="hero-title"><a href="#title/${featured[0]}">${featured[1]}</a></h2>
-     <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
-     <p class="summary">${escapeText(featured[4])}</p>
-     <div class="hero-actions"><button class="action" data-play="${featured[0]}/resume"><i></i>Resume</button><a class="detail-link" href="#title/${featured[0]}">Film details ↗</a></div>
-     <div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div>
-   </div>
- </section>
- <section class="shelf"><div class="heading"><h2>My List</h2><a href="#library">Browse library <span aria-hidden="true">→</span></a></div>
- <div class="grid">${films.filter(f=>myList.has(f[0])).map(entry).join('')+shows.filter(s=>myList.has(s.id)).map(showEntry).join('')||'<p>Your list is empty.</p>'}</div></section>`;
+ if(page==='home'){view.innerHTML=homePage();view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));return}
+ if(page==='my-list'){view.className='library';view.innerHTML=`<h1>My List</h1>${myListItems().length?`<div class="grid">${myListItems().join('')}</div>`:emptyState('movie','Your list is empty','Add a movie or show with My List on its page, and it appears here and on Home.')}`;return}
  const section=['recommended','collections'].includes(id)?id:'library';
  if(lib&&page!=='playlists'){
    const heading=`<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;

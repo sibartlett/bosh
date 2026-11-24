@@ -192,14 +192,23 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A shelf is a `heading`, an optional "View collection" or "All …" link,
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
+- A row is inset 8px on both sides, with the same negative margin, so its
+  first card lines up with the heading and focus rings aren't clipped.
+- Home, in catalog.md's order: the hero (the most recent thing in
+  progress), **Continue Watching** (the rest, each removable with an undo
+  line under the heading), **My List** ("All of My List" opens
+  `#my-list`), then the rows administrators put on Home. Empty rows are
+  left out. Home's `h1` is for screen readers; nothing sits above the
+  hero's title.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
 
 ### Hero and banner
 
 - The Home hero (`index.html#home`): a backdrop on night, `display` title,
-  meta, summary, the light **Resume** button on art and the progress under
-  it.
+  meta, summary, the light **Resume** button on art with a quiet
+  **Details** link, and the progress under it; 340–440px tall, so
+  Continue Watching shows on a laptop without scrolling.
 - A work's banner: the backdrop on `forest`, the back link on art, the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`).
