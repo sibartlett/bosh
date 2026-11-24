@@ -6,11 +6,12 @@
 (() => {
   // How much each profile can see or do, for the rule above. The real
   // server compares libraries, age limits, labels, Live TV and the role.
-  const reach = { simon: 3, alex: 2, robin: 2, kids: 1 };
+  const reach = { simon: 3, alex: 2, robin: 2, kids: 1, jamie: 2, sam: 2, nana: 2, theo: 1 };
   // Which profiles have a PIN (as on signin.html's "Who's watching?").
   const hasPin = { alex: true };
-  // The menu shows this many other profiles before "All profiles…".
-  const shown = 4;
+  // The row holds four. With more profiles than that, it shows three and a
+  // fourth button for the rest, which opens "Who's watching?".
+  const room = 4;
   let pinOutcome = 'right';
 
   const panel = document.getElementById('user-panel');
@@ -31,10 +32,12 @@
   function list() {
     const all = others();
     if (!all.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<ul class="sw-list" aria-label="Switch profile">${all.slice(0, shown).map(p => `<li><button type="button" class="sw-choice" data-switch="${p.id}">
+    const more = all.length > room ? all.length - (room - 1) : 0;
+    box.innerHTML = `<ul class="sw-list" aria-label="Switch profile">${all.slice(0, more ? room - 1 : room).map(p => `<li><button type="button" class="sw-choice" data-switch="${p.id}">
         <span class="sw-avatar tone-${p.tone}" aria-hidden="true">${escapeText(p.name[0])}${asksPin(p.id) ? `<span class="sw-lock">${lockIcon}</span>` : ''}</span>
-        <span class="sw-name"><span class="sw-sr">Switch to </span>${escapeText(p.name)}${asksPin(p.id) ? '<span class="sw-sr">, asks for a PIN</span>' : ''}</span></button></li>`).join('')}</ul>
-      ${all.length > shown ? '<a class="sw-all" href="signin.html#profiles">All profiles…</a>' : ''}`;
+        <span class="sw-name"><span class="sw-sr">Switch to </span>${escapeText(p.name)}${asksPin(p.id) ? '<span class="sw-sr">, asks for a PIN</span>' : ''}</span></button></li>`).join('')}${more ? `<li><a class="sw-choice sw-more" href="signin.html#profiles">
+        <span class="sw-avatar" aria-hidden="true">+${more}</span>
+        <span class="sw-name">More<span class="sw-sr">: all ${all.length + 1} profiles</span></span></a></li>` : ''}</ul>`;
   }
 
   function pinView(p, error = '') {
@@ -97,4 +100,9 @@
   addMock('Profiles', `<p>Switch from the user menu. Alex has a PIN, asked only from a profile that sees less (Kids).</p>
     <label>PIN check <select id="mock-pin-outcome"><option value="right">Accepts it</option><option value="wrong">Says it's wrong</option></select></label>`)
     .querySelector('select').onchange = e => { pinOutcome = e.target.value; };
+  const many = addMock('Household', `<label><input type="checkbox" id="mock-many-profiles"${manyProfiles ? ' checked' : ''}> Eight profiles (more than the menu fits)</label>`).querySelector('input');
+  many.onchange = () => {
+    try { if (many.checked) sessionStorage.setItem('bosh-many-profiles', '1'); else sessionStorage.removeItem('bosh-many-profiles'); } catch {}
+    location.reload();
+  };
 })();

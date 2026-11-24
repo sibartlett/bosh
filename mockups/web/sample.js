@@ -19,6 +19,17 @@ const sampleProfiles = {
   robin: { id: 'robin', name: 'Robin', role: 'Member', admin: false, tone: 3 },
   kids: { id: 'kids', name: 'Kids', role: 'Member, with limits for children', admin: false, tone: 4 },
 };
+// A bigger household, to show the user menu with more profiles than it
+// fits (the Profiles group in the mockup panel). signin.html adds them too.
+const moreProfiles = {
+  jamie: { id: 'jamie', name: 'Jamie', role: 'Member', admin: false, tone: 2 },
+  sam: { id: 'sam', name: 'Sam', role: 'Member', admin: false, tone: 3 },
+  nana: { id: 'nana', name: 'Nana', role: 'Member', admin: false, tone: 1 },
+  theo: { id: 'theo', name: 'Theo', role: 'Member, with limits for children', admin: false, tone: 4 },
+};
+let manyProfiles = false;
+try { manyProfiles = sessionStorage.getItem('bosh-many-profiles') === '1'; } catch {}
+if (manyProfiles) Object.assign(sampleProfiles, moreProfiles);
 let chosenProfile = 'simon';
 try { chosenProfile = sessionStorage.getItem('bosh-profile') || 'simon'; } catch {}
 const mock = {

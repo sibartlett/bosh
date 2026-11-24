@@ -229,7 +229,10 @@ listed with when they arrive and can't be played; seasons are tabs
      chevron, the whole row opening Account; under it, smaller and quieter,
      the account's other profiles as 30px avatars with `ink-soft` names in
      `text-xs`, up to four in a row, each a "Switch to …" button (a lock
-     badge only where switching will ask for a PIN).
+     badge only where switching will ask for a PIN). With more than four,
+     the fourth is **More**: a quiet `well` circle with "+4", opening
+     "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
+     second row.
   2. Settings (on phones), and Appearance on one line: its label, and the
      three choices as icons, each named for screen readers and in a
      tooltip. The sign-in pages keep the labelled choices.

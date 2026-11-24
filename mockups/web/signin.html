@@ -412,6 +412,8 @@ const profiles=[
  {id:'robin',name:'Robin',tone:3},
  {id:'kids',name:'Kids',tone:4}
 ];
+// The mockup's bigger household (sample.js → moreProfiles), when it's on.
+try{if(sessionStorage.getItem('bosh-many-profiles')==='1')profiles.push({id:'jamie',name:'Jamie',tone:2},{id:'sam',name:'Sam',tone:3},{id:'nana',name:'Nana',tone:1},{id:'theo',name:'Theo',tone:4})}catch{}
 const common=['password','password1','12345678','123456789','qwertyuiop','iloveyou','letmein1','bosh1234','sunshine'];
 const codeLetters=/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
 

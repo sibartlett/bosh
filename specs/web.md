@@ -54,8 +54,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Appearance on one line; and Sign out. A switch keeps the page where the new profile
   can see it, and goes Home where it can't; anything playing stops, its
-  place saved for the profile that watched. More profiles than four add
-  "All profiles…", the "Who's watching?" picker; administrators
+  place saved for the profile that watched. With more than four, the row
+  shows three and a fourth button, "More" with the count left over, which
+  opens the "Who's watching?" picker; administrators
   also see Settings and Activity. Settings sits at the bottom of the desktop sidebar
   and opens from the user menu on phones.
 - **Library sidebar**: on wide screens, list every library visible to the active
