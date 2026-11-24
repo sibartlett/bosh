@@ -90,7 +90,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 - **Sign-in page**: Bosh's logo in the sidebar's place, and a heading
   naming the server ("Sign in to Simon's server"; just "Sign in" until
-  setup names it), then sign-in name and password, or the single sign-on
+  setup names it), on a card over a backdrop from a library every profile
+  sees (the owner can turn this off in Settings → Server, since the page
+  shows before anyone signs in), then sign-in name and password, or the single sign-on
   provider's button above them, set off by "or", where one is set up
   ([accounts.md](accounts.md#single-sign-on)), then two-step where it's
   on: a 6-digit code, or a recovery code instead.
@@ -159,8 +161,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    ([casting.md](casting.md#finding-devices)).
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
-   progress and, for a move from Plex, the move's; or the empty Home,
-   when no library was added.
+   progress and, for a move from Plex, the move's; or, when no library
+   was added, Add a library first and the empty Home second.
 
 - **Progress**: the steps are listed in the sidebar under the logo, each
   marked done, skipped or current; on phones, "Step 3 of 5" with the
@@ -461,7 +463,7 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 
 | Area | Holds |
 |---|---|
-| Server | Name, language, country, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
+| Server | Name, language, country, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
 | Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list, moving in from Plex |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |

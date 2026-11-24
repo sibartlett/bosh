@@ -185,9 +185,15 @@ and balance; numbers that change in place (times, counts) are tabular.
   the server's name beneath, the faces (112px) centred under a soft
   `profile-sand` light, rising in one after another (none with reduced
   motion) and lifting under the pointer or focus.
-- **The end of setup** (`signin.html#ready`): the app icon stamped in,
-  "Simon's server is ready", a line on what happens next, and Go to Home;
-  Home doesn't open by itself.
+- **The end of setup** (`signin.html#ready`): centred under a `tint`
+  light, the app icon stamped in, "Simon's server is ready" at `title`
+  size, a line on what's happening now ("It's reading your 2 libraries
+  now, about 9 minutes for a first look"), and Go to Home; Home doesn't
+  open by itself. With no library yet, Add a library leads and Go to Home
+  follows.
+- **Sign-in** (`signin.html#signin`): the form on a `paper` card over one
+  of the server's backdrops, dimmed to `night` in both themes; without
+  one, plain `night`.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
   for wide forms; Appearance at the sidebar's foot. Sign-in's panels are
