@@ -80,7 +80,7 @@
      phone size to its desktop size. */
   --text-display: clamp(56px, 6.7vw, 96px);    /* the Home hero only */
   --text-display--line-height: 1.04;
-  --text-title: clamp(36px, 4.45vw, 64px);     /* every page title, a film's or show's too */
+  --text-title: clamp(36px, 4.45vw, 64px);     /* every page title, a film's or show's too; not Settings' areas */
   --text-title--line-height: 1.03;
   --text-heading: clamp(26px, 2.8vw, 40px);    /* every section heading; a work's title on phones; titles before signing in */
   --text-heading--line-height: 1.1;

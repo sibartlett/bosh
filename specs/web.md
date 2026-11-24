@@ -444,7 +444,10 @@ the profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
 connection's settings from its integration's schema;
-[integrations.md](integrations.md#the-traits)).
+[integrations.md](integrations.md#the-traits)). The areas are listed in
+four groups: Media (Libraries, Playback, Live TV), People (Users,
+Sharing), This server (Server, Network, Connections, Servers, Other apps)
+and Upkeep (Automation, Notifications, Backups, Logs).
 
 | Area | Holds |
 |---|---|

@@ -108,8 +108,8 @@ in the display face:
 | Token | Size | Used for |
 |---|---|---|
 | `display` | 56 → 96 | The Home hero's title only |
-| `title` | 36 → 64 | Every page's title: a library, a work, Settings' areas |
-| `heading` | 26 → 40 | Every section heading; a work's title on phones; titles before signing in and in setup |
+| `title` | 36 → 64 | Every page's title: a library, a work, My List |
+| `heading` | 26 → 40 | Every section heading; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
 | `subheading` | 22 → 23 | Menu headings, collection labels, serif body text |
 
 Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
@@ -139,6 +139,13 @@ and balance; numbers that change in place (times, counts) are tabular.
   (Home with the app icon, and the library switcher), above the safe area;
   Settings moves into the user menu.
 - **Content** (`main`): at most 1480px, `space-gutter` padding.
+- **Settings**: a side list of its areas beside the area, in four groups
+  named in small muted sentence case (no uppercase): Media (Libraries,
+  Playback, Live TV), People (Users, Sharing), This server (Server,
+  Network, Connections, Servers, Other apps), Upkeep (Automation,
+  Notifications, Backups, Logs). An area's title is `heading` size. A
+  count is shown once: Libraries' tabs carry the match and problem counts,
+  and the indicator lists them; the page doesn't repeat them as rows.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
   for wide forms; Appearance at the sidebar's foot. Sign-in's panels are
@@ -152,7 +159,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 
 | Width | What changes |
 |---|---|
-| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own |
+| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |

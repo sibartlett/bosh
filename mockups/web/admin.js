@@ -198,6 +198,14 @@
     ['logs', 'Logs', "The server's log, with secrets already removed."],
   ];
   const areaOf = id => areas.find(a => a[0] === id);
+  // The areas in four groups, so fourteen read as a few: what's watched,
+  // who watches, the server itself, and keeping it going.
+  const groups = [
+    ['Media', ['libraries', 'playback', 'live-tv']],
+    ['People', ['users', 'sharing']],
+    ['This server', ['server', 'network', 'connections', 'servers', 'other-apps']],
+    ['Upkeep', ['automation', 'notifications', 'backups', 'logs']],
+  ];
   const isPhone = () => matchMedia('(max-width: 680px)').matches;
 
   // What needs an administrator, for the indicator and the Libraries page.
@@ -224,8 +232,8 @@
 
   function settingsNav(current) {
     return `<nav class="settings-nav" aria-label="Settings">
-      <p class="settings-nav-head" aria-hidden="true">Settings</p>
-      <ul>${areas.map(([id, name, line]) => `<li><a href="#settings/${id}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>
+      ${groups.map(([group, ids], g) => `<p class="nav-group" id="nav-group-${g}">${group}</p>
+      <ul aria-labelledby="nav-group-${g}">${ids.map(areaOf).map(([id, name, line]) => `<li><a href="#settings/${id}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>`).join('')}
     </nav>`;
   }
 
@@ -341,10 +349,8 @@
   }
 
   function librariesPage() {
-    const items = attention().filter(a => a.href !== '#settings/libraries');
     return `${areaHead('libraries', { extra: `<a class="btn primary" href="#settings/libraries/new">${svg('plus')}Add a library</a>` })}
       ${libTabs('')}
-      ${items.length ? `<ul class="attn-list" aria-label="Needs you">${items.map(a => `<li><a href="${a.href}">${svg(a.icon)}<span>${a.text}<small>${a.sub}</small></span>${svg('right', 'go')}</a></li>`).join('')}</ul>` : ''}
       <p class="order-line" id="order-help">People see libraries in this order. Drag one by its handle, or use its arrows. <span class="saved-note" id="order-saved" hidden>${svg('check')}Order saved</span></p>
       <ol class="lib-list" id="lib-list">${libs.map(libraryCard).join('')}</ol>
       <section class="bg-work" aria-labelledby="bg-h">
