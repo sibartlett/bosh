@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
 
 type Handler = (body: unknown) => { status: number; body?: unknown; headers?: Record<string, string> };
@@ -24,11 +24,21 @@ function serve(routes: Record<string, Handler>) {
   return sent;
 }
 
+/** Where the client is, as its address bar would show it. */
+const at = { current: "" };
+
+function Where() {
+  const location = useLocation();
+  at.current = location.pathname + location.search;
+  return null;
+}
+
 function start(path = "/") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
         <App />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -125,4 +135,26 @@ test("signing in waits for setup on a new server", async () => {
   serve({ "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }) });
   start("/sign-in");
   expect(await screen.findByLabelText("Setup code")).toBeTruthy();
+});
+
+test("the link in the server's log fills in the setup code", async () => {
+  let sentCode = "";
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }),
+    "POST /api/v1/auth/setup": (body) => {
+      sentCode = (body as { code: string }).code;
+      return { status: 200, body: me };
+    },
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/setup?code=ABCD-EFGH-JKLM");
+
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  expect(at.current).toBe("/setup");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Set up" }));
+  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(sentCode).toBe("ABCD-EFGH-JKLM");
 });

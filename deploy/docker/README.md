@@ -30,8 +30,11 @@ phase 1d.
 docker run -d --name bosh --restart unless-stopped --stop-timeout 30 \
   -p 2674:2674 -v /srv/bosh:/config -v /srv/media:/media:ro \
   ghcr.io/<owner>/bosh:main
-docker logs bosh    # the setup code
+docker logs bosh    # the setup link, with its code
 ```
+
+The link says `localhost:2674`: from another computer, use the host's name
+or address, and the port you published if it isn't 2674.
 
 Or with Compose, from this folder, locked down (read-only image, no
 capabilities, published on this computer only):

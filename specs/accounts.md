@@ -146,7 +146,12 @@ so every rule that reads it compares ages.
 
 - The first account is made in the web client with a setup code printed in
   the server's log, whatever address the request seems to come from (Docker,
-  proxies and DNS rebinding can make the internet look local).
+  proxies and DNS rebinding can make the internet look local). The log
+  gives it as a link to the setup page that fills it in
+  (`http://localhost:2674/setup?code=…`, or the server's own address when it
+  listens on just one; the port is the one it listens on, which Docker's or
+  a proxy's may differ from). The page takes the code out of the address
+  bar.
 - 5 wrong codes in 15 minutes per address, 1,000 overall; a restart makes a
   new code. The code is 12 characters with no 0, O, 1 or I, written
   `XXXX-XXXX-XXXX`, and read in any case, with or without dashes.
