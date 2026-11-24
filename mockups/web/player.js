@@ -251,6 +251,7 @@ function build() {
 
   <div class="p-panel" id="p-tracks" role="dialog" aria-label="Audio and subtitles" hidden>
     <div class="p-view" data-view="main">
+      <div class="p-view-head p-sheet-head"><h3>Audio and subtitles</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-columns">
         <fieldset class="p-list"><legend>Audio</legend>${radios('p-audio', tracks, P.audio)}</fieldset>
         <fieldset class="p-list"><legend>Subtitles</legend>${radios('p-sub', SUB_TRACKS, P.sub)}
@@ -283,6 +284,7 @@ function build() {
 
   <div class="p-panel" id="p-settings" role="dialog" aria-label="Settings" hidden>
     <div class="p-view" data-view="main">
+      <div class="p-view-head p-sheet-head"><h3>Settings</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-rows">
         <button class="p-row" data-goto="quality">Quality<span class="p-value" data-value="quality"></span>${pIcon('right')}</button>
         <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon('right')}</button>
@@ -745,6 +747,8 @@ root.addEventListener('click', e => {
   const chapter = e.target.closest('[data-chapter]');
   if (chapter) { seek(P.item.chapters[Number(chapter.dataset.chapter)].at + 0.5, true); closePanels(); return; }
   if (e.target.closest('.p-frame') && P.mini) { location.hash = '#play/' + P.item.key; return; }
+  // A tap on the picture while a menu is open closes the menu, and only that.
+  if (P.panel && e.target.closest('.p-frame, .p-scrim')) { closePanels(); return; }
   if (e.target.closest('.p-frame, .p-scrim') && !P.mini) { if (window.matchMedia('(pointer: coarse)').matches) { P.idle ? poke() : (P.idle = true, sync()); } else toggle(); return; }
   const b = e.target.closest('[data-p]');
   if (!b || b.getAttribute('aria-disabled') === 'true') return;
@@ -755,6 +759,7 @@ root.addEventListener('click', e => {
     mute: () => { P.muted = !P.muted; if (!P.muted && P.volume === 0) P.volume = 50; sync(); },
     full: () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.().catch(() => {}); },
     pip: () => { P.pip = !P.pip; sync(); announce(P.pip ? 'Playing in picture in picture' : 'Back in the player'); },
+    'panel-close': () => closePanels(),
     'panel-tracks': () => P.panel === 'tracks' ? closePanels() : openPanel('tracks'),
     'panel-settings': () => P.panel === 'settings' ? closePanels() : openPanel('settings'),
     details: openDetails, 'details-close': () => closeDetails(true),

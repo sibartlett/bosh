@@ -292,6 +292,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 .theme-track .icon{width:15px;height:15px;stroke-width:1.7}
 .flyout .sign-out{border-top:1px solid var(--color-line);border-radius:0 0 var(--radius-sm) var(--radius-sm);margin-top:4px}
 .rail{view-transition-name:rail}
+.profile.tone-2{background:var(--color-profile-sky)}.profile.tone-3{background:var(--color-profile-sand)}.profile.tone-4{background:var(--color-profile-heather)}
 </style>
 <aside class="rail">
  <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
@@ -983,8 +984,8 @@ function render(){
  }
  if(searchBox.value.trim()||document.activeElement!==searchBox)searchBox.value='';
  if(page==='settings')view.innerHTML=`<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p><p>Address: ${escapeText(location.host || '192.168.1.20:8096')}</p></section>`;
- if(page==='account')view.innerHTML='<h1>Account</h1><section class="story"><h2>Simon</h2><p>Administrator</p></section>';
- if(page==='profiles')view.innerHTML='<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>Simon</strong><small>Current profile</small></a>';
+ if(page==='account')view.innerHTML=`<h1>Account</h1><section class="story"><h2>${escapeText(mock.profile.name)}</h2><p>${escapeText(document.querySelector('#user-panel small').textContent)}</p></section>`;
+ if(page==='profiles')view.innerHTML=`<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>${escapeText(mock.profile.name)}</strong><small>Current profile</small></a>`;
  view.onchange=null;
  if(page==='home') view.innerHTML=`
  <section class="hero">

@@ -11,10 +11,22 @@
 //   offline   the server out of reach, retrying
 //   signedout signed out elsewhere (goes back to sign-in, saying why)
 //   newer     a newer server, offering to reload
+// The account's profiles, as signin.html's "Who's watching?" lists them.
+// Roles are the profile's (accounts.md → Roles): Simon's is Owner.
+const sampleProfiles = {
+  simon: { id: 'simon', name: 'Simon', role: 'Owner', admin: true, tone: 1 },
+  alex: { id: 'alex', name: 'Alex', role: 'Member', admin: false, tone: 2 },
+  robin: { id: 'robin', name: 'Robin', role: 'Member', admin: false, tone: 3 },
+  kids: { id: 'kids', name: 'Kids', role: 'Member, with limits for children', admin: false, tone: 4 },
+};
+let chosenProfile = 'simon';
+try { chosenProfile = sessionStorage.getItem('bosh-profile') || 'simon'; } catch {}
 const mock = {
   state: new URLSearchParams(location.search).get('state') || 'normal',
-  // Whether the signed-in profile is an administrator (Simon is).
-  admin: true,
+  // The profile chosen on the sign-in page (Simon's unless another was).
+  profile: sampleProfiles[chosenProfile] || sampleProfiles.simon,
+  // Whether the signed-in profile is an administrator.
+  admin: (sampleProfiles[chosenProfile] || sampleProfiles.simon).admin,
   // Whether administration was confirmed in the last 30 minutes.
   confirmed: false,
 };
@@ -106,3 +118,20 @@ addMock('Sample state', `<label>State <select id="mock-state">
   ${[['normal', 'Full library'], ['empty', 'Empty server'], ['filling', 'First scan running'], ['loading', 'Loading'], ['offline', 'Server out of reach'], ['signedout', 'Signed out elsewhere'], ['newer', 'Newer server']]
     .map(([v, l]) => `<option value="${v}"${mock.state === v ? ' selected' : ''}>${l}</option>`).join('')}
 </select></label>`).querySelector('select').onchange = e => setMockState(e.target.value);
+
+// The shell shows whose profile it is, and Settings only to administrators.
+function syncProfile() {
+  const p = mock.profile;
+  const role = p.admin === mock.admin ? p.role : mock.admin ? 'Administrator' : 'Member';
+  const button = document.querySelector('.toolbar .profile');
+  button.textContent = p.name[0];
+  button.className = `profile tone-${p.tone}`;
+  button.setAttribute('aria-label', `User menu for ${p.name}`);
+  button.title = p.name;
+  const panel = document.getElementById('user-panel');
+  panel.querySelector('strong').textContent = p.name;
+  panel.querySelector('small').textContent = role;
+  document.querySelectorAll('.settings-link, .flyout .mobile-settings').forEach(link => { link.style.display = mock.admin ? '' : 'none'; });
+}
+syncProfile();
+renderHooks.push(syncProfile);

@@ -222,7 +222,9 @@ listed with when they arrive and can't be played; seasons are tabs
 
 - Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
   placed by their trigger and kept inside the window; on phones the
-  player's become sheets from the bottom. Escape closes the innermost one.
+  player's become sheets from the bottom, headed with their name and
+  **Done**, since they cover their own button. Escape closes the innermost
+  one, and a tap outside closes it without doing anything else.
 - Dialogs (`<dialog>`, modal) for questions and the administrator's
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel.

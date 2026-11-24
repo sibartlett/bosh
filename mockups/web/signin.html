@@ -415,7 +415,7 @@ const setupSteps=[
 const stepIndex=id=>Math.max(0,setupSteps.findIndex(x=>x.id===(id==='wrong'||id==='locked'||!id?'code':id)));
 // What setup remembers, so leaving and coming back resumes where it was.
 // The real server keeps this; the mockup keeps it in this tab.
-const setup={skipped:[],libraries:[],fromLink:false};
+const setup={skipped:[],done:[],libraries:[],fromLink:false,place:null};
 try{Object.assign(setup,JSON.parse(sessionStorage.getItem('bosh-setup')||'{}'))}catch{}
 const saveSetup=()=>{try{sessionStorage.setItem('bosh-setup',JSON.stringify(setup))}catch{}};
 
@@ -430,14 +430,17 @@ function renderSide(route){
  const opened=at>=2;
  const item=(st,i)=>{
   const skipped=i!==at&&setup.skipped.includes(st.id);
-  const state=i===at?'current':skipped?'skipped':i<at?'done':'';
+  // Done only when submitted; the code and the account come in order, so
+  // they're done once past them. A step not yet opened stays plain.
+  const done=i!==at&&(setup.done.includes(st.id)||(i<2&&i<at));
+  const state=i===at?'current':skipped?'skipped':done?'done':'';
   const mark=state==='done'?icon('check')+'<span class="sr-only">Done: </span>':state==='skipped'?icon('skip')+'<span class="sr-only">Skipped: </span>':i+1;
   const text=`<span class="step-text">${st.name}${state==='skipped'?'<span class="step-note" aria-hidden="true">Skipped</span>':''}</span>`;
   // Once the account exists, the optional steps can be visited in any order.
   const linked=opened&&i>=2&&i!==at;
   return `<li class="${state}"${i===at?' aria-current="step"':''}>${linked?`<a href="#setup/${st.id}"><span class="step-mark">${mark}</span>${text}</a>`:`<span class="step-mark">${mark}</span>${text}`}</li>`;
  };
- const bar=list.map((st,i)=>`<span class="${i<=at&&!(i!==at&&setup.skipped.includes(st.id))?'on':setup.skipped.includes(st.id)?'skip':''}"></span>`).join('');
+ const bar=list.map((st,i)=>`<span class="${i===at||(!setup.skipped.includes(st.id)&&(setup.done.includes(st.id)||(i<2&&i<at)))?'on':setup.skipped.includes(st.id)?'skip':''}"></span>`).join('');
  const home=setup.libraries.length?'index.html?state=filling#home':'index.html?state=empty#home';
  progress.innerHTML=`
   <nav class="steps" aria-label="Setup">
@@ -457,10 +460,10 @@ const field=({id,label,type='text',auto,hint,optional,value='',extra='',toggle,c
  </div>`;
 
 const plain='autocapitalize="none" autocorrect="off" spellcheck="false"';
-const select=({id,label,options,value,hint})=>`
+const select=({id,label,options,value,hint,describedby})=>`
  <div class="field">
   <label for="${id}">${label}</label>
-  <div class="control"><select id="${id}" ${hint?`aria-describedby="${id}-hint"`:''}>${options.map(o=>`<option${o===value?' selected':''}>${esc(o)}</option>`).join('')}</select>${icon('chev').replace('class="icon"','class="icon chev"')}</div>
+  <div class="control"><select id="${id}" ${hint||describedby?`aria-describedby="${[hint&&id+'-hint',describedby].filter(Boolean).join(' ')}"`:''}>${options.map(o=>`<option${o===value?' selected':''}>${esc(o)}</option>`).join('')}</select>${icon('chev').replace('class="icon"','class="icon chev"')}</div>
   ${hint?`<p class="hint" id="${id}-hint">${hint}</p>`:''}
  </div>`;
 // What the browser says, for "Your server". The real client reads navigator.language and the time zone.
@@ -588,12 +591,12 @@ const setupScreens={
    <p class="lede">Name it, and say where it is, so ratings and streaming services match your country.</p>
    ${setupNotice(route)}
    <form id="server-form" novalidate>
-    ${field({id:'server-name',label:'Name',value:server.name,hint:'People see it when they sign in, and in their apps.',extra:'autocomplete="off"'})}
+    ${field({id:'server-name',label:'Name',value:setup.place?.name||server.name,hint:'People see it when they sign in, and in their apps.',extra:'autocomplete="off"'})}
     <div class="field-pair">
-     ${select({id:'language',label:'Language',options:languages,value:browserPlace.language})}
-     ${select({id:'country',label:'Country',options:countries,value:browserPlace.country})}
+     ${select({id:'language',label:'Language for titles and summaries',options:languages,value:setup.place?.language||browserPlace.language,describedby:'place-hint'})}
+     ${select({id:'country',label:'Country',options:countries,value:setup.place?.country||browserPlace.country,describedby:'place-hint'})}
     </div>
-    <p class="from-browser" id="place-hint">${icon('info')}From this browser's settings. Language is for titles and summaries; country is for age ratings and streaming services.</p>
+    <p class="from-browser" id="place-hint">${icon('info')}${setup.place?'':"Found from this browser's settings. "}Country is for age ratings and streaming services.</p>
     ${noKey?`<section class="key-box" aria-labelledby="key-title">
      <h2 id="key-title">Details for movies and shows</h2>
      <p>This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.</p>
@@ -705,6 +708,12 @@ function updateRules(){
   rule('','Not a common password (checked when you continue)');
 }
 
+// Into the client as a profile. The mockup keeps the choice for this tab, so
+// index.html shows whose profile it is.
+function enterAs(id){
+ try{sessionStorage.setItem('bosh-profile',id)}catch{}
+ location.href='index.html#home';
+}
 function parse(){
  const [page='signin',step='',extra='']=location.hash.slice(1).split('/');
  return {page:screens[page]?page:'signin',step,extra};
@@ -776,6 +785,7 @@ const later=(fn,ms=1100)=>setTimeout(fn,ms);
 // After an optional step: on to the next, or Home when it was the last.
 function nextStep(id){
  setup.skipped=setup.skipped.filter(x=>x!==id);
+ if(!setup.done.includes(id)) setup.done.push(id);
  if(setup.lastSkipped===id) delete setup.lastSkipped;
  saveSetup();
  const i=stepIndex(id);
@@ -783,6 +793,7 @@ function nextStep(id){
 }
 function skipStep(id){
  if(!setup.skipped.includes(id)) setup.skipped.push(id);
+ setup.done=setup.done.filter(x=>x!==id);
  setup.lastSkipped=id;
  saveSetup();
  const i=stepIndex(id);
@@ -792,7 +803,7 @@ function skipStep(id){
 // Done: Home, with the first scan's progress (or empty, with no library yet).
 function finishSetup(){
  const state=setup.libraries.length?'filling':'empty';
- try{sessionStorage.removeItem('bosh-setup')}catch{}
+ try{sessionStorage.removeItem('bosh-setup');sessionStorage.setItem('bosh-profile','simon')}catch{}
  location.href=`index.html?state=${state}#home`;
 }
 
@@ -811,7 +822,7 @@ screen.addEventListener('submit',e=>{
   later(()=>{
    const o=mock.outcome;
    if(o==='profiles') go('#profiles');
-   else if(o==='home') location.href='index.html#home';
+   else if(o==='home') enterAs('simon');
    else if(o==='two-step') go('#two-step');
    else go('#signin/'+o);
   });
@@ -828,7 +839,7 @@ screen.addEventListener('submit',e=>{
   const input=form.querySelector('#pin');
   clearFieldError(input);
   if(!/^\d{4,6}$/.test(input.value)){showFieldError(input,'Enter your PIN: 4 to 6 digits.');input.focus();return;}
-  setSigning(true,'Checking…');later(()=>{location.href='index.html#home';},700);
+  setSigning(true,'Checking…');later(()=>enterAs(parse().step||'simon'),700);
  }
  if(form.id==='setup-form'){
   const input=form.querySelector('#setup-code');
@@ -844,6 +855,8 @@ screen.addEventListener('submit',e=>{
   // The server checks the key with TMDB; this is its answer for a key of the wrong shape.
   if(key&&key.value.trim()&&!/^[0-9a-f]{32}$/i.test(key.value.trim())){showFieldError(key,"TMDB didn't accept that key. Copy the API key from your TMDB account's API settings, not the longer read access token.");key.focus();return;}
   server.name=name.value.trim();
+  setup.place={name:server.name,language:form.querySelector('#language').value,country:form.querySelector('#country').value};
+  saveSetup();
   setSigning(true,'Saving…');later(()=>nextStep('server'),700);
  }
  if(form.id==='libraries-form'){setSigning(true,'Saving…');later(()=>nextStep('libraries'),500);}
@@ -922,7 +935,7 @@ screen.addEventListener('click',e=>{
  const choice=e.target.closest('[data-profile]');
  if(choice){
   const p=profiles.find(x=>x.id===choice.dataset.profile);
-  if(p.pin) go('#pin/'+p.id); else location.href='index.html#home';
+  if(p.pin) go('#pin/'+p.id); else enterAs(p.id);
   return;
  }
  const key=e.target.closest('[data-key]');
@@ -958,14 +971,14 @@ const linkCode=new URLSearchParams(location.search).get('code');
 if(linkCode){
  const url=new URL(location.href);url.searchParams.delete('code');
  history.replaceState(null,'',url.pathname+url.search+(linkCode==='K7QF-3MXR-9WDF'?'#setup/wrong':'#setup/account'));
- setup.fromLink=linkCode!=='K7QF-3MXR-9WDF';setup.skipped=[];setup.libraries=[];saveSetup();
+ setup.fromLink=linkCode!=='K7QF-3MXR-9WDF';setup.skipped=[];setup.done=[];setup.libraries=[];setup.place=null;saveSetup();
 }
 document.getElementById('mock-tmdb').onchange=e=>{mock.tmdb=e.target.checked;render();};
 document.getElementById('mock-hardware').onchange=e=>{mock.hardware=e.target.checked;render();};
 addEventListener('hashchange',()=>{
  const r=parse();
  // Starting setup over from the code forgets what this tab remembered.
- if(r.page==='setup'&&!r.step){setup.skipped=[];setup.libraries=[];setup.fromLink=false;delete setup.lastSkipped;saveSetup();}
+ if(r.page==='setup'&&!r.step){setup.skipped=[];setup.done=[];setup.libraries=[];setup.place=null;setup.fromLink=false;delete setup.lastSkipped;saveSetup();}
  render();
 });
 render();

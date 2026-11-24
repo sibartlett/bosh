@@ -131,8 +131,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    it and checked as it's typed, errors beside their fields; if passkeys
    are taken on, a passkey offered where it can work. Signed in as the
    owner afterwards. An invitation's page is laid out the same way.
-3. **Your server**: its name, language and country (for ratings and
-   providers' regions), found from the browser and confirmed. A build
+3. **Your server**: its name, the language for titles and summaries, and
+   its country (for ratings and providers' regions), found from the
+   browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
