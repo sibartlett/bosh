@@ -16,6 +16,9 @@ on:
       - scripts/build.sh
       - web/package.json
       - web/bun.lock
+      - web/index.html
+      - web/vite.config.ts
+      - crates/api/src/web.rs
       - .dockerignore
       - rust-toolchain.toml
       - .github/workflows/packages.yml

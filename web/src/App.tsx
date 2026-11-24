@@ -3,7 +3,7 @@
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 
@@ -29,7 +29,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
   if (setup.error) return <Problem error={setup.error} />;
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
-  if (me.error instanceof Failure && me.error.status === 401) return <Navigate to="/sign-in" replace />;
+  if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;
   if (me.error) return <Problem error={me.error} />;
   if (!me.data) return <p aria-busy="true">Loading…</p>;
   return children(me.data);
@@ -85,8 +85,16 @@ function fieldsOf(event: FormEvent<HTMLFormElement>): Record<string, string> {
   return Object.fromEntries([...new FormData(event.currentTarget)].map(([k, v]) => [k, String(v)]));
 }
 
+/** Whether `error` says the session is over (or there's none). */
+function signedOut(error: unknown): boolean {
+  return error instanceof Failure && error.status === 401;
+}
+
 function SignInPage() {
+  const setup = useQuery(setupQuery);
   const signIn = useSignIn((f) => call(api.POST("/api/v1/auth/sign-in", { body: { name: f.name ?? "", password: f.password ?? "" } })));
+  // Until the first account is made, there's no one to sign in as.
+  if (setup.data?.needed) return <Navigate to="/setup" replace />;
   return (
     <form onSubmit={(e) => signIn.mutate(fieldsOf(e))}>
       <h1>Sign in to Bosh</h1>
@@ -102,6 +110,7 @@ function SignInPage() {
 }
 
 function SetupPage() {
+  const client = useQueryClient();
   const [code, setCode] = useState<string | null>(null);
   const setUp = useSignIn((f) =>
     call(
@@ -112,6 +121,12 @@ function SetupPage() {
   );
   const wrongCode = setUp.error instanceof Failure && (setUp.error.status === 403 || setUp.error.status === 429);
   const fields = setUp.error instanceof Failure ? setUp.error.fields : {};
+  // Someone else finished setting up first: sign in instead.
+  const done = setUp.error instanceof Failure && setUp.error.status === 409;
+  useEffect(() => {
+    if (done) client.setQueryData(["setup"], { needed: false });
+  }, [client, done]);
+  if (done) return <Navigate to="/sign-in" replace />;
 
   if (code === null || wrongCode) {
     return (
@@ -155,6 +170,12 @@ function LibrariesPage({ me }: { me: Me }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const libraries = useQuery({ queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) });
+  // A session that ended meanwhile: asking who's signed in again leads to
+  // the sign-in page.
+  const ended = signedOut(libraries.error);
+  useEffect(() => {
+    if (ended) void client.invalidateQueries({ queryKey: ["me"] });
+  }, [client, ended]);
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
@@ -174,7 +195,7 @@ function LibrariesPage({ me }: { me: Me }) {
         {signOut.error && <Problem error={signOut.error} />}
       </header>
       <h1>Libraries</h1>
-      {libraries.error && <Problem error={libraries.error} />}
+      {libraries.error && !ended && <Problem error={libraries.error} />}
       {libraries.data &&
         (libraries.data.items.length === 0 ? (
           <p>No libraries yet.</p>

@@ -106,3 +106,23 @@ test("a server that can't be reached says so", async () => {
   start();
   expect((await screen.findByRole("alert")).textContent).toMatch(/Can't reach the server/);
 });
+
+test("a session that ends goes back to signing in", async () => {
+  let signedIn = true;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => (signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/libraries": () => {
+      signedIn = false;
+      return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+    },
+  });
+  start();
+  expect(await screen.findByLabelText("Sign-in name")).toBeTruthy();
+});
+
+test("signing in waits for setup on a new server", async () => {
+  serve({ "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }) });
+  start("/sign-in");
+  expect(await screen.findByLabelText("Setup code")).toBeTruthy();
+});

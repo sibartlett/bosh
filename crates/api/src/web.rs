@@ -57,9 +57,17 @@ fn is_plain(path: &str) -> bool {
     !path.contains('\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// Whether a path names one of the build's files rather than one of the
+/// client's own addresses, which may have dots in them (`/people/J.K.`).
+fn is_file(path: &str) -> bool {
+    const KINDS: [&str; 12] = ["js", "mjs", "css", "map", "html", "json", "ico", "png", "svg", "webp", "woff2", "txt"];
+    path.starts_with("assets/")
+        || path.rsplit_once('.').is_some_and(|(_, kind)| KINDS.contains(&kind.to_ascii_lowercase().as_str()))
+}
+
 pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
-        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+        return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "GET, HEAD")]).into_response();
     }
     let wanted = match path.trim_start_matches('/') {
         "" => "index.html",
@@ -69,7 +77,7 @@ pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &
     let (name, asset) = match found {
         Some(found) => found,
         // A missing file is missing; any other address is the client's.
-        None if wanted.rsplit('/').next().is_some_and(|last| last.contains('.')) => {
+        None if is_file(wanted) => {
             return StatusCode::NOT_FOUND.into_response();
         }
         None => match files.get("index.html") {
@@ -148,6 +156,12 @@ mod tests {
         assert!(script.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
         assert!(script.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
         assert_eq!(get(&built(), "/assets/gone-9z.js").status(), StatusCode::NOT_FOUND);
+        assert_eq!(get(&built(), "/favicon.ico").status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            get(&built(), "/people/J.K. Simmons").status(),
+            StatusCode::OK,
+            "an address with a dot is the client's"
+        );
     }
 
     #[test]
@@ -170,7 +184,9 @@ mod tests {
 
     #[test]
     fn only_reading_is_answered() {
-        assert_eq!(answer(&built(), &Method::POST, "/", &HeaderMap::new()).status(), StatusCode::METHOD_NOT_ALLOWED);
+        let post = answer(&built(), &Method::POST, "/", &HeaderMap::new());
+        assert_eq!(post.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(post.headers()[header::ALLOW], "GET, HEAD");
     }
 
     #[test]
