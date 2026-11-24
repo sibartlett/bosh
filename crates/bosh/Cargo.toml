@@ -12,6 +12,7 @@ name = "bosh"
 path = "src/main.rs"
 
 [dependencies]
+accounts.workspace = true
 api.workspace = true
 clap.workspace = true
 context.workspace = true

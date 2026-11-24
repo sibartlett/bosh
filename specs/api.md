@@ -2,7 +2,8 @@
 
 Status: **draft**. Expect changes. Built so far, in `crates/api`: the
 error shape, the event stream, the headers, the time and body limits,
-`/api/v1/server`, the health routes and the OpenAPI document.
+`/api/v1/server`, the health routes, the OpenAPI document, and signing in
+with a password (`/api/v1/auth/…`, `/api/v1/me`).
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the
@@ -72,7 +73,7 @@ questions](#open-questions)
 
 | Client | How | Token goes |
 |---|---|---|
-| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `Secure`, `SameSite=Lax` cookie the page's scripts can't read |
+| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
 | Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
 | Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
 

@@ -10,6 +10,175 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/api/v1/auth/setup": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Whether the server still needs its first account, made with the setup\ncode printed in its log.",
+        "operationId": "get_setup",
+        "responses": {
+          "200": {
+            "description": "Whether setup is needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Makes the first account, with the setup code; its main profile is the\nowner. Signs in.",
+        "operationId": "setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set up and signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A name or the password can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in with a name and password, as the account's main profile.",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The name or password is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many sign-ins at once; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sign-out": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Ends this session, and clears its cookie.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -52,6 +221,38 @@
               "text/event-stream": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Who is signed in.",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "Who is signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
                 }
               }
             }
@@ -150,6 +351,23 @@
   },
   "components": {
     "schemas": {
+      "AccountInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The sign-in name."
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "description": "An answer that isn't a success: its code, a message for people, and\nwhat the code says `details` holds.",
@@ -204,6 +422,51 @@
           "connection_health"
         ]
       },
+      "MeInfo": {
+        "type": "object",
+        "description": "Who is signed in: the account, and the profile watching.",
+        "required": [
+          "account",
+          "profile"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountInfo"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileInfo"
+          }
+        }
+      },
+      "ProfileInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleName"
+          }
+        }
+      },
+      "RoleName": {
+        "type": "string",
+        "description": "A profile's role.",
+        "enum": [
+          "owner",
+          "administrator",
+          "member"
+        ]
+      },
       "ServerInfo": {
         "type": "object",
         "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, its name with\nfirst-run setup, what it offers with the features that can be off.",
@@ -224,6 +487,61 @@
             "description": "The server's version."
           }
         }
+      },
+      "SetupRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code printed in the server's log."
+          },
+          "name": {
+            "type": "string",
+            "description": "The sign-in name."
+          },
+          "password": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The main profile's name; the sign-in name if left out."
+          }
+        }
+      },
+      "SetupState": {
+        "type": "object",
+        "description": "Whether the server still needs its first account.",
+        "required": [
+          "needed"
+        ],
+        "properties": {
+          "needed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SignInRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
       }
     }
   },
@@ -235,6 +553,10 @@
     {
       "name": "events",
       "description": "The event stream"
+    },
+    {
+      "name": "auth",
+      "description": "Setting up, signing in and out, and who is signed in"
     }
   ]
 }

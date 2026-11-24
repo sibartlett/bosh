@@ -22,6 +22,8 @@ const HEADERS: [(HeaderName, &str); 4] = [
 pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
     router
         .route_layer(middleware::from_fn(record_route))
+        // On matched routes only: a path or method that isn't there says so.
+        .route_layer(middleware::from_fn(only_from_this_site))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state, every_answer))
@@ -60,6 +62,31 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
         headers.insert(HeaderName::from_static("x-request-id"), id);
     }
     response
+}
+
+/// Whether a request that could change something is the web client's own
+/// ([api.md](../../../specs/api.md#signing-in)): another site's page can't
+/// send `X-Requested-With` without the server agreeing first, which it
+/// never does. A request with a bearer token carries no cookie's
+/// authority, so it needs no header.
+fn from_this_site(request: &Request) -> bool {
+    let method = request.method();
+    if method.is_safe() || request.headers().contains_key(header::AUTHORIZATION) {
+        return true;
+    }
+    request.headers().get("x-requested-with").is_some_and(|v| v.as_bytes() == b"web")
+}
+
+/// Refuses an API change that isn't the web client's own.
+async fn only_from_this_site(request: Request, next: Next) -> Response {
+    if is_api(request.uri().path()) && !from_this_site(&request) {
+        return ApiError::new(
+            ErrorCode::Forbidden,
+            "A change from the web client needs the `X-Requested-With: web` header.",
+        )
+        .into_response();
+    }
+    next.run(request).await
 }
 
 /// Puts the matched route's pattern on the request's span.
