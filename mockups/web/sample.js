@@ -152,3 +152,33 @@ function syncProfile() {
 }
 syncProfile();
 renderHooks.push(syncProfile);
+
+// Details in the server's language (Settings → Server → Language). Only
+// Tenet is translated here, with its title as released in each language:
+// enough to see each script's faces on the poster, the hero, the work's
+// page and the player. ?details=ja in the address does the same.
+const detailLanguages = {
+  ja: ['日本語', 'TENET テネット', '「テネット」という言葉だけを手がかりに、世界の存亡をかけて戦う名もなき男。国際的な諜報活動の闇の世界を駆け抜け、時間を超えた任務に挑む。'],
+  'zh-Hans': ['简体中文', '信条', '主角仅凭一个词——“信条”——为拯救整个世界而战，他穿梭于国际谍报的暗影世界，执行一项超越真实时间的任务。'],
+  'zh-Hant': ['繁體中文', '天能', '主角僅憑一個詞——「天能」——為拯救整個世界而戰，他穿梭於國際諜報的暗影世界，執行一項超越真實時間的任務。'],
+  ko: ['한국어', '테넷', '단 하나의 단어 ‘테넷’만을 가지고 전 세계의 생존을 위해 싸우는 주도자는 실제 시간을 넘어서는 임무를 위해 국제 첩보의 어두운 세계로 뛰어든다.'],
+  ru: ['Русский', 'Довод', 'Вооружённый лишь одним словом — «Довод» — и сражающийся за выживание всего мира, Протагонист отправляется в сумеречный мир международного шпионажа, выполняя задание, которое разворачивается за пределами реального времени.'],
+  vi: ['Tiếng Việt', 'Tenet: Nhiệm Vụ Đối Nghịch', 'Chỉ với một từ duy nhất — Tenet — và chiến đấu vì sự sống còn của cả thế giới, Nhân Vật Chính bước vào thế giới mờ ám của hoạt động gián điệp quốc tế, trong một nhiệm vụ diễn ra vượt ngoài thời gian thực.'],
+  ar: ['العربية', 'تينيت', 'مسلحًا بكلمة واحدة فقط — «تينيت» — ويقاتل من أجل بقاء العالم بأسره، يخوض البطل رحلة عبر عالم غامض من التجسس الدولي في مهمة تتكشف خارج حدود الزمن الحقيقي.'],
+  he: ['עברית', 'טנט', 'חמוש במילה אחת בלבד — טנט — ונלחם על הישרדות העולם כולו, הגיבור יוצא למסע בעולם הדמדומים של ריגול בינלאומי, במשימה שתתרחש מעבר לזמן האמיתי.'],
+  th: ['ไทย', 'TENET เทเน็ท', 'ด้วยอาวุธเพียงคำเดียว—เทเน็ท—และการต่อสู้เพื่อความอยู่รอดของโลกทั้งใบ ตัวเอกต้องเดินทางผ่านโลกสนธยาแห่งการจารกรรมระหว่างประเทศ ในภารกิจที่จะคลี่คลายในสิ่งที่อยู่เหนือกาลเวลาจริง'],
+  hi: ['हिन्दी', 'टेनेट', 'केवल एक शब्द — टेनेट — से लैस होकर और पूरी दुनिया के अस्तित्व के लिए लड़ते हुए, नायक अंतरराष्ट्रीय जासूसी की धुंधली दुनिया से गुज़रता है, एक ऐसे मिशन पर जो वास्तविक समय से परे घटित होगा।'],
+};
+let detailLanguage = new URLSearchParams(location.search).get('details');
+try { detailLanguage ||= sessionStorage.getItem('bosh-details'); } catch {}
+if (detailLanguages[detailLanguage]) {
+  const tenet = films.find(f => f[0] === 'film-1538251548');
+  [, tenet[1], tenet[4]] = detailLanguages[detailLanguage];
+  workLang[tenet[0]] = detailLanguage;
+}
+addMock('Server language', `<label>Details in <select>
+  <option value="">English</option>${Object.entries(detailLanguages).map(([code, [name]]) => `<option value="${code}" lang="${code}"${detailLanguage === code ? ' selected' : ''}>${name}</option>`).join('')}
+</select></label>`).querySelector('select').onchange = e => {
+  try { if (e.target.value) sessionStorage.setItem('bosh-details', e.target.value); else sessionStorage.removeItem('bosh-details'); } catch {}
+  location.reload();
+};

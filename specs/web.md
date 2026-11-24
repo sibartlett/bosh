@@ -539,6 +539,13 @@ For administrators, confirmed as for [Administration](#administration).
   it, never the browser's default.
 - Words the server sends (row titles, filter names, reasons, errors) come
   in the request's language already.
+- Titles, summaries and names can be in any language before the interface
+  is: the server's language for details, or a file's own title. The
+  server says which language each came in; the client marks the text
+  with it (`lang`), sets a summary's direction from its text
+  (`dir="auto"`), and isolates a title wherever it's placed, inside a
+  sentence too (`<bdi>`). The faces for each writing system are in
+  [DESIGN.md](../DESIGN.md#other-writing-systems).
 
 ## Browsers and devices
 

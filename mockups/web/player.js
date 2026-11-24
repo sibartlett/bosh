@@ -193,7 +193,7 @@ function build() {
   <div class="p-spinner" aria-hidden="true" hidden><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/></svg></div>
   <div class="p-top">
     <button class="p-button" data-p="leave" aria-label="Leave the player (it keeps playing)" title="Leave the player">${pIcon('minimize')}</button>
-    <div class="p-titles"><h2 id="p-title">${escapeText(it.title)}</h2>${it.line ? `<p>${escapeText(it.line)}</p>` : ''}</div>
+    <div class="p-titles"><h2 id="p-title"${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</h2>${it.line ? `<p>${escapeText(it.line)}</p>` : ''}</div>
     <button class="p-button" data-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${pIcon('keyboard')}</button>
     <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon('close')}</button>
   </div>
@@ -328,7 +328,7 @@ function build() {
   <div class="p-overlay" hidden></div>
 
   <div class="p-mini-bar">
-    <button class="p-mini-open" data-p="expand"><span class="p-sr">Open the player: </span><strong>${escapeText(it.title)}</strong>${it.line ? `<small>${escapeText(it.line)}</small>` : ''}</button>
+    <button class="p-mini-open" data-p="expand"><span class="p-sr">Open the player: </span><strong${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</strong>${it.line ? `<small>${escapeText(it.line)}</small>` : ''}</button>
     <button class="p-button" data-p="toggle" aria-label="Play">${pIcon('play')}</button>
     <button class="p-button p-mini-expand" data-p="expand" aria-label="Open the player" title="Open the player">${pIcon('expand')}</button>
     <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon('close')}</button>
@@ -416,7 +416,7 @@ function sync() {
 // The overlay: the resume question, starting, errors, the end.
 function overlay() {
   const o = $('.p-overlay'), it = P.item;
-  const back = `<button class="p-quiet" data-p="leave-to-work">Back to ${escapeText(it.backLabel)}</button>`;
+  const back = `<button class="p-quiet" data-p="leave-to-work">Back to <bdi${titleLangOf(it.id)}>${escapeText(it.backLabel)}</bdi></button>`;
   let html = '';
   if (P.state === 'ask') {
     html = `<div class="p-card"><h3 id="p-overlay-title">Resume ${escapeText(it.kind === 'episode' ? it.line : it.title)}?</h3>
@@ -424,7 +424,7 @@ function overlay() {
       <div class="p-card-actions"><button class="p-action" data-p="resume">${pIcon('play')}Resume from ${fmt(it.resumeAt)}</button><button class="p-quiet" data-p="start-over">${pIcon('restart')}Start over</button></div></div>`;
   } else if (P.state === 'starting' || P.state === 'converting') {
     html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
-      <h3 id="p-overlay-title">Starting ${escapeText(it.kind === 'episode' ? it.line : it.title)}</h3>
+      <h3 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.kind === 'episode' ? it.line : it.title)}</bdi></h3>
       <p>${P.state === 'converting' ? 'Converting the video for this browser. This takes a few seconds.' : 'Asking the server how this plays here…'}</p>
       <div class="p-card-actions">${back.replace('Back to', 'Cancel and go back to')}</div></div>`;
   } else if (P.state === 'error') {

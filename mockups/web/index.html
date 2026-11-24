@@ -420,6 +420,15 @@ const shows=[{"id": "show-slow-horses", "title": "Slow Horses", "year": 2022, "g
 const view=document.querySelector('main');
 const featured=films.find(([id])=>id==='film-1538251548');
 const resumePoint={percent:72,remaining:'42 min left'};
+// The language a work's title and summary came in, when it isn't the page's
+// (the server's language for details, or a title left as it was). The text
+// carries it, so the right faces and letter forms are used. A summary sets
+// its own direction (dir="auto"); a title keeps the page's side and isolates
+// its text in <bdi>, so a right-to-left title lines up with the rest.
+const workLang={};
+const langOf=id=>workLang[id]?` lang="${workLang[id]}" dir="auto"`:'';
+const titleLangOf=id=>workLang[id]?` lang="${workLang[id]}"`:'';
+const titleText=(id,html)=>workLang[id]?`<bdi>${html}</bdi>`:html;
 function escapeText(value){
  return String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 }
@@ -427,7 +436,7 @@ function entry([id,title,year,genre]) {
  title=escapeText(title);genre=escapeText(genre);
  return `<a class="entry" href="#title/${id}" aria-label="${title}, ${year}, ${genre}">
    <span class="cover"><img alt="" src="${id}.jpg"></span>
-   <strong>${title}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
+   <strong${titleLangOf(id)}>${titleText(id,title)}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
 }
 const movieIcon='M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4';
 // Mock of the destinations returned for Simon's profile.
@@ -529,7 +538,7 @@ function collectionPage(id){
  ).join('');
 }
 function recommendedMovies(){
- const resume=`<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${featured[1]}, ${resumePoint.remaining}"><img src="tenet-still.jpg" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong>${featured[1]}</strong><small>${resumePoint.remaining}</small></button></section>`;
+ const resume=`<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><img src="tenet-still.jpg" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0],escapeText(featured[1]))}</strong><small>${resumePoint.remaining}</small></button></section>`;
  return resume+collections.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}" aria-label="View ${c.name} collection">View collection</a>${c.items.length>1?shelfControls(c.name):''}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('');
 }
 // Sample browse facets for each film in this library.
@@ -849,12 +858,12 @@ function filmDetails(film){
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Library copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
- <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(name)}</h1>
+ <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play="${id}/${status==='In progress'?'resume':'start'}"><i></i>${status==='In progress'?'Resume · '+resumePoint.remaining:'Play'}</button>${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-cast-film="${id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button></div>
- <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
+ <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
 
@@ -1039,9 +1048,9 @@ function homePage(){
  <section class="hero" aria-labelledby="hero-title">
    <img class="backdrop" src="tenet-still.jpg" alt="">
    <div class="hero-copy">
-     <h2 class="hero-title" id="hero-title"><a href="#title/${featured[0]}">${featured[1]}</a></h2>
+     <h2 class="hero-title" id="hero-title"${titleLangOf(featured[0])}><a href="#title/${featured[0]}">${titleText(featured[0],escapeText(featured[1]))}</a></h2>
      <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
-     <p class="summary">${escapeText(featured[4])}</p>
+     <p class="summary"${langOf(featured[0])}>${escapeText(featured[4])}</p>
      <div class="hero-actions"><button class="action" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><i></i>Resume</button><a class="detail-link" href="#title/${featured[0]}">Details</a></div>
      <div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div>
    </div>

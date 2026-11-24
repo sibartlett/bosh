@@ -11,11 +11,18 @@
 /* The two faces, self-hosted, open (SIL OFL 1.1, fonts/OFL-*.txt) and
    variable: one file per subset serves every weight. Newsreader keeps its
    optical sizes, so titles draw finer than text. A page fetches only the
-   subsets its text uses. */
+   subsets its text uses: Latin, Latin Extended and Vietnamese (Newsreader
+   only; Figtree has none). */
 @font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 @font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-vietnamese.woff2") format("woff2");unicode-range:U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/figtree-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/figtree-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+
+/* Georgia and Arial sized to the two faces (measured in Chrome), so text
+   barely moves when the faces arrive after it's drawn. */
+@font-face{font-family:"Newsreader Fallback";src:local("Georgia");size-adjust:101%;ascent-override:73.3%;descent-override:25.7%;line-gap-override:0%}
+@font-face{font-family:"Figtree Fallback";src:local("Arial"),local("ArialMT");size-adjust:100.7%;ascent-override:94.3%;descent-override:24.8%;line-gap-override:0%}
 
 :root {
   color-scheme: light dark;
@@ -80,8 +87,8 @@
   --color-sub-yellow: #ffe066;     /* the yellow subtitle color a person can choose */
 
   /* Type */
-  --font-display: Newsreader, Georgia, serif;
-  --font-sans: Figtree, "Helvetica Neue", Arial, sans-serif;
+  --font-display: Newsreader, "Newsreader Fallback", Georgia, serif;
+  --font-sans: Figtree, "Figtree Fallback", "Helvetica Neue", Arial, sans-serif;
   --font-brand: Georgia, serif; /* profile initials */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* commands and file paths */
   --text-2xs: 11px;  /* rating marks, counts */
@@ -129,3 +136,68 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 .brand-logo { display: block; width: 118px; max-width: 100%; height: auto; }
+
+/* Other writing systems. Text in another language carries lang (the page,
+   or a title or summary from the server), and these rules pick faces that
+   have its letters. Where both faces lack a script's letters, the whole
+   text moves to a system face that has them, rather than mixing faces
+   inside a word. The lists name Apple's face, then Windows', then Noto
+   (Android, TVs, Linux). Chinese, Japanese and Korean keep Newsreader and
+   Figtree for the Latin letters and digits among them. */
+:lang(ja) {
+  --font-display: Newsreader, "Newsreader Fallback", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", serif;
+  --font-sans: Figtree, "Figtree Fallback", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+}
+:lang(zh) {
+  --font-display: Newsreader, "Newsreader Fallback", "Songti SC", STSong, SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif;
+  --font-sans: Figtree, "Figtree Fallback", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+}
+:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO) {
+  --font-display: Newsreader, "Newsreader Fallback", "Songti TC", PMingLiU, "Noto Serif TC", "Noto Serif CJK TC", serif;
+  --font-sans: Figtree, "Figtree Fallback", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+}
+:lang(ko) {
+  --font-display: Newsreader, "Newsreader Fallback", AppleMyungjo, Batang, "Noto Serif KR", "Noto Serif CJK KR", serif;
+  --font-sans: Figtree, "Figtree Fallback", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  word-break: keep-all; /* Korean breaks between words, not syllables */
+}
+/* Cyrillic and Greek: neither face has them. */
+:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el) {
+  --font-display: Georgia, "Noto Serif", serif;
+  --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+}
+/* Vietnamese: Newsreader has it; Figtree lacks its stacked accents, and
+   titles need room above for them. */
+:lang(vi) {
+  --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --text-display--line-height: 1.14;
+  --text-title--line-height: 1.14;
+  --text-heading--line-height: 1.2;
+}
+/* Scripts with few good serifs on any system: titles in the sans as well,
+   and taller lines for their marks above and below. */
+:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd) {
+  --font-sans: Figtree, "Figtree Fallback", "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", sans-serif;
+}
+:lang(he), :lang(yi) {
+  --font-sans: Figtree, "Figtree Fallback", "SF Hebrew", "Arial Hebrew", "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif;
+}
+:lang(th) {
+  --font-sans: Figtree, "Figtree Fallback", Thonburi, "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
+}
+:lang(hi), :lang(mr), :lang(ne), :lang(sa) {
+  --font-sans: Figtree, "Figtree Fallback", "Kohinoor Devanagari", "Devanagari Sangam MN", "Nirmala UI", Mangal, "Noto Sans Devanagari", sans-serif;
+}
+:lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am) {
+  --font-sans: Figtree, "Figtree Fallback", "Nirmala UI", "Noto Sans", sans-serif;
+}
+:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am) {
+  --font-display: var(--font-sans);
+  --text-display--line-height: 1.3;
+  --text-title--line-height: 1.3;
+  --text-heading--line-height: 1.35;
+  --text-subheading--line-height: 1.45;
+}
+:where(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am)) { line-height: 1.7; }
+/* Text inside the page that only inherits its face picks up the lists above. */
+:where([lang]:not(html)) { font-family: var(--font-sans); }

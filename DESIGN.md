@@ -99,6 +99,31 @@ Rules:
   sees the same faces: variable, one file per subset, Latin first. Latin
   costs about 150 KB (Newsreader's optical sizes are 130 of it), loaded
   with `font-display: swap`, outside the JavaScript budget.
+- Until they arrive, Georgia and Arial stand in, sized to match
+  (`size-adjust` and the ascent and descent overrides), so text barely
+  moves when they do.
+
+### Other writing systems
+
+The faces cover Latin, Latin Extended and (Newsreader) Vietnamese. Text in
+another language carries `lang`: the page's own, or a title or summary in
+the server's language (`index.html?details=ja`, or Server language in the
+mockup's panel). `tokens.css` then picks faces that have its letters,
+listing Apple's, then Windows', then Noto (Android, TVs):
+
+| Writing system | Titles | Text |
+|---|---|---|
+| Japanese, Chinese (simplified, traditional), Korean | Newsreader for Latin letters and digits, then each language's serif (Mincho, Song, Myeongjo) | Figtree, then each language's sans; Korean breaks between words |
+| Cyrillic, Greek | Georgia, then Noto Serif | Helvetica Neue, Arial, Noto Sans |
+| Vietnamese | Newsreader, with a little more line height | Helvetica Neue, Arial, Noto Sans |
+| Arabic, Hebrew, Thai, Devanagari and other Indic scripts | The sans, as serifs for them are rare | Figtree for Latin, then the script's system sans; taller lines |
+
+- Where neither face has a script's letters, the whole text moves to a
+  system face, rather than mixing faces inside a word.
+- A summary sets its own direction (`dir="auto"`), so Arabic and Hebrew
+  read right to left. A title keeps the page's side and isolates its text
+  (`<bdi>`), as does a title inside a sentence ("Starting تينيت", "Back
+  to …"), so the words around it keep their order.
 
 ### Sizes
 
