@@ -224,6 +224,12 @@ listed with when they arrive and can't be played; seasons are tabs
 
 ### Menus and dialogs
 
+- The user menu (`profiles.js`): the profile and its role, then **Switch
+  to** with the account's other profiles as 40px avatars in a row of up to
+  four (a lock badge only where switching will ask for a PIN), Account,
+  Appearance and Sign out. A PIN is asked inside the menu, with Back, the
+  field and a number pad; closing the menu drops it.
+
 - Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
   placed by their trigger and kept inside the window; on phones the
   player's become sheets from the bottom, headed with their name and

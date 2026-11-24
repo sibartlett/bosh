@@ -293,6 +293,35 @@ button.episode-still:hover img{transform:scale(1.03)}
 .flyout .sign-out{border-top:1px solid var(--color-line);border-radius:0 0 var(--radius-sm) var(--radius-sm);margin-top:4px}
 .rail{view-transition-name:rail}
 .profile.tone-2{background:var(--color-profile-sky)}.profile.tone-3{background:var(--color-profile-sand)}.profile.tone-4{background:var(--color-profile-heather)}
+/* Switching profile in the user menu (profiles.js) */
+.switcher{margin:8px 0 4px;padding-top:4px;border-top:1px solid var(--color-line)}
+.switcher:empty{display:none}
+.sw-label{margin:8px 10px 6px;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
+.sw-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:0;padding:0;list-style:none}
+.flyout .sw-choice{display:grid;justify-items:center;gap:6px;padding:8px 2px;text-align:center;cursor:pointer}
+.flyout .sw-choice:hover{background:var(--color-well)}
+.sw-avatar{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--radius-full);background:var(--color-tint);color:var(--color-primary-strong);font:italic 500 19px/1 var(--font-brand)}
+.sw-avatar.tone-2{background:var(--color-profile-sky)}.sw-avatar.tone-3{background:var(--color-profile-sand)}.sw-avatar.tone-4{background:var(--color-profile-heather)}
+.sw-lock{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:20px;height:20px;border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink-soft);box-shadow:0 0 0 2px var(--color-raised),var(--shadow-xs)}
+.sw-lock .icon{width:12px;height:12px}
+.sw-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm)}
+.sw-sr,.sw-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.flyout .sw-all{margin-top:2px;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.sw-pin{display:grid;justify-items:center;gap:8px;padding:4px 0 8px}
+.flyout .sw-back{display:inline-flex;align-items:center;gap:4px;justify-self:start;width:auto;padding:6px 10px 6px 4px;font-size:var(--text-sm);color:var(--color-ink-soft);cursor:pointer}
+.sw-back .icon{width:16px;height:16px}
+.sw-pin-head{display:flex;align-items:center;gap:10px}
+.sw-pin-head strong{font-weight:500}
+.sw-pin-input{width:160px;height:44px;margin-top:4px;padding:0 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background:var(--color-raised);color:var(--color-ink);font:500 22px/1 var(--font-sans);letter-spacing:.3em;text-align:center}
+.sw-pin-input[aria-invalid=true]{border-color:var(--color-danger);box-shadow:inset 0 0 0 1px var(--color-danger)}
+.sw-note{font-size:var(--text-xs);color:var(--color-muted)}
+.sw-note.sw-error{color:var(--color-danger);font-weight:500}
+.sw-keypad{display:grid;grid-template-columns:repeat(3,52px);gap:8px}
+.flyout .sw-keypad button{display:grid;place-items:center;height:52px;padding:0;border:1px solid var(--color-line);border-radius:var(--radius-full);background:var(--color-raised);text-align:center;font:500 19px/1 var(--font-sans);font-variant-numeric:tabular-nums;cursor:pointer}
+.flyout .sw-keypad button:hover{background:var(--color-well)}
+.sw-keypad .icon{width:20px;height:20px}
+.flyout .sw-go{width:auto;margin-top:4px;padding:10px 20px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font-weight:500;text-align:center;cursor:pointer}
+.flyout .sw-go:hover{background:var(--color-primary-hover)}
 </style>
 <aside class="rail">
  <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
@@ -1128,6 +1157,7 @@ addEventListener('DOMContentLoaded',route)
 <script src="sample.js"></script>
 <script src="states.js"></script>
 <script src="player.js"></script>
+<script src="profiles.js"></script>
 <script src="library-form.js"></script>
 <script src="admin.js"></script>
 </html>
