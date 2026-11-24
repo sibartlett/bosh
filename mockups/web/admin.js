@@ -835,7 +835,7 @@
     const chosen = S.art[film[0]] || {};
     const poster = [[`${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
     const backdrop = [[providerBackdrops[film[0]]?.src || `stills/${n}.jpg`, 'TMDB · No text', '3840 × 2160'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
-    const grid = (kind, opts) => `<fieldset class="art-grid ${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts.map(([src, from, size], i) => {
+    const grid = (kind, opts) => `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts.map(([src, from, size], i) => {
       const on = chosen[kind] ? chosen[kind] === src : i === 0;
       return `<label class="art-opt"><input type="radio" name="art-${kind}" value="${src}"${on ? ' checked' : ''}><img src="${src}" alt="" loading="lazy"><span><strong>${from}</strong><small>${size}${i === 0 ? ' · Automatic choice' : ''}</small></span></label>`;
     }).join('')}<label class="art-opt add"><input type="file" accept="image/*" class="adm-sr" data-art-file="${kind}"><span class="add-tile">${svg('plus')}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>`;

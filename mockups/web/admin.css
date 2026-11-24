@@ -331,11 +331,11 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
 .adm-dialog .art-tabs [role=tab]{padding:8px 14px;border-radius:var(--radius-sm);font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
 .adm-dialog .art-tabs [aria-selected=true]{background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
 .art-grid{border:0;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px;min-width:0}
-.art-grid.backdrop{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.art-grid.art-backdrop{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .art-opt{position:relative;display:grid;gap:8px;cursor:pointer;font-size:var(--text-sm)}
 .art-opt input[type=radio]{position:absolute;top:8px;left:8px;width:20px;height:20px;margin:0;accent-color:var(--color-primary);z-index:1}
 .art-opt img,.add-tile{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:var(--radius-sm);background:var(--color-forest);box-shadow:var(--shadow-sm)}
-.backdrop .art-opt img,.backdrop .add-tile{aspect-ratio:16/9}
+.art-backdrop .art-opt img,.art-backdrop .add-tile{aspect-ratio:16/9}
 .art-opt:has(:checked) img{outline:3px solid var(--color-primary-soft);outline-offset:2px}
 .art-opt:has(:focus-visible) img,.art-opt:has(:focus-visible) .add-tile{outline:3px solid var(--color-focus);outline-offset:2px}
 .art-opt strong{display:block;font-weight:500}
