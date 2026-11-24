@@ -37,6 +37,18 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
 }
 .brand-icon{display:none}
 
+/* Libraries that share an icon carry their initial while the rail is closed. */
+@media(min-width:681px){
+ .tv .rail nav a[data-initial]{position:relative}
+ .tv .rail:not(:focus-within) nav a[data-initial]::after{content:attr(data-initial);position:absolute;right:8px;bottom:5px;min-width:16px;height:16px;padding:0 3px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:700 11px/16px var(--font-sans);text-align:center}
+}
+
+/* Who's watching? on a TV takes the whole screen: the doorway's sidebar holds
+   nothing there, and the TV keeps the system's appearance. */
+.tv .door:has(.who){grid-template-columns:minmax(0,1fr)}
+.tv .door:has(.who) :is(.side,.foot){display:none}
+.tv .door:has(.who) #screen{grid-column:1}
+
 /* Who's watching?: the faces large enough to pick from across the room, in one row. */
 .tv .panel:has(.profiles){width:min(100%,48rem)}
 .tv .profiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:32px 24px;margin-top:40px}

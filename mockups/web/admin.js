@@ -413,7 +413,7 @@
       return known ? Object.assign(known, { name: lib.name }) : { id: lib.id, name: lib.name, items: [], icon: lib.kind === 'shows' ? P.tv : P.film };
     });
     accessibleLibraries.splice(0, accessibleLibraries.length, ...next, ...(playlistsLib ? [playlistsLib] : []));
-    destinations.innerHTML = navLink('home', 'Home', 'M3 10l9-7 9 7v11h-7v-7h-4v7H3z') + '<p class="nav-label">Libraries</p>' + accessibleLibraries.map(l => navLink(l.id, l.name, l.icon)).join('');
+    paintDestinations();
   }
 
   // Scans: a library's progress through found, read, grouped, identified, fetched.

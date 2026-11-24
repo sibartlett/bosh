@@ -190,8 +190,7 @@ view.addEventListener('click', e => {
 
 // ---- An empty server ----
 function emptyNav() {
-  destinations.innerHTML = navLink('home', 'Home', 'M3 10l9-7 9 7v11h-7v-7h-4v7H3z') + '<p class="nav-label">Libraries</p>' +
-    (mock.admin ? `<a href="#settings/libraries/new" class="nav-add">${draw(paths.plus)}Add a library</a>` : '<p class="nav-none">None yet</p>');
+  paintDestinations(mock.admin ? `<a href="#settings/libraries/new" class="nav-add">${draw(paths.plus)}Add a library</a>` : '<p class="nav-none">None yet</p>');
 }
 if (state === 'empty') {
   for (const list of [films, shows, accessibleLibraries, playlists, collections]) list.length = 0;
