@@ -1,0 +1,147 @@
+//! What every request and answer goes through: its request id and log
+//! span, the security headers and `no-store`, the answer while the server
+//! stops, and the time limit ([api.md](../../../specs/api.md#headers)).
+
+use axum::Router;
+use axum::extract::{MatchedPath, Request, State};
+use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use tracing::Instrument;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::{AppState, REQUEST_TIME_LIMIT};
+
+const HEADERS: [(HeaderName, &str); 4] = [
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (header::X_FRAME_OPTIONS, "DENY"),
+    (header::REFERRER_POLICY, "same-origin"),
+    (HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+];
+
+pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
+    router
+        .route_layer(middleware::from_fn(record_route))
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn_with_state(state, every_answer))
+}
+
+fn is_api(path: &str) -> bool {
+    path == "/api" || path.starts_with("/api/")
+}
+
+async fn every_answer(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let id = state.context.new_request_id();
+    // The route's pattern, never the path: media addresses carry keys.
+    let span = tracing::info_span!("request", %id, method = %request.method(), route = tracing::field::Empty);
+    let started = state.context.clock().elapsed();
+    let path = request.uri().path().to_owned();
+    let mut response = if is_api(&path) && *state.stopping.borrow() {
+        ApiError::unavailable_stopping().into_response()
+    } else {
+        request.extensions_mut().insert(id);
+        next.run(request).instrument(span.clone()).await
+    };
+    if is_api(&path) {
+        response = in_the_error_shape(response);
+    }
+    // Until the answer's headers: a stream's body goes on after.
+    let took = state.context.clock().elapsed().saturating_sub(started);
+    let headers_ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    span.in_scope(|| tracing::debug!(status = response.status().as_u16(), headers_ms, "answered"));
+
+    let headers = response.headers_mut();
+    for (name, value) in HEADERS {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
+    if let Ok(id) = HeaderValue::from_str(&id.to_string()) {
+        headers.insert(HeaderName::from_static("x-request-id"), id);
+    }
+    response
+}
+
+/// Puts the matched route's pattern on the request's span.
+async fn record_route(request: Request, next: Next) -> Response {
+    if let Some(route) = request.extensions().get::<MatchedPath>() {
+        tracing::Span::current().record("route", route.as_str());
+    }
+    next.run(request).await
+}
+
+async fn not_found(uri: Uri) -> Response {
+    if is_api(uri.path()) { ApiError::not_found().into_response() } else { StatusCode::NOT_FOUND.into_response() }
+}
+
+async fn method_not_allowed(uri: Uri) -> Response {
+    if is_api(uri.path()) {
+        ApiError::new(ErrorCode::MethodNotAllowed, "That route doesn't take this method.").into_response()
+    } else {
+        StatusCode::METHOD_NOT_ALLOWED.into_response()
+    }
+}
+
+/// An API answer that isn't a success and isn't JSON came from axum itself
+/// (a body over the limit, a query or body it couldn't read): it's given
+/// the API's one shape, so clients can always decide by `code`.
+fn in_the_error_shape(response: Response) -> Response {
+    let status = response.status();
+    let json =
+        response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    if json || !(status.is_client_error() || status.is_server_error()) {
+        return response;
+    }
+    let (code, message) = match status {
+        StatusCode::PAYLOAD_TOO_LARGE => (ErrorCode::TooLarge, "The request is too large."),
+        StatusCode::UNPROCESSABLE_ENTITY => (ErrorCode::Invalid, "The request's fields failed their checks."),
+        StatusCode::NOT_FOUND => (ErrorCode::NotFound, "There's nothing here."),
+        StatusCode::METHOD_NOT_ALLOWED => (ErrorCode::MethodNotAllowed, "That route doesn't take this method."),
+        StatusCode::SERVICE_UNAVAILABLE => (ErrorCode::Unavailable, "The server can't answer that now. Try again."),
+        status if status.is_client_error() => (ErrorCode::BadRequest, "The server couldn't read the request."),
+        _ => (ErrorCode::Internal, "Something went wrong in the server."),
+    };
+    // The status stays what it was, and headers such as `Allow` and
+    // `Retry-After` stay too; the body and its type are the shape's.
+    let (mut parts, _) = response.into_parts();
+    let (shaped, body) = ApiError::new(code, message).into_response().into_parts();
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.extend(shaped.headers);
+    Response::from_parts(parts, body)
+}
+
+/// Answers `503` for a request still running after the limit.
+pub(crate) async fn time_limit(request: Request, next: Next) -> Response {
+    match tokio::time::timeout(REQUEST_TIME_LIMIT, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => ApiError::new(ErrorCode::Unavailable, "That took too long. Try again.").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use http_body_util::BodyExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn axums_own_errors_take_the_apis_shape() {
+        let plain = Response::builder()
+            .status(StatusCode::PAYLOAD_TOO_LARGE)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::RETRY_AFTER, "5")
+            .body(Body::from("length limit exceeded"))
+            .unwrap();
+        let shaped = in_the_error_shape(plain);
+        assert_eq!(shaped.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(shaped.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(shaped.headers()[header::RETRY_AFTER], "5", "other headers stay");
+        let body = shaped.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["code"], "too_large");
+
+        let ok = in_the_error_shape(StatusCode::NO_CONTENT.into_response());
+        assert_eq!(ok.status(), StatusCode::NO_CONTENT, "successes are left alone");
+    }
+}

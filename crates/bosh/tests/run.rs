@@ -1,9 +1,12 @@
-//! `bosh run` as a program: the lock, the keys and the logs, end to end.
+//! `bosh run` as a program: the lock, the keys, the logs and the listener,
+//! end to end.
 
 // Helpers outside `#[test]` functions aren't covered by clippy.toml's
 // allowance for tests.
 #![allow(clippy::unwrap_used)]
 
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
@@ -21,12 +24,20 @@ fn bosh(data: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// Waits (10 s at most) until the log says the server started.
-fn started(data: &Path, child: &mut Child) {
+/// `bosh run` on a port the system picks, so tests can run side by side.
+fn server(data: &Path) -> Command {
+    bosh(data, &["run", "--listen", "127.0.0.1:0"])
+}
+
+/// Waits (10 s at most) until the log says the server started, and gives
+/// the address it listens on.
+fn started(data: &Path, child: &mut Child) -> SocketAddr {
     let log = data.join("logs").join("bosh.log");
     for _ in 0..200 {
-        if std::fs::read_to_string(&log).is_ok_and(|text| text.contains("Bosh started")) {
-            return;
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if let Some(line) = text.lines().find(|line| line.contains("Bosh started")) {
+            let listen = line.split_whitespace().find_map(|field| field.strip_prefix("listen=")).unwrap();
+            return listen.parse().unwrap();
         }
         assert!(child.try_wait().unwrap().is_none(), "bosh exited before it started");
         std::thread::sleep(Duration::from_millis(50));
@@ -42,7 +53,7 @@ fn stderr(output: &Output) -> String {
 fn a_second_server_on_the_same_data_folder_stops_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let mut first = bosh(&data, &["run"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut first = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     started(&data, &mut first);
     assert!(data.join("identity.key").exists() && data.join("secret.key").exists());
 
@@ -62,13 +73,52 @@ fn a_second_server_on_the_same_data_folder_stops_at_once() {
 fn sigterm_stops_the_server() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let mut child = bosh(&data, &[]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    started(&data, &mut child);
+    let mut child = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let listen = started(&data, &mut child);
+    assert!(get(listen, "/health/ready").starts_with("HTTP/1.1 200"));
     let killed = Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
     assert!(killed.success());
     assert!(child.wait().unwrap().success());
     let log = std::fs::read_to_string(data.join("logs").join("bosh.log")).unwrap();
     assert!(log.contains("Bosh stopped"), "{log}");
+}
+
+/// A plain HTTP/1.1 GET, and the whole answer.
+fn get(addr: SocketAddr, path: &str) -> String {
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
+#[test]
+fn the_server_answers_on_its_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let mut child = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let listen = started(&data, &mut child);
+    let ready = get(listen, "/health/ready");
+    let server = get(listen, "/api/v1/server");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
+    assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
+}
+
+#[test]
+fn a_port_in_use_is_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap().to_string();
+    let output = bosh(dir.path(), &["run", "--listen", &addr]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(
+        message.contains(&format!("can't listen on {addr}")) && message.contains("another program has it"),
+        "{message}"
+    );
 }
 
 #[test]

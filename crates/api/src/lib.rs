@@ -1,0 +1,255 @@
+//! The server's own HTTP API ([api.md](../../../specs/api.md)): its routes,
+//! the OpenAPI document made from them, and the event stream.
+//!
+//! So far it answers health ([ops.md](../../../specs/ops.md#health)), what
+//! the server is (`/api/v1/server`), its OpenAPI document and the event
+//! stream; each part's routes join as the part is built. Every answer
+//! carries the security headers, `Cache-Control: no-store` unless a route
+//! says otherwise, and an `X-Request-Id`; errors have the one shape in
+//! [`ApiError`].
+
+mod error;
+pub mod events;
+mod layers;
+
+use std::future::Future;
+use std::io;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use context::Context;
+use db::Db;
+use serde::Serialize;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use utoipa::{OpenApi, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use uuid::Uuid;
+
+pub use error::{ApiError, ErrorCode};
+pub use events::{Audience, Event, EventType, Hub};
+
+/// The API versions this server answers.
+pub const API_VERSIONS: &[&str] = &["v1"];
+/// Request bodies' limit, unless a route says more.
+pub const BODY_LIMIT: usize = 1024 * 1024;
+/// How long a request may run before it answers `503`, unless its route
+/// says it takes longer (streams).
+pub const REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
+/// How long `/health/ready` waits for the database.
+const READY_WAIT: Duration = Duration::from_secs(2);
+
+/// Who a request is from: a profile of an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Viewer {
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub admin: bool,
+}
+
+/// Works out who a request is from, from its cookie or token. The
+/// `accounts` part gives the real one; until then, [`NoAccounts`].
+pub trait Auth: Send + Sync + 'static {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
+}
+
+/// No one is signed in: there are no accounts yet.
+pub struct NoAccounts;
+
+impl Auth for NoAccounts {
+    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(std::future::ready(None))
+    }
+}
+
+/// The API: its state, its routes, and stopping. Cheap to clone.
+#[derive(Clone)]
+pub struct Api {
+    state: AppState,
+}
+
+#[derive(Clone)]
+pub(crate) struct AppState(Arc<Inner>);
+
+pub(crate) struct Inner {
+    pub(crate) context: Context,
+    db: Db,
+    pub(crate) hub: Hub,
+    pub(crate) auth: Arc<dyn Auth>,
+    pub(crate) stopping: watch::Sender<bool>,
+    stop_called: AtomicBool,
+    openapi: String,
+}
+
+impl std::ops::Deref for AppState {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+impl Api {
+    pub fn new(context: Context, db: Db, auth: Arc<dyn Auth>) -> Self {
+        let hub = Hub::new(context.clone());
+        let state = AppState(Arc::new(Inner {
+            context,
+            db,
+            hub,
+            auth,
+            stopping: watch::Sender::new(false),
+            stop_called: AtomicBool::new(false),
+            openapi: openapi_json(),
+        }));
+        Self { state }
+    }
+
+    /// Where the server's parts publish events.
+    pub fn hub(&self) -> &Hub {
+        &self.state.hub
+    }
+
+    /// Every route, with what every answer gets.
+    pub fn router(&self) -> Router {
+        let (router, _) = routes().split_for_parts();
+        layers::around(router, self.state.clone())
+            .layer(DefaultBodyLimit::max(BODY_LIMIT))
+            .with_state(self.state.clone())
+    }
+
+    /// Serves the API on `listener` until [`Api::stop`]; requests already
+    /// running then finish.
+    pub fn serve(&self, listener: TcpListener) -> impl Future<Output = io::Result<()>> + Send + 'static {
+        let mut stopping = self.state.stopping.subscribe();
+        let serve = axum::serve(listener, self.router()).with_graceful_shutdown(async move {
+            // Ends on the stop, or if the API is gone.
+            let _ = stopping.wait_for(|&stop| stop).await;
+        });
+        std::future::IntoFuture::into_future(serve)
+    }
+
+    /// Stops taking requests: `/health/ready` and the API answer `503`,
+    /// clients are told by `server_stopping`, and event streams end.
+    pub fn stop(&self) {
+        if self.state.stop_called.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Published before streams are told to end, so they send it.
+        self.state.hub.publish(Event::new(EventType::ServerStopping, Audience::Everyone, serde_json::Map::new()));
+        self.state.stopping.send_replace(true);
+    }
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Bosh",
+        description = "The Bosh media server's own API. Conventions: specs/api.md.",
+        license(name = "AGPL-3.0-only", identifier = "AGPL-3.0-only"),
+    ),
+    tags(
+        (name = "server", description = "The server itself: health, what it is, this document"),
+        (name = "events", description = "The event stream"),
+    ),
+    components(schemas(ErrorCode, EventType)),
+)]
+struct Document;
+
+fn routes() -> OpenApiRouter<AppState> {
+    let api = OpenApiRouter::new()
+        .routes(routes!(server))
+        .routes(routes!(openapi))
+        .route_layer(axum::middleware::from_fn(layers::time_limit))
+        // Streams run for as long as the client stays.
+        .routes(routes!(events::stream));
+    OpenApiRouter::with_openapi(Document::openapi())
+        .routes(routes!(live))
+        .routes(routes!(ready))
+        .route_layer(axum::middleware::from_fn(layers::time_limit))
+        .nest("/api/v1", api)
+}
+
+/// The OpenAPI document, as served and as committed (`openapi.json`).
+pub fn openapi_json() -> String {
+    let (_, document) = routes().split_for_parts();
+    // Writing a document of plain data to a string can't fail.
+    let mut json = serde_json::to_string_pretty(&document).unwrap_or_default();
+    json.push('\n');
+    json
+}
+
+/// The process is running.
+#[utoipa::path(
+    get,
+    path = "/health/live",
+    operation_id = "health_live",
+    tag = "server",
+    responses((status = 200, description = "The process runs")),
+    extensions(("x-access" = json!("public"))),
+)]
+async fn live() -> StatusCode {
+    StatusCode::OK
+}
+
+/// The server takes requests: its database is open and migrated, and it
+/// isn't stopping. For Docker, the service and the Synology package; it
+/// says nothing more.
+#[utoipa::path(
+    get,
+    path = "/health/ready",
+    operation_id = "health_ready",
+    tag = "server",
+    responses(
+        (status = 200, description = "Ready"),
+        (status = 503, description = "Not ready"),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+async fn ready(State(state): State<AppState>) -> StatusCode {
+    let answers = tokio::time::timeout(READY_WAIT, state.db.ping()).await.is_ok_and(|r| r.is_ok());
+    if answers && !*state.stopping.borrow() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }
+}
+
+/// What the server is, so a client can adapt. More fields come with the
+/// parts that own them: the server's id with its key, its name with
+/// first-run setup, what it offers with the features that can be off.
+#[derive(Serialize, ToSchema)]
+struct ServerInfo {
+    /// The server's version.
+    version: &'static str,
+    /// The API versions it answers.
+    api_versions: &'static [&'static str],
+}
+
+/// What the server is: its version and the API versions it answers.
+#[utoipa::path(
+    get,
+    path = "/server",
+    operation_id = "get_server",
+    tag = "server",
+    responses((status = 200, description = "What the server is", body = ServerInfo)),
+    extensions(("x-access" = json!("public"))),
+)]
+async fn server() -> Json<ServerInfo> {
+    Json(ServerInfo { version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
+}
+
+/// This document.
+#[utoipa::path(
+    get,
+    path = "/openapi.json",
+    operation_id = "get_openapi",
+    tag = "server",
+    responses((status = 200, description = "The OpenAPI document", content_type = "application/json", body = Object)),
+    extensions(("x-access" = json!("public"))),
+)]
+async fn openapi(State(state): State<AppState>) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], state.openapi.clone()).into_response()
+}

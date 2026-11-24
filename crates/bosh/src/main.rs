@@ -2,14 +2,19 @@
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
-//! opens the database and waits to be stopped; the server's parts come next.
+//! opens the database, then serves the API until it's stopped; the
+//! server's other parts come next.
 
 mod config;
 mod data;
 mod database;
 mod logging;
 
+use std::io;
+use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use config::{Config, ConfigError, Flags};
@@ -42,8 +47,27 @@ enum RunError {
     #[error(transparent)]
     Database(#[from] database::OpenError),
     #[error("can't start the async runtime: {0}")]
-    Runtime(#[source] std::io::Error),
+    Runtime(#[source] io::Error),
+    #[error("can't listen on {0}: {1}{hint}", hint = listen_hint(.1))]
+    Listen(SocketAddr, #[source] io::Error),
+    #[error("the server stopped serving: {0}")]
+    Serve(#[source] io::Error),
 }
+
+fn listen_hint(err: &io::Error) -> &'static str {
+    match err.kind() {
+        io::ErrorKind::AddrInUse => " (another program has it: give another port with --listen or BOSH_LISTEN)",
+        io::ErrorKind::AddrNotAvailable => " (this computer has no such address)",
+        io::ErrorKind::PermissionDenied => " (ports below 1024 need special rights: use a higher one)",
+        _ => "",
+    }
+}
+
+/// How long requests still running at a stop may take to finish; what's
+/// still running after it ends with the process (the runtime drops it).
+const STOP_WAIT: Duration = Duration::from_secs(10);
+/// How long the database may take to close at a stop.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -75,7 +99,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let _keys = folder.keys(context.random())?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         // Listened for before anything slow, so a stop from then on is never
         // the system's default (ending the process at once).
         let stop = stop_signal();
@@ -90,12 +114,55 @@ fn run(flags: &Flags) -> Result<(), RunError> {
                 return Ok(());
             }
         };
-        tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), "Bosh started");
-        stop.await;
-        db.close().await;
+        let listener = match tokio::net::TcpListener::bind(config.listen).await {
+            Ok(listener) => listener,
+            Err(err) => {
+                db.close().await;
+                return Err(RunError::Listen(config.listen, err));
+            }
+        };
+        let listen = listener.local_addr().unwrap_or(config.listen);
+        let api = api::Api::new(context.clone(), db.clone(), Arc::new(api::NoAccounts));
+        let mut serving = tokio::spawn(api.serve(listener));
+        tracing::info!(version = env!("CARGO_PKG_VERSION"), data = %folder.path().display(), %listen, "Bosh started");
+
+        let ended = tokio::select! {
+            () = &mut stop => None,
+            ended = &mut serving => Some(ended),
+        };
+        if let Some(ended) = ended {
+            // Serving ends only after a stop; anything else is a failure.
+            db.close().await;
+            let err = match ended {
+                Ok(Ok(())) => io::Error::other("it ended by itself"),
+                Ok(Err(err)) => err,
+                Err(err) => io::Error::other(err),
+            };
+            return Err(RunError::Serve(err));
+        }
+
+        tracing::info!("Bosh stopping");
+        api.stop();
+        match tokio::time::timeout(STOP_WAIT, &mut serving).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(err))) => tracing::warn!("serving ended with an error: {err}"),
+            Ok(Err(err)) => tracing::warn!("serving failed: {err}"),
+            Err(_) => {
+                tracing::warn!("requests still running after {} s end with the server, unfinished", STOP_WAIT.as_secs())
+            }
+        }
+        // Writes already finished are safe in SQLite's log whether or not
+        // this completes; a query still running ends with the process.
+        if tokio::time::timeout(CLOSE_WAIT, db.close()).await.is_err() {
+            tracing::warn!("the database was still in use after {} s; stopping all the same", CLOSE_WAIT.as_secs());
+        }
         tracing::info!("Bosh stopped");
         Ok(())
-    })
+    });
+    // Whatever is still running (requests past the stop's wait) is dropped
+    // here, without waiting on it.
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    result
 }
 
 /// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service

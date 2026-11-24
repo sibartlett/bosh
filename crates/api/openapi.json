@@ -1,0 +1,239 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bosh",
+    "description": "The Bosh media server's own API. Conventions: specs/api.md.",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    },
+    "version": "0.0.0"
+  },
+  "paths": {
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "The signed-in client's events, as server-sent events.",
+        "description": "Each event's `id` is its number: a client that reconnects sends the last\none as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`\nwhen that's more than the server keeps (at least an hour). A comment\nline comes every 30 seconds. The stream ends when the server stops,\nafter `server_stopping`.",
+        "operationId": "get_events",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The last event's `id` the client saw, to get what it missed; the\n`Last-Event-ID` header does the same, and this wins.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "The last event's `id` the client saw",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream; each event's `event` is one of `EventType`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "This document.",
+        "operationId": "get_openapi",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/server": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "What the server is: its version and the API versions it answers.",
+        "operationId": "get_server",
+        "responses": {
+          "200": {
+            "description": "What the server is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The process is running.",
+        "operationId": "health_live",
+        "responses": {
+          "200": {
+            "description": "The process runs"
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The server takes requests: its database is open and migrated, and it\nisn't stopping. For Docker, the service and the Synology package; it\nsays nothing more.",
+        "operationId": "health_ready",
+        "responses": {
+          "200": {
+            "description": "Ready"
+          },
+          "503": {
+            "description": "Not ready"
+          }
+        },
+        "x-access": "public"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "An answer that isn't a success: its code, a message for people, and\nwhat the code says `details` holds.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "details": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "In the request's language, for showing to people; never parsed."
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "What went wrong, for clients to decide by. More codes may come: a client\ntreats one it doesn't know by the answer's status.",
+        "enum": [
+          "bad_request",
+          "invalid",
+          "unauthorized",
+          "two_step",
+          "forbidden",
+          "insufficient_scope",
+          "confirmation_required",
+          "not_found",
+          "method_not_allowed",
+          "conflict",
+          "gone",
+          "precondition_failed",
+          "too_large",
+          "too_many_requests",
+          "internal",
+          "unavailable"
+        ]
+      },
+      "EventType": {
+        "type": "string",
+        "description": "The event types the server sends. More will come: a client ignores a\ntype it doesn't know.",
+        "enum": [
+          "reset",
+          "server_stopping"
+        ]
+      },
+      "ServerInfo": {
+        "type": "object",
+        "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, its name with\nfirst-run setup, what it offers with the features that can be off.",
+        "required": [
+          "version",
+          "api_versions"
+        ],
+        "properties": {
+          "api_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The API versions it answers."
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's version."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "server",
+      "description": "The server itself: health, what it is, this document"
+    },
+    {
+      "name": "events",
+      "description": "The event stream"
+    }
+  ]
+}
