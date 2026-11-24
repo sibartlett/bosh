@@ -58,6 +58,37 @@ const serverSample = {
   noMetadata: [
     { id: 'raw-sinners', library: 'library', title: 'Sinners', year: 2025, path: '/volume1/media/Movies/Sinners (2025)/Sinners.2025.2160p.mkv' },
   ],
+  // A work's copies and their files, as probed (admin.js). A work not
+  // listed has one copy, described by index.html's formats.
+  copies: {
+    'film-1538251548': [
+      { id: 'tenet-4k', edition: 'Theatrical', resolution: '4K', hdr: 'Dolby Vision', audio: 'Dolby Atmos 7.1', size: '61.8 GB', location: 'loc-movies-4k',
+        file: { path: '//nas.local/Movies 4K/Tenet (2020)/Tenet.2020.2160p.UHD.BluRay.REMUX.DV.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 23.976 fps · 68.4 Mbps', hdr: 'Dolby Vision profile 7, HDR10 fallback',
+          audio: ['English · Dolby TrueHD Atmos 7.1 (default)', 'English · AC-3 5.1', 'French · AC-3 5.1', 'English · AAC 2.0 · Commentary'],
+          subtitles: ['English · PGS', 'English · PGS · SDH', 'French · PGS', 'Spanish · PGS'], runtime: '2h 30m', probed: '2026-11-10T03:12' } },
+      { id: 'tenet-1080', edition: 'Theatrical', resolution: '1080p', hdr: 'SDR', audio: 'Dolby Digital Plus 5.1', size: '9.4 GB', location: 'loc-movies',
+        file: { path: '/volume1/media/Movies/Tenet (2020)/Tenet.2020.1080p.WEB-DL.DDP5.1.H.264.mkv', container: 'Matroska', video: 'H.264 High · 1920×1080 · 23.976 fps · 7.9 Mbps', hdr: 'None (SDR)',
+          audio: ['English · E-AC-3 5.1 (default)', 'English · AAC 2.0 · Audio description'],
+          subtitles: ['English · SubRip', 'English · SubRip · SDH', 'English · SubRip · Forced'], runtime: '2h 30m', probed: '2026-11-02T22:40' } },
+    ],
+    'film-6830390267': [
+      { id: 'beast-4k', edition: 'Theatrical', resolution: '4K', hdr: 'HDR10', audio: 'Dolby Digital Plus 5.1', size: '18.2 GB', location: 'loc-movies-4k',
+        file: { path: '//nas.local/Movies 4K/The Beast (2026)/The.Beast.2026.2160p.WEB-DL.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 24 fps · 15.1 Mbps', hdr: 'HDR10',
+          audio: ['English · E-AC-3 5.1 (default)'], subtitles: ['English · SubRip'], runtime: '1h 58m', probed: '2026-11-19T04:02' } },
+    ],
+    'film-6824669312': [
+      { id: 'talent-4k', edition: 'Theatrical', resolution: '4K', hdr: 'SDR', audio: 'AAC 5.1', size: '11.6 GB', location: 'loc-movies-4k',
+        file: { path: '//nas.local/Movies 4K/A Talent for Murder (2026)/A.Talent.for.Murder.2026.2160p.mkv', container: 'Matroska', video: 'HEVC Main · 3840×2160 · 24 fps · 12.0 Mbps', hdr: 'None (SDR)',
+          audio: ['English · AAC 5.1 (default)'], subtitles: [], runtime: '1h 52m', probed: '2026-11-20T01:30' } },
+    ],
+  },
+  // Files that couldn't be read or probed (Settings → Libraries → Files
+  // with problems), tried again on the next scan.
+  problems: [
+    { path: '/volume1/media/Movies/Oppenheimer (2023)/Oppenheimer.2023.2160p.mkv', reason: "The file ends early: it's 38.2 GB, and its index expects 74.6 GB. It may still be copying, or the copy was cut short.", since: '2026-11-23T21:04' },
+    { path: '/volume1/media/TV/The Bear/Season 3/The.Bear.S03E07.mkv', reason: "Bosh can't read this file: the server's account doesn't have permission.", since: '2026-11-22T09:15' },
+    { path: '/volume1/media/Movies/Arrival (2016)/Arrival.2016.1080p.avi', reason: 'No video or audio stream could be found. The file may be damaged.', since: '2026-11-18T14:40' },
+  ],
 };
 
 // The "Mockup states" panel. Feature scripts add their own groups:

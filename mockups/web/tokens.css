@@ -60,6 +60,10 @@
   --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */
   --color-spring-soft: #eef5df; /* the light button on art, count badges */
   --color-on-spring: #183829;   /* text on spring and spring-soft */
+  --color-night-raised: #1a3229;   /* the player's menus and panels, over the picture */
+  --color-on-night-soft: #c3d0c8;  /* secondary text on night: the player's times, lines and hints */
+  --color-danger-on-night: #ff9d86; /* problems in the player, which is dark in both themes */
+  --color-sub-yellow: #ffe066;     /* the yellow subtitle color a person can choose */
 
   /* Type */
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;

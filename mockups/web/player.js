@@ -1,2 +1,903 @@
 // The player: controls, quality, tracks and subtitles, the details panel, markers, resume, its states and errors, the small player and keyboard help.
 // Loaded after index.html's script and sample.js; uses their globals.
+//
+// Routes: #play/<film-id>[/resume|/start][/pl-<playlist-id>]
+//         #play/<show-id>/<season>/<episode>[/resume|/start]
+//         #play/<show-id>/extra-<n>
+// With neither resume nor start, a work with a saved place asks first.
+// A trailing state-<name> holds a sample state for the mockup (see the
+// "Player" group in the Mockup states panel).
+
+(() => {
+// Drawn icons, 24×24, stroked like the rest of the mockup.
+const P_ICONS = {
+  play: 'M8 5.6v12.8a.6.6 0 0 0 .9.5l10.2-6.4a.6.6 0 0 0 0-1L8.9 5.1a.6.6 0 0 0-.9.5z',
+  pause: 'M7.5 5h2.5v14H7.5zM14 5h2.5v14H14z',
+  back10: 'M12 4a8 8 0 1 1-8 8M12 4l2.6-2.4M12 4l2.6 2.4M9.4 10.3l1.5-1v6M15.2 9.3c.9 0 1.5 1.3 1.5 2.9s-.6 2.9-1.5 2.9-1.5-1.3-1.5-2.9.6-2.9 1.5-2.9z',
+  fwd10: 'M12 4a8 8 0 1 0 8 8M12 4L9.4 1.6M12 4L9.4 6.4M9.4 10.3l1.5-1v6M15.2 9.3c.9 0 1.5 1.3 1.5 2.9s-.6 2.9-1.5 2.9-1.5-1.3-1.5-2.9.6-2.9 1.5-2.9z',
+  prev: 'M6 5v14M18 5.8v12.4L8.5 12z',
+  next: 'M18 5v14M6 5.8v12.4L15.5 12z',
+  volume: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4 4 0 0 1 0 6 M18 6.5a7.5 7.5 0 0 1 0 11',
+  muted: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M16 9.5l5 5M21 9.5l-5 5',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  unfull: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
+  pip: 'M3 5h18v14H3z M12.5 12h6v5h-6z',
+  subtitles: 'M3.5 5.5h17v13h-17z M7 11h4M13.5 11h3.5M7 14.5h7M16.5 14.5h.5',
+  gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
+  close: 'M6 6l12 12M18 6L6 18',
+  minimize: 'M6 9l6 6 6-6',
+  expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  keyboard: 'M3 6.5h18v11H3z M7 10h.5M10.5 10h.5M14 10h.5M17 10h.5M7 13.5h.5M17 13.5h.5M9.5 13.5h5',
+  info: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17z M12 11v5.5M12 7.8v.2',
+  right: 'M9.5 6l6 6-6 6',
+  left: 'M14.5 6l-6 6 6 6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  skip: 'M4.5 6.5v11l7-5.5zM12.5 6.5v11l7-5.5z',
+  alert: 'M12 3.8L2.8 19.5h18.4z M12 9.8v4.6M12 17v.1',
+  retry: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5',
+  restart: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5',
+  chapters: 'M9 6h11M9 12h11M9 18h11M4.5 6h.5M4.5 12h.5M4.5 18h.5',
+  search: 'M15.5 15.5 20 20 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0',
+  minus: 'M6 12h12',
+  plus: 'M12 6v12M6 12h12',
+};
+const filled = new Set(['play', 'pause']);
+const pIcon = (name, cls = '') => `<svg class="p-icon ${filled.has(name) ? 'p-filled' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P_ICONS[name]}"/></svg>`;
+// The work's page uses these too.
+iconPaths.restart = P_ICONS.restart;
+iconPaths.play = P_ICONS.play;
+
+// The quality menu, from playback.md → Quality.
+const QUALITIES = [
+  ['original', 'Original', 'The file as it is'],
+  ['auto', 'Automatic', 'Adjusts to conditions'],
+  ['30m', '30 Mbps 4K', 30, 2160], ['15m', '15 Mbps 4K', 15, 2160],
+  ['20m', '20 Mbps 1080p', 20, 1080], ['12m', '12 Mbps 1080p', 12, 1080], ['8m', '8 Mbps 1080p', 8, 1080],
+  ['4m', '4 Mbps 720p', 4, 720], ['2m', '2 Mbps 480p', 2, 480],
+];
+const qLabel = id => QUALITIES.find(q => q[0] === id)[1];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const speedLabel = r => r === 1 ? 'Normal' : `${r}×`;
+const SUB_SIZES = ['Small', 'Medium', 'Large', 'Extra large'];
+const SUB_COLORS = [['White', 'var(--color-on-night)'], ['Yellow', 'var(--color-sub-yellow)'], ['Spring', 'var(--color-spring)']];
+const SUB_BACKS = ['None', 'Shadow', 'Box'];
+const CUES = ['Where were you when it started?', 'I was here. I never left.', 'Then you know what happens next.', 'Not yet. Not until we hear from them.', 'Keep your voice down.', 'It’s already moving.'];
+
+const fmt = seconds => {
+  const s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+const spoken = seconds => {
+  const s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return [h && `${h} hour${h > 1 ? 's' : ''}`, m && `${m} minute${m > 1 ? 's' : ''}`, (x || (!h && !m)) && `${x} second${x !== 1 ? 's' : ''}`].filter(Boolean).join(' ');
+};
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- What plays ----------------------------------------------------------
+function copyFor(resolution, range = 'SDR') {
+  if (resolution === '4K') return { resolution: '4K', lines: 2160, range, mbps: 52, video: `HEVC Main 10 · 3840×2160 · ${range}`, audioCodec: 'Dolby TrueHD Atmos', audioTrack: 'English · 7.1 · Dolby TrueHD Atmos', size: '58.2 GB', convertsVideo: range !== 'SDR', convertsAudio: true };
+  if (range !== 'SDR') return { resolution: '1080p', lines: 1080, range, mbps: 18, video: `HEVC Main 10 · 1920×1080 · ${range}`, audioCodec: 'Dolby Digital Plus', audioTrack: 'English · 5.1 · Dolby Digital Plus', size: '14.1 GB', convertsVideo: true, convertsAudio: true };
+  return { resolution: '1080p', lines: 1080, range: 'SDR', mbps: 11, video: 'H.264 High · 1920×1080 · SDR', audioTrack: 'English · 5.1', size: '9.4 GB', convertsVideo: false, convertsAudio: false };
+}
+// Works the server hasn't fetched details for yet have no picture.
+const rawIds = () => new Set([...serverSample.needsMatch, ...serverSample.noMetadata].map(x => x.id));
+const rawPath = id => [...serverSample.needsMatch, ...serverSample.noMetadata].find(x => x.id === id)?.path;
+function itemFor(parts) {
+  const [, id, ...rest] = parts;
+  const flags = rest.filter(p => !/^\d+$/.test(p));
+  const nums = rest.filter(p => /^\d+$/.test(p)).map(Number);
+  const mode = flags.find(f => f === 'resume' || f === 'start') || '';
+  const sample = (flags.find(f => f.startsWith('state-')) || '').slice(6);
+  const playlist = playlists.find(p => 'pl-' + p.id === flags.find(f => f.startsWith('pl-')));
+  const film = films.find(f => f[0] === id);
+  if (film) {
+    const raw = rawIds().has(id);
+    const minutes = filmCredits[id]?.minutes || 110;
+    const duration = minutes * 60;
+    const [status, resolution, range] = formats[id] || ['Unwatched', '1080p', 'SDR'];
+    const num = id.replace('film-', '');
+    const at = playlist ? playlist.items.indexOf(id) : -1;
+    const neighbour = step => { const other = playlist && playlist.items[at + step]; if (!other) return null; const f = films.find(x => x[0] === other); return { route: `#play/${other}/start/pl-${playlist.id}`, label: f[1], line: `In ${playlist.name}`, frame: `stills/${other.replace('film-', '')}.jpg` }; };
+    const chapterCount = Math.max(8, Math.round(minutes / 12));
+    return {
+      kind: 'film', id, key: id + (playlist ? `/start/pl-${playlist.id}` : ''), mode, sample, playlist,
+      title: film[1], line: playlist ? `${playlist.name} · ${at + 1} of ${playlist.items.length}` : '', back: `#title/${id}`, backLabel: film[1], active: 'library',
+      duration, frame: raw ? null : id === featured[0] ? 'tenet-still.jpg' : `stills/${num}.jpg`, fallback: raw ? null : providerBackdrops[id]?.src || 'tenet-still.jpg',
+      resumeAt: status === 'In progress' ? Math.round(duration * resumePoint.percent / 100) : 0,
+      chapters: Array.from({ length: chapterCount }, (_, i) => ({ at: Math.round(i === 0 ? 0 : duration * (i / chapterCount) + (i % 3 - 1) * 70), name: `Chapter ${i + 1}` })),
+      intro: null, credits: Math.round(duration - Math.max(240, duration * 0.05)),
+      next: neighbour(1), prev: neighbour(-1),
+      copy: { ...copyFor(resolution, range), path: rawPath(id) || `/volume1/media/Movies/${film[1].replace(/[:/]/g, '')} (${film[2]})/${film[1].replace(/[:/]/g, '')} (${film[2]}) - ${resolution === '4K' ? '2160p' : '1080p'}.mkv` },
+    };
+  }
+  const show = shows.find(s => s.id === id);
+  if (!show) return null;
+  const extra = flags.find(f => f.startsWith('extra-'));
+  if (extra) {
+    const [name, seconds, image] = show.extras[Number(extra.slice(6))] || show.extras[0];
+    return { kind: 'extra', id, key: `${id}/${extra}`, mode: 'start', sample, title: show.title, line: name, back: `#show/${id}`, backLabel: show.title, active: 'shows',
+      duration: seconds, frame: image, fallback: show.backdrop.src, resumeAt: 0, chapters: [{ at: 0, name: name }], intro: null, credits: seconds, next: null, prev: null,
+      copy: { ...copyFor('1080p', 'SDR'), path: `/volume1/media/TV/${show.title}/Extras/${name}.mkv` } };
+  }
+  const order = showEpisodes(show);
+  const season = nums[0] || showSummary(show).next?.season || 1;
+  const number = nums[1] || showSummary(show).next?.ep[0] || 1;
+  const index = order.findIndex(e => e.season === season && e.ep[0] === number);
+  const entry = order[index] || order[0];
+  const raw = rawIds().has(id) || show.raw;
+  const [, name, minutes, , , still] = entry.ep;
+  const duration = (minutes || 45) * 60;
+  const backdrop = raw ? null : show.backdrop?.src || null;
+  const neighbour = step => {
+    const other = order[index + step];
+    if (!other || other.state.kind === 'upcoming') return null;
+    return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${episodeCode(other.season, other.ep[0])} · ${other.ep[1]}`, line: show.title, frame: other.ep[5] || backdrop };
+  };
+  const [copyRes, copyRange] = (showCopies[id] || '1080p · SDR').split(' · ');
+  const intro = [52, 52 + 78];
+  return {
+    kind: 'episode', id, key: `${id}/${entry.season}/${entry.ep[0]}`, mode, sample,
+    title: show.title, line: `${episodeCode(entry.season, entry.ep[0])} · ${name}`, back: `#show/${id}`, backLabel: show.title, active: 'shows',
+    duration, frame: still || backdrop, fallback: backdrop,
+    resumeAt: entry.state.kind === 'playing' ? Math.round(duration * entry.state.percent / 100) : 0,
+    chapters: [{ at: 0, name: 'Opening' }, { at: intro[0], name: 'Intro' }, { at: intro[1], name: 'Part one' }, { at: Math.round(duration * 0.38), name: 'Part two' }, { at: Math.round(duration * 0.7), name: 'Part three' }, { at: duration - 95, name: 'Credits' }],
+    intro, credits: duration - 95,
+    next: neighbour(1), prev: neighbour(-1),
+    copy: { ...copyFor(copyRes === '4K' ? '4K' : '1080p', copyRange || 'SDR'), path: rawPath(id) || `/volume1/media/TV/${show.title}/Season ${entry.season}/${show.title} - ${episodeCode(entry.season, entry.ep[0]).replace(' ', '')}.mkv` },
+  };
+}
+function offered(copy) {
+  return QUALITIES.filter(([id, , mbps, lines]) => id === 'original' || id === 'auto' || lines < copy.lines || mbps <= copy.mbps * 0.8);
+}
+
+// ---- State ---------------------------------------------------------------
+const P = {
+  item: null, open: false, mini: false, time: 0, playing: false, rate: 1, volume: 70, muted: false,
+  quality: 'auto', autoAt: 'original', lastStep: null, steppedTo: new Set(),
+  audio: 0, sub: 0, lastSub: 1, subSize: 'Medium', subColor: 'White', subBack: 'Shadow', subOffset: 0,
+  state: 'idle', error: null, pip: false, upNext: null, stayed: false, hideTimer: 0, idle: false, panel: null, returnTo: '#home', hold: false,
+};
+let lastPage = null;
+const root = document.createElement('section');
+root.id = 'player';
+root.className = 'player';
+root.hidden = true;
+root.setAttribute('aria-label', 'Player');
+document.body.append(root);
+
+function audioTracks(item) {
+  return item.copy.convertsAudio
+    ? [item.copy.audioTrack, 'English · Stereo · Commentary', 'French · 5.1', 'Spanish · 5.1']
+    : [item.copy.audioTrack, 'English · Stereo · Audio description', 'Spanish · Stereo'];
+}
+const SUB_TRACKS = ['Off', 'English', 'English · SDH', 'English · Forced', 'Spanish', 'French'];
+
+// ---- Markup --------------------------------------------------------------
+// The picture, or for a work without one yet, its parsed title on night.
+function frameArt(it) {
+  if (it.frame) return `<img alt="" src="${it.frame}" onerror="this.onerror=null;${it.fallback ? `this.src='${it.fallback}'` : `this.remove()`}">`;
+  return `<span class="p-noframe" aria-hidden="true"><svg class="p-icon" viewBox="0 0 24 24"><path d="${movieIcon}"/></svg><span>${escapeText(it.kind === 'episode' ? it.line : it.title)}</span></span>`;
+}
+function build() {
+  const it = P.item;
+  const tracks = audioTracks(it);
+  const quality = offered(it.copy);
+  const radios = (name, list, current, label = x => x, hint = () => '') => list.map((value, i) => `<label class="p-option"><input type="radio" name="${name}" value="${i}" ${i === current ? 'checked' : ''}><span class="p-option-mark">${pIcon('check')}</span><span>${label(value)}${hint(value) ? `<small>${hint(value)}</small>` : ''}</span></label>`).join('');
+  root.innerHTML = `
+  <div class="p-frame">${frameArt(it)}
+    <p class="p-cue" aria-hidden="true"></p>
+    <p class="p-pip-note" hidden>${pIcon('pip')}Playing in picture in picture</p>
+  </div>
+  <div class="p-scrim" aria-hidden="true"></div>
+  <div class="p-spinner" aria-hidden="true" hidden><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/></svg></div>
+  <div class="p-top">
+    <button class="p-button" data-p="leave" aria-label="Leave the player (it keeps playing)" title="Leave the player">${pIcon('minimize')}</button>
+    <div class="p-titles"><h2 id="p-title">${escapeText(it.title)}</h2>${it.line ? `<p>${escapeText(it.line)}</p>` : ''}</div>
+    <button class="p-button" data-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${pIcon('keyboard')}</button>
+    <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon('close')}</button>
+  </div>
+  <div class="p-center">
+    <button class="p-button p-skip-step" data-p="back10" aria-label="Back 10 seconds" title="Back 10 seconds (J)">${pIcon('back10')}</button>
+    <button class="p-button p-big" data-p="toggle" aria-label="Play">${pIcon('play')}</button>
+    <button class="p-button p-skip-step" data-p="fwd10" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)">${pIcon('fwd10')}</button>
+  </div>
+  <div class="p-cornered">
+    <div class="p-notice" hidden></div>
+    <button class="p-pill" data-p="skip-intro" hidden>${pIcon('skip')}Skip intro</button>
+    <button class="p-pill" data-p="next-now" hidden>${pIcon('next')}Next episode</button>
+    <section class="p-upnext" aria-labelledby="p-upnext-title" hidden>
+      <img alt="" src="">
+      <div class="p-upnext-text"><h3 id="p-upnext-title"></h3><p class="p-upnext-count"></p></div>
+      <div class="p-upnext-actions">
+        <button class="p-action" data-p="next-now"><span class="p-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="p-ring-track" cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="16"/></svg>${pIcon('play')}</span>Play now</button>
+        <button class="p-quiet" data-p="stay">Stay</button>
+      </div>
+    </section>
+  </div>
+  <div class="p-bottom">
+    <div class="p-seek">
+      <span class="p-time p-elapsed">0:00</span>
+      <div class="p-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="${it.duration}" aria-valuenow="0">
+        <div class="p-track"><span class="p-buffered"></span><span class="p-played"></span>
+          ${it.intro ? `<span class="p-range" style="left:${it.intro[0] / it.duration * 100}%;width:${(it.intro[1] - it.intro[0]) / it.duration * 100}%"></span>` : ''}
+          ${it.chapters.slice(1).map(c => `<span class="p-tick" style="left:${c.at / it.duration * 100}%"></span>`).join('')}
+        </div>
+        <span class="p-thumb"></span>
+      </div>
+      <span class="p-time p-total">${fmt(it.duration)}</span>
+      <div class="p-preview" aria-hidden="true" hidden><span class="p-preview-art">${it.frame ? `<img alt="" src="${it.frame}" onerror="this.onerror=null;this.src='${it.fallback || ''}'">` : ''}</span><strong></strong><small></small></div>
+    </div>
+    <div class="p-controls">
+      <div class="p-group">
+        ${it.prev ? `<button class="p-button" data-p="prev" aria-label="Previous: ${escapeText(it.prev.label)}" title="Previous (Shift+N)">${pIcon('prev')}</button>` : ''}
+        <button class="p-button p-play" data-p="toggle" aria-label="Play" title="Play (K)">${pIcon('play')}</button>
+        <button class="p-button p-step" data-p="back10" aria-label="Back 10 seconds" title="Back 10 seconds (J)">${pIcon('back10')}</button>
+        <button class="p-button p-step" data-p="fwd10" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)">${pIcon('fwd10')}</button>
+        ${it.next ? `<button class="p-button" data-p="next" aria-label="Next: ${escapeText(it.next.label)}" title="Next (N)">${pIcon('next')}</button>` : ''}
+        <div class="p-volume">
+          <button class="p-button" data-p="mute" aria-label="Mute" title="Mute (M)">${pIcon('volume')}</button>
+          <input type="range" min="0" max="100" step="5" value="${P.volume}" aria-label="Volume">
+        </div>
+        <p class="p-time-inline"><span class="p-elapsed">0:00</span> / <span>${fmt(it.duration)}</span></p>
+      </div>
+      <div class="p-group">
+        <button class="p-button" data-p="panel-tracks" aria-label="Audio and subtitles" title="Audio and subtitles" aria-expanded="false" aria-controls="p-tracks">${pIcon('subtitles')}</button>
+        <button class="p-button" data-p="panel-settings" aria-label="Settings: quality, speed, chapters and details" title="Settings" aria-expanded="false" aria-controls="p-settings">${pIcon('gear')}</button>
+        <button class="p-button p-pip" data-p="pip" aria-label="Picture in picture" aria-pressed="false" title="Picture in picture">${pIcon('pip')}</button>
+        <button class="p-button" data-p="full" aria-label="Full screen" title="Full screen (F)">${pIcon('full')}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="p-panel" id="p-tracks" role="dialog" aria-label="Audio and subtitles" hidden>
+    <div class="p-view" data-view="main">
+      <div class="p-columns">
+        <fieldset class="p-list"><legend>Audio</legend>${radios('p-audio', tracks, P.audio)}</fieldset>
+        <fieldset class="p-list"><legend>Subtitles</legend>${radios('p-sub', SUB_TRACKS, P.sub)}
+          <button class="p-row p-reserved" aria-disabled="true" aria-describedby="p-find-note">${pIcon('search')}<span>Find subtitles…<small id="p-find-note">Searching subtitle sites comes in a later version.</small></span></button>
+        </fieldset>
+      </div>
+      <div class="p-rows">
+        <button class="p-row" data-goto="style">Subtitle style<span class="p-value" data-value="style"></span>${pIcon('right')}</button>
+        <button class="p-row" data-goto="timing">Subtitle timing<span class="p-value" data-value="timing"></span>${pIcon('right')}</button>
+      </div>
+    </div>
+    <div class="p-view" data-view="style" hidden>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon('left')}</button><h3>Subtitle style</h3></div>
+      <p class="p-sample"><span>The quick brown fox, as subtitles will look.</span></p>
+      <fieldset class="p-list p-inline"><legend>Size</legend>${radios('p-sub-size', SUB_SIZES, SUB_SIZES.indexOf(P.subSize))}</fieldset>
+      <fieldset class="p-list p-inline"><legend>Color</legend>${radios('p-sub-color', SUB_COLORS.map(c => c[0]), SUB_COLORS.findIndex(c => c[0] === P.subColor), (name) => `<i class="p-swatch" style="background:${SUB_COLORS.find(c => c[0] === name)[1]}"></i>${name}`)}</fieldset>
+      <fieldset class="p-list p-inline"><legend>Background</legend>${radios('p-sub-back', SUB_BACKS, SUB_BACKS.indexOf(P.subBack))}</fieldset>
+    </div>
+    <div class="p-view" data-view="timing" hidden>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon('left')}</button><h3>Subtitle timing</h3></div>
+      <p class="p-hint">If subtitles show before the line is spoken, make them later; if after, earlier.</p>
+      <div class="p-stepper">
+        <button class="p-button" data-p="sub-earlier" aria-label="Subtitles 0.5 seconds earlier">${pIcon('minus')}</button>
+        <output class="p-offset" aria-live="polite"></output>
+        <button class="p-button" data-p="sub-later" aria-label="Subtitles 0.5 seconds later">${pIcon('plus')}</button>
+      </div>
+      <button class="p-quiet p-reset" data-p="sub-reset">Reset to the file’s timing</button>
+    </div>
+  </div>
+
+  <div class="p-panel" id="p-settings" role="dialog" aria-label="Settings" hidden>
+    <div class="p-view" data-view="main">
+      <div class="p-rows">
+        <button class="p-row" data-goto="quality">Quality<span class="p-value" data-value="quality"></span>${pIcon('right')}</button>
+        <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon('right')}</button>
+        <button class="p-row" data-goto="chapters">Chapters<span class="p-value" data-value="chapter"></span>${pIcon('right')}</button>
+        <button class="p-row" data-p="details">${pIcon('info')}How it plays<span class="p-value">Details</span></button>
+      </div>
+    </div>
+    <div class="p-view" data-view="quality" hidden>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon('left')}</button><h3>Quality</h3></div>
+      <fieldset class="p-list"><legend class="p-sr">Quality</legend>${quality.map(([id, label, note]) => `<label class="p-option"><input type="radio" name="p-quality" value="${id}" ${id === P.quality ? 'checked' : ''}><span class="p-option-mark">${pIcon('check')}</span><span><span class="p-qlabel" data-q="${id}">${label}</span>${typeof note === 'string' ? `<small>${note}${id === 'original' ? ` · ${it.copy.mbps} Mbps ${it.copy.resolution}` : ''}</small>` : ''}</span></label>`).join('')}</fieldset>
+      <p class="p-hint">Only the qualities that make this copy smaller are offered.</p>
+    </div>
+    <div class="p-view" data-view="speed" hidden>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon('left')}</button><h3>Playback speed</h3></div>
+      <fieldset class="p-list"><legend class="p-sr">Playback speed</legend>${radios('p-speed', SPEEDS, SPEEDS.indexOf(P.rate), speedLabel)}</fieldset>
+    </div>
+    <div class="p-view" data-view="chapters" hidden>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon('left')}</button><h3>Chapters</h3></div>
+      <ol class="p-chapters">${it.chapters.map((c, i) => `<li><button class="p-chapter" data-chapter="${i}"><span class="p-chapter-art">${it.frame ? `<img alt="" src="${it.frame}" style="object-position:${(i * 37) % 100}% 50%" onerror="this.onerror=null;this.src='${it.fallback || ''}'">` : ''}</span><span><strong>${escapeText(c.name)}</strong><small>${fmt(c.at)}</small></span></button></li>`).join('')}</ol>
+    </div>
+  </div>
+
+  <aside class="p-details" aria-labelledby="p-details-title" hidden>
+    <div class="p-view-head"><h3 id="p-details-title">How it plays</h3><button class="p-button" data-p="details-close" aria-label="Close details">${pIcon('close')}</button></div>
+    <div class="p-details-body"></div>
+  </aside>
+
+  <div class="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title" hidden>
+    <div class="p-help-card">
+      <div class="p-view-head"><h3 id="p-help-title">Keyboard shortcuts</h3><button class="p-button" data-p="help-close" aria-label="Close keyboard shortcuts">${pIcon('close')}</button></div>
+      <dl class="p-keys">
+        ${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Play or pause'], ['<kbd>J</kbd> and <kbd>L</kbd>', 'Back or forward 10 seconds'], ['<kbd>Left</kbd> and <kbd>Right</kbd> arrows', 'Back or forward 5 seconds'], ['<kbd>Up</kbd> and <kbd>Down</kbd> arrows', 'Volume up or down'],
+           ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>C</kbd>', 'Subtitles on or off'], ['<kbd>N</kbd>', 'Next'], ['<kbd>Shift</kbd>+<kbd>N</kbd>', 'Previous'],
+           ['<kbd>&lt;</kbd> and <kbd>&gt;</kbd>', 'Slower or faster'], ['<kbd>0</kbd> to <kbd>9</kbd>', 'Jump to a tenth of the way: 3 is 30%'], ['<kbd>?</kbd>', 'These shortcuts'], ['<kbd>Esc</kbd>', 'Close a menu, or leave the player']]
+          .map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}
+      </dl>
+    </div>
+  </div>
+
+  <div class="p-overlay" hidden></div>
+
+  <div class="p-mini-bar">
+    <button class="p-mini-open" data-p="expand"><span class="p-sr">Open the player: </span><strong>${escapeText(it.title)}</strong>${it.line ? `<small>${escapeText(it.line)}</small>` : ''}</button>
+    <button class="p-button" data-p="toggle" aria-label="Play">${pIcon('play')}</button>
+    <button class="p-button p-mini-expand" data-p="expand" aria-label="Open the player" title="Open the player">${pIcon('expand')}</button>
+    <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon('close')}</button>
+    <span class="p-mini-progress" aria-hidden="true"><span></span></span>
+  </div>
+
+  <p class="p-sr" aria-live="polite" data-live></p>
+  <p class="p-sr" role="alert" data-alert></p>`;
+  root.querySelector('.p-volume input').oninput = e => { P.volume = Number(e.target.value); P.muted = P.volume === 0; sync(); };
+}
+
+// ---- Updating ------------------------------------------------------------
+const $ = s => root.querySelector(s);
+const $$ = s => root.querySelectorAll(s);
+function announce(text) { const live = $('[data-live]'); if (!live) return; live.textContent = ''; setTimeout(() => { live.textContent = text; }, 60); }
+function chapterAt(t) { const cs = P.item.chapters; let c = cs[0]; for (const x of cs) if (x.at <= t) c = x; return c; }
+function playingQuality() {
+  if (P.quality === 'auto') return P.autoAt;
+  return P.quality;
+}
+function qualityValue() { return P.quality === 'auto' ? `Automatic · ${qLabel(P.autoAt)}` : qLabel(P.quality); }
+
+function sync() {
+  if (!P.item || !root.firstElementChild) return;
+  const it = P.item, pct = it.duration ? P.time / it.duration * 100 : 0;
+  root.classList.toggle('mini', P.mini);
+  root.classList.toggle('is-paused', !P.playing);
+  root.classList.toggle('is-blocked', ['ask', 'error', 'starting', 'converting', 'ended'].includes(P.state));
+  root.classList.toggle('p-idle', P.idle && !P.mini);
+  // Play and pause
+  $$('[data-p="toggle"]').forEach(b => { const label = P.playing ? 'Pause' : 'Play'; b.setAttribute('aria-label', label); if (b.classList.contains('p-play')) b.title = `${label} (K)`; b.innerHTML = pIcon(P.playing ? 'pause' : 'play'); });
+  // Seek bar
+  const bar = $('.p-bar');
+  bar.setAttribute('aria-valuenow', Math.round(P.time));
+  bar.setAttribute('aria-valuetext', `${spoken(P.time)} of ${spoken(it.duration)}, ${chapterAt(P.time).name}`);
+  $('.p-played').style.width = pct + '%';
+  $('.p-buffered').style.width = Math.min(100, pct + (P.state === 'buffering' ? 0.2 : 100 * 40 / it.duration)) + '%';
+  $('.p-thumb').style.left = pct + '%';
+  $$('.p-elapsed').forEach(e => { e.textContent = fmt(P.time); });
+  $('.p-mini-progress span').style.width = pct + '%';
+  // Volume
+  const mute = $('[data-p="mute"]'), quiet = P.muted || P.volume === 0;
+  mute.innerHTML = pIcon(quiet ? 'muted' : 'volume');
+  mute.setAttribute('aria-label', quiet ? 'Unmute' : 'Mute');
+  const range = $('.p-volume input'); range.value = quiet ? 0 : P.volume; range.setAttribute('aria-valuetext', quiet ? 'Muted' : `${P.volume}%`);
+  // Full screen and PiP
+  const full = $('[data-p="full"]'), isFull = Boolean(document.fullscreenElement);
+  full.innerHTML = pIcon(isFull ? 'unfull' : 'full'); full.setAttribute('aria-label', isFull ? 'Exit full screen' : 'Full screen');
+  $('[data-p="pip"]').setAttribute('aria-pressed', String(P.pip));
+  $('.p-pip-note').hidden = !P.pip;
+  // Spinner
+  $('.p-spinner').hidden = !(P.state === 'buffering');
+  // Subtitles on the frame
+  const cue = $('.p-cue');
+  cue.hidden = P.sub === 0 || P.pip || P.state !== 'playing' && P.state !== 'buffering';
+  cue.textContent = (P.sub === 3 ? '' : CUES[Math.floor(P.time / 4) % CUES.length]);
+  if (P.sub === 3) cue.hidden = true;
+  cue.dataset.size = P.subSize; cue.dataset.back = P.subBack; cue.style.color = SUB_COLORS.find(c => c[0] === P.subColor)[1];
+  const sample = $('.p-sample span'); sample.dataset.size = P.subSize; sample.dataset.back = P.subBack; sample.style.color = SUB_COLORS.find(c => c[0] === P.subColor)[1];
+  $('.p-sample').dataset.back = P.subBack;
+  cue.parentElement.dataset.back = P.subBack;
+  // Menu values
+  const values = { quality: qualityValue(), speed: speedLabel(P.rate), chapter: chapterAt(P.time).name, style: `${P.subSize}, ${P.subColor.toLowerCase()}`, timing: P.subOffset ? `${P.subOffset > 0 ? '+' : '−'}${Math.abs(P.subOffset).toFixed(1)} s` : 'As in the file' };
+  $$('[data-value]').forEach(v => { v.textContent = values[v.dataset.value]; });
+  const autoLabel = $('.p-qlabel[data-q="auto"]'); if (autoLabel) autoLabel.textContent = P.quality === 'auto' ? `Automatic · ${qLabel(P.autoAt)}` : 'Automatic';
+  $('.p-offset').value = P.subOffset ? `${P.subOffset > 0 ? '+' : '−'}${Math.abs(P.subOffset).toFixed(1)} s` : '0.0 s';
+  // Markers
+  const live = P.state === 'playing' || P.state === 'buffering';
+  $('[data-p="skip-intro"]').hidden = !(live && it.intro && P.time >= it.intro[0] && P.time < it.intro[1] - 1);
+  const inCredits = live && it.next && P.time >= it.credits;
+  $('.p-upnext').hidden = !(inCredits && !P.stayed);
+  $('.p-cornered [data-p="next-now"].p-pill').hidden = !(inCredits && P.stayed);
+  if (inCredits && !P.stayed) {
+    const left = Math.max(0, Math.ceil(P.upNext ?? 10));
+    const art = $('.p-upnext img'); if (it.next.frame) { art.hidden = false; if (art.getAttribute('src') !== it.next.frame) art.src = it.next.frame; } else art.hidden = true;
+    $('#p-upnext-title').textContent = it.next.label;
+    $('.p-upnext-count').textContent = P.playing ? `Up next, in ${left} s` : 'Up next, paused';
+    $('.p-ring').style.setProperty('--left', String((P.upNext ?? 10) / 10));
+  }
+  if (!$('.p-details').hidden) details();
+  const bar2 = $('.p-bar');
+  if (document.activeElement === bar2 && !bar2.classList.contains('dragging')) { const r = bar2.getBoundingClientRect(); if (r.width) previewAt(r.left + r.width * P.time / it.duration); }
+}
+
+// The overlay: the resume question, starting, errors, the end.
+function overlay() {
+  const o = $('.p-overlay'), it = P.item;
+  const back = `<button class="p-quiet" data-p="leave-to-work">Back to ${escapeText(it.backLabel)}</button>`;
+  let html = '';
+  if (P.state === 'ask') {
+    html = `<div class="p-card"><h3 id="p-overlay-title">Resume ${escapeText(it.kind === 'episode' ? it.line : it.title)}?</h3>
+      <p>You stopped at ${fmt(it.resumeAt)}, with ${spoken(it.duration - it.resumeAt).replace(/ \d+ seconds?$/, '')} left.</p>
+      <div class="p-card-actions"><button class="p-action" data-p="resume">${pIcon('play')}Resume from ${fmt(it.resumeAt)}</button><button class="p-quiet" data-p="start-over">${pIcon('restart')}Start over</button></div></div>`;
+  } else if (P.state === 'starting' || P.state === 'converting') {
+    html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
+      <h3 id="p-overlay-title">Starting ${escapeText(it.kind === 'episode' ? it.line : it.title)}</h3>
+      <p>${P.state === 'converting' ? 'Converting the video for this browser. This takes a few seconds.' : 'Asking the server how this plays here…'}</p>
+      <div class="p-card-actions">${back.replace('Back to', 'Cancel and go back to')}</div></div>`;
+  } else if (P.state === 'error') {
+    const e = P.error;
+    html = `<div class="p-card p-error"><span class="p-error-mark">${pIcon('alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
+      ${e.reasons ? `<ul>${e.reasons.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
+      <div class="p-card-actions">${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
+  } else if (P.state === 'ended') {
+    html = `<div class="p-card"><h3 id="p-overlay-title">You’ve finished ${escapeText(it.kind === 'episode' ? it.line : it.title)}</h3><p>It’s marked as watched.</p>
+      <div class="p-card-actions"><button class="p-action" data-p="start-over">${pIcon('restart')}Play again</button>${back}</div></div>`;
+  }
+  o.hidden = !html;
+  o.innerHTML = html;
+  if (html) o.setAttribute('aria-labelledby', 'p-overlay-title'); else o.removeAttribute('aria-labelledby');
+}
+
+function details() {
+  const it = P.item, c = it.copy, q = playingQuality();
+  const qInfo = QUALITIES.find(x => x[0] === q);
+  const reduced = q !== 'original';
+  const convertsVideo = c.convertsVideo || reduced;
+  const outLines = reduced ? Math.min(qInfo[3], c.lines) : c.lines;
+  const outRes = { 2160: '3840×2160', 1080: '1920×1080', 720: '1280×720', 480: '854×480' }[outLines];
+  const why = [];
+  if (c.convertsVideo) why.push(`Converting video: HEVC with ${c.range} isn’t played by this browser.`);
+  else if (reduced) why.push(`Converting video: ${qLabel(q)} was ${P.quality === 'auto' ? 'chosen by Automatic' : 'chosen'}, smaller than the file.`);
+  if (c.convertsAudio) why.push(`Converting audio: ${c.audioCodec} isn’t played by this browser.`);
+  if (!why.length) why.push('Direct play: this browser plays the file as it is.');
+  const rows = [
+    ['Video', c.video + ` · ${c.mbps} Mbps`, convertsVideo ? `H.264 High · ${outRes} · SDR${c.range !== 'SDR' ? ', tone mapped' : ''} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps` : 'As it is'],
+    ['Audio', audioTracks(it)[P.audio], c.convertsAudio ? 'AAC · 5.1 · 640 kbps' : 'As it is'],
+    ['Subtitles', SUB_TRACKS[P.sub] === 'Off' ? 'Off' : `${SUB_TRACKS[P.sub]} · SubRip`, SUB_TRACKS[P.sub] === 'Off' ? '' : 'WebVTT, beside the stream, drawn by the player'],
+    ['Container', 'Matroska (MKV)', convertsVideo || c.convertsAudio ? 'HLS, fMP4 segments' : 'As it is, by byte ranges'],
+  ];
+  const step = P.lastStep;
+  $('.p-details-body').innerHTML = `
+    <section><h4>Why</h4><ul class="p-why">${why.map(w => `<li>${w}</li>`).join('')}</ul></section>
+    <section><h4>What goes in and comes out</h4>
+      <table class="p-io"><thead><tr><th scope="col"><span class="p-sr">Stream</span></th><th scope="col">In</th><th scope="col">Out</th></tr></thead>
+      <tbody>${rows.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${a}</td><td>${b || '—'}</td></tr>`).join('')}</tbody></table>
+      ${convertsVideo || c.convertsAudio ? '<p class="p-hint">Converted by the transcoder on this server, with Intel Quick Sync. 1 of 4 video conversions in use.</p>' : ''}</section>
+    <section><h4>The copy</h4><dl class="p-facts">
+      <div><dt>Copy</dt><dd>${c.resolution} · ${c.range} · ${c.size}</dd></div>
+      <div><dt>From</dt><dd>This server</dd></div>
+      <div><dt>File</dt><dd class="p-path">${escapeText(it.copy.path)}</dd></div></dl></section>
+    <section><h4>Quality</h4><dl class="p-facts">
+      <div><dt>Chosen</dt><dd>${P.quality === 'auto' ? 'Automatic' : qLabel(P.quality)}</dd></div>
+      <div><dt>Playing</dt><dd>${qLabel(q)}</dd></div>
+      ${P.quality === 'auto' ? `<div><dt>Last step</dt><dd>${step ? `Down to ${qLabel(step.to)} at ${fmt(step.at)}: ${step.reason}` : 'None yet. Automatic plays the original while it plays well.'}</dd></div>` : ''}</dl></section>
+    <section><h4>Right now</h4><dl class="p-facts">
+      <div><dt>Buffered</dt><dd>${P.state === 'buffering' ? 'Under 1 s, waiting for data' : `${Math.min(40, Math.round(it.duration - P.time))} s ahead`}</dd></div>
+      <div><dt>Download speed</dt><dd>${step ? '6.1' : '38.4'} Mbps</dd></div>
+      <div><dt>Dropped frames</dt><dd>0 of ${Math.round(P.time * 24).toLocaleString('en')}</dd></div></dl></section>`;
+}
+
+// ---- Errors, from the server's messages ------------------------------------
+function errorFor(kind) {
+  const it = P.item, name = escapeText(it.kind === 'episode' ? `${it.title}, ${it.line}` : it.title);
+  const offline = serverSample.libraries.flatMap(l => l.locations).find(l => !l.online);
+  return {
+    'not-playable': { title: 'This can’t play in this browser', message: `No copy of ${name} plays on this device.`, reasons: ['This browser can’t play HEVC video with Dolby Vision, and this server converts no video.', 'Converting isn’t allowed for your profile.'] },
+    'unavailable': { title: `${name} is unavailable`, message: `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '//nas.local/Movies 4K')}. It plays again when the folder is back.`, retry: 'Try again' },
+    'no-transcoder': { title: `${name} can’t start right now`, message: 'This copy needs converting for this browser, and the transcoder isn’t answering.', retry: 'Try again' },
+    'limit': { title: 'Too many streams', message: 'This server is playing 4 streams, as many as it allows at once. Try again when one ends.', retry: 'Try again' },
+    'ended': { title: 'Playback stopped', message: 'This playback session ended on the server. It may have restarted.', retry: `Play again from ${fmt(P.time)}` },
+  }[kind];
+}
+function fail(kind) {
+  P.state = 'error'; P.playing = false; P.error = errorFor(kind); P.errorKind = kind;
+  overlay(); sync();
+  const alert = $('[data-alert]'); alert.textContent = ''; setTimeout(() => { alert.textContent = `${P.error.title}. ${P.error.message.replace(/<[^>]+>/g, '')}`; }, 60);
+  setTimeout(() => (root.querySelector('.p-error [data-p="retry"]') || root.querySelector('.p-error [data-p="leave-to-work"]'))?.focus(), 80);
+}
+
+// ---- Playing ---------------------------------------------------------------
+let startTimer = 0;
+function start(at) {
+  clearTimeout(startTimer);
+  P.time = at; P.playing = false; P.upNext = null; P.stayed = false; P.state = P.item.copy.convertsVideo ? 'converting' : 'starting';
+  overlay(); sync();
+  if (P.hold) return;
+  startTimer = setTimeout(() => {
+    if (serverSample.unavailable.includes(P.item.id)) return fail('unavailable');
+    P.state = 'playing'; P.playing = true; overlay(); sync(); poke();
+    focusPlayer();
+  }, P.state === 'converting' ? 2600 : 900);
+}
+function seek(t, announceIt) {
+  const it = P.item;
+  const target = Math.max(0, Math.min(it.duration - 1, t));
+  const far = Math.abs(target - P.time) > 40;
+  P.time = target;
+  if (P.time < it.credits) { P.upNext = null; P.stayed = false; }
+  if (far && P.state === 'playing') buffer(500);
+  sync();
+  if (announceIt) announce(`${fmt(P.time)}, ${chapterAt(P.time).name}`);
+}
+let bufferTimer = 0;
+function buffer(ms) {
+  if (P.state !== 'playing' && P.state !== 'buffering') return;
+  P.state = 'buffering'; sync();
+  clearTimeout(bufferTimer);
+  if (ms === Infinity) { announce('Buffering. Waiting for data from the server.'); return; }
+  bufferTimer = setTimeout(() => { if (P.state === 'buffering') { P.state = 'playing'; sync(); } }, ms);
+}
+function toggle() {
+  if (P.state === 'ended') return startOver();
+  if (!['playing', 'buffering'].includes(P.state)) return;
+  P.playing = !P.playing; sync(); poke();
+}
+function notice(text) {
+  const n = $('.p-notice');
+  n.textContent = text; n.hidden = false;
+  announce(text);
+  clearTimeout(notice.timer); notice.timer = setTimeout(() => { n.hidden = true; }, 6000);
+}
+function stepDown(to, reason) {
+  P.autoAt = to;
+  P.lastStep = { at: P.time, to, reason };
+  if (!P.steppedTo.has(to)) { P.steppedTo.add(to); notice(`Quality lowered to ${qLabel(to)}`); }
+  buffer(400);
+}
+function playNext(route) { if (route) location.hash = route; }
+
+setInterval(() => {
+  if (!P.item || P.state !== 'playing' || !P.playing) return;
+  const it = P.item;
+  P.time = Math.min(it.duration, P.time + 0.25 * P.rate);
+  if (it.next && P.time >= it.credits && !P.stayed) {
+    P.upNext = (P.upNext ?? 10) - 0.25;
+    if (P.upNext === 9.75) announce(`Up next: ${it.next.label}. Playing in 10 seconds.`);
+    if (P.upNext <= 0) return playNext(it.next.route);
+  }
+  if (P.time >= it.duration) {
+    if (it.next) return playNext(it.next.route);
+    P.state = 'ended'; P.playing = false; overlay(); sync();
+    setTimeout(() => root.querySelector('.p-overlay .p-action')?.focus(), 60);
+    return;
+  }
+  sync();
+}, 250);
+
+// ---- Opening, leaving and the small player -------------------------------------
+function focusPlayer() {
+  if (P.mini) return;
+  setTimeout(() => {
+    const target = root.querySelector('.p-overlay:not([hidden]) .p-action, .p-overlay:not([hidden]) .p-quiet') || root.querySelector('.p-play');
+    target?.focus({ preventScroll: true });
+  }, 0);
+}
+function setInert(on) {
+  document.querySelectorAll('.rail, .workspace').forEach(el => { el.inert = on; });
+  document.body.classList.toggle('player-full', on);
+}
+function open(parts) {
+  const item = itemFor(parts);
+  if (!item) { location.replace('#home'); return; }
+  const same = P.item && P.item.key === item.key && P.state !== 'idle';
+  P.open = true; P.mini = false;
+  setInert(true);
+  root.hidden = false;
+  if (same && !item.sample) { closePanels(); sync(); overlay(); focusPlayer(); return; }
+  if (P.item && P.item.key !== item.key) { P.upNext = null; P.stayed = false; }
+  P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.pip = false;
+  build();
+  mediaSession();
+  const s = item.sample;
+  if (s) return sampleState(s);
+  if (item.resumeAt && !item.mode) { P.time = item.resumeAt; P.state = 'ask'; P.playing = false; overlay(); sync(); focusPlayer(); return; }
+  start(item.mode === 'resume' ? item.resumeAt : 0);
+  focusPlayer();
+}
+function sampleState(s) {
+  const it = P.item;
+  const at = it.resumeAt || Math.round(it.duration * 0.3);
+  const play = t => { P.time = t; P.state = 'playing'; P.playing = true; overlay(); sync(); focusPlayer(); };
+  if (s === 'starting' || s === 'converting') { P.hold = true; start(at); P.state = s; overlay(); sync(); focusPlayer(); return; }
+  if (s === 'buffering') { play(at); P.state = 'playing'; buffer(Infinity); return; }
+  if (s === 'lowered') { play(at); setTimeout(() => stepDown('8m', 'the network delivered 0.6 seconds of video a second for 20 seconds.'), 1800); return; }
+  if (s === 'paused') { play(at); P.playing = false; sync(); return; }
+  if (s === 'intro') { play(it.intro ? it.intro[0] + 4 : at); return; }
+  if (s === 'credits') { play(it.credits + 1); return; }
+  if (s === 'details') { play(at); openDetails(); return; }
+  if (s === 'tracks') { play(at); P.playing = false; openPanel('tracks'); return; }
+  if (s === 'style') { play(at); P.playing = false; P.sub = 1; openPanel('tracks', 'style'); return; }
+  if (s === 'quality') { play(at); P.playing = false; openPanel('settings', 'quality'); return; }
+  if (s === 'chapters') { play(at); P.playing = false; openPanel('settings', 'chapters'); return; }
+  if (s === 'help') { play(at); P.playing = false; openHelp(); return; }
+  if (s === 'idle') { play(at); P.idle = true; sync(); return; }
+  if (s === 'mini') { play(at); location.replace(it.back); return; }
+  if (s === 'ask') { P.time = it.resumeAt || at; it.resumeAt = P.time; P.state = 'ask'; overlay(); sync(); focusPlayer(); return; }
+  if (s === 'ended-title') { play(it.duration - 3); return; }
+  P.time = at; fail(s);
+}
+function minimize() {
+  if (!P.open) return;
+  closePanels(); closeHelp(); closeDetails();
+  const keep = ['playing', 'buffering', 'starting', 'converting'].includes(P.state);
+  setInert(false);
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  P.open = false;
+  if (!keep) { stop(); return; }
+  P.mini = true; P.idle = false;
+  document.body.classList.add('has-mini');
+  sync();
+}
+function stop() {
+  clearTimeout(startTimer); clearTimeout(bufferTimer);
+  P.item = null; P.state = 'idle'; P.playing = false; P.open = false; P.mini = false;
+  root.hidden = true; root.innerHTML = ''; root.className = 'player';
+  setInert(false);
+  document.body.classList.remove('has-mini');
+}
+function leave(to) {
+  const target = to || P.returnTo || P.item?.back || '#home';
+  location.hash = target.startsWith('#play/') ? P.item.back : target;
+}
+function mediaSession() {
+  if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
+  const it = P.item;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: it.kind === 'episode' ? it.line : it.title, artist: it.kind === 'episode' ? it.title : '', artwork: it.frame ? [{ src: new URL(it.frame, location.href).href }] : [] });
+  } catch {}
+  const handlers = { play: () => { if (!P.playing) toggle(); }, pause: () => { if (P.playing) toggle(); }, seekbackward: () => seek(P.time - 10), seekforward: () => seek(P.time + 10), nexttrack: () => playNext(P.item?.next?.route), previoustrack: () => playNext(P.item?.prev?.route) };
+  for (const [k, f] of Object.entries(handlers)) { try { navigator.mediaSession.setActionHandler(k, f); } catch {} }
+}
+
+// ---- Panels ----------------------------------------------------------------
+let panelTrigger = null;
+function openPanel(name, view = 'main') {
+  closeDetails();
+  const panel = $(`#p-${name}`);
+  const was = P.panel;
+  closePanels(false);
+  if (was === name && view === 'main' && panel.dataset.view === 'main') return;
+  P.panel = name;
+  panelTrigger = $(`[data-p="panel-${name}"]`);
+  panelTrigger.setAttribute('aria-expanded', 'true');
+  panel.hidden = false;
+  showView(panel, view);
+  sync();
+}
+function showView(panel, view) {
+  panel.dataset.view = view;
+  panel.querySelectorAll('.p-view').forEach(v => { v.hidden = v.dataset.view !== view; });
+  const shown = panel.querySelector(`.p-view[data-view="${view}"]`);
+  setTimeout(() => (shown.querySelector('input:checked') || shown.querySelector('button:not([aria-disabled]), input'))?.focus(), 0);
+}
+function closePanels(returnFocus = true) {
+  const had = P.panel;
+  $$('.p-panel').forEach(p => { p.hidden = true; });
+  $$('[aria-controls^="p-"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  P.panel = null;
+  if (had && returnFocus) panelTrigger?.focus();
+}
+let detailsTrigger = null;
+function openDetails() {
+  detailsTrigger = $('[data-p="panel-settings"]');
+  closePanels(false);
+  $('.p-details').hidden = false;
+  details();
+  setTimeout(() => $('[data-p="details-close"]').focus(), 0);
+}
+function closeDetails(returnFocus) { const d = $('.p-details'); if (!d || d.hidden) return; d.hidden = true; if (returnFocus) detailsTrigger?.focus(); }
+let helpTrigger = null;
+function openHelp() {
+  helpTrigger = document.activeElement;
+  closePanels(false);
+  $('.p-help').hidden = false;
+  setTimeout(() => $('[data-p="help-close"]').focus(), 0);
+}
+function closeHelp() { const h = $('.p-help'); if (!h || h.hidden) return; h.hidden = true; (helpTrigger && root.contains(helpTrigger) ? helpTrigger : $('[data-p="help"]')).focus(); }
+
+// ---- Controls hide while playing -----------------------------------------------
+function poke() {
+  const was = P.idle; P.idle = false; if (was) sync();
+  clearTimeout(P.hideTimer);
+  P.hideTimer = setTimeout(() => {
+    const hovering = root.querySelector('.p-bottom:hover, .p-top:hover');
+    if (P.open && P.playing && P.state === 'playing' && !P.panel && $('.p-details')?.hidden && $('.p-help')?.hidden && !hovering && !root.querySelector('.p-bar.dragging')) { P.idle = true; sync(); }
+    else if (P.open && P.playing) poke();
+  }, 3000);
+}
+root.addEventListener('pointermove', () => { if (P.open) poke(); });
+root.addEventListener('pointerdown', e => { if (P.idle) { poke(); if (e.target.closest('.p-frame,.p-scrim')) e.preventDefault(); } });
+
+// ---- Seek bar: pointer and keys ------------------------------------------------
+function previewAt(clientX) {
+  const bar = $('.p-bar'), r = bar.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+  const t = f * P.item.duration;
+  const pv = $('.p-preview');
+  pv.hidden = false;
+  pv.querySelector('strong').textContent = fmt(t);
+  pv.querySelector('small').textContent = chapterAt(t).name;
+  pv.querySelector('img').style.objectPosition = `${Math.round(f * 100)}% 50%`;
+  const w = pv.offsetWidth, seekBox = $('.p-seek').getBoundingClientRect();
+  pv.style.left = Math.min(seekBox.width - w / 2, Math.max(w / 2, clientX - seekBox.left)) + 'px';
+  return t;
+}
+root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) previewAt(e.clientX); });
+root.addEventListener('pointerleave', e => { if (e.target === root) { const pv = $('.p-preview'); if (pv && !$('.p-bar.dragging')) pv.hidden = true; } }, true);
+root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) $('.p-preview').hidden = true; });
+root.addEventListener('pointerdown', e => {
+  const bar = e.target.closest('.p-bar');
+  if (!bar || P.mini || !['playing', 'buffering'].includes(P.state)) return;
+  bar.setPointerCapture(e.pointerId); bar.classList.add('dragging'); bar.focus({ preventScroll: true });
+  P.time = previewAt(e.clientX); sync();
+  const move = ev => { P.time = previewAt(ev.clientX); sync(); };
+  const up = ev => { bar.classList.remove('dragging'); bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); seek(previewAt(ev.clientX)); $('.p-preview').hidden = true; poke(); };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+});
+root.addEventListener('focusin', e => { if (e.target.matches?.('.p-bar')) { const r = e.target.getBoundingClientRect(); previewAt(r.left + r.width * P.time / P.item.duration); } });
+root.addEventListener('focusout', e => { if (e.target.matches?.('.p-bar')) $('.p-preview').hidden = true; });
+
+// ---- Clicks ----------------------------------------------------------------
+root.addEventListener('click', e => {
+  const goto = e.target.closest('[data-goto]');
+  if (goto) { showView(goto.closest('.p-panel'), goto.dataset.goto); return; }
+  const chapter = e.target.closest('[data-chapter]');
+  if (chapter) { seek(P.item.chapters[Number(chapter.dataset.chapter)].at + 0.5, true); closePanels(); return; }
+  if (e.target.closest('.p-frame') && P.mini) { location.hash = '#play/' + P.item.key; return; }
+  if (e.target.closest('.p-frame, .p-scrim') && !P.mini) { if (window.matchMedia('(pointer: coarse)').matches) { P.idle ? poke() : (P.idle = true, sync()); } else toggle(); return; }
+  const b = e.target.closest('[data-p]');
+  if (!b || b.getAttribute('aria-disabled') === 'true') return;
+  const it = P.item;
+  ({
+    toggle, back10: () => seek(P.time - 10, true), fwd10: () => seek(P.time + 10, true),
+    prev: () => playNext(it.prev?.route), next: () => playNext(it.next?.route),
+    mute: () => { P.muted = !P.muted; if (!P.muted && P.volume === 0) P.volume = 50; sync(); },
+    full: () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.().catch(() => {}); },
+    pip: () => { P.pip = !P.pip; sync(); announce(P.pip ? 'Playing in picture in picture' : 'Back in the player'); },
+    'panel-tracks': () => P.panel === 'tracks' ? closePanels() : openPanel('tracks'),
+    'panel-settings': () => P.panel === 'settings' ? closePanels() : openPanel('settings'),
+    details: openDetails, 'details-close': () => closeDetails(true),
+    help: openHelp, 'help-close': closeHelp,
+    'sub-earlier': () => { P.subOffset = Math.max(-600, +(P.subOffset - 0.5).toFixed(1)); sync(); },
+    'sub-later': () => { P.subOffset = Math.min(600, +(P.subOffset + 0.5).toFixed(1)); sync(); },
+    'sub-reset': () => { P.subOffset = 0; sync(); announce('Subtitles back to the file’s timing'); },
+    'skip-intro': () => { seek(it.intro[1]); announce('Intro skipped'); $('.p-play').focus(); },
+    'next-now': () => playNext(it.next?.route),
+    stay: () => { P.stayed = true; P.upNext = null; sync(); announce('Staying for the credits'); $('.p-pill[data-p="next-now"]').focus(); },
+    resume: () => { root.querySelector('.p-overlay').hidden = true; start(it.resumeAt); },
+    'start-over': startOver,
+    retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); setTimeout(() => fail('unavailable'), 900); return; } start(t); },
+    leave: () => leave(), 'leave-to-work': () => { stop(); location.hash = it.back; },
+    close: () => { const full = P.open; const back = it.back; stop(); if (full) location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
+    expand: () => { location.hash = '#play/' + P.item.key; },
+  })[b.dataset.p]?.();
+});
+function startOver() { P.item.mode = 'start'; start(0); }
+root.addEventListener('change', e => {
+  const t = e.target, v = t.value;
+  if (t.name === 'p-quality') { P.quality = v; if (v !== 'auto') P.lastStep = null; buffer(700); sync(); announce(`Quality: ${qualityValue()}`); }
+  if (t.name === 'p-speed') { P.rate = SPEEDS[Number(v)]; sync(); announce(`Speed: ${speedLabel(P.rate)}`); }
+  if (t.name === 'p-audio') { P.audio = Number(v); if (P.item.copy.convertsAudio) buffer(600); sync(); announce(`Audio: ${audioTracks(P.item)[P.audio]}`); }
+  if (t.name === 'p-sub') { P.sub = Number(v); if (P.sub) P.lastSub = P.sub; sync(); announce(`Subtitles: ${SUB_TRACKS[P.sub]}`); }
+  if (t.name === 'p-sub-size') { P.subSize = SUB_SIZES[Number(v)]; sync(); }
+  if (t.name === 'p-sub-color') { P.subColor = SUB_COLORS[Number(v)][0]; sync(); }
+  if (t.name === 'p-sub-back') { P.subBack = SUB_BACKS[Number(v)]; sync(); }
+});
+
+// ---- Keys ------------------------------------------------------------------
+document.addEventListener('keydown', e => {
+  if (!P.item || P.mini || !P.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('.mock')) return;
+  const it = P.item, k = e.key;
+  if (k === 'Escape') {
+    if (!$('.p-help').hidden) { closeHelp(); e.preventDefault(); return; }
+    if (P.panel) { const panel = $(`#p-${P.panel}`); if (panel.dataset.view !== 'main') showView(panel, 'main'); else closePanels(); e.preventDefault(); return; }
+    if (!$('.p-details').hidden) { closeDetails(true); e.preventDefault(); return; }
+    if (document.fullscreenElement) return;
+    leave(); e.preventDefault(); return;
+  }
+  if (!$('.p-help').hidden) {
+    if (k === '?') { closeHelp(); e.preventDefault(); }
+    if (k === 'Tab') { e.preventDefault(); $('[data-p="help-close"]').focus(); }
+    return;
+  }
+  poke();
+  if (k === '?') { openHelp(); e.preventDefault(); return; }
+  const inField = e.target.matches?.('input, select, textarea');
+  const onSlider = e.target.matches?.('.p-bar');
+  const onButton = e.target.matches?.('button, a, input');
+  if (onSlider) {
+    const steps = { ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5, PageDown: -60, PageUp: 60 };
+    if (k in steps) { seek(P.time + steps[k], true); e.preventDefault(); return; }
+    if (k === 'Home') { seek(0, true); e.preventDefault(); return; }
+    if (k === 'End') { seek(it.duration - 1, true); e.preventDefault(); return; }
+  }
+  if (inField && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', '<', '>'].includes(k)) return;
+  if (inField && e.target.type === 'range' && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N'].includes(k)) return;
+  const blocked = !['playing', 'buffering'].includes(P.state);
+  const act = {
+    ' ': () => { if (onButton) return false; toggle(); },
+    k: toggle, K: toggle,
+    j: () => seek(P.time - 10, true), l: () => seek(P.time + 10, true),
+    ArrowLeft: () => { if (inField) return false; seek(P.time - 5, true); }, ArrowRight: () => { if (inField) return false; seek(P.time + 5, true); },
+    ArrowUp: () => { if (inField || P.panel) return false; P.muted = false; P.volume = Math.min(100, P.volume + 5); sync(); announce(`Volume ${P.volume}%`); },
+    ArrowDown: () => { if (inField || P.panel) return false; P.volume = Math.max(0, P.volume - 5); sync(); announce(P.volume ? `Volume ${P.volume}%` : 'Muted'); },
+    f: () => $('[data-p="full"]').click(), F: () => $('[data-p="full"]').click(),
+    m: () => { P.muted = !P.muted; sync(); announce(P.muted ? 'Muted' : 'Sound on'); },
+    c: () => { P.sub = P.sub ? 0 : P.lastSub; sync(); announce(`Subtitles: ${SUB_TRACKS[P.sub]}`); const r = root.querySelector(`input[name="p-sub"][value="${P.sub}"]`); if (r) r.checked = true; },
+    n: () => it.next ? playNext(it.next.route) : announce('Nothing comes next'),
+    N: () => it.prev ? playNext(it.prev.route) : announce('Nothing comes before this'),
+    '<': () => { const i = SPEEDS.indexOf(P.rate); P.rate = SPEEDS[Math.max(0, i - 1)]; sync(); announce(`Speed: ${speedLabel(P.rate)}`); },
+    '>': () => { const i = SPEEDS.indexOf(P.rate); P.rate = SPEEDS[Math.min(SPEEDS.length - 1, i + 1)]; sync(); announce(`Speed: ${speedLabel(P.rate)}`); },
+  };
+  if (/^[0-9]$/.test(k) && !inField) { if (!blocked) seek(it.duration * Number(k) / 10, true); e.preventDefault(); return; }
+  const f = act[k];
+  if (!f) return;
+  if (blocked && !['f', 'F'].includes(k)) return;
+  if (f() !== false) e.preventDefault();
+});
+document.addEventListener('fullscreenchange', sync);
+
+// ---- Routes ----------------------------------------------------------------
+extraPages.play = {
+  title: parts => { const it = itemFor(parts); return it ? (it.kind === 'episode' ? `${it.title} · ${it.line}` : it.title) : 'Player'; },
+  get active() { return itemFor(location.hash.slice(1).split('/'))?.active || 'home'; },
+  render: parts => {
+    if (!location.hash.startsWith('#play/')) return;
+    P.returnTo = lastPage;
+    open(parts);
+  },
+};
+renderHooks.push(parts => {
+  if (parts[0] === 'play') return;
+  lastPage = '#' + parts.join('/');
+  if (P.open) minimize();
+  else if (P.mini) sync();
+});
+// The play triggers: data-play="<id>[/<season>/<episode>][/resume|/start]".
+window.openPlayer = value => {
+  if (!value) { const [route, id] = location.hash.slice(1).split('/'); value = (route === 'title' || route === 'show') && id ? id : `${featured[0]}/resume`; }
+  location.hash = '#play/' + value;
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-play]');
+  if (!t || root.contains(t)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  openPlayer(t.dataset.play);
+}, true);
+
+// ---- The mockup's controls ---------------------------------------------------
+const film = featured[0], ep = 'show-slow-horses/5/4';
+const links = [
+  ['Asks to resume', `#play/${film}`],
+  ['Playing', `#play/${film}/resume`],
+  ['Controls hidden', `#play/${film}/resume/state-idle`],
+  ['Starting', `#play/${film}/resume/state-starting`],
+  ['Starting a conversion', `#play/${film}/resume/state-converting`],
+  ['Buffering', `#play/${film}/resume/state-buffering`],
+  ['Automatic steps down', `#play/${film}/resume/state-lowered`],
+  ['Audio and subtitles', `#play/${film}/resume/state-tracks`],
+  ['Subtitle style', `#play/${film}/resume/state-style`],
+  ['Quality menu', `#play/${film}/resume/state-quality`],
+  ['Chapters', `#play/${film}/resume/state-chapters`],
+  ['How it plays (details)', `#play/${film}/resume/state-details`],
+  ['Direct play details', `#play/film-6808370288/start/state-details`],
+  ['Keyboard shortcuts', `#play/${film}/resume/state-help`],
+  ['Small player', `#play/${film}/resume/state-mini`],
+];
+const markers = [
+  ['Episode, Skip intro', `#play/${ep}/resume/state-intro`],
+  ['Episode, Up next', `#play/${ep}/resume/state-credits`],
+  ['Playlist, Up next', `#play/film-344796733/start/pl-family-night/state-credits`],
+  ['Finished', `#play/${film}/resume/state-ended-title`],
+];
+const errors = [
+  ['Not playable here', `#play/${film}/resume/state-not-playable`],
+  ['Unavailable: folder offline', `#play/film-6830390267/start`],
+  ['Unavailable: no transcoder', `#play/${film}/resume/state-no-transcoder`],
+  ['Stream limit reached', `#play/${film}/resume/state-limit`],
+  ['Session ended', `#play/${film}/resume/state-ended`],
+];
+const list = rows => rows.map(([l, h]) => `<a href="${h}">${l}</a>`).join('');
+addMock('Player', list(links) + '<hr>' + list(markers) + '<hr>' + list(errors));
+})();
