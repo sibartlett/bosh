@@ -220,6 +220,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A work's banner: the backdrop on `forest`, the back link on art, the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`).
+  One action is filled (Play or Resume); the rest are quiet, `ink-soft`
+  with their icons. The story keeps to 60ch. Credits list a person once,
+  with their jobs together. For administrators, Copies and files is
+  folded at the foot, its copies folded too; a number keeps its unit on
+  its line (`68.4&nbsp;Mbps`).
 
 ### Episode row
 

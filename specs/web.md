@@ -230,12 +230,17 @@ What it shows and in what order comes with the work from the server:
   plays from the start and the line beneath says when the next episode
   arrives.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
-  crew, the profile's rating, My List, mark watched or unwatched.
+  crew, the profile's rating, My List, mark watched or unwatched. A
+  person with several jobs is one credit (Director, Producer, Writer);
+  the credits can be searched when there are more than 24.
 - **Copies**: when there are several, a picker by edition, then
   resolution, HDR, audio, size and where it is (this server, the NAS,
   Alice's server), starting with "Best for each device", where the server
-  chooses. A copy that's offline is listed and marked, and can't be
-  chosen. The choice is remembered per work
+  chooses. The picker itself says what plays here in a word or two
+  ("1080p, best for this device"), with a line beneath only when there's
+  something to say (a copy is offline, or the choice is the person's). A
+  copy that's offline is listed and marked, and can't be chosen. The
+  choice is remembered per work
   ([catalog.md](catalog.md#choosing-among-copies)).
 - **Audio and subtitles** chosen before playing, remembered per show or
   work ([playback.md](playback.md#tracks)).
@@ -252,7 +257,8 @@ What it shows and in what order comes with the work from the server:
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
   and a way back), choose artwork, split a copy off or merge works, set a
-  copy's edition, and see each copy's files and how they probe.
+  copy's edition, and see each copy's files and how they probe (folded
+  away at the foot of the page until opened).
 
 ## Search
 

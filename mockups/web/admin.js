@@ -680,7 +680,11 @@
   }
   const online = copy => locById(copy.location)?.online !== false;
   const copyWhere = copy => { const l = locById(copy.location); return l ? `${l.lib.name}${l.path.startsWith('//') ? ' on ' + l.path.split('/')[2] : ''}` : 'This server'; };
-  const copyLabel = c => [c.resolution, c.hdr, c.audio].join(' · ');
+  // The picker says what plays here in a word or two; the menu has the detail.
+  const copyLabel = (choice, c) => choice === 'auto' ? `${c.resolution}, best for this device` : `${c.edition} · ${c.resolution}`;
+  const copyNote = (choice, offline) => choice !== 'auto' ? 'Your choice for this movie.' : offline.length ? `The ${offline.map(c => c.resolution).join(' and ')} copy is offline.` : '';
+  // A number keeps its unit on the same line.
+  const units = text => esc(text).replace(/ (Mbps|kbps|fps|GB|MB)\b/g, '\u00a0$1');
 
   function decorateFilm(film) {
     const sheet = view.querySelector('.film-sheet');
@@ -699,14 +703,14 @@
       const picker = document.createElement('div');
       picker.className = 'adm copy-pick';
       picker.innerHTML = `<span class="copy-label" id="copy-label">Copy</span>
-        <button type="button" class="copy-button" popovertarget="copy-menu" aria-describedby="copy-label copy-note"><span>${esc(copyLabel(playing))}</span>${svg('down')}</button>
-        <p class="copy-note" id="copy-note">${choice === 'auto' ? `Chosen for this device${offlineOnes.length ? `: the ${offlineOnes.map(c => c.resolution).join(' and ')} copy is offline` : ''}` : 'Your choice for this movie'}</p>
+        <button type="button" class="copy-button" popovertarget="copy-menu" aria-describedby="copy-label copy-note"><span>${esc(copyLabel(choice, playing))}</span>${svg('down')}</button>
+        <p class="copy-note" id="copy-note">${copyNote(choice, offlineOnes)}</p>
         <div class="flyout copy-menu" id="copy-menu" popover aria-label="Choose a copy"><fieldset><legend>Copy to play</legend>
           <label class="copy-opt"><input type="radio" name="copy" value="auto"${choice === 'auto' ? ' checked' : ''}><span><strong>Best for each device</strong><small>Bosh chooses. Here, ${esc(auto.resolution)}.</small></span></label>
           ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
         </fieldset></div>`;
       view.querySelector('.sheet-actions').after(picker);
-      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Library copy') { dt.textContent = 'Copies'; dt.nextElementSibling.textContent = `${copies.length}: ${copies.map(c => c.resolution).join(' and ')}`; } });
+      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Library copy') { dt.textContent = 'Copies'; dt.nextElementSibling.textContent = copies.map(c => c.resolution).join(' and '); } });
     }
     if (!mock.admin) return;
 
@@ -727,19 +731,20 @@
     const files = document.createElement('section');
     files.className = 'adm adm-files';
     files.setAttribute('aria-labelledby', 'files-h');
-    files.innerHTML = `<div class="files-head"><h2 id="files-h">Copies and files</h2><span class="pill">Administrators</span></div>
+    // Folded away: what an administrator looks up now and then, not what the page is for.
+    files.innerHTML = `<details class="files-fold"><summary><h2 id="files-h">Copies and files <span class="pill">Administrators</span></h2>${svg('down', 'chev')}</summary>
       <p class="area-sub">Each copy's files, as the transcoder probed them.</p>
-      <ul class="copy-files">${copies.map((c, i) => `<li><details${i === 0 ? ' open' : ''}><summary>${svg('down', 'chev')}<span class="cf-title"><strong>${esc(c.edition)} · ${esc(c.resolution)} · ${esc(c.hdr)}</strong><small>${esc(c.size)} · ${esc(copyWhere(c))}</small></span><span class="pill ${online(c) ? 'ok' : 'bad'}">${online(c) ? 'Online' : 'Offline'}</span></summary>
+      <ul class="copy-files">${copies.map(c => `<li><details><summary>${svg('down', 'chev')}<span class="cf-title"><strong>${esc(c.edition)} · ${esc(c.resolution)} · ${esc(c.hdr)}</strong><small>${esc(c.size)} · ${esc(copyWhere(c))}</small></span><span class="pill ${online(c) ? 'ok' : 'bad'}">${online(c) ? 'Online' : 'Offline'}</span></summary>
         <dl class="facts probe">
           <div><dt>File</dt><dd class="path">${esc(c.file.path)}</dd></div>
           <div><dt>Container</dt><dd>${esc(c.file.container)}${c.file.runtime ? ' · ' + c.file.runtime : ''}</dd></div>
-          <div><dt>Video</dt><dd>${esc(c.file.video)}</dd></div>
+          <div><dt>Video</dt><dd>${units(c.file.video)}</dd></div>
           <div><dt>HDR</dt><dd>${esc(c.file.hdr)}</dd></div>
           <div><dt>Audio</dt><dd><ul>${c.file.audio.map(a => `<li>${esc(a)}</li>`).join('')}</ul></dd></div>
           <div><dt>Subtitles</dt><dd>${c.file.subtitles.length ? `<ul>${c.file.subtitles.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : 'None'}</dd></div>
-          <div><dt>Size</dt><dd>${esc(c.size)}</dd></div>
+          <div><dt>Size</dt><dd>${units(c.size)}</dd></div>
           <div><dt>Probed</dt><dd>${cap(when(c.file.probed))}</dd></div>
-        </dl></details></li>`).join('')}</ul>`;
+        </dl></details></li>`).join('')}</ul></details>`;
     view.append(files);
   }
   const tmdbOf = id => id === 'film-1538251548' ? '577922' : String(parseInt(NUM(id), 10) % 900000 + 10000);
@@ -1011,8 +1016,8 @@
       const copies = copiesOf(film), c = copies.find(x => x.id === t.value);
       const auto = copies.find(online) || copies[0], offlineOnes = copies.filter(x => !online(x));
       const button = view.querySelector('.copy-button');
-      button.firstChild.textContent = copyLabel(t.value === 'auto' ? auto : c);
-      view.querySelector('.copy-note').textContent = t.value === 'auto' ? `Chosen for this device${offlineOnes.length ? `: the ${offlineOnes.map(x => x.resolution).join(' and ')} copy is offline` : ''}` : 'Your choice for this movie';
+      button.firstChild.textContent = copyLabel(t.value, t.value === 'auto' ? auto : c);
+      view.querySelector('.copy-note').textContent = copyNote(t.value, offlineOnes);
       if (performance.now() - lastPointer < 600) { document.getElementById('copy-menu').hidePopover(); button.focus(); }
       say(t.value === 'auto' ? 'Best for each device: Bosh chooses the copy that plays best.' : `Plays the ${c.resolution} copy. Bosh remembers it for this movie.`);
       return;

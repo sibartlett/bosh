@@ -273,7 +273,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .copy-button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 8px 4px 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink);font:500 var(--text-sm) var(--font-sans);cursor:pointer}
 .copy-button:hover{background:var(--color-well)}
 .copy-button .adm-icon{width:16px;height:16px}
-.copy-note{flex-basis:100%;font-size:var(--text-sm);color:var(--color-muted)}
+.copy-note{flex-basis:100%;font-size:var(--text-sm);color:var(--color-muted)}.copy-note:empty{display:none}
 .copy-menu,.adm-menu{width:min(340px,calc(100vw - 24px));overflow:auto}
 .copy-menu fieldset{border:0;margin:0;padding:0;min-width:0}
 .copy-menu legend{padding:4px 10px 8px;font:500 var(--text-base) var(--font-sans)}
@@ -290,7 +290,11 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .adm-menu :is(button,a) .adm-icon{margin-top:2px;color:var(--color-primary-soft)}
 .adm-menu :is(button,a) small{display:block;font-size:var(--text-xs);color:var(--color-muted)}
 .adm-files{margin-top:var(--space-section);padding-top:24px;border-top:1px solid var(--color-line)}
-.files-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.files-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;border-radius:var(--radius-sm)}
+.files-fold>summary::-webkit-details-marker{display:none}
+.files-fold>summary h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.02em}
+.files-fold>summary>.chev{width:20px;height:20px;flex:none;color:var(--color-ink-soft)}
+.files-fold>summary:hover h2{color:var(--color-primary-strong)}
 .copy-files{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
 .copy-files details{border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-raised)}
 .copy-files summary{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer;list-style:none}
