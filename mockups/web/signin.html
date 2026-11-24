@@ -60,7 +60,7 @@ input{caret-color:var(--color-accent)}
  .theme-track label{justify-content:flex-start;padding:8px 12px}
 }
 .theme-track label:hover{color:var(--color-ink)}
-.theme-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
+.theme-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs),inset 0 0 0 1px var(--color-line-control)}
 .theme-track label:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:1px}
 .theme-track input{position:absolute;opacity:0;pointer-events:none}
 .theme-track .icon{width:15px;height:15px;stroke-width:1.7}
@@ -141,20 +141,23 @@ input.code::placeholder{color:var(--color-muted);letter-spacing:.16em;opacity:.6
 .rules .met .icon{color:var(--color-accent)}
 .rules .failed{color:var(--color-danger);font-weight:500}
 
-.where{margin:28px 0 32px;padding:24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
+.where{margin:24px 0 28px;padding:20px;border-radius:var(--radius-lg);background:var(--color-sunken)}
 .where h2{font:600 var(--text-md)/1.4 var(--font-sans);letter-spacing:0}
-.where-line{margin-top:6px;font-size:var(--text-base);color:var(--color-ink-soft);text-wrap:pretty}
-.where-line code{white-space:nowrap}
-.where-choice{border:0;padding:0;margin:16px 0 0;min-width:0}
-.where-track{display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
-.where-track label{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:36px;padding:6px 12px;border-radius:var(--radius-sm);font:500 var(--text-sm)/1.2 var(--font-sans);color:var(--color-ink-soft);text-align:center;cursor:pointer}
+.where-line{margin-top:12px;font-size:var(--text-base);color:var(--color-ink-soft);text-wrap:pretty}
+.where-choice{border:0;padding:0;margin:14px 0 0;min-width:0}
+.where-choice legend{padding:0;margin-bottom:8px;font:500 var(--text-sm)/1.4 var(--font-sans);color:var(--color-ink-soft)}
+.where-track{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;max-width:100%;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
+.where-track label{min-width:0;display:flex;align-items:center;justify-content:center;min-height:36px;padding:6px 14px;border-radius:var(--radius-sm);font:500 var(--text-sm)/1.2 var(--font-sans);color:var(--color-ink-soft);text-align:center;cursor:pointer}
 .where-track label:hover{color:var(--color-ink)}
-.where-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
+.where-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs),inset 0 0 0 1px var(--color-line-control)}
+.log-line{margin:6px 0 0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--color-well);font:400 var(--text-sm)/1.55 var(--font-mono);color:var(--color-ink-soft);white-space:pre-wrap;overflow-wrap:break-word}
+.log-line code{font:inherit;padding:0;background:none;color:inherit}
+.log-line mark{white-space:nowrap;padding:1px 4px;border-radius:var(--radius-xs);background:var(--color-tint);color:var(--color-primary-strong);font-weight:600}
 .where-track label:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:1px}
 .where-track input{position:absolute;opacity:0;pointer-events:none}
-.where-how{margin-top:14px;font-size:var(--text-base)}
+.where-how{margin-top:12px;font-size:var(--text-base)}
 .where-how[hidden]{display:none}
-.where-note{margin-top:12px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.where-note{margin-top:10px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 code{font:500 .92em var(--font-mono);padding:2px 6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink);overflow-wrap:anywhere}
 .command{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .copy{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);font:500 var(--text-xs)/1.2 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
@@ -280,7 +283,7 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  .theme-choice{max-width:20rem}
  .actions .button{width:100%}
  .actions{gap:8px}
- .where{padding:20px 16px;margin:24px 0 28px}
+ .where{padding:16px;margin:20px 0 24px}
  .key-box,.found{padding:20px 16px}
  .field-pair{grid-template-columns:1fr;grid-template-rows:none;row-gap:20px}
  .field-pair .field{grid-row:auto;grid-template-rows:none}
@@ -579,16 +582,18 @@ const screens={
   const wrong=route.step==='wrong', locked=route.step==='locked';
   return `<div class="panel wide">
    <h1 tabindex="-1">Enter the setup code</h1>
-   <p class="lede">Bosh printed a setup code when it started, with a link that opens this page with the code filled in. The code proves you're the one running the server.</p>
+   <p class="lede">Bosh prints a setup code in its log when it starts. It proves you're the one running the server.</p>
    <div class="notice ${locked?'problem':''}" id="code-notice" role="alert" data-say="${locked?esc(`${icon('alert')}<p>Too many tries. Try again in 12 minutes.</p>`):''}"></div>
    <section class="where" aria-labelledby="where-title">
     <h2 id="where-title">Where to find the code</h2>
-    <p class="where-line">Look for the line that says <code>Bosh has no account yet</code>. Open its link, or type the code it gives below.</p>
     <fieldset class="where-choice">
-     <legend class="sr-only">How Bosh runs</legend>
+     <legend>How do you run Bosh?</legend>
      <div class="where-track">${whereWays.map(w=>`<label><input type="radio" name="where" value="${w.id}"${w.id===whereWay?' checked':''}>${w.name}</label>`).join('')}</div>
     </fieldset>
     ${whereWays.map(w=>`<p class="where-how${w.id==='docker'?' command':''}" data-where="${w.id}"${w.id===whereWay?'':' hidden'}>${w.how()}</p>`).join('')}
+    <p class="where-line">Look for this line:</p>
+    <pre class="log-line"><code>Bosh has no account yet: open http://localhost:2674/setup?code=… to make the first one (… the setup code is <mark>XXXX-XXXX-XXXX</mark>, …)</code></pre>
+    <p class="where-line">Open the link in that line, or type its code below.</p>
     <p class="where-note">Restarting the server makes a new code, so use the newest line.</p>
    </section>
    <form id="setup-form" novalidate>

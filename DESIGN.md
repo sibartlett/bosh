@@ -245,6 +245,10 @@ listed with when they arrive and can't be played; seasons are tabs
   field and ticked off.
 - Switches (`role="switch"`) for settings that are on or off; a number
   with − and + for limits.
+- Segmented choices (radios in a `fieldset` with a visible `legend`) for
+  two to four short options: a `well` track sized to its options, equal
+  widths, the chosen one `raised` with `shadow-xs` and a 1px `line-control`
+  edge, so it shows at 3:1 in both themes and not by colour alone.
 
 ### The player's controls
 
