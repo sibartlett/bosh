@@ -170,7 +170,7 @@ function markUnavailable(id) {
   if (!unavailable.has(id)) return;
   const actions = view.querySelector('.sheet-actions');
   if (!actions || view.querySelector('#unavailable-note')) return;
-  for (const button of actions.querySelectorAll('[data-play],[data-cast-film]')) {
+  for (const button of actions.querySelectorAll('[data-play],.play-where')) {
     button.removeAttribute('data-play'); button.removeAttribute('popovertarget');
     button.setAttribute('aria-disabled', 'true'); button.setAttribute('aria-describedby', 'unavailable-note');
   }

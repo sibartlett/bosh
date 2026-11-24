@@ -801,10 +801,10 @@ root.addEventListener('click', e => {
     retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); setTimeout(() => fail('unavailable'), 900); return; } start(t); },
     leave: () => leave(), 'leave-to-work': () => { stop(); location.hash = it.back; },
     'other-copy': () => { const q = b.dataset.copy; it.copy = { ...copyFor(q, 'SDR'), path: it.copy.path.replace('2160p', '1080p') }; it.sample = ''; P.hold = false; announce(`Playing the ${q} copy`); start(P.time); },
-    // Casting picks its device on the work's page, from its own Play on…
+    // Casting picks its device on the work's page, from its Play button's ▾.
     'play-on': () => {
       stop(); location.hash = it.back;
-      setTimeout(() => document.querySelector('#view [data-cast-film], #view [data-cast-show]')?.click(), 120);
+      setTimeout(() => document.querySelector('#view .play-where')?.click(), 120);
     },
     'to-settings': () => { const to = b.dataset.to; stop(); location.hash = to; },
     close: () => { const full = P.open; const back = it.back; stop(); if (full) location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
@@ -902,6 +902,8 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-play]');
   if (!t || root.contains(t)) return;
   e.preventDefault(); e.stopImmediatePropagation();
+  // Connected to a device in the top bar: it plays there, not here.
+  if (typeof castPlay === 'function' && castPlay(t.dataset.play)) return;
   openPlayer(t.dataset.play);
 }, true);
 

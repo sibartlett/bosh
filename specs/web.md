@@ -230,7 +230,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 
 What it shows and in what order comes with the work from the server:
 
-- **Play** (or Resume, with the place), and Play from the start; for a
+- **Play** (or Resume, with the place), and Play from the start; Play
+  says where it plays while a device is connected ("Resume on Kitchen
+  TV"), and its ▾ chooses where for this title: this browser or a device
+  from the cast list ([Casting](#casting-and-remote-control)); for a
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
   plays from the start and the line beneath says when the next episode
@@ -291,7 +294,7 @@ reports what it sees and does what the server answers.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it
-  is, or Play on… (the work's page, with the device picker open), and
+  is, or Play on… (the work's page, with its Play button's ▾ open), and
   names who can change it. An administrator gets a link to the setting:
   Settings → Playback, or the profile's limits in Settings → Users.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
@@ -403,7 +406,10 @@ the device name and playback protocol.
 - **The cast button** lists what the profile may cast to: the account's
   other players, and the household's Cast and AirPlay devices (and DLNA
   TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
-  what plays there, from where it is.
+  what plays there, from where it is, and stays connected: from then on
+  every Play and Resume in the client says the device's name and plays
+  there, until it's disconnected or This browser is chosen from a Play
+  button's ▾. A TV's browser has no cast button.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).

@@ -48,6 +48,10 @@ html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md
  .tv .rail:not(:focus-within) nav a[data-initial]::after{content:attr(data-initial);position:absolute;right:8px;bottom:5px;min-width:16px;height:16px;padding:0 3px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:700 11px/16px var(--font-sans);text-align:center}
 }
 
+/* On a TV, things play on the TV: no casting menu, and no ▾ on Play. */
+html.tv .device-trigger,html.tv .sheet-actions .play-where{display:none}
+html.tv .split-play .action:first-child{border-radius:var(--radius-full)}
+
 /* Who's watching? on a TV takes the whole screen: the doorway's sidebar holds
    nothing there, and the TV keeps the system's appearance. */
 .tv .door:has(.who){grid-template-columns:minmax(0,1fr)}

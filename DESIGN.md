@@ -216,7 +216,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -281,7 +281,14 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
-  More holds Play on…, Mark as watched or unwatched (all of a show's aired
+  The filled button is split: its ▾ (a hairline apart, "Choose where to
+  play") lists This browser and the devices, each with its icon and kind,
+  a check on where it plays now; choosing one plays the title there at
+  once. While the top bar's cast menu is connected, every Play and Resume
+  says where ("Resume on Kitchen TV", the Home hero's too) and plays
+  there, opening the cast menu on its controls; This browser in the ▾
+  disconnects and plays here. On a TV's browser there's no ▾ and no cast
+  menu. More holds Mark as watched or unwatched (all of a show's aired
   episodes at once), and the profile's rating, 1 to 10 as a row of ten
   numbers with Clear; a rating also shows under the poster as "Your
   rating". For administrators, Manage's items (Fix the match, Edit
@@ -433,7 +440,8 @@ enter an id, or Mark as your own.
   (`?state=offline#home`).
 - **A rule stops it**: when something can't happen because of a setting
   (the server converts no video, a profile's limits), the message says
-  why in plain words, offers what still works (another copy, Play on…),
+  why in plain words, offers what still works (another copy, Play on…,
+  which opens the work's Play ▾),
   and says who can change the rule by name ("Simon, who runs this
   server, can turn video conversion on"). An administrator gets the
   setting itself as a link instead (`#play/…/state-not-playable`,
