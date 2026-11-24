@@ -14,12 +14,7 @@
   let pinOutcome = 'right';
 
   const panel = document.getElementById('user-panel');
-  const head = panel.querySelector('small');
-  const box = document.createElement('div');
-  box.className = 'switcher';
-  head.after(box);
-  // The old link, now that the menu holds the switch.
-  panel.querySelector('a[href="signin.html#profiles"]').remove();
+  const box = panel.querySelector('.switcher');
 
   const lockIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3M5.5 11h13v9.5h-13z"/></svg>';
   const eraseIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg>';
@@ -36,10 +31,9 @@
   function list() {
     const all = others();
     if (!all.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<p class="sw-label" id="sw-label">Switch to</p>
-      <ul class="sw-list" aria-labelledby="sw-label">${all.slice(0, shown).map(p => `<li><button type="button" class="sw-choice" data-switch="${p.id}">
+    box.innerHTML = `<ul class="sw-list" aria-label="Switch profile">${all.slice(0, shown).map(p => `<li><button type="button" class="sw-choice" data-switch="${p.id}">
         <span class="sw-avatar tone-${p.tone}" aria-hidden="true">${escapeText(p.name[0])}${asksPin(p.id) ? `<span class="sw-lock">${lockIcon}</span>` : ''}</span>
-        <span class="sw-name">${escapeText(p.name)}${asksPin(p.id) ? '<span class="sw-sr">, asks for a PIN</span>' : ''}</span></button></li>`).join('')}</ul>
+        <span class="sw-name"><span class="sw-sr">Switch to </span>${escapeText(p.name)}${asksPin(p.id) ? '<span class="sw-sr">, asks for a PIN</span>' : ''}</span></button></li>`).join('')}</ul>
       ${all.length > shown ? '<a class="sw-all" href="signin.html#profiles">All profiles…</a>' : ''}`;
   }
 

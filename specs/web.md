@@ -49,10 +49,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 - **Navigation**: Home, each library the profile sees, Live TV (where it may
   watch), Requests (where it may ask, from phase 8), and Search; the
-  profile's picture opens the user menu: the account's other profiles, up
-  to four, to switch to in one step (a lock on those that will ask for a
-  PIN, which is typed in the menu, with a number pad), then Account,
-  Appearance and Sign out. A switch keeps the page where the new profile
+  profile's picture opens the user menu: the profile and its role, which
+  opens Account; the account's other profiles, up to four, to switch to in
+  one step (a lock on those that will ask for a PIN, which is typed in the
+  menu, with a number pad); Appearance on one line; and Sign out. A switch keeps the page where the new profile
   can see it, and goes Home where it can't; anything playing stops, its
   place saved for the profile that watched. More profiles than four add
   "All profiles…", the "Who's watching?" picker; administrators
