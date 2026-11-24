@@ -242,12 +242,13 @@ html.tv .search-key{display:none}
 .my-stars.is-hover .star-fill{width:calc(var(--h,0)*1%)}
 .my-stars.is-hover .star-fill svg{fill:var(--color-primary-soft);stroke:var(--color-primary-soft)}
 .stars-label{margin-left:8px;font-size:var(--text-sm);color:var(--color-muted);font-variant-numeric:tabular-nums}.stars-label b{font-weight:600;color:var(--color-ink)}
-/* Fingers: each star a 40px target, so a half is 20px, the rows' gaps gone. */
+/* Fingers: each star a 40px target, so a half is 20px, drawn at 24px so
+   the row stays as light as on a desk. */
 @media(pointer:coarse){
- .my-stars{gap:0;margin-inline-start:-6px}
- .star{width:40px;height:40px;padding:6px}.star svg{width:28px;height:28px}
- .star-fill{inset:6px auto 6px 6px;width:calc(var(--f)*.28px)}[dir=rtl] .star-fill{inset:6px 6px 6px auto}
- .stars-label{margin-left:2px}
+ .my-stars{gap:0;margin-block:2px -6px;margin-inline-start:-8px}
+ .star{width:40px;height:40px;padding:8px}.star svg{width:24px;height:24px}
+ .star-fill{inset:8px auto 8px 8px;width:calc(var(--f)*.24px)}[dir=rtl] .star-fill{inset:8px 8px 8px auto}
+ .stars-label{margin-left:0;white-space:nowrap}
 }
 [dir=rtl] .star-fill{inset:0 0 0 auto}
 .sheet-more .icon{stroke-width:3.2}
@@ -266,7 +267,6 @@ html.tv .search-key{display:none}
 .sheet-actions{gap:4px}.sheet-actions>*{order:3}
 .sheet-actions .split-play{order:0;flex:1 1 100%}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
 .sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}.sheet-actions .work-note{order:4}
-.stars-of{display:none}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
 

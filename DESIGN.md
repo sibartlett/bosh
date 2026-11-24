@@ -292,11 +292,12 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   `muted`. A star's left half is one point and its right half two, so
   halves give 1 to 10; hovering shows what a click gives, and clicking
   the rating it has clears it. On touch screens each star is a 40px
-  target (28px drawn, no gaps), so a half is 20px. It's one slider for
+  target (24px drawn, so the row stays light), so a half is 20px. It's one slider for
   keys, the remote and a controller (`aria-valuetext` "4 and a half
   stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
-  Home clears. On a TV it comes after the actions, so the remote reaches
-  Play first and can't change a rating on the way past.
+  Home clears. On a TV it comes straight after the action row, above the copy
+  picker, drawn at 28px: the remote reaches Play first and can't change a
+  rating on the way past.
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
