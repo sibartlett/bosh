@@ -287,7 +287,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   once. While the top bar's cast menu is connected, every Play and Resume
   says where ("Resume on Kitchen TV", the Home hero's too) and plays
   there, opening the cast menu on its controls; This browser in the ▾
-  disconnects and plays here. On a TV's browser there's no ▾ and no cast
+  disconnects and plays here. The cast menu's list starts with This
+  browser too, each device a toggle (`aria-pressed`, a check, "·
+  Connected"): choosing This browser, or the connected device again,
+  disconnects, as does Disconnect beside Pause. On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (all of a show's aired
   episodes at once), and the profile's rating, 1 to 10 as a row of ten
   numbers with Clear; a rating also shows under the poster as "Your

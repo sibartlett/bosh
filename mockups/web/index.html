@@ -529,7 +529,10 @@ window.addEventListener('resize',positionDevicePicker);
 document.addEventListener('scroll',positionDevicePicker,true);
 function updateDevices(){
  const symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5', Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
- list.innerHTML=devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}</small></span></button>`).join('');
+ // This browser first, as in Play's ▾: choosing it, or the connected device again, disconnects.
+ const on=selectedDevice===null?null:devices[selectedDevice][0];
+ list.innerHTML=`<button data-device="here" aria-pressed="${on===null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>${on?`Disconnects from ${on}`:'Plays here'}</small></span></button>`+
+  devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}${selectedDevice===i?' · Connected':''}</small></span></button>`).join('');
  remote.innerHTML=selectedDevice===null?'':`<p>${paused?'Paused':'Playing'} · ${escapeText(castingFilm[1])}</p><button data-transport>${paused?'Resume':'Pause'}</button><button data-disconnect>Disconnect</button>`;
  document.querySelector('.device-trigger').classList.toggle('connected',selectedDevice!==null);
  positionDevicePicker();
@@ -537,11 +540,15 @@ function updateDevices(){
 }
 devicePicker.onclick=e=>{
  const button=e.target.closest('button');if(!button)return;
- if(button.hasAttribute('data-device')){selectedDevice=Number(button.dataset.device);castingFilm=requestedFilm||castingFilm;paused=false}
+ if(button.hasAttribute('data-device')){
+   const i=button.dataset.device==='here'?null:Number(button.dataset.device);
+   if(i===null||i===selectedDevice)selectedDevice=null;
+   else{selectedDevice=i;castingFilm=requestedFilm||castingFilm;paused=false}
+ }
  else if(button.hasAttribute('data-transport'))paused=!paused;
  else if(button.hasAttribute('data-disconnect'))selectedDevice=null;
  updateDevices();
- (remote.querySelector('[data-transport]')||list.querySelector('button')).focus();
+ (remote.querySelector('[data-transport]')||list.querySelector('[aria-pressed=true]')||list.querySelector('button')).focus();
 };
 updateDevices();
 document.querySelector('#user-panel').addEventListener('click',e=>{if(e.target.closest('a'))e.currentTarget.hidePopover()});

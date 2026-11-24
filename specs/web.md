@@ -408,8 +408,9 @@ the device name and playback protocol.
   TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
   what plays there, from where it is, and stays connected: from then on
   every Play and Resume in the client says the device's name and plays
-  there, until it's disconnected or This browser is chosen from a Play
-  button's ▾. A TV's browser has no cast button.
+  there, until it's disconnected: This browser, first in the cast
+  button's list and in a Play button's ▾, or the connected device chosen
+  again, or Disconnect. A TV's browser has no cast button.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).
