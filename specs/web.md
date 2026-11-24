@@ -167,7 +167,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   step's name. Once the owner's account exists, the later steps can be
   visited in any order, and "Finish setup later" goes Home.
 - Every step but the first two can be skipped ("Skip for now"), saying
-  where it's found later in Settings. Leaving and coming back resumes
+  where it's found later in Settings; the last has only Finish setup,
+  which keeps its defaults. Leaving and coming back resumes
   where setup was, naming the steps still to go.
 - The setup never asks about relays or being reachable: those come with
   the first pairing ([pairing.md](pairing.md#relays)) or the first need

@@ -34,8 +34,7 @@ h1{font-size:var(--text-title);line-height:var(--text-title--line-height)}
 .backdrop,.hero:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:center 54%}
 .hero:after{content:"";z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--color-night) 92%,transparent),color-mix(in srgb,var(--color-night) 69%,transparent) 32%,transparent 75%),linear-gradient(0deg,color-mix(in srgb,var(--color-night) 33%,transparent),transparent 65%)}
 .hero-copy{padding:clamp(24px,3.8vw,64px)}
-.eyebrow{display:flex;align-items:center;gap:10px;font:500 var(--text-2xs)/1.4 var(--font-sans);letter-spacing:.13em;text-transform:uppercase}
-.eyebrow:before{content:"";width:21px;height:2px;background:var(--color-spring)}
+::placeholder{color:var(--color-muted);opacity:1}
 .hero-title{font:normal var(--text-display)/var(--text-display--line-height) var(--font-display);letter-spacing:-.048em;margin:12px 0 8px}
 .film-meta,.progress,.detail-link{font-size:var(--text-sm)}
 .film-meta span{margin-inline:6px}.summary{max-width:36ch;margin-top:12px;font-size:var(--text-lg);text-wrap:pretty}
@@ -611,7 +610,7 @@ function searchResults(query){
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
- view.innerHTML='<h1>Search results</h1><p class="result-count" role="status">'+total+' '+(total===1?'match':'matches')+'</p>'+
+ view.innerHTML='<h1>Results for “'+escapeText(query)+'”</h1><p class="result-count" role="status">'+total+' '+(total===1?'match':'matches')+'</p>'+
  groups.filter(([,cards])=>cards.length).map(([label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${label==='Playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('')+
  (total?'':emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button>'));
 }

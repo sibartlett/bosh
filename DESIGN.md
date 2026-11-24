@@ -308,7 +308,10 @@ All on night (`index.html#play/film-1538251548/resume`):
   keyboard help, close.
 - **Bottom**: the seek bar, a `role="slider"` with the time as its value
   text, chapter ticks, and a preview picture over the pointer or the
-  thumb; then play, ±10 s, volume, the time; at the right, audio and
+  thumb, with the intro marked on it as a range of fine
+  vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
+  as a stretch without a second colour; then play, ±10 s, volume, the
+  time; at the right, audio and
   subtitles, settings (quality, speed, how it plays), picture in picture,
   full screen. Previous and next where there's a show or playlist.
 - **Center**: the big play button, and the starting, buffering and error

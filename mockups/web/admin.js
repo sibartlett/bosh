@@ -553,7 +553,7 @@
         <p class="area-sub">Converts what a device can't play as it is. It runs FFmpeg, fenced in to read media and write only its scratch folder.</p>
         <dl class="facts">
           <div><dt>Address</dt><dd><span class="mono">http://127.0.0.1:2675</span>, started and managed by Bosh</dd></div>
-          <div><dt>Hardware found</dt><dd>Intel Quick Sync (UHD Graphics 630): encodes H.264 and HEVC, decodes 10-bit HEVC and AV1, tone maps HDR</dd></div>
+          <div><dt>Hardware found</dt><dd>Intel Quick Sync (UHD Graphics 600): encodes H.264 and HEVC, decodes 10-bit HEVC, tone maps HDR</dd></div>
           <div><dt>Cores</dt><dd>4, all of them available to it</dd></div>
           <div><dt>Fenced in</dt><dd>Yes, with Landlock</dd></div>
           <div><dt>Checked</dt><dd id="tc-checked" aria-live="polite">${pb.checking ? 'Checking…' : cap(when(pb.checked))}</dd></div>
