@@ -108,8 +108,12 @@ to a relay.
   network or a VPN such as Tailscale: the server then offers and dials
   only private and VPN addresses (RFC 1918 and RFC 4193 ranges,
   Tailscale's and other VPNs' ranges and interfaces), uses no relay, and
-  learns no public address. An invitation from such a server says so, and
-  pairing fails with a plain message when the two share no such network.
+  learns no public address. It does this by binding iroh only to those
+  addresses: iroh tells the other end every address it's bound to and
+  moves to the fastest, so filtering the addresses it dials wouldn't hold
+  ([measured](../bench-results/2026-11-24-iroh-tailscale.md#iroh-leaves-the-tailnet-when-it-can)).
+  An invitation from such a server says so, and pairing fails with a
+  plain message when the two share no such network.
   The setting says what a tailnet costs where WireGuard isn't in the
   kernel (below).
 - **What each side sees.** Settings → Servers and Sharing show each

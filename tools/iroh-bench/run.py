@@ -40,7 +40,11 @@ SSH_OPTS = ["-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", 
 
 
 def hosts():
-    return json.loads((HERE / "hosts.json").read_text())
+    hs = json.loads((HERE / "hosts.json").read_text())
+    for name, h in hs.items():
+        if h.get("bind") and "bench_ip" not in h:
+            raise SystemExit(f"hosts.json: {name} has \"bind\" but no bench_ip to bind to")
+    return hs
 
 
 def ssh(h, cmd, check=True, capture=True, stderr=False):
@@ -69,7 +73,7 @@ def temperature(h):
 
 
 def start_server(h, serve_args):
-    if h.get("bind"):
+    if h.get("bind") and "--bind" not in serve_args:
         serve_args = f"--bind {h['bench_ip']} {serve_args}"
     ssh(h, "pkill -f '[.]/iroh-bench serve' || true", check=False)
     cmd = f"nohup ./iroh-bench serve {serve_args} > serve.json 2> serve.err < /dev/null & echo started"
@@ -98,9 +102,14 @@ TICKS_PER_SEC = 100
 
 def sidecar_ticks(h, name):
     cmd = (f"for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = {shlex.quote(name[:15])} ] "
-           "&& echo ${p#/proc/} $(cut -d' ' -f14,15 $p/stat 2>/dev/null); done")
+           "&& echo ${p#/proc/} $(cut -d' ' -f14,15 $p/stat 2>/dev/null); done; true")
+    port = ["-p", str(h["port"])] if "port" in h else []
+    r = subprocess.run(["ssh", *SSH_OPTS, *port, h["ssh"], cmd], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"  couldn't sample {name} on {h['ssh']}: its CPU isn't recorded", file=sys.stderr)
+        return {}
     ticks = {}
-    for line in ssh(h, cmd, check=False).splitlines():
+    for line in r.stdout.splitlines():
         parts = line.split()
         if len(parts) == 3 and all(x.isdigit() for x in parts):
             ticks[parts[0]] = int(parts[1]) + int(parts[2])
@@ -138,7 +147,7 @@ def fetch(server_name, client_name, info, fetch_args, label, extra=()):
             target += ["--addr", f"{ip}:7700"]
     else:
         target = ["--addr", f"{ip}:7701"]
-    if c.get("bind"):
+    if c.get("bind") and "--bind" not in fetch_args and "--bind" not in extra:
         target += ["--bind", c["bench_ip"]]
     args = fetch_args[:]
     mode_at = next(i for i, a in enumerate(args) if a in ("bulk", "ramp", "setup"))

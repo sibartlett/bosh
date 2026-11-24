@@ -12,6 +12,7 @@ committed:
   three smoke tests labeled `synology-ts<-bench-lan-ts`. They show iroh
   leaving the tailnet (below), and aren't tailnet results.
 - **The path-choice runs:** labeled `both addrs, …`.
+- **The check that `--bind` holds:** labeled `bind check`.
 
 ## Setup
 
@@ -55,7 +56,7 @@ program plus `tailscaled`.
 
 | Path | Transport | Streams | Mbps | Bench | `tailscaled` | Per 100 Mbps |
 |---|---|---|---|---|---|---|
-| Home network, no Tailscale (round 2) | iroh | 4 | 683 | 120 % | — | **about 19 %** |
+| Home network, no Tailscale (round 2) | iroh | 4 | 683 | 120 % | — | **18 %** (19 % over round 2's runs) |
 | Home network, no Tailscale (round 2) | TLS | 4 | 935 | 18 % | — | 2 % |
 | Tailnet, the Synology ← `bench-lan` | iroh | 1 | 455 | 117 % | 166 % | **62 %** |
 | | iroh | 4 | 432 | 109 % | 155 % | **61 %** |
@@ -103,6 +104,11 @@ path, whatever the order.
    100 Mbps, and carries fewer players than TLS.**
    - Each byte is encrypted twice: once in iroh's QUIC, and once in
      WireGuard, which this kernel can't do itself.
+   - It's more than the two costs added together:
+     - iroh's own share rises from 18–19 % to 26–28 %, in the tailnet's
+       smaller packets (1,280 bytes);
+     - `tailscaled` spends 34–38 % per 100 Mbps on iroh's traffic, against
+       15–17 % on TLS's (point 2).
    - At 20 Mbps, iroh carries 12–16 players where TLS carries 24–32,
      that is 38–67 %.
    - Both are short of the pass marks for iroh's own path: under 25 % per
@@ -110,12 +116,15 @@ path, whatever the order.
    - At a home's upload rates it still works. One 20 Mbps stream costs
      about an eighth of one core of four, and 12 players is 240 Mbps,
      more than most homes send.
-2. **Tailscale alone costs the Synology about 17 % of a core per
-   100 Mbps**, almost all of it `tailscaled`, as TLS over the tailnet
-   shows.
-   - Anything sent over the tailnet pays this, including watching away
-     from home through Tailscale, which phase 1d's guide covers. One
-     20 Mbps stream costs about 3.5 % of a core.
+2. **`tailscaled` costs about twice as much per byte for UDP as for TCP.**
+   - **For TCP**, Tailscale costs the Synology about 17 % of a core per
+     100 Mbps, almost all of it `tailscaled`, as TLS over the tailnet
+     shows. Watching away from home through Tailscale, which phase 1d's
+     guide covers, pays this: one 20 Mbps stream is about 3.5 % of a core.
+   - **For iroh's UDP**, it's 34–38 %.
+   - The likely reason is that the kernel hands `tailscaled` TCP's
+     segments joined into large ones, and UDP's one packet at a time. This
+     round doesn't show that directly.
 3. **iroh avoids the tailnet when it has another way to the same server.**
    - Given more than one address, it takes the faster path.
    - Given only the tailnet address, it learns the others from the server
@@ -148,6 +157,12 @@ path, whatever the order.
   the phase 4 beta.
 - **Tailscale between two homes,** and which path iroh takes there: also
   in the phase 4 beta.
-- **A repeat on an idle Synology.** The tailnet's two paths differ by a
-  step or two in players. That is within the noise the first round found
-  at the edges.
+- **A repeat on an idle Synology.** The tailnet's two paths differ for
+  iroh, though not for TLS:
+  - through the NAT, iroh's bulk runs were about a third slower (308–321
+    Mbps against 432–455);
+  - its players differ by a step either way.
+
+  The paths differ in which machine sends through the NAT, and in the
+  client's kernel and Tailscale install. One run each, on a Synology under
+  its usual load, can't say which, or whether it's noise.

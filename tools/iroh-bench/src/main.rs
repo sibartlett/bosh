@@ -130,7 +130,9 @@ struct NetArgs {
     /// Use this local address only (for `serve`, both transports) rather than
     /// every one. iroh tells the other end every address it's bound to and
     /// moves to the fastest path, so a run over one path (a tailnet) needs it
-    /// on both ends.
+    /// on both ends. It holds direct paths only: a relay, if one is set, is
+    /// reached however the system routes it, and with --relay-only it does
+    /// nothing.
     #[arg(long)]
     bind: Option<std::net::IpAddr>,
 }
