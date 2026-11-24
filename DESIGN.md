@@ -333,8 +333,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   watched." with **Undo**; a film marked watched part way through keeps
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
-  On phones, Play is full width with its place right under it (a film's
-  bar, a show's next episode, a cast), then one row of the other
+  On phones, Play is full width with its place hanging right under it
+  (the bar across the button's width and the time at its end, "“Missiles”
+  · 14 min left" for a show; or a cast), then one row of the other
   actions sharing the width, each its icon over a short label (Restart,
   My List, 4½ or Rate, More), 60px tall; ▾, More and the copy picker open as sheets from the bottom. For administrators, Manage's items (Fix the match, Edit
   details, Choose artwork, Scan its folder) follow under "For

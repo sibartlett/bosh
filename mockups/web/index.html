@@ -267,7 +267,10 @@ html.tv .search-key{display:none}
 .sheet-actions .sheet-secondary{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:60px;padding:6px 2px;font-size:var(--text-xs);white-space:nowrap}
 .sheet-actions .sheet-secondary svg{width:20px;height:20px}
 .act-long{display:none}.act-short{display:inline}.sheet-actions .split-play .action:first-child{flex:1;justify-content:center}
-.sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}.sheet-actions .work-note{order:4}
+.sheet-actions :is(.play-place,.next-note,.cast-line){order:1;margin:6px 0 4px}
+/* The place hangs from Play: a bar as wide as the line allows, then the time. */
+.sheet-actions :is(.play-place,.next-note):has(progress){margin:4px 0 6px;padding-inline:4px;gap:10px;white-space:nowrap}
+.sheet-actions :is(.play-place,.next-note) progress{flex:1 1 0;min-width:64px;width:auto;height:4px}.sheet-actions .work-note{order:4}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
 
