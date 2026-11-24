@@ -155,7 +155,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   visible and individually removable with the panel closed.
 - Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.
 - **Badges** on posters: watched, in progress, a new episode, and where a
-  copy is (another server's name) when it isn't local.
+  copy is (another server's name) when it isn't local. A show the profile
+  has started shows how many aired episodes are left; one it has
+  finished shows watched.
 - **Collections** with their categories and pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
   with a rule builder (conditions, *all* and *any* groups, the viewer's
@@ -169,7 +171,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 What it shows and in what order comes with the work from the server:
 
 - **Play** (or Resume, with the place), and Play from the start; for a
-  show, the next episode.
+  show, the next episode, named by its number (Resume S5 E4) with its
+  title and time left beneath. Once the profile is caught up, the button
+  plays from the start and the line beneath says when the next episode
+  arrives.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
   crew, the profile's rating, My List, mark watched or unwatched.
 - **Copies**: when there are several, a picker by edition, then
@@ -178,14 +183,12 @@ What it shows and in what order comes with the work from the server:
   ([catalog.md](catalog.md#choosing-among-copies)).
 - **Audio and subtitles** chosen before playing, remembered per show or
   work ([playback.md](playback.md#tracks)).
-- **Seasons and episodes** for a show: seasons as tabs, episodes with
-  their progress; the show's order (aired, DVD, absolute) where it has
-  more than one.
-- **Download**, where the profile's limits allow it: the file as it is,
-  or smaller (a size, the audio and subtitles chosen above), with its
-  progress and, once ready, the file and when it goes
-  ([playback.md](playback.md#converted-downloads)). A season can be asked
-  for at once.
+- **Seasons and episodes** for a show: seasons as tabs, opening on the
+  season of the next episode and kept in the address; episodes as rows
+  with a still, number, title, runtime, air date and two lines of
+  summary, marked watched or with their progress. Episodes still to air
+  are listed with when they arrive and can't be played. The show's order
+  (aired, DVD, absolute) where it has more than one.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).
