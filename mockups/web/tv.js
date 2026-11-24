@@ -49,10 +49,17 @@
     return key === 'ArrowUp' ? [page, all.filter(el => part(el) === 'bar')] : page;
   }
   // The nearest target in the direction, preferring ones in line with where focus is.
+  // Into the rail from the page, focus lands on where you are (the library or
+  // page that's current), not on whatever happens to sit level with focus.
+  // The logo is left out: Home, just below it, goes to the same place.
   function nearest(from, key) {
-    const sets = reachable(from, key, candidates(from));
+    const sets = reachable(from, key, candidates(from).filter(el => !el.closest('.rail-head')));
     for (const set of Array.isArray(sets[0]) ? sets : [sets]) {
       const found = closest(from, key, set);
+      if (found && key === 'ArrowLeft' && part(from) !== 'rail' && part(found) === 'rail') {
+        const here = document.querySelector('.rail [aria-current]');
+        return here && shown(here) ? here : found;
+      }
       if (found) return found;
     }
     return null;

@@ -47,7 +47,7 @@ button,select{font:inherit;cursor:pointer}
 progress{appearance:none;border:0;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--color-on-night) 33%,transparent);overflow:hidden;width:94px;height:4px}
 progress::-webkit-progress-bar{background:transparent}progress::-webkit-progress-value{background:var(--color-spring)}progress::-moz-progress-bar{background:var(--color-spring)}
 .shelf{margin-top:var(--space-section)}.heading,.tools{display:flex;align-items:center}
-.heading{justify-content:space-between;margin-bottom:var(--space-stack)}.heading h2{font-size:var(--text-heading)}.heading a,.back{font-size:var(--text-sm);font-weight:500}.heading a span{margin-left:6px}
+.heading{justify-content:space-between;margin-bottom:var(--space-stack)}.heading h2{font-size:var(--text-subheading);line-height:var(--text-subheading--line-height);letter-spacing:-.01em}.heading a,.back{font-size:var(--text-sm);font-weight:500}.heading a span{margin-left:6px}
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-grid)}
 .cover{display:block;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:2/3;border-radius:var(--radius-sm);background:var(--color-forest);container-type:inline-size;box-shadow:var(--shadow-sm)}
 .cover img,.cover:after{position:absolute;width:100%;height:100%;inset:0;object-fit:cover}
@@ -62,7 +62,7 @@ select{font:400 var(--text-base) var(--font-sans);border:1px solid var(--color-l
 .back{display:inline-block;margin:4px 0 16px}.cinema{min-height:clamp(385px,42vw,580px)}.cinema .action{margin-top:12px}.story{display:flex;gap:clamp(24px,6vw,100px);margin-top:var(--space-section);border-top:1px solid var(--color-line);padding-top:24px}.story p{max-width:50ch;font:normal var(--text-subheading)/1.45 var(--font-display)}
 dialog{background:var(--color-paper);color:var(--color-ink);border:0;border-radius:var(--radius-lg);padding:32px;max-width:min(90%,420px)}dialog::backdrop{background:color-mix(in srgb,var(--color-night) 68%,transparent)}dialog p{margin:16px 0 20px}dialog button{color:var(--color-on-night);background:var(--color-primary)}
 :focus-visible{outline:3px solid var(--color-focus);outline-offset:3px}.hero :focus-visible{outline-color:var(--color-spring)}
-@media(max-width:680px){header{height:64px;gap:20px}nav a{padding:8px 12px}.hero{min-height:405px}.hero-copy{padding:24px}.hero:after{background:linear-gradient(0deg,color-mix(in srgb,var(--color-night) 98%,transparent),color-mix(in srgb,var(--color-night) 74%,transparent) 49%,transparent 98%)}.summary{font-size:var(--text-md)}.grid{display:flex;overflow:auto;scroll-snap-type:x proximity;padding:2px 2px 8px}.entry{flex:0 0 40%;scroll-snap-align:start}.library .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.tools{gap:10px}.story{display:grid;gap:12px}}
+@media(max-width:680px){.hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}header{height:64px;gap:20px}nav a{padding:8px 12px}.hero{min-height:405px}.hero-copy{padding:24px}.hero:after{background:linear-gradient(0deg,color-mix(in srgb,var(--color-night) 98%,transparent),color-mix(in srgb,var(--color-night) 74%,transparent) 49%,transparent 98%)}.summary{font-size:var(--text-md)}.grid{display:flex;overflow:auto;scroll-snap-type:x proximity;padding:2px 2px 8px}.entry{flex:0 0 40%;scroll-snap-align:start}.library .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.tools{gap:10px}.story{display:grid;gap:12px}}
 @media(prefers-reduced-motion:reduce){.cover img{transition:none}.entry:hover img{transform:none}}
 
 
@@ -133,7 +133,9 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 }
 .trail-desktop{font:400 var(--text-sm) var(--font-sans);letter-spacing:0}.trail-mobile{display:none}@media(min-width:681px){body:has(main.home) .trail{visibility:hidden}}@media(max-width:680px){.trail-mobile{display:inline}.trail-desktop{display:none}}
 
-.movie-shelf{margin:24px 0 var(--space-section)}.movie-shelf h2{font-size:var(--text-heading)}.movie-shelf>.heading,.movie-shelf>h2{margin-bottom:var(--space-stack)}
+.movie-shelf{margin:24px 0 var(--space-section)}/* A shelf's title is a label for its row, a step under a page's sections
+   (Cast & crew, Episodes, Extras), so the posters lead. */
+.movie-shelf h2{font-size:var(--text-subheading);line-height:var(--text-subheading--line-height);letter-spacing:-.01em}.movie-shelf.extras h2{font-size:var(--text-heading);line-height:var(--text-heading--line-height);letter-spacing:-.035em}.movie-shelf>.heading,.movie-shelf>h2{margin-bottom:var(--space-stack)}
 /* Shelves scroll natively with touch, trackpad and focus navigation. */
 .poster-row,.grid{scrollbar-width:none}
 .poster-row::-webkit-scrollbar,.grid::-webkit-scrollbar{display:none}
@@ -162,11 +164,12 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 
 .empty-state{grid-column:1/-1;min-width:0;padding:clamp(32px,5vw,64px) 16px;text-align:center;color:var(--color-ink);background:var(--color-sunken);border-radius:var(--radius-lg)}
 .empty-state svg{display:block;width:48px;height:48px;margin:0 auto 16px;padding:12px;color:var(--color-primary-soft);background:var(--color-tint-soft);border-radius:var(--radius-lg);fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.empty-state h2{font-size:var(--text-heading);overflow-wrap:anywhere}
+.empty-state :is(h1,h2){font-size:var(--text-heading);overflow-wrap:anywhere}
 .empty-state p{max-width:45ch;margin:10px auto 16px;color:var(--color-muted);text-wrap:pretty}
 .empty-state p:last-child{margin-bottom:0}
 .empty-state button,.empty-state a{display:inline-block;padding:10px 16px;background:var(--color-primary);color:var(--color-on-night);border:0;border-radius:var(--radius-full);font:500 var(--text-base)/1.5 var(--font-sans)}
 .empty-state :is(button,a):hover{background:var(--color-primary-hover)}
+.empty-state .empty-link{margin-left:8px;background:transparent;color:var(--color-primary-strong);box-shadow:inset 0 0 0 1px var(--color-line-control)}.empty-state .empty-link:hover{background:var(--color-well)}
 .title .film-banner{position:relative;margin:0;height:clamp(165px,22vw,305px);overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest)}
 .film-banner img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
 .film-banner .back{position:absolute;top:14px;left:14px;margin:0;padding:8px 16px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 87%,transparent);color:var(--color-on-night);font-size:var(--text-sm)}
@@ -181,6 +184,25 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .sheet-actions{gap:4px 8px;margin:16px 0 12px}.sheet-actions button{font:500 var(--text-base) var(--font-sans);min-height:42px}
 .sheet-actions .action{margin:0;background:var(--color-primary);color:var(--color-on-night);padding-inline:20px}.sheet-actions .action:hover{background:var(--color-primary-hover)}
 .sheet-secondary{display:inline-flex;align-items:center;gap:6px;padding:8px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-ink-soft)}.sheet-secondary:hover{background:color-mix(in srgb,var(--color-primary-soft) 12%,transparent);color:var(--color-ink)}.sheet-actions button:focus-visible,.film-banner .back:focus-visible{outline:3px solid var(--color-focus);outline-offset:3px}
+.more-menu{width:min(320px,calc(100vw - 24px));overflow:auto}
+.more-menu :is(button,a){display:flex;gap:12px;align-items:flex-start}
+.more-menu :is(button,a) small{display:block;font-size:var(--text-xs);color:var(--color-muted)}
+.more-menu :is(button,a)>svg{flex:none;width:18px;height:18px;margin-top:3px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--color-primary-soft)}
+.more-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
+.more-menu hr{margin:6px 0;border:0;border-top:1px solid var(--color-line)}
+.rate{margin:0;padding:8px 10px 10px;border:0;min-width:0}
+.rate legend{display:flex;justify-content:space-between;align-items:baseline;width:100%;padding:0;font:400 var(--text-base) var(--font-sans)}
+.rate-now{font-size:var(--text-sm);color:var(--color-muted)}
+.rate-points{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:8px}
+.rate-points label{position:relative;display:block}
+.rate-points input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.rate-points span{display:grid;place-items:center;height:32px;border-radius:var(--radius-sm);background:var(--color-well);font:500 var(--text-sm) var(--font-sans);font-variant-numeric:tabular-nums;color:var(--color-ink-soft)}
+.rate-points label:hover span{background:color-mix(in srgb,var(--color-primary-soft) 22%,var(--color-well))}
+.rate-points:has(:checked) label:has(~label :checked) span{background:color-mix(in srgb,var(--color-primary-soft) 30%,var(--color-well));color:var(--color-ink)}
+.rate-points input:checked+span{background:var(--color-primary);color:var(--color-on-night)}
+.rate-points input:focus-visible+span{outline:3px solid var(--color-focus);outline-offset:2px}
+.more-menu .rate-clear{display:inline;width:auto;padding:0;margin-left:8px;font-size:var(--text-sm);color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:2px}
+.sheet-more .icon{stroke-width:3.2}
 .sheet-secondary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .sheet-story p{max-width:60ch;margin:0;font-size:var(--text-lg);line-height:1.63}.sheet-story .sheet-byline{margin-top:12px;color:var(--color-muted);font-size:var(--text-base)}
 .sheet-side dl{margin:16px 0 0;display:grid;gap:2px}.sheet-side dt{font-size:var(--text-xs);color:var(--color-muted)}.sheet-side dd{margin:0 0 8px;font-size:var(--text-base)}
@@ -191,7 +213,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .film-sheet{grid-template-columns:clamp(76px,20vw,110px) minmax(0,1fr);gap:0 12px;padding:0 4px;margin-bottom:24px}
 .sheet-main,.sheet-side{display:contents}.sheet-poster{grid-column:1;grid-row:1;margin-top:-25px}
 .sheet-info{grid-column:2;grid-row:1;padding-top:12px}.sheet-info h1{font-size:var(--text-heading)}.sheet-facts{margin-top:8px;gap:4px 8px;font-size:var(--text-xs)}
-.sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:auto auto;gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
+.sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
 }
 .credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
@@ -229,7 +251,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 ::selection{background:var(--color-tint);color:var(--color-ink)}
 .icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .shelf-controls button{display:grid;place-items:center}
-.count-badge .icon,.seen .icon{width:13px;height:13px;stroke-width:2.4}
+.count-badge .icon{width:13px;height:13px;stroke-width:2.4}
 .count-badge{position:absolute;z-index:1;top:8px;left:8px;min-width:24px;height:24px;padding:0 8px;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--color-spring-soft);color:var(--color-on-spring);font:600 var(--text-xs)/1 var(--font-sans);box-shadow:var(--shadow-on-art);font-variant-numeric:tabular-nums}
 .count-badge.done{background:var(--color-primary);color:var(--color-on-night);padding:0}
 .resume-row{grid-auto-columns:clamp(240px,24vw,320px)}
@@ -268,7 +290,13 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .play-mark:after{content:"";position:absolute;left:16px;top:13px;border-block:8px solid transparent;border-left:12px solid var(--color-on-night)}
 button.episode-still:hover .play-mark,button.episode-still:focus-visible .play-mark{opacity:1}
 button.episode-still:hover img{transform:scale(1.03)}
-.seen{position:absolute;top:7px;right:7px;width:22px;height:22px;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-primary);color:var(--color-on-night);font-size:var(--text-xs)}
+.ep-media{position:relative;min-width:0}
+.ep-seen{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 72%,transparent);color:var(--color-on-night);opacity:0;transition:opacity .2s;cursor:pointer}
+.ep-seen .icon{width:15px;height:15px;stroke-width:2.4}
+.ep-seen[aria-pressed=true]{background:var(--color-primary);opacity:1}
+.episode:hover .ep-seen,.ep-seen:focus-visible{opacity:1}
+.ep-seen:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+@media(hover:none){.ep-seen{opacity:1}}
 .episode-text{min-width:0;padding-top:2px}
 .episode-text h3{font:500 var(--text-lg)/1.35 var(--font-sans);overflow-wrap:anywhere}
 .episode-number{color:var(--color-muted);font-variant-numeric:tabular-nums;margin-right:8px}
@@ -373,7 +401,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 </div>
 <div class="flyout user-menu" id="user-panel" popover aria-label="User menu"><a class="um-me" href="#account"><span class="sw-avatar um-avatar tone-1" aria-hidden="true">S</span><span class="um-who"><span class="um-sr">Account: </span><strong>Simon</strong><small>Owner</small></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a><div class="switcher"></div><div class="um-group"><a class="mobile-settings" href="#settings">Settings</a><div class="um-theme"><span class="um-theme-label" id="um-theme-label">Appearance</span><div class="theme-track" role="radiogroup" aria-labelledby="um-theme-label"><label title="System"><input type="radio" name="theme" value="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v11h-17zM8.5 20h7M12 16v4"/></svg><span class="um-sr">System</span></label><label title="Light"><input type="radio" name="theme" value="light"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><span class="um-sr">Light</span></label><label title="Dark"><input type="radio" name="theme" value="dark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg><span class="um-sr">Dark</span></label></div></div></div><a href="signin.html" class="sign-out">Sign out</a></div>
 <div class="flyout" id="device-picker" popover aria-label="Casting and remote control"><h2>Your devices</h2><div id="device-list"></div><div id="remote" aria-live="polite"></div></div>
-<main id="view" tabindex="-1"></main></div>
+<main id="view" tabindex="-1"></main><p class="sr-only" id="work-status" role="status"></p></div>
 <details class="mock" id="mock"><summary>Mockup states</summary><div class="mock-body" id="mock-body"></div></details>
 <script>
 // Movie metadata and posters from the US Apple movie catalog.
@@ -551,7 +579,7 @@ const facets=[
  ['status','Watch status',f=>formats[f[0]][0]], ['genre','Genre',f=>f[3]], ['year','Year',f=>String(f[2])],
  ['resolution','Resolution',f=>formats[f[0]][1]], ['range','Dynamic range',f=>formats[f[0]][2]]
 ];
-function emptyState(symbol,title,description,action=''){
+function emptyState(symbol,title,description,action='',level='h2'){
  const paths={
    search:'M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
    movie:movieIcon,
@@ -559,7 +587,7 @@ function emptyState(symbol,title,description,action=''){
    tv:'M3 7h18v13H3z M8 2l4 5 4-5',
    collection:'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z'
  };
- return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol]}"/></svg><h2>${escapeText(title)}</h2><p>${escapeText(description)}</p>${action}</section>`;
+ return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol]}"/></svg><${level}>${escapeText(title)}</${level}><p>${escapeText(description)}</p>${action}</section>`;
 }
 function browseMovies(){
  const controls=facets.map(([key,label,value])=>{
@@ -629,9 +657,10 @@ function searchResults(query){
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
+ // With nothing found, the empty state is the page: said once, with a way on.
+ if(!total){view.innerHTML='<p class="sr-only" role="status">No matches</p>'+emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button><a class="empty-link" href="#home">Go to Home</a>','h1');return}
  view.innerHTML='<h1>Results for “'+escapeText(query)+'”</h1><p class="result-count" role="status">'+total+' '+(total===1?'match':'matches')+'</p>'+
- groups.filter(([,cards])=>cards.length).map(([label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${label==='Playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('')+
- (total?'':emptyState('search','No matches for “'+query+'”','Try a few words from a movie, show, collection, or playlist name.','<button data-edit-search>Edit search</button>'));
+ groups.filter(([,cards])=>cards.length).map(([label,cards])=>`<section class="movie-shelf"><h2>${label}</h2><div class="${label==='Playlists'?'':'grid'}">${cards.join('')}</div></section>`).join('');
 }
 function syncShelfControls(row){
  const controls=row.closest('.movie-shelf')?.querySelector('.shelf-controls');
@@ -851,6 +880,24 @@ function attachBackdrop(id){
  return ()=>observer.disconnect();
 }
 let detachBackdrop;
+// A work's other actions, in one menu: Play on…, watched, the profile's
+// rating. Administrators' Manage items join it (admin.js).
+const ratings={};
+const ratingWords=n=>n?n+' of 10':'Not rated';
+const ratingFact=id=>ratings[id]?`<dt>Your rating</dt><dd class="my-rating">${ratingWords(ratings[id])}</dd>`:'';
+function moreMenu({id,name,cast,watched,what,aired}){
+ const mark=what==='show'
+  ?(watched?['Mark all as unwatched','Every episode shows as not seen']:['Mark all as watched',`All ${aired} episodes out so far`])
+  :(watched?['Mark as unwatched','It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
+ const r=ratings[id]||0, label=escapeText(name);
+ return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
+ <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
+ <button type="button" ${cast}="${id}" data-more-cast><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg><span>Play on…<small>A TV or another device</small></span></button>
+ <button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
+ <hr><fieldset class="rate" data-rate="${id}"><legend><span>Your rating</span><span class="rate-now">${ratingWords(r)}${r?'<button type="button" class="rate-clear" data-rate-clear>Clear</button>':''}</span></legend>
+ <div class="rate-points">${Array.from({length:10},(_,i)=>i+1).map(n=>`<label><input type="radio" name="rate-${id}" value="${n}"${r===n?' checked':''} aria-label="${n} of 10"><span aria-hidden="true">${n}</span></label>`).join('')}</div></fieldset>
+ </div>`;
+}
 function filmDetails(film){
  const [id,title,year,genre,synopsis]=film;
  const meta=filmCredits[id], [status,resolution,range]=formats[id];
@@ -859,17 +906,17 @@ function filmDetails(film){
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd>${ratingFact(id)}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play="${id}/${status==='In progress'?'resume':'start'}"><i></i>${status==='In progress'?'Resume · '+resumePoint.remaining:'Play'}</button>${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
- <button class="sheet-secondary" data-cast-film="${id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
- <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button></div>
+ <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
+ ${moreMenu({id,name,cast:'data-cast-film',watched:status==='Watched',what:'film'})}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${escapeText(meta.director)}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
 
-const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6',close:'M6.5 6.5l11 11M17.5 6.5l-11 11'};
+const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6',close:'M6.5 6.5l11 11M17.5 6.5l-11 11',more:'M5 12h.01M12 12h.01M19 12h.01'};
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${iconPaths[name]}"/></svg>`;
 const shelfControls=name=>`<span class="shelf-controls"><button data-step="-1" aria-label="Scroll ${name} left">${icon('left')}</button><button data-step="1" aria-label="Scroll ${name} right">${icon('right')}</button></span>`;
 const listLabel=on=>on?icon('check')+'In My List':icon('plus')+'My List';
@@ -893,9 +940,14 @@ function airsLabel(day){
  const days=Math.round((new Date(day)-new Date(today))/864e5);
  return days===1?'Arrives tomorrow':days<7?'Arrives '+dateLabel(day,{weekday:'long'}):'Arrives '+dateLabel(day,{month:'long',day:'numeric'});
 }
+// Episodes a profile marked by hand, over its progress: true watched, false not.
+const episodeMarks={};
 function episodeState(show,season,ep){
  const p=showProgress[show.id]||{};
  if(ep[3]>today)return {kind:'upcoming'};
+ const marked=episodeMarks[`${show.id}/${season}/${ep[0]}`];
+ if(marked===true)return {kind:'watched'};
+ if(marked===false)return {kind:'unwatched'};
  if(p.playing&&p.playing[0]===season&&p.playing[1]===ep[0])return {kind:'playing',percent:p.playing[2],left:Math.max(1,Math.round(ep[2]*(100-p.playing[2])/100))+' min left'};
  if(p.through&&(season<p.through[0]||season===p.through[0]&&ep[0]<=p.through[1]))return {kind:'watched'};
  return {kind:'unwatched'};
@@ -969,11 +1021,12 @@ function episodeRow(show,season,ep){
  const state=episodeState(show,season,ep), [number,name,minutes,aired,summary,still]=ep;
  const code=episodeCode(season,number), title=escapeText(name);
  const status={watched:'Watched',playing:state.left,upcoming:airsLabel(aired),unwatched:''}[state.kind];
- const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}${state.kind==='watched'?`<span class="seen" aria-hidden="true">${icon('check')}</span>`:''}`;
+ const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}`;
  const media=state.kind==='upcoming'?`<span class="episode-still">${art}</span>`:
    `<button class="episode-still" data-play="${show.id}/${season}/${number}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${title}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
  const meta=[state.kind==='upcoming'?'':`<span class="media-meta">${minutes} min</span>`,aired?dateLabel(aired):'',status].filter(Boolean).join(' · ');
- return `<li class="episode is-${state.kind}">${media}<div class="episode-text"><div class="episode-heading"><h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
+ const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${show.id}/${season}/${number}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${title}">${icon('check')}</button>`;
+ return `<li class="episode is-${state.kind}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading"><h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
@@ -1004,13 +1057,13 @@ function showDetails(show,seasonParam){
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd>${ratingFact(show.id)}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play="${next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`}"><i></i>${primary}</button>
- <button class="sheet-secondary" data-cast-show="${show.id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
- <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button></div>
+ <button class="sheet-secondary" data-follow="${show.id}" aria-pressed="${following.has(show.id)}">${followLabel(following.has(show.id))}</button>
+ ${moreMenu({id:show.id,name:show.title,cast:'data-cast-show',watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length})}</div>
  <p class="next-note">${note}</p>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
@@ -1234,6 +1287,23 @@ view.addEventListener('click',e=>{
    if(following.has(id))following.delete(id);else following.add(id);
    follow.setAttribute('aria-pressed',String(following.has(id)));follow.innerHTML=followLabel(following.has(id));return;
  }
+ if(e.target.closest('[data-more-cast]')){
+   document.getElementById('more-menu')?.hidePopover();
+   deviceAnchor=view.querySelector('.sheet-more');devicePicker.showPopover();return;
+ }
+ const markWork=e.target.closest('[data-mark-watched]');
+ if(markWork){
+   const id=markWork.dataset.markWatched, on=markWork.dataset.watched!=='true';
+   if(markWork.dataset.what==='film')formats[id][0]=on?'Watched':'Unwatched';
+   else{const show=shows.find(x=>x.id===id);showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming')episodeMarks[`${id}/${season}/${ep[0]}`]=on})}
+   rerenderWork(on?'Marked as watched.':'Marked as unwatched.');return;
+ }
+ if(e.target.closest('[data-rate-clear]')){setRating(e.target.closest('[data-rate]').dataset.rate,0);return}
+ const seen=e.target.closest('[data-ep-seen]');
+ if(seen){
+   episodeMarks[seen.dataset.epSeen]=seen.getAttribute('aria-pressed')!=='true';
+   rerenderWork(null,`[data-ep-seen="${seen.dataset.epSeen}"]`);return;
+ }
  const save=e.target.closest('[data-save-film]');
  if(save){
    const id=save.dataset.saveFilm;
@@ -1249,6 +1319,22 @@ view.addEventListener('click',e=>{
  }
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
 function route(){render();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
+// Redraw a work's page in place after a change to it, keeping the scroll and focus.
+function rerenderWork(message,focusSel='.sheet-more'){
+ const y=scrollY;route();scrollTo(0,y);
+ view.querySelector(focusSel)?.focus({preventScroll:true});
+ if(message){const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=message,60)}
+}
+function setRating(id,n){
+ if(n)ratings[id]=n;else delete ratings[id];
+ const set=document.querySelector(`[data-rate="${id}"]`);
+ set.querySelector('.rate-now').innerHTML=ratingWords(n)+(n?'<button type="button" class="rate-clear" data-rate-clear>Clear</button>':'');
+ if(!n)set.querySelectorAll('input').forEach(i=>i.checked=false);
+ const dl=view.querySelector('.sheet-side dl'), dd=dl.querySelector('.my-rating');
+ if(!n){dd?.previousElementSibling.remove();dd?.remove()}else if(dd)dd.textContent=ratingWords(n);else dl.insertAdjacentHTML('beforeend',ratingFact(id));
+ if(!n)set.querySelector('input')?.focus();
+}
+view.addEventListener('change',e=>{const r=e.target.closest('[data-rate] input');if(r)setRating(r.closest('[data-rate]').dataset.rate,Number(r.value))});
 addEventListener('hashchange',()=>{route();scrollTo(0,0);view.focus({preventScroll:true})});
 addEventListener('DOMContentLoaded',route)
 </script>

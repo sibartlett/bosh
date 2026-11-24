@@ -449,9 +449,9 @@ Under the profile's picture → Account:
 
 Settings, for administrators. Opening any of it asks for the account's
 password (and code), a passkey or a single sign-on sign-in, naming who's
-signed in and saying it won't ask again for 30 minutes, unless
+signed in and saying it won't ask again for 4 hours, unless
 administration was confirmed in
-the last 30 minutes ([accounts.md](accounts.md#confirming-for-administration));
+the last 4 hours ([accounts.md](accounts.md#confirming-for-administration));
 the profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a

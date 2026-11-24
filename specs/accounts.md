@@ -354,8 +354,10 @@ the account's identity confirmed recently, not only its profile:
   is on, one of its passkeys, or signing in again through the single sign-on
   provider ([Single sign-on](#single-sign-on)). A PIN never confirms: it
   only switches profiles, and others in the household may know it.
-- **For 30 minutes** from the last use of administration in that session,
-  then it asks again. Signing in with the password or a passkey counts as
+- **For 4 hours** from the last use of administration in that session,
+  then it asks again: long enough for an evening's setting up without
+  being asked twice, short enough that a laptop left signed in doesn't
+  stay open to Settings for days. Signing in with the password or a passkey counts as
   confirming, so an administrator who just signed in isn't asked twice.
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.

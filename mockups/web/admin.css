@@ -276,7 +276,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .copy-button:hover{background:var(--color-well)}
 .copy-button .adm-icon{width:16px;height:16px}
 .copy-note{flex-basis:100%;font-size:var(--text-sm);color:var(--color-muted)}.copy-note:empty{display:none}
-.copy-menu,.adm-menu{width:min(340px,calc(100vw - 24px));overflow:auto}
+.copy-menu{width:min(340px,calc(100vw - 24px));overflow:auto}
 .copy-menu fieldset{border:0;margin:0;padding:0;min-width:0}
 .copy-menu legend{padding:4px 10px 8px;font:500 var(--text-base) var(--font-sans)}
 .copy-opt{display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--text-base)}
@@ -287,10 +287,6 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .copy-opt.is-off strong{color:var(--color-ink-soft)}
 .copy-opt .off{font-weight:600;color:var(--color-danger)}
 .copy-opt:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:-2px}
-.adm-menu .menu-head{padding:4px 10px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
-.adm-menu :is(button,a){display:flex!important;gap:12px;align-items:flex-start}
-.adm-menu :is(button,a) .adm-icon{margin-top:2px;color:var(--color-primary-soft)}
-.adm-menu :is(button,a) small{display:block;font-size:var(--text-xs);color:var(--color-muted)}
 .adm-files{margin-top:var(--space-section);padding-top:24px;border-top:1px solid var(--color-line)}
 .files-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;border-radius:var(--radius-sm)}
 .files-fold>summary::-webkit-details-marker{display:none}

@@ -38,7 +38,7 @@ const mock = {
   profile: sampleProfiles[chosenProfile] || sampleProfiles.simon,
   // Whether the signed-in profile is an administrator.
   admin: (sampleProfiles[chosenProfile] || sampleProfiles.simon).admin,
-  // Whether administration was confirmed in the last 30 minutes.
+  // Whether administration was confirmed in the last 4 hours.
   confirmed: false,
 };
 function setMockState(state) {

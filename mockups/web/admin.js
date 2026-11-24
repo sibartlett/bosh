@@ -237,13 +237,13 @@
     </nav>`;
   }
 
-  // Confirming for administration: the password again, unless given in the last 30 minutes.
+  // Confirming for administration: the password again, unless given in the last 4 hours.
   function confirmPanel(state = {}) {
     const err = state.error;
     return `<div class="confirm-wrap"><form class="confirm-panel" id="adm-confirm-form" novalidate aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg('lock')}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">Settings change the whole server, so Bosh asks for your password again. It won't ask for another 30 minutes.</p>
+      <p class="lede">Settings change the whole server, so Bosh asks for your password again. It won't ask again for 4 hours.</p>
       <p class="as">Signed in as <strong>simon</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${state.locked ? `${svg('alert')}<span>Too many tries. Try again in 14 minutes.</span>` : ''}</div>
       <div class="field"><label for="confirm-password">Password</label>
@@ -714,12 +714,15 @@
     }
     if (!mock.admin) return;
 
-    // For administrators: a Manage menu, and each copy's files.
-    // A work waiting for a match, or still being fetched, has no match to fix yet.
+    // For administrators: Manage's items at the foot of the work's More menu,
+    // and each copy's files. A work waiting for a match, or still being
+    // fetched, has no match to fix yet.
     const unmatched = [...serverSample.needsMatch, ...serverSample.noMetadata].some(n => n.id === id);
-    const actions = view.querySelector('.sheet-actions');
-    actions.insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary adm-manage" popovertarget="adm-manage-menu">${svg('manage')}Manage</button>
-      <div class="flyout adm-menu" id="adm-manage-menu" popover aria-label="Manage this movie">
+    const more = view.querySelector('#more-menu') || (() => {
+      view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${svg('manage')}Manage</button><div class="flyout more-menu" id="more-menu" popover aria-label="Manage this movie"></div>`);
+      return view.querySelector('#more-menu');
+    })();
+    more.insertAdjacentHTML('beforeend', `${more.children.length ? '<hr>' : ''}<div class="adm-items">
         <p class="menu-head">For administrators</p>
         ${unmatched
           ? `<a href="#settings/libraries/match">${svg('match')}<span>Choose the match<small>${serverSample.needsMatch.some(n => n.id === id) ? 'Waiting in Needs a match' : 'Bosh is still fetching its details'}</small></span></a>`
@@ -962,9 +965,9 @@
       });
       return;
     }
-    const opener = t.closest('.adm-menu [data-open]');
+    const opener = t.closest('.more-menu [data-open]');
     if (opener) {
-      document.getElementById('adm-manage-menu')?.hidePopover();
+      document.getElementById('more-menu')?.hidePopover();
       dialogFilm = films.find(f => f[0] === location.hash.split('/')[1]);
       ({ fix: fixDialog, meta: metaDialog, art: artDialog })[opener.dataset.open](dialogFilm);
       return;
@@ -978,7 +981,7 @@
       return;
     }
     if (t.closest('[data-scan-folder]')) {
-      document.getElementById('adm-manage-menu')?.hidePopover();
+      document.getElementById('more-menu')?.hidePopover();
       flashOnPage('Scanning its folder. Changes show here when it’s done.'); say('Scanning its folder.'); return;
     }
     const revert = t.closest('[data-revert]');
@@ -1103,7 +1106,7 @@
           return;
         }
         mock.confirmed = true; syncMock();
-        say('Confirmed. Bosh won’t ask again for 30 minutes.');
+        say('Confirmed. Bosh won’t ask again for 4 hours.');
         route();
         view.querySelector('h1')?.focus();
       }, 800);
@@ -1224,10 +1227,10 @@
   }
   document.addEventListener('toggle', e => {
     const pop = e.target;
-    if (e.newState !== 'open' || !pop.matches?.('.copy-menu, .adm-menu')) return;
+    if (e.newState !== 'open' || !pop.matches?.('.copy-menu, .more-menu')) return;
     const anchor = document.querySelector(`[popovertarget="${pop.id}"]`);
     if (anchor) placeBy(pop, anchor);
-    pop.querySelector('input:checked, button')?.focus();
+    pop.querySelector(pop.matches('.more-menu') ? 'button, a' : 'input:checked, button')?.focus();
   }, true);
 
   /* ---------- Wiring into the mockup ---------- */
@@ -1257,7 +1260,7 @@
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
     <a href="#settings/users">An area for a later phase</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
-    <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 30 minutes</label>
+    <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>
     <label><input type="checkbox" id="mock-two-step"> Two-step sign-in is on</label>
     <label>Password check <select id="mock-confirm-outcome"><option value="right">Accepts it</option><option value="wrong">Says it's wrong</option></select></label>
     <label><input type="checkbox" id="mock-admin" checked> Signed in as an administrator</label>`);

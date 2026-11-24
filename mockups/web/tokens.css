@@ -104,9 +104,9 @@
   --text-display--line-height: 1.04;
   --text-title: clamp(36px, 4.45vw, 64px);     /* every page title, a film's or show's too; not Settings' areas */
   --text-title--line-height: 1.03;
-  --text-heading: clamp(26px, 2.8vw, 40px);    /* every section heading; a work's title on phones; titles before signing in */
+  --text-heading: clamp(26px, 2.8vw, 40px);    /* a page's section headings (not shelves); a work's title on phones; titles before signing in */
   --text-heading--line-height: 1.1;
-  --text-subheading: clamp(22px, 1.6vw, 23px); /* menu headings, collection labels, serif body text */
+  --text-subheading: clamp(22px, 1.6vw, 23px); /* shelf titles, menu headings, collection labels, serif body text */
   --text-subheading--line-height: 1.25;
 
   /* Space. Fixed values come from one scale: 2, 4, 6, 8, 10, 12, 16, 20,

@@ -144,8 +144,8 @@ in the display face:
 |---|---|---|
 | `display` | 56 → 96 | The Home hero's title only |
 | `title` | 36 → 64 | Every page's title: a library, a work, My List |
-| `heading` | 26 → 40 | Every section heading; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
-| `subheading` | 22 → 23 | Menu headings, collection labels, serif body text |
+| `heading` | 26 → 40 | A page's section headings (Cast & crew, Episodes, Extras), not shelves; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
+| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, so the posters lead; menu headings, collection labels, serif body text |
 
 Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
 and balance; numbers that change in place (times, counts) are tabular.
@@ -216,7 +216,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it; the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -254,7 +254,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 
 ### Shelf and grid
 
-- A shelf is a `heading`, an optional "View collection" or "All …" link,
+- A shelf is a `subheading`, an optional "View collection" or "All …" link,
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
 - A row is inset 8px on both sides, with the same negative margin, so its
@@ -273,20 +273,31 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - The Home hero (`index.html#home`): a backdrop on night, `display` title,
   meta, summary, the light **Resume** button on art with a quiet
   **Details** link, and the progress under it; 340–440px tall, so
-  Continue Watching shows on a laptop without scrolling.
+  Continue Watching shows on a laptop without scrolling. On phones the
+  summary keeps to three lines, for the same reason.
 - A work's banner: the backdrop on `forest`, the back link on art, the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
-  with their icons. The story keeps to 60ch. Credits list a person once,
+  with their icons, and no more than three sit beside it: From the start
+  (when there's a place), My List (and Follow, for a show), and **More**.
+  More holds Play on…, Mark as watched or unwatched (all of a show's aired
+  episodes at once), and the profile's rating, 1 to 10 as a row of ten
+  numbers with Clear; a rating also shows under the poster as "Your
+  rating". For administrators, Manage's items (Fix the match, Edit
+  details, Choose artwork, Scan its folder) follow under "For
+  administrators", after a rule. The story keeps to 60ch. Credits list a person once,
   with their jobs together. For administrators, Copies and files is
   folded at the foot, its copies folded too; a number keeps its unit on
   its line (`68.4&nbsp;Mbps`).
 
 ### Episode row
 
-Still (16:9, `radius-sm`) with progress or a watched check, number and
-title, runtime and air date, two lines of summary. Episodes to come are
+Still (16:9, `radius-sm`) with progress, number and title, runtime and
+air date, two lines of summary. A round check in the still's corner is
+the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
+title"): filled `primary` when watched, otherwise shown on hover or focus,
+and always on touch screens. Episodes to come are
 listed with when they arrive and can't be played; seasons are tabs
 (`index.html#show/show-slow-horses`).
 
@@ -297,7 +308,7 @@ listed with when they arrive and can't be played; seasons are tabs
 | Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
 | On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners; the player's main actions |
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
-| Quiet | Text with an icon, no fill | Actions in a row (My List, Manage, Play on…), "Skip for now" |
+| Quiet | Text with an icon, no fill | Actions in a row (From the start, My List, More), "Skip for now" |
 | Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
 | Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
 
@@ -407,7 +418,9 @@ enter an id, or Mark as your own.
 
 - **Empty**: a drawn icon in a `tint-soft` chip, a `heading` saying what's
   missing, one line on how it fills, and the action for those who can take
-  it (`?state=empty#home`). Someone who can't is told who can.
+  it (`?state=empty#home`). Someone who can't is told who can. Where the
+  empty state is the whole page (a search with no matches), its heading
+  is the page's `h1` and it's said once: no count above it.
 - **Loading**: skeletons in the shape of what's coming (shelves, the grid, a
   work's page), and posters' dominant colors; no spinners for pages
   (`?state=loading#home`).
@@ -435,7 +448,7 @@ files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
 files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
-for the password, once per 30 minutes (`index.html#settings`).
+for the password, then not again for 4 hours of use (`index.html#settings`).
 
 ### Saving on its own
 
