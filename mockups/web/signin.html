@@ -157,7 +157,7 @@ input.code::placeholder{color:var(--color-muted);letter-spacing:.16em;opacity:1}
 .aside{margin-top:24px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 .aside p+p{margin-top:4px}
 .signin .aside strong{font-weight:600;color:var(--color-ink)}
-.signin .session-note{margin-top:12px;font-size:var(--text-xs)}
+.signin .session-note{margin-top:20px;font-size:var(--text-xs)}
 .back-link{display:inline-flex;align-items:center;gap:4px;margin-top:24px;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);text-decoration:none}
 .back-link .icon{width:16px;height:16px}
 
@@ -585,7 +585,7 @@ const screens={
     ${field({id:'password',label:'Password',type:'password',auto:'current-password',toggle:true,extra:state==='wrong'?'aria-invalid="true" aria-describedby="signin-notice"':'',value:['signing','locked','busy','offline'].includes(state)?'••••••••••':''})}
     <div class="actions"><button class="button" id="signin-button"${state==='locked'?' aria-disabled="true"':''}>Sign in</button></div>
    </form>
-   <div class="aside"><p><strong>Forgot your password?</strong> Ask the server's owner to reset it.</p><p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
+   <div class="aside"><p><strong>Forgot your password?</strong> Ask an administrator to reset it.</p><p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
   </div>`;
  },
  'two-step'(route){

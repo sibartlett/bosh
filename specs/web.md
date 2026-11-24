@@ -103,7 +103,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
     and the fields can't change.
   - No "remember me": a line says the browser stays signed in for 30 days
     after its last use. No reset link either: "Forgot your password? Ask
-    the server's owner to reset it."
+    an administrator to reset it."
   - Fields carry `username` and `current-password` for password managers,
     and the password can be shown. If passkeys are taken on, a passkey where the browser
   and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
