@@ -274,7 +274,8 @@ jobs:
         working-directory: digests
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker buildx imagetools create -t "$image:main" -t "$image:sha-${GITHUB_SHA::9}" \
-            $(printf "$image@sha256:%s " *)
+          sources=()
+          for digest in *; do sources+=("$image@sha256:$digest"); done
+          docker buildx imagetools create -t "$image:main" -t "$image:sha-${GITHUB_SHA::9}" "${sources[@]}"
           docker buildx imagetools inspect "$image:main"
           echo "Published \`$image:main\` and \`$image:sha-${GITHUB_SHA::9}\`." >> "$GITHUB_STEP_SUMMARY"
