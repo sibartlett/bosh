@@ -106,7 +106,7 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 /* Libraries */
 .lib-tabs{margin-bottom:24px}
 .lib-tabs.section-links a{display:inline-flex;gap:8px;align-items:center}
-.tab-count{min-width:20px;padding:0 6px;border-radius:var(--radius-full);background:var(--color-tint);color:var(--color-primary-strong);font:600 var(--text-xs)/20px var(--font-sans);text-align:center}
+.tab-count{min-width:20px;padding:0 6px;border-radius:var(--radius-full);background:var(--color-caution-soft);color:var(--color-caution);font:600 var(--text-xs)/20px var(--font-sans);text-align:center}
 .order-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;font-size:var(--text-sm);color:var(--color-muted)}
 .lib-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .lib-card{border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-raised);padding:16px 16px 8px}
@@ -260,11 +260,11 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .adm-alert[hidden]{display:none}
 .adm-alert .adm-icon{width:22px;height:22px}
 .adm-alert-count{position:absolute;top:3px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:var(--radius-full);background:var(--color-ink-soft);color:var(--color-paper);font:600 var(--text-2xs)/18px var(--font-sans);text-align:center;box-shadow:0 0 0 2px var(--color-paper)}
-.adm-alert.has-problem .adm-alert-count{background:var(--color-danger)}
+.adm-alert:not(.has-problem) .adm-alert-count{background:var(--color-caution)}.adm-alert.has-problem .adm-alert-count{background:var(--color-danger)}
 .adm-attention{width:min(330px,calc(100% - 24px))}
 .adm-attention a{display:flex!important;gap:12px;align-items:flex-start}
 .adm-attention a .adm-icon{margin-top:2px;color:var(--color-ink-soft)}
-.adm-attention a.attn-problem .adm-icon{color:var(--color-danger)}
+.adm-attention a.attn-problem .adm-icon{color:var(--color-danger)}.adm-attention a.attn-trouble .adm-icon{color:var(--color-caution)}
 .adm-attention small{display:block;margin-top:2px;font-size:var(--text-xs);color:var(--color-muted);overflow-wrap:anywhere}
 
 /* A work's page: the copies picker, Manage, and each copy's files */

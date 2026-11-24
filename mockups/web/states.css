@@ -25,7 +25,7 @@
 .state-badge{position:absolute;z-index:1;top:8px;left:8px;display:inline-flex;align-items:center;gap:4px;height:24px;max-width:calc(100% - 16px);padding:0 8px;border-radius:var(--radius-md);font:600 var(--text-xs)/1 var(--font-sans);white-space:nowrap;overflow:hidden}
 .state-badge .icon{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .state-badge.unavailable{background:color-mix(in srgb,var(--color-night) 88%,transparent);color:var(--color-on-night)}
-.state-badge.match{background:var(--color-spring-soft);color:var(--color-on-spring);box-shadow:var(--shadow-xs)}
+.state-badge.match{background:var(--color-caution-soft);color:var(--color-caution);box-shadow:var(--shadow-xs)}
 .entry .cover.is-unavailable img{filter:grayscale(1) brightness(.72)}
 .entry.is-raw small{color:var(--color-muted)}
 
@@ -172,3 +172,5 @@
 /* The mockup's own buttons in the "Mockup states" panel */
 .mock .mock-button{display:block;margin:4px 0;padding:4px 10px;border:1px solid color-mix(in srgb,var(--color-on-night) 35%,transparent);border-radius:var(--radius-full);background:transparent;color:var(--color-on-night);font:inherit;cursor:pointer}
 .mock .mock-button:hover{color:var(--color-spring);border-color:var(--color-spring)}
+/* Just found: Bosh's ticket mark, as if the work had just been let in */
+.placeholder-icon.ticket{width:30px;height:30px;rotate:-9deg;stroke-width:1.3}

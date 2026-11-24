@@ -64,8 +64,10 @@ const offlineLocation = serverSample.libraries.flatMap(l => l.locations).find(l 
 const clock = iso => new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso + 'Z'));
 
 // ---- The poster placeholder: a ticket stub with the title from the path ----
+// Bosh's ticket mark, drawn as a line, for works the scan has just let in.
+const ticketMark = 'M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z';
 function placeholderArt(title, year, symbol = movieIcon) {
-  return `<span class="placeholder-art" aria-hidden="true">${draw(symbol, 'placeholder-icon')}<span class="placeholder-title">${escapeText(title)}</span>${year ? `<span class="placeholder-year">${year}</span>` : ''}</span>`;
+  return `<span class="placeholder-art" aria-hidden="true">${draw(symbol, symbol === ticketMark ? 'placeholder-icon ticket' : 'placeholder-icon')}<span class="placeholder-title">${escapeText(title)}</span>${year ? `<span class="placeholder-year">${year}</span>` : ''}</span>`;
 }
 const badge = kind => kind === 'match'
   ? `<span class="state-badge match">${draw(paths.match)}Not matched</span>`
@@ -74,7 +76,7 @@ function placeholderEntry({ id, title, year, kind, show }) {
   const note = kind === 'match' ? 'Not matched yet' : kind === 'arriving' ? 'Just found' : 'Details on the way';
   const href = show ? `#show/${id}` : `#title/${id}`;
   return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ', ' + year : ''}, ${note.toLowerCase()}">
-    <span class="cover placeholder">${placeholderArt(title, year, show ? paths.tv : movieIcon)}${badge(kind)}</span>
+    <span class="cover placeholder">${placeholderArt(title, year, kind === 'arriving' ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
     <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span> · ` : ''}${note}</small></a>`;
 }
 

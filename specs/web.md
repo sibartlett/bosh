@@ -157,8 +157,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    ([playback.md](playback.md#the-transcoder)), to confirm or change;
    whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)).
-7. **Done**: Home, with the first scan's progress and, for a move from
-   Plex, the move's; or the empty Home, when no library was added.
+7. **Done**: a moment to arrive, saying the server is ready and what
+   happens next, then Home when the owner chooses: with the first scan's
+   progress and, for a move from Plex, the move's; or the empty Home,
+   when no library was added.
 
 - **Progress**: the steps are listed in the sidebar under the logo, each
   marked done, skipped or current; on phones, "Step 3 of 5" with the

@@ -65,6 +65,7 @@ new value is a new token, not a one-off.
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
 | Focus | `focus` | The focus ring on paper |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
+| Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Night (fixed) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
 
 Rules:
@@ -74,7 +75,8 @@ Rules:
 - `faint` is never text. `muted` is the faintest text.
 - A problem is `danger` text on `danger-soft`, or `danger-on-night` on
   night. Trouble that isn't the person's (busy, offline, retrying) uses
-  `well`, not danger.
+  `well`, not danger. Something waiting for an administrator's look is
+  `caution` on `caution-soft`.
 
 ### Corners and depth
 
@@ -146,6 +148,13 @@ and balance; numbers that change in place (times, counts) are tabular.
   Notifications, Backups, Logs). An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
+- **Who's watching?** is the warmest screen: the title at `title` size,
+  the server's name beneath, the faces (112px) centred under a soft
+  `profile-sand` light, rising in one after another (none with reduced
+  motion) and lifting under the pointer or focus.
+- **The end of setup** (`signin.html#ready`): the app icon stamped in,
+  "Simon's server is ready", a line on what happens next, and Go to Home;
+  Home doesn't open by itself.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
   for wide forms; Appearance at the sidebar's foot. Sign-in's panels are
@@ -190,7 +199,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - Shows its dominant color until the picture loads, then fades the
   picture in. Without artwork: a drawn placeholder on `tint-soft` with the
   kind's icon, the title in the display face and the year
-  (`index.html#title/raw-sinners`).
+  (`index.html#title/raw-sinners`). A work the first scan has just found
+  carries Bosh's ticket mark instead, drawn as a line and tilted as in the
+  logo, as if it had just been let in (`?state=filling`).
 - Badges in the top corners: watched, episodes left, a new episode; and the
   state badges **Unavailable** (picture greyed) and **Not matched**
   (`index.html#library`, `?state=filling`).
