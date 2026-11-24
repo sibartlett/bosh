@@ -1,0 +1,72 @@
+# Bosh in Docker
+
+One image with Bosh, its transcoder and FFmpeg 9, for x86-64 and ARM64
+([specs/ops.md](../../specs/ops.md#where-it-runs)). Bosh isn't usable yet:
+in phase 0 the image runs the server, its API and first-start setup, for
+checking on devices.
+
+## The image
+
+CI builds it on pull requests that change the packaging, and publishes it
+when the Packages workflow is run by hand on `main` (Actions → Packages →
+Run workflow):
+
+| Tag | What |
+|---|---|
+| `ghcr.io/<owner>/bosh:main` | The latest published from `main` |
+| `ghcr.io/<owner>/bosh:sha-<commit>` | One commit's |
+
+While the repository is private, so is the image: sign in to the registry
+first with a GitHub token that has only `read:packages`
+(`docker login ghcr.io`). On a Synology, in Container Manager: Registry →
+Settings → Add, with `https://ghcr.io`, your GitHub name and that token.
+
+Release tags (`:0.1.0`, `:0.1`, `:latest`) come with the first release, in
+phase 1d.
+
+## Running it
+
+```sh
+docker run -d --name bosh --restart unless-stopped --stop-timeout 30 \
+  -p 2674:2674 -v /srv/bosh:/config -v /srv/media:/media:ro \
+  ghcr.io/<owner>/bosh:main
+docker logs bosh    # the setup code
+```
+
+Or with Compose, from this folder, locked down (read-only image, no
+capabilities, published on this computer only):
+
+```sh
+mkdir -p config media && chmod 700 config
+BOSH_IMAGE=ghcr.io/<owner>/bosh:main BOSH_PULL_POLICY=missing docker compose up -d
+```
+
+Without `BOSH_IMAGE`, Compose builds the image from this checkout.
+
+| Setting | Default | What |
+|---|---|---|
+| `BOSH_CONFIG_DIR` | `./config` | The data folder: database, keys, logs, backups |
+| `BOSH_MEDIA_DIR` | `./media` | Your media, read-only at `/media` |
+| `BOSH_UID`, `BOSH_GID` | `1000` | The user Bosh runs as: owns the data folder, reads the media |
+| `BOSH_PUBLISH` | `127.0.0.1:2674` | Where port 2674 is published |
+| `BOSH_IMAGE` | `bosh:local` | The image |
+| `BOSH_PULL_POLICY` | `build` | `build` from this checkout, or `missing` for a published image |
+| `BOSH_LOG` | `info` | Log levels |
+
+## Who it runs as
+
+- Started as an ordinary user (`--user`, Compose's `user:`), Bosh runs as
+  that user.
+- Started as root, as Synology, Unraid and TrueNAS start containers, it
+  runs as `PUID`:`PGID` (1000:1000 unless set), gives that user the data
+  folder on the first start, and keeps no capabilities. `PUID=0` keeps
+  root, for rootless Docker.
+- `docker exec bosh bosh …` runs a command as the same user.
+
+The health check is `bosh health`, which asks `/health/ready` at the
+address in `BOSH_LISTEN` or `/config/bosh.toml` (port 2674 unless set
+there): change the port in one of those, not with a `--listen` flag.
+
+Hardware transcoding's add-ons, a reverse proxy in Docker and the Unraid
+template come from Pley's packaging with the transcoder's place in the
+server (phase 1a) and the first release (phase 1d).

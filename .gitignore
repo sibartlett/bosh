@@ -3,3 +3,4 @@
 /tools/iroh-bench/hosts.json
 __pycache__/
 node_modules/
+/dist

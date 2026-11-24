@@ -440,6 +440,7 @@ As Pley's: after scans that removed something, once a day, and on demand
 | `bosh reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |
 | `bosh setup-code` | Prints a new setup code, only while no owner account exists |
 | `bosh support-bundle` | Writes a support bundle |
+| `bosh health` | Asks the server on this computer whether it's ready (`/health/ready`), for Docker's health check; exits 0 if it is |
 | `bosh --version` | The version, and the transcoder protocol version it takes |
 
 - Commands that change the database need the server stopped, or go

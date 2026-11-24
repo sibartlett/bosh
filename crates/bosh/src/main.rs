@@ -4,12 +4,13 @@
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
 //! opens the database, prints the setup code while there's no account,
 //! then serves the API and runs the job queue and the connections to
-//! what's outside until it's stopped; the server's other
-//! parts come next.
+//! what's outside until it's stopped; `bosh health` asks a running server
+//! whether it's ready. The server's other parts come next.
 
 mod config;
 mod data;
 mod database;
+mod health;
 mod logging;
 
 use std::io;
@@ -36,6 +37,8 @@ struct Cli {
 enum Command {
     /// Run the server (what `bosh` alone does)
     Run,
+    /// Check that the server on this computer takes requests: exits 0 if it does
+    Health,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +57,8 @@ enum RunError {
     Listen(SocketAddr, #[source] io::Error),
     #[error("the server stopped serving: {0}")]
     Serve(#[source] io::Error),
+    #[error(transparent)]
+    Health(#[from] health::HealthError),
 }
 
 fn listen_hint(err: &io::Error) -> &'static str {
@@ -78,6 +83,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command.unwrap_or(Command::Run) {
         Command::Run => run(&cli.flags),
+        Command::Health => health(&cli.flags),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -91,6 +97,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `bosh health`: asks the server at the configured address, writing
+/// nothing to the data folder. The address comes from the environment and
+/// `bosh.toml`, as the server's does, so a `--listen` given only to
+/// `bosh run` isn't seen.
+fn health(flags: &Flags) -> Result<(), RunError> {
+    let config = Config::resolve(flags)?;
+    Ok(health::check(health::address(config.listen))?)
 }
 
 fn run(flags: &Flags) -> Result<(), RunError> {
