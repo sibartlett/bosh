@@ -859,7 +859,7 @@ function filmDetails(film){
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Library copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play="${id}/${status==='In progress'?'resume':'start'}"><i></i>${status==='In progress'?'Resume · '+resumePoint.remaining:'Play'}</button>${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
@@ -1004,7 +1004,7 @@ function showDetails(show,seasonParam){
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Library copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play="${next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`}"><i></i>${primary}</button>

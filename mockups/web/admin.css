@@ -387,3 +387,4 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
 .adm .stepper input::-webkit-inner-spin-button,.adm .stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .adm .stepper button{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-ink);cursor:pointer}
 .adm .stepper button:hover{background:var(--color-well)}
+.adm .adm-muted{color:var(--color-muted)}

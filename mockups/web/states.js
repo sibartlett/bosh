@@ -150,7 +150,7 @@ function rawPage(raw, show) {
   return `<div class="film-banner poster-only"><a href="#${library.id}" class="back raw-back">${draw(paths.back)}${escapeText(library.name)}</a></div>
   <section class="film-sheet raw-sheet">
   <aside class="sheet-side"><span class="sheet-poster cover placeholder">${placeholderArt(raw.title, raw.year, isShow ? paths.tv : movieIcon)}</span>
-   <dl>${mock.admin ? `<dt>${isShow ? 'Folder' : 'File'}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split('/').slice(0, -2).join('/') : fileName(raw.path))}</dd>` : ''}<dt>Library copy</dt><dd>${isShow ? `${show ? show.seasons[0].episodes.length : 'Some'} episodes` : resolutionOf(raw.path)}</dd></dl></aside>
+   <dl>${mock.admin ? `<dt>${isShow ? 'Folder' : 'File'}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split('/').slice(0, -2).join('/') : fileName(raw.path))}</dd>` : ''}<dt>Copy</dt><dd>${isShow ? `${show ? show.seasons[0].episodes.length : 'Some'} episodes` : resolutionOf(raw.path)}</dd></dl></aside>
   <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(raw.title)}</h1><div class="sheet-facts">${facts}</div></div>
   <div class="sheet-actions"><button class="action" data-play="${raw.id}"><i></i>${isShow ? 'Play episode 1' : 'Play'}</button>
   <button class="sheet-secondary" data-save-film="${raw.id}" aria-pressed="${myList.has(raw.id)}">${listLabel(myList.has(raw.id))}</button></div>

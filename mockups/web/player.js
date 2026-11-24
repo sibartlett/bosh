@@ -511,10 +511,10 @@ function notPlayable(it, name, cause, other) {
   const playOn = primary => `<button class="${primary ? 'p-action' : 'p-quiet'}" data-p="play-on">${pIcon('cast')}Play on…</button>`;
   return other
     ? { title: `The ${c.resolution} copy can’t play in this browser`,
-        message: `Its video, ${video.replace(' video', '')}, doesn’t play in this browser, and ${because}. The ${other} copy plays here as it is.`,
+        message: `This browser can’t play its video${mock.admin ? ` (${video.replace(' video', '')})` : ''}, and ${because}. The ${other} copy plays here as it is.`,
         who, actions: `<button class="p-action" data-p="other-copy" data-copy="${other}">${pIcon('play')}Play the ${other} copy</button>${playOn(false)}` }
     : { title: 'This can’t play in this browser',
-        message: `${name} has one copy, ${video}. This browser doesn’t play it, and ${because}. Another device, such as a TV, may.`,
+        message: `${name} has one copy, and this browser can’t play its video${mock.admin ? ` (${video})` : ''}; ${because}. Another device, such as a TV, may.`,
         who, actions: playOn(true) };
 }
 function fail(kind) {

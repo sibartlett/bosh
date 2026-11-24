@@ -555,7 +555,7 @@
           <div><dt>Address</dt><dd><span class="mono">http://127.0.0.1:2675</span>, started and managed by Bosh</dd></div>
           <div><dt>Hardware found</dt><dd>Intel Quick Sync (UHD Graphics 600): encodes H.264 and HEVC, decodes 10-bit HEVC, tone maps HDR</dd></div>
           <div><dt>Cores</dt><dd>4, all of them available to it</dd></div>
-          <div><dt>Fenced in</dt><dd>Yes, with Landlock</dd></div>
+          <div><dt>Kept to its folders</dt><dd>Yes <span class="adm-muted">· Landlock</span></dd></div>
           <div><dt>Checked</dt><dd id="tc-checked" aria-live="polite">${pb.checking ? 'Checking…' : cap(when(pb.checked))}</dd></div>
         </dl>
         <button type="button" class="btn secondary" data-check-tc${pb.checking ? ' aria-disabled="true"' : ''}>${svg('scan')}Check again</button>
@@ -710,7 +710,7 @@
           ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
         </fieldset></div>`;
       view.querySelector('.sheet-actions').after(picker);
-      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Library copy') { dt.textContent = 'Copies'; dt.nextElementSibling.textContent = copies.map(c => c.resolution).join(' and '); } });
+      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Copy') { dt.textContent = 'Copies'; dt.nextElementSibling.textContent = copies.map(c => c.resolution).join(' and '); } });
     }
     if (!mock.admin) return;
 

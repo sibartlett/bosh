@@ -413,7 +413,9 @@ enter an id, or Mark as your own.
   and says who can change the rule by name ("Simon, who runs this
   server, can turn video conversion on"). An administrator gets the
   setting itself as a link instead (`#play/…/state-not-playable`,
-  `state-not-playable-profile`).
+  `state-not-playable-profile`). Codec names (HEVC, Dolby Vision) are for
+  administrators, in brackets; a watcher reads "this browser can't play
+  its video".
 
 ### Confirming before what can't be undone
 
