@@ -558,5 +558,6 @@ For administrators, confirmed as for [Administration](#administration).
 
 ## Open questions
 
-None. The visual design has its own pass, with its own document,
-alongside phase 0, so it is done before phase 1a's screens are built ([PLAN.md](../PLAN.md#phases)).
+None. The visual design is in [DESIGN.md](../DESIGN.md), from the
+mockup in `mockups/web/`; this spec says what the client does, and that
+document how it looks and behaves.

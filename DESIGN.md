@@ -1,0 +1,437 @@
+# Bosh's web client: design
+
+The visual design of the web client, written from the clickable mockup in
+[`mockups/web/`](mockups/web/) as it stands at the end of phase 0. Phase 1a
+builds the real client from it. What the client does is in
+[specs/web.md](specs/web.md); who it's for and why is in
+[PRODUCT.md](PRODUCT.md). This document says how it looks and behaves.
+
+To open the mockup, serve the folder (`python3 -m http.server 8765` in
+`mockups/web`) and open `index.html` or `signin.html`. Artwork isn't in git;
+without it, posters and stills show their placeholders. Every state below
+is linked from the **Mockup states** button at the bottom right. Routes are
+given as `index.html#route`, and sample states as `?state=…`.
+
+Contents: [Principles](#principles) · [Tokens](#tokens) ·
+[Type and spacing](#type-and-spacing) · [Layout](#layout) ·
+[Components](#components) · [Patterns](#patterns) · [Motion](#motion) ·
+[Focus and keyboard](#focus-and-keyboard) · [Icons and the brand](#icons-and-the-brand) ·
+[Mapping to the stack](#mapping-to-the-stack) · [Open questions](#open-questions)
+
+## Principles
+
+PRODUCT.md's [product principles](PRODUCT.md#product-principles) hold. In
+the design they come out as:
+
+- **Watching first.** The shell, Home, the libraries, a work's page and the
+  player get the room and the art; setup and Settings are plain and quiet,
+  on the same tokens.
+- **The same shell everywhere.** The sidebar, top bar and bottom bar don't
+  change between pages; sign-in keeps the sidebar's shape with the logo in
+  it.
+- **Draw what the server sends.** Labels, reasons, errors and the quality
+  menu are the server's words. The client adds no wording of its own to a
+  server decision.
+- **Two kinds of surface.** Paper surfaces (everything outside art) follow
+  the theme. Night surfaces (the hero, banners, the player, anything over
+  a picture) stay dark in both themes.
+- **Say what happened and what to do.** Every empty, waiting or failed
+  state names the cause in a sentence and offers the one useful action.
+
+## Tokens
+
+All in [`mockups/web/tokens.css`](mockups/web/tokens.css), named after
+Tailwind 4's theme namespaces. Every value in the mockup comes from it; a
+new value is a new token, not a one-off.
+
+### Theme
+
+- Each paper color is `light-dark(light, dark)`, with `color-scheme: light
+  dark` on the root, so the page follows the system.
+- A person can pin it under **Appearance** (System, Light, Dark): in the
+  user menu, and at the foot of the sign-in pages. `theme.js` runs first in
+  `<head>`, reads `bosh-theme` from local storage and sets `data-theme` on
+  the root, which pins `color-scheme`; nothing flashes.
+- Night colors are plain values, the same in both themes.
+
+### Colors
+
+| Group | Tokens | For |
+|---|---|---|
+| Surfaces, lowest to highest | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint` | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection) |
+| Lines | `line`, `line-strong`, `line-control` | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more) |
+| Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
+| Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming |
+| Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
+| Focus | `focus` | The focus ring on paper |
+| Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
+| Night (fixed) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
+
+Rules:
+
+- Text meets 4.5:1 and controls 3:1 against what they sit on, in both
+  themes. Every pair in the mockup was measured; measure a new one.
+- `faint` is never text. `muted` is the faintest text.
+- A problem is `danger` text on `danger-soft`, or `danger-on-night` on
+  night. Trouble that isn't the person's (busy, offline, retrying) uses
+  `well`, not danger.
+
+### Corners and depth
+
+- `radius-xs` (4) rating badges; `sm` (9) posters, stills and rows; `md`
+  (12) segmented tracks and secondary buttons; `lg` (16) the hero, banners,
+  panels and dialogs; `full` pills and circles.
+- Shadows are all `night` at growing strengths: `xs` a chosen segment, `sm`
+  a raised chip, `md` menus' triggers and the small player, `lg` menus and
+  dialogs, `on-art` text and icons over pictures.
+
+## Type and spacing
+
+### Faces
+
+- `font-display` (Iowan Old Style, then Palatino and Georgia) for titles
+  and headings; `font-sans` (Avenir Next, then Helvetica Neue and Arial)
+  for everything else; `font-mono` for commands, paths and codes;
+  `font-brand` (Georgia) for profile initials.
+- Iowan and Avenir are Apple's. Elsewhere the fallbacks show; see
+  [Open questions](#open-questions).
+
+### Sizes
+
+The interface sizes are fixed: `2xs` 11 (section labels, uppercase,
+tracked), `xs` 12 (meta under posters, badges), `sm` 13 (controls,
+captions), `base` 14 (interface body), `md` 15, `lg` 16 (reading text).
+
+Four display sizes, each growing with the window from phone to desktop,
+in the display face:
+
+| Token | Size | Used for |
+|---|---|---|
+| `display` | 56 → 96 | The Home hero's title only |
+| `title` | 36 → 64 | Every page's title: a library, a work, Settings' areas |
+| `heading` | 26 → 40 | Every section heading; a work's title on phones; titles before signing in and in setup |
+| `subheading` | 22 → 23 | Menu headings, collection labels, serif body text |
+
+Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
+and balance; numbers that change in place (times, counts) are tabular.
+
+### Space
+
+- Fixed spacing comes from one scale: 2, 4, 6, 8, 10, 12, 16, 20, 24, 32,
+  40, 48, 64 (Tailwind's 4px steps, with 2px steps below 12). 1px is for
+  borders and outlines only.
+- The page's rhythm is four named distances, each growing from phone to
+  desktop: `space-gutter` 16 → 40 (page edges), `space-section` 32 → 48
+  (between sections), `space-stack` 12 → 16 (a heading to its content),
+  `space-grid` 12 → 24 (gaps between posters and cards).
+
+## Layout
+
+### The shell
+
+- **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
+  sticky, `sunken`. The logo; Home; Libraries, listing the profile's
+  libraries and Playlists; Settings at the foot.
+- **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
+  on the left; on the right the administrator's indicator, casting and
+  remote control, then the user menu, always last.
+- **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
+  (Home with the app icon, and the library switcher), above the safe area;
+  Settings moves into the user menu.
+- **Content** (`main`): at most 1480px, `space-gutter` padding.
+- **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
+  logo (and setup's steps); the panel sits centered in the rest, 28rem, or
+  34rem for wide forms; Appearance at the sidebar's foot. On phones the
+  sidebar becomes a band at the top.
+
+### Breakpoints
+
+| Width | What changes |
+|---|---|
+| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own |
+| 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
+| to 900px | A work's credits drop to one column |
+| 1310px and up | Library grids hold six posters |
+| Container queries | Components that sit in narrow places (Appearance in the sign-in foot, the scan status) reflow by their own width |
+
+### The player
+
+The player is a layer over the whole window, not a page in `main`: it
+covers the shell on every width and is full screen on phones. Leaving it
+while it plays shrinks it to the small player in a corner, above the bottom
+bar on phones.
+
+## Components
+
+States common to everything interactive: **hover** darkens or tints;
+**focus** shows the ring ([Focus](#focus-and-keyboard)); **pressed** is
+`aria-pressed` or `aria-checked`, drawn as the chosen state; **disabled**
+uses `aria-disabled` and stays focusable where the person needs to learn
+why (an unavailable work's Play), else `disabled`; **loading** shows a
+spinner, sets `aria-busy` and says what it's doing ("Signing in…").
+
+### Poster
+
+- 2:3, `radius-sm`, title under it (`md`), then year (`media-meta`) and
+  genre or seasons (`muted`, `xs`). The whole card is one link, named
+  "Title, year, genre".
+- Shows its dominant color until the picture loads, then fades the
+  picture in. Without artwork: a drawn placeholder on `tint-soft` with the
+  kind's icon, the title in the display face and the year
+  (`index.html#title/raw-sinners`).
+- Badges in the top corners: watched, episodes left, a new episode; and the
+  state badges **Unavailable** (picture greyed) and **Not matched**
+  (`index.html#library`, `?state=filling`).
+
+### Shelf and grid
+
+- A shelf is a `heading`, an optional "View collection" or "All …" link,
+  and a row that scrolls sideways with no visible scrollbar; arrow buttons
+  appear on wider screens when it overflows and are hidden on phones.
+- A grid is the library's browse view: `space-grid` gaps; sort, filters and
+  counts above it.
+
+### Hero and banner
+
+- The Home hero (`index.html#home`): a backdrop on night, `display` title,
+  meta, summary, the light **Resume** button on art and the progress under
+  it.
+- A work's banner: the backdrop on `forest`, the back link on art, the
+  poster overlapping it, then the sheet: `title`, facts, actions, story and
+  the side facts (`index.html#title/film-1538251548`).
+
+### Episode row
+
+Still (16:9, `radius-sm`) with progress or a watched check, number and
+title, runtime and air date, two lines of summary. Episodes to come are
+listed with when they arrive and can't be played; seasons are tabs
+(`index.html#show/show-slow-horses`).
+
+### Buttons
+
+| Kind | Look | Where |
+|---|---|---|
+| Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
+| On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners; the player's main actions |
+| Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
+| Quiet | Text with an icon, no fill | Actions in a row (My List, Manage, Play on…), "Skip for now" |
+| Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
+| Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
+
+### Menus and dialogs
+
+- Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
+  placed by their trigger and kept inside the window; on phones the
+  player's become sheets from the bottom. Escape closes the innermost one.
+- Dialogs (`<dialog>`, modal) for questions and the administrator's
+  editors: a `heading`, a line saying what will happen, the action named
+  for what it does ("Remove the library"), and Cancel.
+
+### Form fields and errors
+
+- A visible label above every field, never a placeholder alone; a hint
+  under it; `line-control` edge on `raised`, `radius-sm`; 48px tall.
+- Passwords have **Show**; codes are mono and formatted as they're typed.
+- An error is drawn beside its field (`danger` text with an icon, the
+  field's edge `danger`), linked by `aria-describedby`, with
+  `aria-invalid`; focus goes to the first field in error.
+- Rules that can be checked as typed (a password's) are listed under the
+  field and ticked off.
+- Switches (`role="switch"`) for settings that are on or off; a number
+  with − and + for limits.
+
+### The player's controls
+
+All on night (`index.html#play/film-1538251548/resume`):
+
+- **Top**: back to the small player, the title (and "S5 E4 · Title"),
+  keyboard help, close.
+- **Bottom**: the seek bar, a `role="slider"` with the time as its value
+  text, chapter ticks, and a preview picture over the pointer or the
+  thumb; then play, ±10 s, volume, the time; at the right, audio and
+  subtitles, settings (quality, speed, how it plays), picture in picture,
+  full screen. Previous and next where there's a show or playlist.
+- **Center**: the big play button, and the starting, buffering and error
+  cards.
+- Controls hide after 3 s of playing with nothing touched, and come back
+  on movement, a tap or a key.
+- Menus are panels on `night-raised` with views that drill in (Quality,
+  Speed, Subtitle style, Subtitle timing) and back; choices are radio
+  rows with a check.
+
+### Progress and status bars
+
+- Playback progress: a thin `spring` bar on art, a `progress` element named
+  "Playback progress".
+- The scan status (`?state=filling#home`): its stages (found, read,
+  grouped, identified, fetched) each with a count and a bar, time left once
+  known, and Details; also in each library and in Settings.
+- The server bar, under the top bar: out of reach (retrying, with Try
+  now), connected again, or a newer server (Reload, Later).
+
+### Badges and pills
+
+Small `full`-cornered labels: counts (`spring-soft` with `on-spring`, or
+`danger` for the indicator), states (Online, Offline, Running), "Best
+match", "Administrators".
+
+### Notices
+
+A box with an icon, a bold first sentence and what to do: **good**
+(`tint`), **trouble** (`well`; busy, offline, waiting), **problem**
+(`danger-soft`; wrong, refused, unavailable). Announced as `role="alert"`
+when they report an error the person caused, else `role="status"`.
+
+### The candidate list
+
+Used by Needs a match and a work's Fix the match
+(`index.html#settings/libraries/match`): each candidate with its poster,
+title and year, kind, id and runtime, a score bar, and the reasons it
+scored as it did (ticks and dashes), with **Choose**; then search again,
+enter an id, or Mark as your own.
+
+## Patterns
+
+### Empty, loading, error and offline
+
+- **Empty**: a drawn icon in a `tint-soft` chip, a `heading` saying what's
+  missing, one line on how it fills, and the action for those who can take
+  it (`?state=empty#home`). Someone who can't is told who can.
+- **Loading**: skeletons in the shape of what's coming (shelves, the grid, a
+  work's page), and posters' dominant colors; no spinners for pages
+  (`?state=loading#home`).
+- **Filling**: real content arriving into the final layout, never a
+  separate progress page (`?state=filling#home`).
+- **Errors**: the server's message, never a code, with Try again where it
+  can help; for the player, a card over the picture
+  (`index.html#play/film-1538251548/resume/state-not-playable`).
+- **Offline**: what's on screen stays; a bar says so and retries
+  (`?state=offline#home`).
+
+### Confirming before what can't be undone
+
+Undoable changes save on their own. Anything that can't be undone (the
+files are gone, removing a library) asks first in a dialog naming the
+consequence, with the action named for what it does. Opening Settings asks
+for the password, once per 30 minutes (`index.html#settings`).
+
+### Saving on its own
+
+Settings fields save when they change and say "Saved" quietly beside
+themselves (`role="status"`); a wrong value shows its error and isn't
+saved; a change that needs a restart says so and offers it
+(`index.html#settings/playback`).
+
+### The administrator's indicator
+
+A drawn alert icon with a count in the top bar, for administrators only,
+when something needs them: offline locations, copies waiting for a match,
+files with problems. It opens a list linking to each. Nothing shows when
+there's nothing to do.
+
+### Notices and live regions
+
+- One polite live region per screen for progress and quiet changes ("Saved",
+  "Quality lowered to 8 Mbps 1080p", a scan's milestones); alerts only for
+  errors.
+- Progress announces milestones (time left once known, each quarter done,
+  finished), never every tick.
+- Messages are filled into regions that are already in the page, so screen
+  readers hear them.
+
+## Motion
+
+What the mockup uses, and the rules for the client:
+
+| What | Duration and easing |
+|---|---|
+| Hover and pressed colors | 150 ms |
+| Menus and panels opening, controls showing and hiding | 200 ms |
+| Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
+| Pictures fading in over their color | 450–600 ms, ease-out |
+| Progress bars | 400 ms ease-out, or linear while time runs |
+| Spinners | 1 s linear, repeating |
+| Skeleton shimmer | 1.6 s linear, repeating |
+| Moving between pages | the browser's view transition, the sidebar kept in place |
+
+- Under "reduce motion", nothing moves: no entering, arriving, shimmer or
+  spinning, and no view transitions; changes happen at once. Spinners stay
+  still and the words say it's working.
+- The mockup has a spinner per file; the client has one spinner component
+  and three durations (150, 200, 300 ms) with the one easing curve.
+
+## Focus and keyboard
+
+- **The focus ring**: 3px solid `focus` with 2px offset on paper; `spring`
+  on night. Shown on `:focus-visible` only; never removed without a
+  replacement.
+- **Order through the shell**: the sidebar (logo, Home, libraries,
+  Settings), then the top bar (search, the indicator, casting, the user
+  menu), then the page. On phones, the page, then the bottom bar. After a
+  route change, focus goes to `main` (or the page's `h1`), without
+  scrolling.
+- **Inside**: tabs and segmented choices move with the arrows; menus close
+  with Escape and give focus back to their trigger; dialogs trap focus and
+  return it; reordering a list has up and down buttons beside its drag
+  handle.
+- **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
+  arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
+  minute on the bar, F full screen, M mute, C subtitles, N next, Shift+N
+  previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
+  closes a panel, then a menu, then leaves to the small player.
+
+## Icons and the brand
+
+- **Icons** are drawn: 24px SVG paths on a 24 grid, `stroke: currentColor`,
+  1.5–1.7 wide, round caps and joins, no fill. Never a text character as
+  an icon. Decorative ones are `aria-hidden`; an icon alone in a button
+  takes the button's `aria-label`.
+- **The logo** ([`brand/logo.svg`](mockups/web/brand/logo.svg)): the
+  ticket mark and the italic "bosh" wordmark, `primary` and `ink`, lighter
+  in dark (the SVG switches itself). In the sidebar at 118px wide, 100px on
+  phones.
+- **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
+  on `primary` with rounded corners, for the favicon and the phone's Home
+  link. **The app icons** (`app-icon.svg`, 192 and 512 PNGs, and the Apple
+  touch icon) are full-bleed for masking, listed in
+  [`manifest.webmanifest`](mockups/web/manifest.webmanifest).
+- Earlier ideas for the mark are in `mockups/brand/`.
+
+## Mapping to the stack
+
+- **Tokens**: `tokens.css` goes into the client as is and into Tailwind 4
+  with `@theme inline { --color-paper: var(--color-paper); … }`, so the
+  utilities (`bg-paper`, `text-muted`, `rounded-lg`, `shadow-md`,
+  `text-title`) follow the theme at run time. The display sizes' line
+  heights come along as `--text-*--line-height`. `theme.js` becomes a small
+  inline script in `index.html`.
+- **First components**, the ones phase 1a needs, in about this order:
+  1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
+     Appearance), `AdminIndicator`.
+  2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
+     `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
+     `Spinner`, `EmptyState`, `ServerBar`.
+  3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
+     `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
+     `SeasonTabs`, `CopiesPicker`, `ScanStatus`.
+  4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with
+     `FolderPicker`.
+  5. The player, loaded on demand: `Player`, `SeekBar`, `PlayerMenu`,
+     `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
+  6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
+     `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
+     `ConfirmAdmin`.
+- The mockup builds some pieces twice (notices, pills and fields in
+  `signin.html` and again under `.adm` in `admin.css`; four spinners); the
+  client has one of each.
+
+## Open questions
+
+- **Fonts**: Iowan Old Style and Avenir Next are on Apple's systems only.
+  Self-hosting faces (with their licenses) or choosing open ones is still
+  to decide, and to measure against the 250 KB first load.
+- **The logo in Safari**: the SVG follows the system's dark setting by
+  itself; a theme pinned against the system may not reach it there. If
+  not, the client inlines the logo and colors it with tokens.
+- **Picture in picture** couldn't be shown with a still; it's the
+  browser's own window.

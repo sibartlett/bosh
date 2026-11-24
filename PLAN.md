@@ -72,8 +72,9 @@ design pass. The image built in CI from `main` at 38fc6c5 ran on the
 Synology, set up its first account with the setup code, and showed the
 empty library in the web client. iroh's measurement is written up
 ([pairing.md](specs/pairing.md#measuring-the-transport)), Tailscale
-included, with real NATs between homes still open (under Risks). The design pass is in
-progress, and phase 1a starts from it. This note goes when phase 0 closes.
+included, with real NATs between homes still open (under Risks). The design
+pass is written up in [DESIGN.md](DESIGN.md), from the mockup in
+`mockups/web/`, and phase 1a starts from it. This note goes when phase 0 closes.
 
 ## Under consideration
 

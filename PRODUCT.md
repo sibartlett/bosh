@@ -46,11 +46,11 @@ The web client is the only first-party client in version 1, and the server has i
 ## Brand Commitments
 
 - The product is named **Bosh**, and the name is settled.
-- No logo, mark or other brand assets exist yet.
+- The logo, the ticket mark and the app icons are in `mockups/web/brand/` ([DESIGN.md](DESIGN.md#icons-and-the-brand)).
 
 ## Evidence on Hand
 
-- `mockups/web/` holds a clickable mockup of the web client and settled parts of `specs/web.md`. It is exploration, not a recorded design system, and there is no DESIGN.md.
+- `mockups/web/` holds a clickable mockup of the web client, covering what phase 1a needs, and [DESIGN.md](DESIGN.md) records the design system from it.
 - There are no users, testimonials, press or public benchmarks yet. Quality targets in `specs/overview.md` are goals, not results.
 
 ## Product Principles
