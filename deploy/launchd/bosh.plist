@@ -5,7 +5,7 @@
 -->
 <!--
   launchd agent for Bosh on macOS (runs at login as the current user, so it can
-  read media in your home folder and on mounted volumes). the archive's README.md:
+  read media in your home folder and on mounted volumes). To install:
     brew install ffmpeg-full
     sudo mkdir -p /usr/local/bin && sudo cp bosh bosh-transcoder /usr/local/bin/
     cp bosh.plist ~/Library/LaunchAgents/bosh.server.plist

@@ -31,17 +31,22 @@ if [ $((0x$caps & 0x1c0)) != $((0x1c0)) ]; then
     exit 1
 fi
 
-if [ "${1:-run}" = run ]; then
-    # The config folder is the only one Bosh writes. Docker creates a missing
-    # one as root's; one used before under another PUID is that user's.
-    data=${BOSH_DATA_DIR:-/config}
-    if [ "$(stat -c %u "$data")" != "$uid" ]; then
-        say "giving $data to user $uid, group $gid"
-        chown -R "$uid:$gid" "$data" || {
-            say "can't give $data to user $uid: change its owner on the host, or set PUID and PGID to its owner"
-            exit 1
-        }
-    fi
+# The config folder is the only one Bosh writes. Docker creates a missing
+# one as root's; one used before under another PUID or PGID is theirs.
+# Whatever the command (flags alone run the server too), so it's never
+# left unwritable.
+data=${BOSH_DATA_DIR:-/config}
+if [ -d "$data" ] && [ "$(stat -c %u:%g "$data")" != "$uid:$gid" ]; then
+    say "giving $data to user $uid, group $gid"
+    chown -R "$uid:$gid" "$data" || {
+        say "can't give $data to user $uid: change its owner on the host, or set PUID and PGID to its owner"
+        exit 1
+    }
+fi
+
+# Said when the server starts: `bosh`, `bosh run`, or flags and then either.
+case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
+if [ "$starting" = true ]; then
     # A render node only root's group may open stays out of reach: joining
     # root's group would give far more than the GPU.
     for node in /dev/dri/renderD*; do

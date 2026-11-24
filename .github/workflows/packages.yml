@@ -115,20 +115,11 @@ jobs:
           - { arch: arm64, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    permissions:
-      contents: read
-      # Publishing, only when run by hand on main (the push steps' `if`).
-      packages: write
-    env:
-      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: The image's name
-        id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -136,8 +127,6 @@ jobs:
           build-args: BOSH_COMMIT=${{ github.sha }}
           load: true
           tags: bosh:local
-          cache-from: type=gha,scope=docker-${{ matrix.arch }}
-          cache-to: ${{ env.PUBLISH == 'true' && format('type=gha,mode=max,scope=docker-{0}', matrix.arch) || '' }}
       - name: The image's programs
         run: |
           docker run --rm bosh:local --version
@@ -169,9 +158,12 @@ jobs:
           curl -fsS http://127.0.0.1:2674/health/ready
           curl -fsS http://127.0.0.1:2674/api/v1/auth/setup | grep '"needed":true' >/dev/null || fail "setup isn't needed"
           docker compose logs bosh | grep 'setup code [A-Z0-9]\{4\}-' >/dev/null || fail "no setup code in the log"
-          test "$(in_bosh id -u)" = 1001 || fail "not running as BOSH_UID"
-          in_bosh grep -q '^CapBnd:[[:space:]]*0*$' /proc/1/status || fail "capabilities left"
-          in_bosh grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/1/status || fail "no-new-privileges is off"
+          # Bosh is tini's child.
+          bosh=$(in_bosh cat /proc/1/task/1/children | tr -d ' ')
+          status=$(in_bosh cat "/proc/$bosh/status")
+          grep -Eq '^Uid:[[:space:]]+1001[[:space:]]' <<<"$status" || fail "Bosh doesn't run as BOSH_UID"
+          grep -q '^CapBnd:[[:space:]]*0*$' <<<"$status" || fail "capabilities left"
+          grep -q '^NoNewPrivs:[[:space:]]*1$' <<<"$status" || fail "no-new-privileges is off"
           test -z "$(in_bosh find / -xdev -perm /6000 -type f 2>/dev/null)" || fail "setuid or setgid programs in the image"
           if in_bosh touch /usr/local/bin/x 2>/dev/null; then fail "the image is writable"; fi
           if in_bosh touch /media/x 2>/dev/null; then fail "the media is writable"; fi
@@ -211,28 +203,47 @@ jobs:
         run: |
           docker logs as-root || true
           docker rm -f as-root || true
-      # Pushed by digest; the publish job below tags both architectures'.
-      - if: env.PUBLISH == 'true'
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+
+  # Run by hand on main: built again and pushed by digest, in a job of its
+  # own so the checks above never hold a token that can write packages.
+  push:
+    name: Push the image (${{ matrix.arch }})
+    needs: docker
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - if: env.PUBLISH == 'true'
-        id: push
+      - name: The image's name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/docker/Dockerfile
           build-args: BOSH_COMMIT=${{ github.sha }}
           outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=docker-${{ matrix.arch }}
-      - if: env.PUBLISH == 'true'
-        env:
+      - env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
-      - if: env.PUBLISH == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
           path: digests/*
@@ -240,7 +251,7 @@ jobs:
 
   publish:
     name: Publish the image
-    needs: docker
+    needs: push
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

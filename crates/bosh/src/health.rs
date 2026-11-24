@@ -41,10 +41,24 @@ pub fn check(at: SocketAddr) -> Result<(), HealthError> {
     stream.set_read_timeout(Some(WAIT)).map_err(answer)?;
     stream.set_write_timeout(Some(WAIT)).map_err(answer)?;
     stream.write_all(b"GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").map_err(answer)?;
-    let mut head = Vec::new();
-    stream.take(READ_AT_MOST).read_to_end(&mut head).map_err(answer)?;
-    let status = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().trim().to_owned();
+    let status = status_line(stream.take(READ_AT_MOST)).map_err(answer)?;
     if is_ok(&status) { Ok(()) } else { Err(HealthError::NotReady(at, status)) }
+}
+
+/// The answer's first line, read only that far, so a connection kept open
+/// after it doesn't matter.
+fn status_line(mut answer: impl Read) -> io::Result<String> {
+    let mut head = Vec::new();
+    let mut chunk = [0; 256];
+    while !head.contains(&b'\n') {
+        let read = answer.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        head.extend_from_slice(chunk.get(..read).unwrap_or_default());
+    }
+    let line = head.split(|&b| b == b'\n').next().unwrap_or_default();
+    Ok(String::from_utf8_lossy(line).trim().to_owned())
 }
 
 /// Whether an HTTP status line says 200.
@@ -92,6 +106,21 @@ mod tests {
         check(answering("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")).unwrap();
         let busy = check(answering("HTTP/1.1 503 Service Unavailable\r\n\r\n"));
         assert!(matches!(busy, Err(HealthError::NotReady(_, ref status)) if status.contains("503")), "{busy:?}");
+    }
+
+    #[test]
+    fn a_connection_left_open_still_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 512];
+            let _ = stream.read(&mut request);
+            stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").unwrap();
+            // Kept open until the check is done.
+            let _ = stream.read(&mut request);
+        });
+        check(at).unwrap();
     }
 
     #[test]

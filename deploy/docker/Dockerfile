@@ -81,8 +81,11 @@ COPY LICENSING.md /usr/share/doc/bosh/
 # shader caches land in the one writable folder. Started as root (Synology,
 # Unraid, TrueNAS), Bosh runs as PUID:PGID (bosh.sh); started as a user, as
 # that user.
+# The address isn't set here, so bosh.toml's `listen` can change it (an
+# environment variable would win over the file); its default is every
+# address, port 2674. `bosh health` reads it from the same places, so give
+# it as BOSH_LISTEN or in bosh.toml, not as a flag to `bosh run`.
 ENV BOSH_DATA_DIR=/config \
-    BOSH_LISTEN=0.0.0.0:2674 \
     HOME=/config \
     PUID=1000 \
     PGID=1000 \

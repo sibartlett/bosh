@@ -100,7 +100,9 @@ fn main() -> ExitCode {
 }
 
 /// `bosh health`: asks the server at the configured address, writing
-/// nothing to the data folder.
+/// nothing to the data folder. The address comes from the environment and
+/// `bosh.toml`, as the server's does, so a `--listen` given only to
+/// `bosh run` isn't seen.
 fn health(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
     Ok(health::check(health::address(config.listen))?)

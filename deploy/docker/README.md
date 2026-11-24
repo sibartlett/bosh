@@ -63,7 +63,9 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
   root, for rootless Docker.
 - `docker exec bosh bosh …` runs a command as the same user.
 
-The health check is `bosh health`, which asks `/health/ready`.
+The health check is `bosh health`, which asks `/health/ready` at the
+address in `BOSH_LISTEN` or `/config/bosh.toml` (port 2674 unless set
+there): change the port in one of those, not with a `--listen` flag.
 
 Hardware transcoding's add-ons, a reverse proxy in Docker and the Unraid
 template come from Pley's packaging with the transcoder's place in the

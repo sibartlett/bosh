@@ -1,7 +1,7 @@
 # From Pley's deploy/systemd/pley.service (https://github.com/pley-media-server/pley,
 # commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
-# systemd unit for Bosh on Linux (the archive's README.md):
+# systemd unit for Bosh on Linux:
 #   sudo useradd --system --user-group --home-dir /var/lib/bosh --shell /usr/sbin/nologin bosh
 #   sudo install -m755 bosh bosh-transcoder /usr/local/bin/
 #   sudo cp bosh.service /etc/systemd/system/ && sudo systemctl enable --now bosh
