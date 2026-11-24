@@ -330,7 +330,7 @@ for the password, once per 30 minutes (`index.html#settings`).
 Settings fields save when they change and say "Saved" quietly beside
 themselves (`role="status"`); a wrong value shows its error and isn't
 saved; a change that needs a restart says so and offers it
-(`index.html#settings/playback`).
+(`index.html#settings/playback`, `#settings/server`).
 
 ### The administrator's indicator
 
@@ -434,7 +434,7 @@ What the mockup uses, and the rules for the client:
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
-     `ConfirmAdmin`.
+     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`.
 - The mockup builds some pieces twice (notices, pills and fields in
   `signin.html` and again under `.adm` in `admin.css`; four spinners); the
   client has one of each.

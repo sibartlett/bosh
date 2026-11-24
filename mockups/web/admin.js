@@ -77,6 +77,10 @@
     copyChoice: {},
     meta: {},
     art: {},
+    // Settings → Server: what setup's Your server step asks, and can skip.
+    server: { language: 'English', country: 'United States', refetch: [], saved: {} },
+    // Settings → Connections: TMDB's key is built into this copy, the owner's own, or missing.
+    tmdb: { key: 'built-in', last: '', checked: '2026-11-24T06:00', saved: false },
     pb: { conversion: true, conversions: 4, streams: 8, pictureSubs: 'burn', extract: true, scratch: '/volume1/docker/bosh/transcode', scratchSaved: '/volume1/docker/bosh/transcode', restart: '', checked: '2026-11-24T06:00', checking: false, saved: {} },
   };
 
@@ -261,6 +265,8 @@
     if (!area) body = `<header class="area-head"><h1 tabindex="-1">Settings</h1><p class="area-line">For administrators: the whole server's settings.</p></header>`;
     else if (area === 'libraries') body = sub === 'match' ? matchPage() : sub === 'problems' ? problemsPage() : sub === 'new' ? editLibraryPage(null) : sub ? editLibraryPage(sub) : librariesPage();
     else if (area === 'playback') body = playbackPage();
+    else if (area === 'server') body = serverPage();
+    else if (area === 'connections') body = connectionsPage();
     else body = laterPage(area);
     view.innerHTML = `<div class="settings-page${area ? '' : ' at-index'}">${settingsNav(area)}<div class="settings-body">${body}</div></div>`;
     S.flash = '';
@@ -578,6 +584,53 @@
       </section>`;
   }
 
+  /* Server: phase 1a has only what setup's Your server step can skip */
+
+  // The same lists as setup's (signin.html).
+  const languages = ['Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Nederlands', 'Português', 'Svenska', '日本語'];
+  const countries = ['Australia', 'Canada', 'France', 'Germany', 'Ireland', 'Netherlands', 'New Zealand', 'Spain', 'United Kingdom', 'United States'];
+  const choose = (id, label, options, value) => `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}">${options.map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>${svg('down', 'chev')}</div></div>`;
+  const serverSaved = key => `<span class="saved-note" id="saved-${key}"${S.server.saved[key] ? '' : ' hidden'}>${svg('check')}Saved</span>`;
+  function serverPage() {
+    const sv = S.server;
+    return `${areaHead('server')}
+      <section class="pb-section" aria-labelledby="sv-name-h">
+        <div class="pb-head"><h2 id="sv-name-h">Name</h2>${serverSaved('name')}</div>
+        <div class="field sv-name"><label for="sv-name">Server name</label><input id="sv-name" value="${esc(serverSample.name)}" autocomplete="off" aria-describedby="sv-name-hint"><p class="hint" id="sv-name-hint">People see it when they sign in, and in their apps.</p></div>
+      </section>
+      <section class="pb-section" aria-labelledby="sv-place-h">
+        <div class="pb-head"><h2 id="sv-place-h">Language and country</h2>${serverSaved('place')}</div>
+        <p class="area-sub">The language Bosh uses for titles and summaries, and the country for age ratings and streaming services. Bosh's own screens stay in English.</p>
+        <div class="row sv-place">${choose('sv-language', 'Language for titles and summaries', languages, sv.language)}${choose('sv-country', 'Country', countries, sv.country)}</div>
+        ${sv.refetch.length ? `<div class="notice trouble" role="status">${svg('busy')}<p>${sv.refetch.join(' ')} This runs in the background, and each work keeps what it has until then.</p></div>` : ''}
+      </section>
+      <div class="later-note">${svg('clock')}<p>Identity, updates, storage and restarting come here in a later phase.</p></div>`;
+  }
+
+  /* Connections: phase 1a has only TMDB */
+
+  function connectionsPage() {
+    const t = S.tmdb, k = t.key;
+    const keyText = k === 'built-in' ? "Bosh's own, built into this copy" : k === 'yours' ? `Yours, ending in <span class="mono">${esc(t.last)}</span>` : 'None';
+    return `${areaHead('connections')}
+      <section class="pb-section" aria-labelledby="tmdb-h">
+        <div class="pb-head"><h2 id="tmdb-h">TMDB</h2>${k === 'none' ? '<span class="pill bad">No key</span>' : '<span class="pill ok">Working</span>'}<span class="saved-note" id="saved-tmdb"${t.saved ? '' : ' hidden'}>${svg('check')}Saved</span></div>
+        <p class="area-sub">The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.</p>
+        ${k === 'none' ? `<div class="notice problem">${svg('alert')}<div><p>This copy of Bosh was built without a TMDB key. Until you add one, shows match by name from TVmaze, and movies wait in Needs a match.</p><p><a href="#settings/libraries/match">See what's waiting</a></p></div></div>` : ''}
+        <dl class="facts">
+          <div><dt>Key</dt><dd>${keyText}</dd></div>
+          ${k === 'none' ? '' : `<div><dt>Checked</dt><dd>${cap(when(t.checked))}</dd></div>`}
+        </dl>
+        ${k === 'built-in' ? '<p class="area-sub">This copy comes with a key, so there\'s nothing to set.</p>' : `
+        <form id="tmdb-form" novalidate>
+          <div class="field"><label for="tmdb-key">${k === 'yours' ? 'Replace your key' : 'TMDB API key'}</label><div class="control"><input id="tmdb-key" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tmdb-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="tmdb-key">Show</button></div><p class="hint" id="tmdb-key-hint">The API key from your TMDB account's API settings, 32 letters and numbers. Bosh checks it with TMDB before saving.</p></div>
+          <div class="row-actions"><button class="btn secondary">Save</button><a class="btn quiet" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a key at themoviedb.org<span class="adm-sr"> (opens in a new tab)</span></a>${k === 'yours' ? '<button type="button" class="btn quiet danger" data-tmdb-remove>Remove your key…</button>' : ''}</div>
+        </form>`}
+        <p class="credit"><img class="credit-logo" src="credits/tmdb.svg" width="96" height="12" alt="TMDB"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span></p>
+      </section>
+      <div class="later-note">${svg('clock')}<p>The other services Bosh talks to, like TVmaze and fanart.tv, are listed here in a later phase.</p></div>`;
+  }
+
   /* ---------- The administrator's indicator, in the toolbar ---------- */
 
   const toolbar = document.querySelector('.toolbar');
@@ -880,6 +933,15 @@
     if (t.closest('[data-limit-defaults]')) {
       S.pb.conversions = 4; S.pb.streams = 8; S.pb.saved.limits = true; route(); say('Limits back to their defaults. Saved.'); view.querySelector('#pb-conversions').focus(); return;
     }
+    if (t.closest('[data-tmdb-remove]')) {
+      askFirst({
+        title: 'Remove your TMDB key?',
+        body: 'Shows will match by name from TVmaze, and new movies will wait in Needs a match until a key is added. What\'s already matched stays matched.',
+        confirm: 'Remove the key',
+        onConfirm: () => { Object.assign(S.tmdb, { key: 'none', last: '', saved: false }); S.flash = 'Your TMDB key is removed.'; route(); view.querySelector('h1').focus(); },
+      });
+      return;
+    }
     if (t.closest('[data-restart]')) {
       askFirst({
         title: 'Restart Bosh now?',
@@ -959,6 +1021,27 @@
       return;
     }
     if (t.dataset.artFile) { dialog.querySelector('.saved-line').textContent = `Uploading ${t.files[0]?.name || 'the picture'}… (not in this mockup)`; return; }
+    if (t.id === 'sv-name') {
+      const field = t.closest('.field'), v = t.value.trim();
+      field.querySelector('.field-error')?.remove();
+      if (!v) {
+        t.setAttribute('aria-invalid', 'true'); t.setAttribute('aria-describedby', 'sv-name-error sv-name-hint');
+        field.insertAdjacentHTML('beforeend', `<p class="field-error" id="sv-name-error" role="alert">${svg('alert')}Enter a name. People see it when they sign in.</p>`);
+        return;
+      }
+      t.removeAttribute('aria-invalid'); t.setAttribute('aria-describedby', 'sv-name-hint');
+      serverSample.name = v; S.server.saved.name = true; document.getElementById('saved-name').hidden = false; say('Saved.'); return;
+    }
+    if (t.id === 'sv-language' || t.id === 'sv-country') {
+      const sv = S.server, lang = t.id === 'sv-language';
+      sv[lang ? 'language' : 'country'] = t.value; sv.saved.place = true;
+      const lines = [];
+      if (lang) lines.push(`Titles and summaries are being fetched again in ${t.value}.`);
+      else lines.push(`Age ratings and streaming services are being fetched again for ${t.value}.`);
+      const other = sv.refetch.find(l => l.startsWith(lang ? 'Age' : 'Titles'));
+      sv.refetch = lang ? [...lines, ...(other ? [other] : [])] : [...(other ? [other] : []), ...lines];
+      route(); view.querySelector(`#${t.id}`).focus(); say(`Saved. ${lines[0]}`); return;
+    }
     if (t.id === 'pb-conversion') { S.pb.conversion = t.checked; S.pb.saved.conversion = true; route(); view.querySelector('#pb-conversion').focus(); say(`Video conversion ${t.checked ? 'on' : 'off'}. Saved.`); return; }
     if (t.id === 'pb-extract' || t.name === 'pb-pictures') {
       if (t.id === 'pb-extract') S.pb.extract = t.checked; else S.pb.pictureSubs = t.value;
@@ -1036,6 +1119,19 @@
         out.innerHTML = c ? `<h4>Found on ${provider}</h4>${candidateList(lookup, [[c.id, 100, [[1, `${provider} ${esc(v)}, entered by you`]]]])}`
           : `<div class="notice problem" role="alert">${svg('alert')}<div><p>${provider} has nothing with the id ${esc(v)}.</p><button type="button" class="btn quiet" data-retry-lookup="${lookup}">Try again</button></div></div>`;
       }, 600);
+      return;
+    }
+    if (form.id === 'tmdb-form') {
+      e.preventDefault();
+      const input = form.querySelector('#tmdb-key'), v = input.value.trim(), field = input.closest('.field');
+      field.querySelector('.field-error')?.remove(); input.removeAttribute('aria-invalid'); input.setAttribute('aria-describedby', 'tmdb-key-hint');
+      // The server checks the key with TMDB; this is its answer for a key of the wrong shape.
+      const error = !v ? 'Enter the key, or leave this for now.' : !/^[0-9a-f]{32}$/i.test(v) ? "TMDB didn't accept that key. Copy the API key from your TMDB account's API settings, not the longer read access token." : '';
+      if (error) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', 'tmdb-key-error tmdb-key-hint'); field.insertAdjacentHTML('beforeend', `<p class="field-error" id="tmdb-key-error" role="alert">${svg('alert')}${error}</p>`); input.focus(); return; }
+      const was = S.tmdb.key;
+      Object.assign(S.tmdb, { key: 'yours', last: v.slice(-4).toLowerCase(), checked: new Date().toISOString().slice(0, 16), saved: true });
+      S.flash = was === 'none' ? 'TMDB accepted the key. Bosh is matching the movies that were waiting.' : 'TMDB accepted the key, and Bosh uses it from now on.';
+      route(); view.querySelector('h1').focus(); say(S.flash || 'Saved.');
       return;
     }
     if (form.id === 'scratch-form') {
@@ -1137,6 +1233,9 @@
     <a href="#settings/libraries/match">Needs a match</a>
     <a href="#settings/libraries/problems">Files with problems</a>
     <a href="#settings/playback">Playback</a>
+    <a href="#settings/server">Server: name, language and country</a>
+    <a href="#settings/connections">Connections: TMDB</a>
+    <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
     <a href="#settings/users">An area for a later phase</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 30 minutes</label>
@@ -1149,5 +1248,6 @@
   group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (location.hash.startsWith('#settings')) route(); };
   group.querySelector('#mock-two-step').onchange = e => { S.twoStep = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-confirm-outcome').onchange = e => { S.confirmOutcome = e.target.value; S.confirmTries = 0; };
+  group.querySelector('#mock-tmdb-key').onchange = e => { Object.assign(S.tmdb, { key: e.target.value, last: e.target.value === 'yours' ? '7c1e' : '', saved: false }); if (location.hash.startsWith('#settings')) route(); };
   group.querySelector('#mock-admin').onchange = e => { mock.admin = e.target.checked; route(); };
 })();

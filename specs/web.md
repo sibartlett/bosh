@@ -453,6 +453,13 @@ connection's settings from its integration's schema;
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
 - A setting that needs a restart says so, and offers it.
+- Phase 1a has Libraries and Playback whole, and of Server and Connections
+  what setup lets you skip: the server's name, language and country, and
+  TMDB's key (whether one is built in, yours with its last four
+  characters, or none, with what's missing without it). Changing the
+  language or country says what's fetched again in the background. The
+  other areas, and the rest of these two, come with their phases; every
+  area's entry shows from the start, so Settings shows its shape.
 
 ## Activity
 
