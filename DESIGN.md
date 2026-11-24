@@ -286,18 +286,20 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
-  **The profile's rating** sits under the facts, above Play: five 22px
-  stars, outlined in `primary-soft` and filled `primary`, then the value
-  ("4½ of 5", the number in `ink`; "Rate it" when there's none) in
-  `muted`. A star's left half is one point and its right half two, so
-  halves give 1 to 10; hovering shows what a click gives, and clicking
-  the rating it has clears it. On touch screens each star is a 40px
-  target (24px drawn, so the row stays light), so a half is 20px. It's one slider for
-  keys, the remote and a controller (`aria-valuetext` "4 and a half
-  stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
-  Home clears. On a TV it comes straight after the action row, above the copy
-  picker, drawn at 28px: the remote reaches Play first and can't change a
-  rating on the way past.
+  **The profile's rating** sits under the facts, above Play, as one
+  chip: a star and the number with "Your rating" ("★ **4½** Your
+  rating", the star filled `primary`), or an outlined star and "Rate it".
+  The words stay, since the catalog also has critics' and audiences'
+  ratings. The chip opens a menu (a sheet on phones) with the five stars,
+  32px drawn in 44px targets (40px in 56px on phones), the value in words
+  ("4 and a half stars") and Clear rating. A star's left half is one
+  point and its right half two, so halves give 1 to 10; hovering shows
+  what a click gives, a click sets it and closes the menu, and clicking
+  the rating it has clears it. The stars are one slider for keys, the
+  remote and a controller (`aria-valuetext` "4 and a half stars"): Left
+  and Right move half a star, 1 to 5 give whole stars, 0 or Home clears,
+  Enter closes. Focus goes back to the chip. Since the chip is a button,
+  a remote passing over it can't change the rating.
   **Play is one button everywhere a title has one** (the Home hero, a
   film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time

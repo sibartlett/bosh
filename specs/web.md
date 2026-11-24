@@ -241,8 +241,8 @@ What it shows and in what order comes with the work from the server:
   plays from the start and the line beneath says when the next episode
   arrives.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
-  crew, the profile's rating (five stars with halves, under the title,
-  rated in place: [catalog.md](catalog.md#peoples-data)), My List, mark
+  crew, the profile's rating (one star and its number under the title,
+  opening the five stars with halves: [catalog.md](catalog.md#peoples-data)), My List, mark
   watched or unwatched (with Undo; a film marked watched part way
   through keeps its place, so unmarking it brings Resume back). A
   person with several jobs is one credit (Director, Producer, Writer);

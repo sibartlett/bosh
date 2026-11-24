@@ -1233,7 +1233,7 @@
     if (e.newState !== 'open' || !pop.matches?.('.copy-menu, .more-menu')) return;
     const anchor = document.querySelector(`[popovertarget="${pop.id}"]`);
     if (anchor) placeBy(pop, anchor);
-    pop.querySelector(pop.matches('.more-menu') ? 'button, a' : 'input:checked, button')?.focus();
+    pop.querySelector(pop.matches('.rate-menu') ? '[role=slider]' : pop.matches('.more-menu') ? 'button, a' : 'input:checked, button')?.focus();
   }, true);
 
   /* ---------- Wiring into the mockup ---------- */
