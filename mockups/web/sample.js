@@ -129,6 +129,9 @@ addMock('Sample state', `<label>State <select id="mock-state">
   ${[['normal', 'Full library'], ['empty', 'Empty server'], ['filling', 'First scan running'], ['loading', 'Loading'], ['offline', 'Server out of reach'], ['signedout', 'Signed out elsewhere'], ['newer', 'Newer server']]
     .map(([v, l]) => `<option value="${v}"${mock.state === v ? ' selected' : ''}>${l}</option>`).join('')}
 </select></label>`).querySelector('select').onchange = e => setMockState(e.target.value);
+// tv.js decides from the browser; the mockup can pretend.
+const tvSwitch = addMock('Device', `<label><input type="checkbox"${window.boshTV?.on ? ' checked' : ''}> TV browser (remote's arrows)</label>`).querySelector('input');
+tvSwitch.onchange = () => window.boshTV.set(tvSwitch.checked);
 
 // The shell shows whose profile it is, and Settings only to administrators.
 function syncProfile() {

@@ -4,12 +4,14 @@
 <link rel="apple-touch-icon" sizes="180x180" href="brand/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
+<script src="tv.js"></script>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="states.css">
 <link rel="stylesheet" href="player.css">
 <link rel="stylesheet" href="library-form.css">
 <link rel="stylesheet" href="admin.css">
 <link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="tv.css">
 <style>
 *{box-sizing:border-box}
 @view-transition{navigation:auto}
@@ -361,7 +363,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 .flyout .sw-go:hover{background:var(--color-primary-hover)}
 </style>
 <aside class="rail">
- <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
+ <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""><img class="brand-icon" src="brand/icon.svg" width="34" height="34" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
  <nav id="destinations" aria-label="Main navigation"></nav>
  <a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</a>
 </aside><div class="workspace">

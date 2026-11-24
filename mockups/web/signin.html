@@ -8,9 +8,11 @@
 <link rel="apple-touch-icon" sizes="180x180" href="brand/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
+<script src="tv.js"></script>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="library-form.css">
 <link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="tv.css">
 <style>
 *{box-sizing:border-box}
 @view-transition{navigation:auto}
@@ -371,6 +373,8 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
   <a href="#pin/alex">Profile PIN</a>
   <a href="#pin/alex/wrong">Profile PIN, wrong</a>
   <a href="#invite">Invitation</a>
+  <h2>Device</h2>
+  <label><input type="checkbox" id="mock-tv"> TV browser (remote's arrows)</label>
  </div>
 </details>
 
@@ -1008,6 +1012,7 @@ screen.addEventListener('click',e=>{
 document.getElementById('mock-outcome').onchange=e=>{mock.outcome=e.target.value;};
 document.getElementById('mock-named').onchange=e=>{mock.named=e.target.checked;render();};
 document.getElementById('mock-sso').onchange=e=>{mock.sso=e.target.checked;render();};
+const tvSwitch=document.getElementById('mock-tv');tvSwitch.checked=!!window.boshTV?.on;tvSwitch.onchange=()=>window.boshTV.set(tvSwitch.checked);
 // The log's link, /setup?code=…, opens straight at the owner's account with the
 // code checked. Only code leaves the address bar. A wrong or old code goes
 // back to the code step with it filled in.

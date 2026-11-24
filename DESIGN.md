@@ -156,6 +156,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px) and opens over the page when focus reaches it; the Home hero's story keeps to three lines; Who's watching? in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Appearance in the sign-in foot, the scan status) reflow by their own width |
 
 ### The player
@@ -410,6 +411,19 @@ What the mockup uses, and the rules for the client:
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
   handle.
+- **A TV's remote** (TV browsers only): the arrows move focus to the
+  nearest control that way, preferring one in line. Up and Down keep to
+  the part focus is in, since the sidebar and top bar stay put while the
+  page scrolls: the sidebar is reached with Left, the top bar with Up from
+  the top of the page. Up from a card reaches a button in its corner
+  (Remove from Continue Watching), Down goes back to the card. A text
+  field keeps Left and Right until its caret reaches the end; radios and
+  tabs keep Left and Right; a closed select keeps none (OK opens it).
+  Back closes a menu or dialog, else goes back a page; in the player it
+  does what Escape does. A page opens with focus on its first action.
+  The focus ring is 4px with 4px offset; a focused poster or card also
+  lifts (scale 1.06, none with reduced motion) and its title turns
+  `primary-strong`.
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
   minute on the bar, F full screen, M mute, C subtitles, N next, Shift+N

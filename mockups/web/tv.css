@@ -1,0 +1,48 @@
+/* TV browsers (Samsung's and LG's), switched on by tv.js as html.tv.
+   Seen from the sofa: larger text, a focus you can find from across the
+   room, and a rail that keeps to its icons until the remote reaches it.
+   specs/web.md → Browsers and devices; DESIGN.md → TV browsers. */
+
+/* Text a step up from the desk sizes, the page's titles unchanged. */
+html.tv{--text-2xs:13px;--text-xs:15px;--text-sm:16px;--text-base:17px;--text-md:18px;--text-lg:20px}
+/* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
+@media(min-width:1600px){html.tv{zoom:1.5}}
+
+/* Focus: thicker, and on cards it lifts the card as well as ringing it. */
+.tv :focus-visible{outline-width:4px;outline-offset:4px}
+.tv .entry:focus-visible,.tv .resume-card:focus-visible{outline:0}
+.tv .entry .cover,.tv .resume-card img{transition:transform .2s ease-out,box-shadow .2s ease-out}
+.tv .entry:focus-visible .cover,.tv .resume-card:focus-visible img{transform:scale(1.06);box-shadow:0 0 0 4px var(--color-paper),0 0 0 8px var(--color-focus),var(--shadow-lg)}
+.tv .entry:focus-visible strong,.tv .resume-card:focus-visible strong{color:var(--color-primary-strong)}
+.tv .poster-row{padding-block:14px 18px}
+.tv .resume-hide{opacity:1}
+/* The hero's story kept to three lines, so the first screen shows a row below it. */
+.tv .hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+
+/* The rail keeps to its icons, and opens over the page when focus reaches it. */
+@media(min-width:681px){
+ .tv body{grid-template-columns:88px minmax(0,1fr)}
+ .tv .rail{z-index:6;width:88px;padding-inline:14px;overflow:hidden;transition:width .2s ease-out,box-shadow .2s ease-out}
+ .tv .rail-head{padding:0 0 40px;justify-content:center}
+ .tv .rail .brand-logo{display:none}.tv .rail .brand-icon{display:block;width:34px;height:34px}
+ .tv .rail nav a,.tv .settings-link{justify-content:center;gap:0;padding:12px;font-size:0;white-space:nowrap}
+ .tv .rail svg{width:24px;height:24px}
+ .tv .nav-label{height:1px;margin:16px 12px;overflow:hidden;font-size:0;background:var(--color-line)}
+ .tv .rail:focus-within{width:270px;box-shadow:var(--shadow-lg)}
+ .tv .rail:focus-within .rail-head{justify-content:flex-start;padding-inline:12px}
+ .tv .rail:focus-within .brand-logo{display:block}.tv .rail:focus-within .brand-icon{display:none}
+ .tv .rail:focus-within nav a,.tv .rail:focus-within .settings-link{justify-content:flex-start;gap:14px;font-size:var(--text-md)}
+ .tv .rail:focus-within .nav-label{height:auto;margin:24px 12px 6px;font-size:var(--text-2xs);background:none}
+}
+.brand-icon{display:none}
+
+/* Who's watching?: the faces large enough to pick from across the room, in one row. */
+.tv .panel:has(.profiles){width:min(100%,48rem)}
+.tv .profiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:32px 24px;margin-top:40px}
+.tv .profiles .avatar{width:120px;height:120px;font-size:52px}
+.tv .profile-name{font-size:var(--text-lg)}
+
+@media(prefers-reduced-motion:reduce){
+ .tv .rail,.tv .entry .cover,.tv .resume-card img{transition:none}
+ .tv .entry:focus-visible .cover,.tv .resume-card:focus-visible img{transform:none}
+}
