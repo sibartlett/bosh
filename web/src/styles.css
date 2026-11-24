@@ -1,0 +1,34 @@
+/* Plain on purpose: the design pass replaces the whole client. */
+:root {
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+main {
+  max-width: 32rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+label,
+input {
+  display: block;
+}
+input {
+  width: 100%;
+  font: inherit;
+  padding: 0.25rem;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+[role="alert"],
+small {
+  color: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  [role="alert"],
+  small {
+    color: #f2b8b5;
+  }
+}

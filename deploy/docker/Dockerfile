@@ -16,6 +16,16 @@
 ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.0.2-d28e7780d830@sha256:1072044c3a8714a4188fa98ab8a18d17253611a509af825c5daf253594d19dea
 FROM ${FFMPEG_IMAGE} AS ffmpeg
 
+# ---- web client -------------------------------------------------------------
+FROM oven/bun:1.4.4-slim AS web
+WORKDIR /src
+COPY web/package.json web/bun.lock web/
+RUN cd web && bun install --frozen-lockfile
+# Its API client is generated from the server's OpenAPI document.
+COPY crates/api/openapi.json crates/api/
+COPY web web
+RUN cd web && bun run build
+
 # ---- Rust binaries ----------------------------------------------------------
 FROM rust:1-trixie AS build
 # The commit shown beside the version: the build context has no .git.
@@ -27,6 +37,8 @@ COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY .sqlx .sqlx
 COPY crates crates
 COPY tools tools
+# Embedded in the server by release builds.
+COPY --from=web /src/web/dist web/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p bosh -p transcoder \

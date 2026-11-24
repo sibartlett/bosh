@@ -1,0 +1,213 @@
+// A thin web client: first-start setup, signing in and out, and the
+// libraries. Just enough to prove the path from the generated client to a
+// signed-in page; the real client replaces it after the design pass
+// (specs/web.md).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { api, call, Failure, type Me } from "./api";
+
+const setupQuery = { queryKey: ["setup"], queryFn: () => call(api.GET("/api/v1/auth/setup")) };
+const meQuery = { queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false };
+
+export function App() {
+  return (
+    <main>
+      <Routes>
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="/sign-in" element={<SignInPage />} />
+        <Route path="/" element={<SignedIn>{(me) => <LibrariesPage me={me} />}</SignedIn>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </main>
+  );
+}
+
+/** Its children once someone is signed in; else setup or sign-in. */
+function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
+  const setup = useQuery(setupQuery);
+  const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
+  if (setup.error) return <Problem error={setup.error} />;
+  if (setup.data?.needed) return <Navigate to="/setup" replace />;
+  if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;
+  if (me.error) return <Problem error={me.error} />;
+  if (!me.data) return <p aria-busy="true">Loading…</p>;
+  return children(me.data);
+}
+
+function Problem({ error }: { error: Error }) {
+  return <p role="alert">{error.message}</p>;
+}
+
+/** A labelled field, with the server's word on it when it failed. */
+function Field(props: {
+  label: string;
+  name: string;
+  type?: string;
+  autoComplete: string;
+  optional?: boolean;
+  error?: string;
+}) {
+  const id = useId();
+  return (
+    <p>
+      <label htmlFor={id}>{props.label}</label>
+      <input
+        id={id}
+        name={props.name}
+        type={props.type ?? "text"}
+        autoComplete={props.autoComplete}
+        required={!props.optional}
+        aria-invalid={props.error ? true : undefined}
+        aria-describedby={props.error ? `${id}-error` : undefined}
+      />
+      {props.error && <small id={`${id}-error`}>{props.error}</small>}
+    </p>
+  );
+}
+
+/** Sends a form's fields, then goes home signed in. */
+function useSignIn(send: (fields: Record<string, string>) => Promise<Me>) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: send,
+    onSuccess: (me) => {
+      client.setQueryData(["setup"], { needed: false });
+      client.setQueryData(["me"], me);
+      navigate("/", { replace: true });
+    },
+  });
+}
+
+function fieldsOf(event: FormEvent<HTMLFormElement>): Record<string, string> {
+  event.preventDefault();
+  return Object.fromEntries([...new FormData(event.currentTarget)].map(([k, v]) => [k, String(v)]));
+}
+
+/** Whether `error` says the session is over (or there's none). */
+function signedOut(error: unknown): boolean {
+  return error instanceof Failure && error.status === 401;
+}
+
+function SignInPage() {
+  const setup = useQuery(setupQuery);
+  const signIn = useSignIn((f) => call(api.POST("/api/v1/auth/sign-in", { body: { name: f.name ?? "", password: f.password ?? "" } })));
+  // Until the first account is made, there's no one to sign in as.
+  if (setup.data?.needed) return <Navigate to="/setup" replace />;
+  return (
+    <form onSubmit={(e) => signIn.mutate(fieldsOf(e))}>
+      <h1>Sign in to Bosh</h1>
+      {signIn.error && <Problem error={signIn.error} />}
+      <fieldset disabled={signIn.isPending}>
+        <Field label="Sign-in name" name="name" autoComplete="username" />
+        <Field label="Password" name="password" type="password" autoComplete="current-password" />
+        <button type="submit">{signIn.isPending ? "Signing in…" : "Sign in"}</button>
+      </fieldset>
+      <p>Forgot your password? Ask the server's owner.</p>
+    </form>
+  );
+}
+
+function SetupPage() {
+  const client = useQueryClient();
+  const [code, setCode] = useState<string | null>(null);
+  const setUp = useSignIn((f) =>
+    call(
+      api.POST("/api/v1/auth/setup", {
+        body: { code: code ?? "", name: f.name ?? "", password: f.password ?? "", profile_name: f.profile_name || null },
+      }),
+    ),
+  );
+  const wrongCode = setUp.error instanceof Failure && (setUp.error.status === 403 || setUp.error.status === 429);
+  const fields = setUp.error instanceof Failure ? setUp.error.fields : {};
+  // Someone else finished setting up first: sign in instead.
+  const done = setUp.error instanceof Failure && setUp.error.status === 409;
+  useEffect(() => {
+    if (done) client.setQueryData(["setup"], { needed: false });
+  }, [client, done]);
+  if (done) return <Navigate to="/sign-in" replace />;
+
+  if (code === null || wrongCode) {
+    return (
+      <form onSubmit={(e) => { setUp.reset(); setCode(fieldsOf(e).code ?? ""); }}>
+        <h1>Set up Bosh</h1>
+        <p>Step 1 of 2: the setup code.</p>
+        {wrongCode && setUp.error && <Problem error={setUp.error} />}
+        <p>
+          The server printed a setup code in its log when it started, like <code>ABCD-EFGH-JKLM</code>. In
+          Docker, <code>docker logs bosh</code> shows it; as a service, its log file; started by hand, the
+          terminal.
+        </p>
+        <Field label="Setup code" name="code" autoComplete="off" />
+        <button type="submit">Next</button>
+      </form>
+    );
+  }
+  return (
+    <form onSubmit={(e) => setUp.mutate(fieldsOf(e))}>
+      <h1>Set up Bosh</h1>
+      <p>Step 2 of 2: your account, the server's owner.</p>
+      {setUp.error && !Object.keys(fields).length && <Problem error={setUp.error} />}
+      <fieldset disabled={setUp.isPending}>
+        <Field label="Sign-in name" name="name" autoComplete="username" error={fields.name} />
+        <Field label="Password" name="password" type="password" autoComplete="new-password" error={fields.password} />
+        <p>At least 8 characters, not your sign-in name, and not a common password.</p>
+        <Field
+          label="Profile name (optional)"
+          name="profile_name"
+          autoComplete="nickname"
+          optional
+          error={fields.profile_name}
+        />
+        <button type="submit">{setUp.isPending ? "Setting up…" : "Set up"}</button>
+      </fieldset>
+    </form>
+  );
+}
+
+function LibrariesPage({ me }: { me: Me }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const libraries = useQuery({ queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) });
+  // A session that ended meanwhile: asking who's signed in again leads to
+  // the sign-in page.
+  const ended = signedOut(libraries.error);
+  useEffect(() => {
+    if (ended) void client.invalidateQueries({ queryKey: ["me"] });
+  }, [client, ended]);
+  const signOut = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
+    onSuccess: () => {
+      client.clear();
+      navigate("/sign-in", { replace: true });
+    },
+  });
+  return (
+    <>
+      <header>
+        <p>
+          Signed in as {me.profile.name}{" "}
+          <button type="button" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+            Sign out
+          </button>
+        </p>
+        {signOut.error && <Problem error={signOut.error} />}
+      </header>
+      <h1>Libraries</h1>
+      {libraries.error && !ended && <Problem error={libraries.error} />}
+      {libraries.data &&
+        (libraries.data.items.length === 0 ? (
+          <p>No libraries yet.</p>
+        ) : (
+          <ul>
+            {libraries.data.items.map((library) => (
+              <li key={library.id}>
+                {library.name} ({library.kind})
+              </li>
+            ))}
+          </ul>
+        ))}
+    </>
+  );
+}

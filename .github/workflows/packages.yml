@@ -14,6 +14,11 @@ on:
     paths:
       - deploy/**
       - scripts/build.sh
+      - web/package.json
+      - web/bun.lock
+      - web/index.html
+      - web/vite.config.ts
+      - crates/api/src/web.rs
       - .dockerignore
       - rust-toolchain.toml
       - .github/workflows/packages.yml
@@ -73,6 +78,10 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: rustup toolchain install && rustup target add "$TARGET"
+      - if: steps.run.outputs.skip != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
       - name: musl toolchain
         if: steps.run.outputs.skip != 'true' && endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -156,6 +165,7 @@ jobs:
           test "$(docker inspect -f '{{.State.Health.Status}}' bosh)" = healthy || fail "not healthy"
           docker compose port bosh 2674 | grep -x '127.0.0.1:2674' >/dev/null || fail "not published on 127.0.0.1 only"
           curl -fsS http://127.0.0.1:2674/health/ready
+          curl -fsS http://127.0.0.1:2674/sign-in | grep '<div id="root">' >/dev/null || fail "the web client isn't in the image"
           curl -fsS http://127.0.0.1:2674/api/v1/auth/setup | grep '"needed":true' >/dev/null || fail "setup isn't needed"
           docker compose logs bosh | grep 'setup code [A-Z0-9]\{4\}-' >/dev/null || fail "no setup code in the log"
           # Bosh is tini's child.

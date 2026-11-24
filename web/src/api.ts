@@ -1,0 +1,56 @@
+// The server's API, through the client generated from its OpenAPI document
+// (specs/api.md#the-openapi-document): the only way the web client reaches
+// the server.
+import createClient from "openapi-fetch";
+import type { components, paths } from "./schema";
+
+export type Me = components["schemas"]["MeInfo"];
+export type Library = components["schemas"]["LibraryInfo"];
+type ErrorBody = components["schemas"]["Error"];
+
+export const api = createClient<paths>({
+  // The server that served the page.
+  baseUrl: globalThis.location?.origin ?? "",
+  // Changes need it: the server refuses another site's (specs/api.md#signing-in).
+  headers: { "X-Requested-With": "web" },
+  credentials: "same-origin",
+  // Looked up at each call, so tests can stand in their own.
+  fetch: (request) => globalThis.fetch(request),
+});
+
+/** An answer that wasn't a success, or no answer at all (status 0). */
+export class Failure extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** Which fields failed their checks, and why. */
+    readonly fields: Record<string, string> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** How long `Retry-After` says to wait, in words. */
+function waitFor(response: Response): string {
+  const seconds = Number(response.headers.get("Retry-After"));
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 60) return ` Try again in ${seconds} seconds.`;
+  const minutes = Math.ceil(seconds / 60);
+  return ` Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+/** The data of a successful answer, or a `Failure` with the server's words. */
+export async function call<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  let answer;
+  try {
+    answer = await request;
+  } catch {
+    throw new Failure(0, "Can't reach the server. Check that it's running, then try again.");
+  }
+  const { data, error, response } = answer;
+  if (response.ok) return data as T;
+  const body = (error ?? {}) as Partial<ErrorBody>;
+  const fields = (body.details as { fields?: Record<string, string> } | undefined)?.fields ?? {};
+  const message = body.message ?? `The server answered ${response.status}.`;
+  throw new Failure(response.status, message + waitFor(response), fields);
+}

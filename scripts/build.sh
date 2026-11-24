@@ -2,9 +2,9 @@
 # From Pley's scripts/build.sh (https://github.com/pley-media-server/pley,
 # commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
-# A release archive: the server and its transcoder, side by side, with the
-# license and, on Linux and macOS, the service file
-# (specs/practices.md#releases).
+# A release archive: the server, with the web client built into it, and its
+# transcoder, side by side, with the license and, on Linux and macOS, the
+# service file (specs/practices.md#releases). Needs bun for the client.
 #
 #   scripts/build.sh [--target <rust target triple>]
 #
@@ -25,6 +25,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$target" ] || target=$(rustc -vV | sed -n 's/^host: //p')
+
+# The web client first: release builds embed web/dist.
+(cd web && bun install --frozen-lockfile && bun run build)
 
 build=build
 [ -n "${BOSH_ZIGBUILD:-}" ] && build=zigbuild

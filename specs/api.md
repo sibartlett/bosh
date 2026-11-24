@@ -3,7 +3,9 @@
 Status: **draft**. Expect changes. Built so far, in `crates/api`: the
 error shape, the event stream, the headers, the time and body limits,
 `/api/v1/server`, the health routes, the OpenAPI document, and signing in
-with a password (`/api/v1/auth/…`, `/api/v1/me`).
+with a password (`/api/v1/auth/…`, `/api/v1/me`), listing the libraries
+(`/api/v1/libraries`), and serving the web client with its
+`Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the

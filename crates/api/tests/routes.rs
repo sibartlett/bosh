@@ -32,7 +32,7 @@ async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
     db.migrate().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    (dir, Api::new(context, db, accounts, auth))
+    (dir, Api::new(context, db.clone(), accounts, catalog::Catalog::new(db), auth))
 }
 
 async fn api() -> (tempfile::TempDir, Api) {
@@ -113,7 +113,8 @@ async fn what_isnt_there_answers_in_the_error_shape() {
     assert_eq!(outside_method.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert!(outside_method.headers().get("content-type").is_none(), "outside the API, no JSON");
 
-    let outside = get(&api, "/no-such-page").await;
+    // Other addresses are the web client's; a file it hasn't is missing.
+    let outside = get(&api, "/no-such-file.js").await;
     assert_eq!(outside.status(), StatusCode::NOT_FOUND);
     assert_eq!(outside.headers().get("x-frame-options").unwrap(), "DENY", "headers go on every answer");
 }

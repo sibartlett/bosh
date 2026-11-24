@@ -239,6 +239,38 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The libraries the profile sees, in its order. Until profiles' limits\n(phase 1b), every profile sees every library, in the shared order.",
+        "operationId": "list_libraries",
+        "responses": {
+          "200": {
+            "description": "The libraries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -422,6 +454,43 @@
           "connection_health"
         ]
       },
+      "LibraryInfo": {
+        "type": "object",
+        "description": "A library, as a list shows it.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryList": {
+        "type": "object",
+        "description": "The libraries, in the profile's order.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryInfo"
+            }
+          }
+        }
+      },
       "MeInfo": {
         "type": "object",
         "description": "Who is signed in: the account, and the profile watching.",
@@ -557,6 +626,10 @@
     {
       "name": "auth",
       "description": "Setting up, signing in and out, and who is signed in"
+    },
+    {
+      "name": "libraries",
+      "description": "Libraries"
     }
   ]
 }
