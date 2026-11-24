@@ -260,7 +260,9 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .toolbar .adm-alert{position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:var(--radius-full);background:transparent;color:var(--color-ink)}
 .toolbar .adm-alert:hover{background:var(--color-tint-soft)}
 .adm-alert[hidden]{display:none}
-.adm-alert .adm-icon{width:22px;height:22px}
+/* Drawn at the cast icon's size, its ink centred as the cast icon's is
+   (the triangle sits high in its box), so the toolbar's icons line up. */
+.adm-alert .adm-icon{width:24px;height:24px;transform:translateY(1px)}
 .adm-alert-count{position:absolute;top:3px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:var(--radius-full);background:var(--color-ink-soft);color:var(--color-paper);font:600 var(--text-2xs)/18px var(--font-sans);text-align:center;box-shadow:0 0 0 2px var(--color-paper)}
 .adm-alert:not(.has-problem) .adm-alert-count{background:var(--color-caution)}.adm-alert.has-problem .adm-alert-count{background:var(--color-danger)}
 .adm-attention{width:min(330px,calc(100% - 24px))}
