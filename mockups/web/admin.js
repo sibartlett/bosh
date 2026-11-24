@@ -307,7 +307,7 @@
     return `<div class="scan" role="group" aria-labelledby="scan-h-${lib.id}">
       <p class="scan-top"><strong id="scan-h-${lib.id}">${svg('busy', 'spin')}Scanning</strong><span class="scan-left">${s.paceKnown ? `About ${s.left} ${s.left === 1 ? 'minute' : 'minutes'} left` : 'Working out the time left…'}</span></p>
       <progress class="scan-bar" max="${s.total}" value="${s.fetched}" aria-label="${esc(lib.name)} scan, files fetched">${s.fetched}</progress>
-      <ol class="scan-stages">${stages.map(([k, label], i) => `<li class="${i < doneAt || doneAt === -1 ? 'done' : i === doneAt ? 'now' : ''}"><span>${label}</span><b>${num(s[k])}</b></li>`).join('')}</ol>
+      <ol class="adm-stages">${stages.map(([k, label], i) => `<li class="${i < doneAt || doneAt === -1 ? 'done' : i === doneAt ? 'now' : ''}"><span>${label}</span><b>${num(s[k])}</b></li>`).join('')}</ol>
     </div>`;
   }
 
@@ -318,7 +318,7 @@
     return `<li class="loc${off ? ' is-offline' : ''}">
       <div class="loc-main">${svg(loc.path.startsWith('//') ? 'disk' : 'folder')}
         <div class="loc-text"><p class="path">${esc(loc.path)}</p>
-        <p class="loc-meta">${gone ? 'Removed from the library' : `${finds} · Last scanned ${when(loc.lastScan)} · ${num(loc.files)} files`}</p></div>
+        <p class="loc-meta">${gone ? 'Forgotten: the files on disk are untouched' : `${finds} · Last scanned ${when(loc.lastScan)} · ${num(loc.files)} files`}</p></div>
         ${gone ? '' : `<span class="pill ${off ? 'bad' : 'ok'}">${off ? 'Offline' : 'Online'}</span>`}
       </div>
       ${off ? `<div class="notice problem loc-notice">${svg('offline')}<div><p><strong>Offline since ${when(loc.offlineSince)}.</strong> Bosh can't read this folder. Its ${num(loc.files)} files show as unavailable, and nothing has been removed: when the folder comes back, they return as they were.</p>
@@ -892,10 +892,10 @@
     if (gone) {
       const loc = locById(gone.dataset.gone);
       askFirst({
-        title: `Remove ${num(loc.files)} files from ${esc(loc.lib.name)}?`,
-        body: `<p>Bosh stops waiting for <span class="mono">${esc(loc.path)}</span> and removes its copies now. ${serverSample.unavailable.length} works have no other copy: they stay while anyone has progress, ratings or lists for them, and the rest go in 30 days.</p><p>If the folder comes back later, its files are scanned as new. This can't be undone.</p>`,
-        confirm: `Remove ${num(loc.files)} files`,
-        onConfirm: () => { S.goneConfirmed[loc.id] = true; S.flash = `Removed ${num(loc.files)} files from ${esc(loc.lib.name)}.`; route(); paintIndicator(); say(`Removed ${loc.files} files.`); view.querySelector('h1')?.focus(); },
+        title: `Forget the ${num(loc.files)} files in ${esc(loc.lib.name)}?`,
+        body: `<p>Nothing on your disk is touched. Bosh stops waiting for <span class="mono">${esc(loc.path)}</span> and forgets the copies it found there.</p><p>${serverSample.unavailable.length} works have no other copy. They stay while anyone has progress, ratings or a list with them in it, and the rest go from the library in 30 days.</p><p>If the folder comes back, its files are scanned as new. This can't be undone.</p>`,
+        confirm: `Forget ${num(loc.files)} files`,
+        onConfirm: () => { S.goneConfirmed[loc.id] = true; S.flash = `Bosh forgot the ${num(loc.files)} files in ${esc(loc.lib.name)}. Your disk is as it was.`; route(); paintIndicator(); say(`Forgot ${loc.files} files.`); view.querySelector('h1')?.focus(); },
       });
       return;
     }

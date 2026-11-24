@@ -326,9 +326,10 @@ All on night (`index.html#play/film-1538251548/resume`):
 
 - Playback progress: a thin `spring` bar on art, a `progress` element named
   "Playback progress".
-- The scan status (`?state=filling#home`): its stages (found, read,
-  grouped, identified, fetched) each with a count and a bar, time left once
-  known, and Details; also in each library and in Settings.
+- The scan status (`?state=filling#home`): time left once known, and one
+  bar of files ready. Whoever runs the server sees the stages instead
+  (found, read, grouped, identified, fetched, each with a count and a bar)
+  and Details; the stages are also in each library and in Settings.
 - The server bar, under the top bar: out of reach (retrying, with Try
   now), connected again, or a newer server (Reload, Later).
 
@@ -382,7 +383,9 @@ enter an id, or Mark as your own.
 
 Undoable changes save on their own. Anything that can't be undone (the
 files are gone, removing a library) asks first in a dialog naming the
-consequence, with the action named for what it does. Opening Settings asks
+consequence, with the action named for what it does. Where files are
+involved, it says first that nothing on disk is touched ("Forget the 212
+files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
 for the password, once per 30 minutes (`index.html#settings`).
 
 ### Saving on its own

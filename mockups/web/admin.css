@@ -131,12 +131,12 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 .adm progress.scan-bar::-webkit-progress-value{background:var(--color-accent);border-radius:var(--radius-full);transition:width .4s ease-out}
 .adm progress.scan-bar::-moz-progress-bar{background:var(--color-accent)}
 @media(prefers-reduced-motion:reduce){.adm progress.scan-bar::-webkit-progress-value{transition:none}}
-.scan-stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-.scan-stages li{display:flex;flex-direction:column;font-size:var(--text-xs);color:var(--color-muted)}
-.scan-stages b{font:600 var(--text-md)/1.3 var(--font-sans);color:var(--color-ink-soft);font-variant-numeric:tabular-nums}
-.scan-stages .done b{color:var(--color-ink)}
-.scan-stages .now span{color:var(--color-ink);font-weight:500}
-.scan-stages .now b{color:var(--color-accent)}
+.adm-stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.adm-stages li{display:flex;flex-direction:column;font-size:var(--text-xs);color:var(--color-muted)}
+.adm-stages b{font:600 var(--text-md)/1.3 var(--font-sans);color:var(--color-ink-soft);font-variant-numeric:tabular-nums}
+.adm-stages .done b{color:var(--color-ink)}
+.adm-stages .now span{color:var(--color-ink);font-weight:500}
+.adm-stages .now b{color:var(--color-accent)}
 .locs{list-style:none;margin:8px 0 0;padding:0}
 .loc{padding:12px 0;border-top:1px solid var(--color-line)}
 .loc-main{display:flex;align-items:flex-start;gap:12px}
@@ -362,7 +362,7 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
  .grip{display:none}
  .lib-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}
  .lib-actions{grid-column:1/-1}
- .scan-stages{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .adm-stages{grid-template-columns:repeat(3,minmax(0,1fr))}
  .match-item{padding:16px}
  .cand{grid-template-columns:52px minmax(0,1fr);gap:12px}
  .cand-act{grid-column:2}
