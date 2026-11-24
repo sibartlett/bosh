@@ -710,7 +710,8 @@
           ${copies.map(c => `<label class="copy-opt${online(c) ? '' : ' is-off'}"><input type="radio" name="copy" value="${c.id}"${choice === c.id ? ' checked' : ''}${online(c) ? '' : ' disabled'}><span><strong>${esc(c.edition)} · ${esc(c.resolution)}</strong><small>${esc(c.hdr)} · ${esc(c.audio)}</small><small>${esc(c.size)} · ${esc(copyWhere(c))}${online(c) ? '' : ' · <b class="off">Offline</b>'}</small></span></label>`).join('')}
         </fieldset></div>`;
       view.querySelector('.sheet-actions').after(picker);
-      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Copy') { dt.textContent = 'Copies'; dt.nextElementSibling.textContent = copies.map(c => c.resolution).join(' and '); } });
+      // The picker says which copies there are; the side facts needn't again.
+      view.querySelectorAll('.sheet-side dt').forEach(dt => { if (dt.textContent === 'Copy') { dt.nextElementSibling.remove(); dt.remove(); } });
     }
     if (!mock.admin) return;
 

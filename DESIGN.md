@@ -278,7 +278,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   summary keeps to three lines, for the same reason.
 - A work's banner: the backdrop on `forest`, the back link on art, the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
-  the side facts (`index.html#title/film-1538251548`).
+  the side facts (`index.html#title/film-1538251548`). The side facts
+  don't repeat the actions: the copy in plain words ("4K · HDR",
+  "1080p"; format names like Dolby Vision are for administrators), and
+  none at all when the copy picker shows; Watch status only once it's
+  watched (the bar under Resume says the rest).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: From the start
   (when there's a place), My List (and Follow, for a show), and **More**.
@@ -342,7 +346,9 @@ the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
 title"; each change is announced): filled `primary` with a tick when
 watched, an empty ring (`on-night`) when not, so the two differ by shape
 as well as colour. It shows on hover or focus, and always on touch
-screens, where its target is 44px. Episodes to come are
+screens, where its target is 44px. Beside a season's summary, **Mark
+season as watched** (or unwatched, once it all is) marks its aired
+episodes at once, with Undo beside it. Episodes to come are
 listed with when they arrive and can't be played; seasons are tabs
 (`index.html#show/show-slow-horses`).
 
@@ -546,7 +552,13 @@ What the mockup uses, and the rules for the client:
 
 - **The focus ring**: 3px solid `focus` with 2px offset on paper; `spring`
   on night. Shown on `:focus-visible` only; never removed without a
-  replacement.
+  replacement. A card rings its picture (rounded like it) and underlines
+  its title, rather than ringing the whole card square.
+- **Skip to content** comes first: hidden until focused, then a filled
+  pill at the top left that takes focus to the page.
+- **`/` goes to search** from anywhere but a field or the player; the
+  empty search field shows a small `/` key on desktop (not on phones,
+  touch screens or TVs).
 - **Order through the shell**: the sidebar (logo, Home, libraries,
   Settings), then the top bar (search, the indicator, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a

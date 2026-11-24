@@ -539,7 +539,8 @@ For administrators, confirmed as for [Administration](#administration).
 
 ## Accessibility
 
-- WCAG 2.2 AA: everything works by keyboard, with visible focus; screen
+- WCAG 2.2 AA: everything works by keyboard, with visible focus (a
+  "Skip to content" link first, and `/` to search); screen
   readers get names, roles and live regions for changes (a step in
   quality, an error, progress); colors meet contrast; motion follows
   "reduce motion".

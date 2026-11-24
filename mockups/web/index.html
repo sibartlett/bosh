@@ -167,6 +167,18 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .catalog-search svg{width:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 .catalog-search input{min-width:0;width:100%;border:0;background:transparent;font:400 var(--text-base) var(--font-sans);color:var(--color-ink);outline:none}
 .catalog-search:focus-within{outline:2px solid var(--color-accent);outline-offset:2px}
+/* "/" goes to search: shown in the field while it's empty and unfocused, for keyboards only. */
+.search-key{flex:none;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:1px solid var(--color-line);border-radius:var(--radius-xs);font:500 var(--text-2xs)/1 var(--font-sans);color:var(--color-muted)}
+.catalog-search:focus-within .search-key,.catalog-search:has(input:not(:placeholder-shown)) .search-key{display:none}
+@media(hover:none),(max-width:680px){.search-key{display:none}}
+html.tv .search-key{display:none}
+/* Skip to the page itself, past the sidebar and the top bar. */
+.skip-link{position:fixed;top:8px;left:8px;z-index:100;padding:10px 16px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font-weight:500;text-decoration:none;transform:translateY(-200%)}
+.skip-link:focus-visible{transform:none}
+/* Cards ring their picture, which is rounded, not the whole card. */
+:is(.resume-card,.entry):focus-visible{outline:0}
+:is(.resume-card:focus-visible img,.entry:focus-visible .cover){outline:3px solid var(--color-focus);outline-offset:3px}
+:is(.resume-card,.entry):focus-visible strong{text-decoration:underline;text-underline-offset:3px}
 .result-count{margin:12px 0;color:var(--color-muted)}
 .entry strong{overflow-wrap:anywhere}
 .shelf-controls{display:flex;gap:4px}.shelf-controls button{border:1px solid var(--color-line);border-radius:var(--radius-full);background:var(--color-paper);color:var(--color-ink);width:32px;height:32px;font:var(--text-lg)/1 var(--font-sans)}
@@ -321,6 +333,9 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .season-tabs button:focus-visible,.episode-still:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
 .season-single{font-size:var(--text-base);font-weight:500;color:var(--color-ink-soft)}
 .season-summary{margin:16px 0 4px;color:var(--color-muted);font-size:var(--text-sm)}
+.season-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;margin:12px 0 4px}.season-bar .season-summary{margin:0}
+.season-bar .sheet-secondary{min-height:40px;margin-inline-start:auto;font:500 var(--text-sm) var(--font-sans)}
+.season-bar .work-note{margin:0}
 .episode-list{list-style:none;margin:0;padding:0}
 .episode{display:grid;grid-template-columns:clamp(180px,20vw,260px) minmax(0,1fr);gap:clamp(16px,2vw,24px);align-items:start;padding:16px 0;border-bottom:1px solid color-mix(in srgb,currentColor 11%,transparent)}
 .episode-still{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:0;border-radius:var(--radius-sm);overflow:hidden;background:var(--color-forest);color:var(--color-on-night)}
@@ -430,13 +445,14 @@ button.episode-still:hover img{transform:scale(1.03)}
 .flyout .sw-go{width:auto;margin-top:4px;padding:10px 20px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font-weight:500;text-align:center;cursor:pointer}
 .flyout .sw-go:hover{background:var(--color-primary-hover)}
 </style>
+<a class="skip-link" href="#view" data-skip>Skip to content</a>
 <aside class="rail">
  <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""><img class="brand-icon" src="brand/icon.svg" width="34" height="34" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
  <nav id="destinations" aria-label="Main navigation"></nav>
  <a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</a>
 </aside><div class="workspace">
 <div class="toolbar" aria-label="Account and playback devices">
- <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search everything" placeholder="Search everything" autocomplete="off"></form>
+ <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search everything" placeholder="Search everything" autocomplete="off" aria-keyshortcuts="/"><kbd class="search-key" aria-hidden="true" title="Press / to search">/</kbd></form>
  <button class="device-trigger" popovertarget="device-picker" aria-label="Casting and remote control" title="Casting and remote control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V5h18v9M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9"/><rect x="15" y="11" width="6" height="10" rx="1.5"/></svg></button>
  <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
 </div>
@@ -1038,7 +1054,7 @@ function filmDetails(film){
  const released=new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(meta.released));
  return `<div class="film-banner poster-only"><a href="#library" class="back">← Movies</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Copy</dt><dd>${plainCopy(`${resolution} · ${range}`)}</dd>${status==='Watched'?'<dt>Watch status</dt><dd>Watched</dd>':''}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id,escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div>${starsFor(id)}</div>
  <div class="sheet-actions">${splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play')}${status==='In progress'?`<button class="sheet-secondary" data-play="${id}/start">${icon('restart')}From the start</button>`:''}
@@ -1063,6 +1079,9 @@ const showProgress={
  'show-stick':{through:[2,4]},
  'show-shrinking':{through:[3,11]}
 };
+// A watcher reads a copy's size and whether it's HDR; format names (Dolby
+// Vision, HDR10) are for administrators, in Copies and files.
+const plainCopy=c=>{const [res,range='SDR']=c.split(' · ');return range==='SDR'?res:`${res} · HDR`};
 const showCopies={'show-slow-horses':'4K · Dolby Vision','show-ted-lasso':'4K · Dolby Vision','show-silo':'4K · HDR10','show-shrinking':'1080p · SDR'};
 const following=new Set(['show-slow-horses','show-stick']);
 shows.forEach(s=>{if(s.backdrop?.src)providerBackdrops[s.id]=s.backdrop});
@@ -1164,7 +1183,10 @@ function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
  const aired=season.episodes.filter(e=>e[3]<=today), years=[...new Set(season.episodes.map(e=>(e[3]||'').slice(0,4)).filter(Boolean))];
  const summary=[`${season.episodes.length} episodes`,years.length?years[0]+(years.length>1?'–'+years.at(-1):''):'',aired.length<season.episodes.length?`${season.episodes.length-aired.length} still to air`:''].filter(Boolean).join(' · ');
- return `<p class="season-summary">${summary}</p><ol class="episode-list">${season.episodes.map(ep=>episodeRow(show,number,ep)).join('')}</ol>`;
+ const marks=season.episodes.filter(e=>e[3]<=today).map(e=>episodeState(show,number,e).kind);
+ const all=marks.length>0&&marks.every(k=>k==='watched');
+ const mark=marks.length?`<button type="button" class="sheet-secondary" data-mark-season="${show.id}/${number}" data-watched="${all}" aria-label="${all?'Mark season '+number+' as unwatched':'Mark season '+number+' as watched'}">${icon(all?'close':'check')}${all?'Mark season as unwatched':'Mark season as watched'}</button>`:'';
+ return `<div class="season-bar"><p class="season-summary">${summary}</p>${mark}</div><ol class="episode-list">${season.episodes.map(ep=>episodeRow(show,number,ep)).join('')}</ol>`;
 }
 function showDetails(show,seasonParam){
  const sum=showSummary(show), title=escapeText(show.title);
@@ -1189,7 +1211,7 @@ function showDetails(show,seasonParam){
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Copy</dt><dd>${plainCopy(showCopies[show.id]||'1080p · SDR')}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div>${starsFor(show.id)}</div>
  <div class="sheet-actions">${splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary)}
@@ -1437,7 +1459,15 @@ view.addEventListener('click',e=>{
    }
    rerenderWork(on?'Marked as watched.':'Marked as unwatched.','.sheet-more',restore);return;
  }
- if(e.target.closest('[data-undo-mark]')&&undoMark){undoMark();rerenderWork('Undone.');return}
+ const markSeason=e.target.closest('[data-mark-season]');
+ if(markSeason){
+   const [id,n]=markSeason.dataset.markSeason.split('/'), on=markSeason.dataset.watched!=='true';
+   const show=shows.find(x=>x.id===id), season=show.seasons.find(x=>x.number===Number(n)), was={...episodeMarks};
+   season.episodes.filter(ep=>ep[3]<=today).forEach(ep=>episodeMarks[`${id}/${n}/${ep[0]}`]=on);
+   rerenderWork(`Season ${n} marked as ${on?'watched':'unwatched'}.`,'[data-mark-season]',()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)},'.season-bar');
+   return;
+ }
+ if(e.target.closest('[data-undo-mark]')&&undoMark){const at=undoAt;undoMark();rerenderWork('Undone.',at==='.season-bar'?'[data-mark-season]':'.sheet-more');return}
  const castStop=e.target.closest('[data-cast-stop]');
  if(castStop){
    const i=Number(castStop.dataset.castStop), name=devices[i][0];
@@ -1476,11 +1506,11 @@ view.addEventListener('click',e=>{
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
 function route(){render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
 // Redraw a work's page in place after a change to it, keeping the scroll and focus.
-let undoMark=null;
-function rerenderWork(message,focusSel='.sheet-more',undo=null){
- undoMark=undo;
+let undoMark=null, undoAt='.sheet-actions';
+function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-actions'){
+ undoMark=undo;undoAt=at;
  const y=scrollY;route();scrollTo(0,y);
- if(undo)view.querySelector('.sheet-actions')?.insertAdjacentHTML('beforeend',`<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`);
+ if(undo)view.querySelector(at)?.insertAdjacentHTML('beforeend',`<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`);
  view.querySelector(focusSel)?.focus({preventScroll:true});
  if(message){const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=message,60)}
 }
@@ -1511,6 +1541,13 @@ view.addEventListener('pointermove',e=>{
 });
 view.addEventListener('pointerout',e=>{const stars=e.target.closest?.('[data-stars]');if(stars&&!stars.contains(e.relatedTarget))stars.classList.remove('is-hover')});
 addEventListener('hashchange',()=>{route();scrollTo(0,0);view.focus({preventScroll:true})});
+// "/" goes to search from anywhere but a field or the player.
+document.addEventListener('keydown',e=>{
+ if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;
+ if(e.target.closest?.('input,textarea,select,[contenteditable]')||location.hash.startsWith('#play/'))return;
+ e.preventDefault();searchBox.focus();searchBox.select();
+});
+document.querySelector('[data-skip]').addEventListener('click',e=>{e.preventDefault();view.focus()});
 addEventListener('DOMContentLoaded',route)
 </script>
 <script src="sample.js"></script>
