@@ -1,5 +1,8 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bosh · Home</title>
+<link rel="icon" href="brand/icon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="brand/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="tokens.css">
 <style>
@@ -9,7 +12,6 @@
 body{margin:0;background:var(--color-paper);color:var(--color-ink);font:400 var(--text-lg)/1.5 var(--font-sans)}
 header,main{width:min(1360px,92%);margin:auto}
 header{display:flex;align-items:center;gap:clamp(24px,4vw,64px);height:78px}
-.brand{font:900 italic var(--text-brand)/.9 var(--font-brand);letter-spacing:-.09em;padding-right:4px}
 a{color:inherit;text-decoration:none}
 nav{display:flex;align-items:center;gap:6px;font-size:var(--text-base)}
 nav a{border-radius:var(--radius-full);padding:8px 16px}
@@ -73,7 +75,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .mobile-home{display:none}
 @media(max-width:680px){
 .rail{position:fixed;inset:auto 0 0;z-index:5;border-top:1px solid var(--color-line);border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
-.rail-head{order:2;gap:16px}.mobile-home{display:block;margin-left:auto;font-size:var(--text-base);font-weight:500}
+.rail-head{order:2;gap:16px}.mobile-home{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:var(--text-base);font-weight:500}
 .rail nav.open{padding:12px 0 0}main{padding-bottom:100px}
 }
 
@@ -82,11 +84,11 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .device-trigger:hover,.device-trigger.connected{background:var(--color-tint-soft)}.device-trigger svg{width:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .settings-link{margin-top:auto;display:flex;align-items:center;gap:10px;padding:16px 12px 0;font-size:var(--text-base);font-weight:500}.settings-link[aria-current]{color:var(--color-accent)}
 .flyout{position:fixed;inset:54px var(--space-gutter) auto auto;margin:0;color:var(--color-ink);background:var(--color-raised);border:1px solid var(--color-line);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:min(285px,calc(100% - 24px));padding:10px}
-#device-picker{right:clamp(12px,6vw,92px)}.flyout h2,.flyout>strong,.flyout>small{display:block;padding:4px 10px}.flyout h2{font:500 var(--text-base) var(--font-sans);margin:4px 0 8px}.flyout small{font-size:var(--text-xs);color:var(--color-muted)}
+.flyout h2,.flyout>strong,.flyout>small{display:block;padding:4px 10px}.flyout h2{font:500 var(--text-base) var(--font-sans);margin:4px 0 8px}.flyout small{font-size:var(--text-xs);color:var(--color-muted)}
 .flyout a,.flyout button{display:block;text-align:left;width:100%;padding:10px;border:0;border-radius:var(--radius-sm);background:transparent;color:inherit;font:400 var(--text-base) var(--font-sans)}.flyout button small{display:block;font-weight:400}.flyout a:hover,.flyout button:hover,.flyout [aria-pressed=true]{background:var(--color-well)}
 #remote:not(:empty){border-top:1px solid var(--color-line);margin-top:6px;padding-top:8px}#remote p{font-size:var(--text-sm);padding:6px 10px}
 .flyout .mobile-settings{display:none}
-@media(max-width:680px){.rail-head .brand,.settings-link{display:none}.mobile-home{margin-left:0}.flyout .mobile-settings{display:block}.toolbar{height:52px}#device-picker{right:12px}.flyout{top:49px}}
+@media(max-width:680px){.rail-head .brand,.settings-link{display:none}.mobile-home{margin-left:0}.flyout .mobile-settings{display:block}.toolbar{height:52px}.flyout{top:49px}}
 
 .library-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px}
 .section-links{display:inline-flex;gap:2px;background:var(--color-well);border-radius:var(--radius-md);padding:4px;max-width:100%}
@@ -112,7 +114,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .library .grid{grid-template-columns:repeat(auto-fill,minmax(min(162px,100%),1fr));gap:24px var(--space-grid)}
 @media(min-width:1310px){.library .grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .entry{min-width:0}.entry:hover strong{text-decoration:underline;text-underline-offset:3px}
-#device-picker{max-height:75vh;overflow:auto}.flyout h2{font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);margin:4px 0 8px}
+#device-picker{inset:auto;overflow:auto}.flyout h2{font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);margin:4px 0 8px}
 #device-list button{min-height:54px;border-radius:var(--radius-sm)}#device-list button svg{width:34px;height:34px;padding:8px;border-radius:var(--radius-sm);background:var(--color-sunken);color:var(--color-primary-soft)}
 #device-list button[aria-pressed=true]:after{content:"✓";margin-left:auto;color:var(--color-accent)}
 #remote:not(:empty){display:flex;flex-wrap:wrap;gap:6px}#remote p{width:100%}#remote button{width:auto;background:var(--color-well);border-radius:var(--radius-full);padding:8px 16px}
@@ -147,6 +149,8 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .entry strong{overflow-wrap:anywhere}
 .shelf-controls{display:flex;gap:4px}.shelf-controls button{border:1px solid var(--color-line);border-radius:var(--radius-full);background:var(--color-paper);color:var(--color-ink);width:32px;height:32px;font:var(--text-lg)/1 var(--font-sans)}
 .shelf-controls[hidden]{display:none}.shelf-controls button:disabled{opacity:.35;cursor:default}
+.movie-shelf .heading{column-gap:16px}
+.movie-shelf .heading>a{white-space:nowrap;text-decoration:underline;text-underline-offset:.2em}
 .heading:has(.shelf-controls)>a{margin-left:auto}
 @media(max-width:680px){.shelf-controls{display:none}.movie-shelf .heading{gap:8px}.movie-shelf .heading>a{white-space:nowrap}}
 
@@ -154,6 +158,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .empty-state svg{display:block;width:48px;height:48px;margin:0 auto 16px;padding:12px;color:var(--color-primary-soft);background:var(--color-tint-soft);border-radius:var(--radius-lg);fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .empty-state h2{font-size:var(--text-heading);overflow-wrap:anywhere}
 .empty-state p{max-width:45ch;margin:10px auto 16px;color:var(--color-muted);text-wrap:pretty}
+.empty-state p:last-child{margin-bottom:0}
 .empty-state button,.empty-state a{display:inline-block;padding:10px 16px;background:var(--color-primary);color:var(--color-on-night);border:0;border-radius:var(--radius-full);font:500 var(--text-base)/1.5 var(--font-sans)}
 .empty-state :is(button,a):hover{background:var(--color-primary-hover)}
 .title .film-banner{position:relative;margin:0;height:clamp(165px,22vw,305px);overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest)}
@@ -183,14 +188,17 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:auto auto;gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
 }
-.credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-muted)}
+.credits{border-top:1px solid var(--color-line);padding-top:24px}.cast-list{list-style:none;margin:16px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:16px}.cast-list li{min-width:0}.cast-list img,.cast-initial{width:64px;height:64px;object-fit:cover;border-radius:var(--radius-full);display:grid;place-items:center;background:var(--color-tint-soft);color:var(--color-ink-soft);margin-bottom:8px}.cast-list small{display:block;color:var(--color-media-meta)}
 
-.credit-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px}.credit-heading span{font-size:var(--text-sm);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.media-meta{color:var(--color-media-meta)}
+.credit-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px}.credit-heading span{font-size:var(--text-sm);color:var(--color-media-meta);font-variant-numeric:tabular-nums}
 .cast-list{row-gap:24px}.cast-list li{overflow-wrap:anywhere}
 
 .credits{display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px 16px}
 .credits .cast-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(205px,100%),1fr));gap:0 24px;margin:0}
-.cast-list li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+.credit-group{grid-column:1/-1;min-width:0}.credit-group h3{margin:0 0 8px;font:600 var(--text-md)/1.4 var(--font-sans)}
+.cast-list li{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid color-mix(in srgb,currentColor 8%,transparent)}
+.credit-name .role-toggle{margin:2px 0 0;padding:2px 0;background:transparent;border:0;border-radius:0;color:var(--color-accent);font:500 var(--text-sm)/1.4 var(--font-sans);cursor:pointer}.role-toggle:hover{text-decoration:underline}
 .cast-list li[hidden]{display:none}.cast-list img,.cast-list .cast-initial{margin:0;flex:none;width:48px;height:48px}
 .credit-name{line-height:1.35;font-size:var(--text-md)}.credit-name small{margin-top:4px;font-size:var(--text-sm)}
 .credit-search{display:flex;align-items:center;gap:8px;border:1px solid var(--color-line);border-radius:var(--radius-full);padding:8px 12px;color:var(--color-muted);background:var(--color-paper)}
@@ -281,7 +289,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 .rail{view-transition-name:rail}
 </style>
 <aside class="rail">
- <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home">bosh</a><a class="mobile-home" href="#home">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
+ <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt=""></a><a class="mobile-home" href="#home"><img src="brand/icon.svg" width="24" height="24" alt="">Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
  <nav id="destinations" aria-label="Main navigation"></nav>
  <a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</a>
 </aside><div class="workspace">
@@ -345,11 +353,13 @@ function entry([id,title,year,genre]) {
  title=escapeText(title);genre=escapeText(genre);
  return `<a class="entry" href="#title/${id}" aria-label="${title}, ${year}, ${genre}">
    <span class="cover"><img alt="" src="${id}.jpg"></span>
-   <strong>${title}</strong><small>${year} · ${genre}</small></a>`;
+   <strong>${title}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
 }
+const movieIcon='M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4';
 // Mock of the destinations returned for Simon's profile.
 const accessibleLibraries = [
- {id:'library', name:'Movies', icon:'M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4'},
+ {id:'library', name:'Movies', items:films, icon:movieIcon},
+ {id:'kids-movies', name:'Kids Movies', items:[], icon:movieIcon},
  {id:'shows', name:'TV Shows', icon:'M3 7h18v13H3z M8 2l4 5 4-5'},
  {id:'playlists', name:'Playlists', icon:'M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z'}
 ];
@@ -370,13 +380,36 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&destinations.classL
 const devices=[['Living Room Apple TV','AirPlay','TV'],['Kitchen TV','Google Cast','TV'],['Simon’s Mac Studio','Bosh player','Computer']];
 let selectedDevice=null, paused=false, castingFilm=featured, requestedFilm=null;
 const list=document.querySelector('#device-list'), remote=document.querySelector('#remote');
+const devicePicker=document.getElementById('device-picker');
+let deviceAnchor;
+document.addEventListener('click',event=>{
+ const trigger=event.target.closest('[popovertarget="device-picker"]');
+ if(trigger)deviceAnchor=trigger;
+},true);
+function positionDevicePicker(){
+ if(!deviceAnchor||!devicePicker.matches(':popover-open'))return;
+ const anchor=deviceAnchor.getBoundingClientRect();
+ const gap=8, edge=12;
+ const height=document.documentElement.clientHeight, width=document.documentElement.clientWidth;
+ const above=anchor.top-gap-edge, below=height-anchor.bottom-gap-edge;
+ const openAbove=below<devicePicker.scrollHeight+2&&above>below;
+ devicePicker.style.maxHeight=Math.max(0,openAbove?above:below)+'px';
+ const top=openAbove?anchor.top-gap-devicePicker.offsetHeight:anchor.bottom+gap;
+ const left=anchor.left+devicePicker.offsetWidth<=width-edge?anchor.left:anchor.right-devicePicker.offsetWidth;
+ devicePicker.style.top=Math.max(edge,Math.min(top,height-edge-devicePicker.offsetHeight))+'px';
+ devicePicker.style.left=Math.max(edge,Math.min(left,width-edge-devicePicker.offsetWidth))+'px';
+}
+devicePicker.addEventListener('toggle',positionDevicePicker);
+window.addEventListener('resize',positionDevicePicker);
+document.addEventListener('scroll',positionDevicePicker,true);
 function updateDevices(){
  const symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5', Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
  list.innerHTML=devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}</small></span></button>`).join('');
  remote.innerHTML=selectedDevice===null?'':`<p>${paused?'Paused':'Playing'} · ${escapeText(castingFilm[1])}</p><button data-transport>${paused?'Resume':'Pause'}</button><button data-disconnect>Disconnect</button>`;
  document.querySelector('.device-trigger').classList.toggle('connected',selectedDevice!==null);
+ positionDevicePicker();
 }
-document.querySelector('#device-picker').onclick=e=>{
+devicePicker.onclick=e=>{
  const button=e.target.closest('button');if(!button)return;
  if(button.hasAttribute('data-device')){selectedDevice=Number(button.dataset.device);castingFilm=requestedFilm||castingFilm;paused=false}
  else if(button.hasAttribute('data-transport'))paused=!paused;
@@ -410,7 +443,7 @@ function collectionPage(id){
 }
 function recommendedMovies(){
  const resume=`<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play aria-label="Resume ${featured[1]}, ${resumePoint.remaining}"><img src="tenet-still.jpg" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong>${featured[1]}</strong><small>${resumePoint.remaining}</small></button></section>`;
- return resume+collections.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}" aria-label="View ${c.name} collection">View collection →</a>${c.items.length>1?shelfControls(c.name):''}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('');
+ return resume+collections.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}" aria-label="View ${c.name} collection">View collection</a>${c.items.length>1?shelfControls(c.name):''}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('');
 }
 // Sample browse facets for each film in this library.
 const formats={};
@@ -422,9 +455,10 @@ const facets=[
  ['status','Watch status',f=>formats[f[0]][0]], ['genre','Genre',f=>f[3]], ['year','Year',f=>String(f[2])],
  ['resolution','Resolution',f=>formats[f[0]][1]], ['range','Dynamic range',f=>formats[f[0]][2]]
 ];
-function emptyState(symbol,title,description,action){
+function emptyState(symbol,title,description,action=''){
  const paths={
    search:'M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+   movie:movieIcon,
    filters:'M3 6h18 M6 12h12 M10 18h4',
    tv:'M3 7h18v13H3z M8 2l4 5 4-5',
    collection:'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z'
@@ -729,7 +763,7 @@ function filmDetails(film){
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd><dt>Library copy</dt><dd>${resolution} · ${range}</dd><dt>Watch status</dt><dd>${status}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(name)}</h1>
- <div class="sheet-facts"><span>${year}</span><span aria-hidden="true">·</span><span>${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
+ <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play><i></i>${status==='In progress'?'Resume · '+resumePoint.remaining:'Play'}</button>
  <button class="sheet-secondary" data-cast-film="${id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button></div>
@@ -784,7 +818,7 @@ function showEntry(show){
  const title=escapeText(show.title);
  return `<a class="entry" href="#show/${show.id}" aria-label="${title}, ${show.year}, ${seasons}${status}">
    <span class="cover"><img alt="" src="${show.poster}" loading="lazy">${badge}</span>
-   <strong>${title}</strong><small>${show.year} · ${seasons}</small></a>`;
+   <strong>${title}</strong><small><span class="media-meta">${show.year}</span> · ${seasons}</small></a>`;
 }
 function episodeResumeCard(show){
  const {next}=showSummary(show), {season,ep,state}=next;
@@ -800,7 +834,7 @@ function recommendedShows(){
  const unstarted=shows.filter(s=>showSummary(s).watched===0&&!showSummary(s).started)
    .sort((a,b)=>showSummary(b).lastAired.localeCompare(showSummary(a).lastAired));
  return `<section class="movie-shelf"><h2>Continue Watching</h2><div class="poster-row resume-row">${resumable.map(episodeResumeCard).join('')}</div></section>`+
-   shelf('Start Something New',unstarted.map(showEntry).join(''),'<a href="#shows">All shows <span aria-hidden="true">→</span></a>');
+   shelf('Start Something New',unstarted.map(showEntry).join(''),'<a href="#shows">All shows</a>');
 }
 const showSorts={title:['Title',(a,b)=>a.title.localeCompare(b.title)],aired:['Recently aired',(a,b)=>showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],year:['First aired',(a,b)=>b.year-a.year]};
 let showSort='title';
@@ -809,12 +843,25 @@ function browseShows(){
  view.insertAdjacentHTML('beforeend',`<div class="tools movie-filters"><label>Sort <select class="show-sort">${options}</select></label><small>${shows.length} shows</small></div><div class="grid">${[...shows].sort(showSorts[showSort][1]).map(showEntry).join('')}</div>`);
  view.querySelector('.show-sort').onchange=e=>{showSort=e.target.value;view.querySelector('.grid').innerHTML=[...shows].sort(showSorts[showSort][1]).map(showEntry).join('')};
 }
+const crewRoles=new Set(['Director','Creator','Producer','Executive Producer','Writer','Music']);
+function creditItem([person,role,image],index){
+ const roles=role.split('/').map(part=>part.trim());
+ const first=role.includes('/')?roles.slice(0,2).join(', '):role;
+ const rest=roles.slice(2);
+ const more=rest.length?`<span id="roles-${index}" class="extra-roles" hidden>, ${escapeText(rest.join(', '))}</span>`:'';
+ const toggle=rest.length?`<button type="button" class="role-toggle" data-more="+${rest.length} more" aria-controls="roles-${index}" aria-expanded="false">+${rest.length} more</button>`:'';
+ const portrait=image?`<img src="${escapeText(image)}" alt="" loading="lazy">`:`<span class="cast-initial" aria-hidden="true">${escapeText(person[0])}</span>`;
+ return `<li>${portrait}<div class="credit-name"><span>${escapeText(person)}</span><small>${escapeText(first)}${more}</small>${toggle}</div></li>`;
+}
 function castSection(cast){
  if(!cast.length)return '';
- const items=cast.map(([person,role,image])=>`<li>${image?`<img src="${image}" alt="" loading="lazy">`:`<span class="cast-initial" aria-hidden="true">${escapeText(person[0])}</span>`}<span class="credit-name">${escapeText(person)}<small>${escapeText(role)}</small></span></li>`).join('');
+ const actors=cast.filter(([,role])=>!crewRoles.has(role));
+ const crew=cast.filter(([,role])=>crewRoles.has(role)).sort((a,b)=>Number(b[1]==='Director')-Number(a[1]==='Director'));
+ const groups=[['Cast',actors],['Crew',crew]].filter(([,entries])=>entries.length).map(([label,entries])=>
+   `<section class="credit-group"><h3>${label}</h3><ul class="cast-list">${entries.map((entry,i)=>creditItem(entry,label+'-'+i)).join('')}</ul></section>`).join('');
  return `<section class="credits"><div class="credit-heading"><h2>Cast &amp; crew</h2><span class="credit-count" role="status">${cast.length} credits</span></div>
  ${cast.length>10?'<label class="credit-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Find a person or role in these credits" placeholder="Find a person or role"></label>':''}
- <ul class="cast-list">${items}</ul><p class="no-credit" hidden>No matching credits. <button type="button" data-clear-credits>Clear search</button></p></section>`;
+ ${groups}<p class="no-credit" hidden>No matching credits. <button type="button" data-clear-credits>Clear search</button></p></section>`;
 }
 function episodeRow(show,season,ep){
  const state=episodeState(show,season,ep), [number,name,minutes,aired,summary,still]=ep;
@@ -823,7 +870,7 @@ function episodeRow(show,season,ep){
  const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}${state.kind==='watched'?`<span class="seen" aria-hidden="true">${icon('check')}</span>`:''}`;
  const media=state.kind==='upcoming'?`<span class="episode-still">${art}</span>`:
    `<button class="episode-still" data-play aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${title}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
- const meta=[state.kind==='upcoming'?'':minutes+' min',aired?dateLabel(aired):'',status].filter(Boolean).join(' · ');
+ const meta=[state.kind==='upcoming'?'':`<span class="media-meta">${minutes} min</span>`,aired?dateLabel(aired):'',status].filter(Boolean).join(' · ');
  return `<li class="episode is-${state.kind}">${media}<div class="episode-text"><div class="episode-heading"><h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
 }
 function seasonPanel(show,number){
@@ -857,7 +904,7 @@ function showDetails(show,seasonParam){
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd><dt>Library copy</dt><dd>${showCopies[show.id]||'1080p · SDR'}</dd></dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span>${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span></div></div>
  <div class="sheet-actions"><button class="action" data-play><i></i>${primary}</button>
  <button class="sheet-secondary" data-cast-show="${show.id}" popovertarget="device-picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1"/></svg>Play on…</button>
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
@@ -915,14 +962,14 @@ function render(){
    if(page==='settings')link.setAttribute('aria-current','page');
    else link.removeAttribute('aria-current');
  });
- view.className=page==='search'||page==='shows'?'library':page==='show'?'title show':page;
+ view.className=page==='search'||page==='shows'||lib?.items?'library':page==='show'?'title show':page;
  if(page==='search'){
    let query;try{query=decodeURIComponent(id||'')}catch{query=id||''}
    if(searchBox.value.trim()!==query)searchBox.value=query;
    view.onchange=null;searchResults(query);return;
  }
  if(searchBox.value.trim()||document.activeElement!==searchBox)searchBox.value='';
- if(page==='settings')view.innerHTML='<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p></section>';
+ if(page==='settings')view.innerHTML=`<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p><p>Address: ${escapeText(location.host || '192.168.1.20:8096')}</p></section>`;
  if(page==='account')view.innerHTML='<h1>Account</h1><section class="story"><h2>Simon</h2><p>Administrator</p></section>';
  if(page==='profiles')view.innerHTML='<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>Simon</strong><small>Current profile</small></a>';
  view.onchange=null;
@@ -942,11 +989,16 @@ function render(){
  <div class="grid">${films.filter(f=>myList.has(f[0])).map(entry).join('')+shows.filter(s=>myList.has(s.id)).map(showEntry).join('')||'<p>Your list is empty.</p>'}</div></section>`;
  const section=['recommended','collections'].includes(id)?id:'library';
  if(lib&&page!=='playlists'){
+   const heading=`<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;
+   if(lib.items?.length===0){
+     view.innerHTML=`<div class="library-head">${heading}</div>`+emptyState('movie','No movies yet','Movies appear here when Bosh finds them in this library’s folders.');
+     return;
+   }
    const sections=['Recommended','Library','Collections'].map(label=>{
      const key=label.toLowerCase(), href=key==='library'?lib.id:lib.id+'/'+key;
      return `<a href="#${href}" ${section===key?'aria-current="page"':''}>${label}</a>`;
    }).join('');
-   view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div><nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
+   view.innerHTML=`<div class="library-head">${heading}<nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
    if(section==='recommended'){
      if(page==='library'){
        view.insertAdjacentHTML('beforeend',recommendedMovies());
@@ -959,7 +1011,7 @@ function render(){
      return;
    }
    if(section==='collections'){
-     if(page!=='library')view.insertAdjacentHTML('beforeend',emptyState('collection','No TV collections yet','This is where groups of shows appear together. You can explore the collections in Movies now.','<a href="#library/collections">Browse movie collections</a>'));
+     if(page!=='library')view.insertAdjacentHTML('beforeend',emptyState('collection','No TV collections yet','Collections group related shows in this library.'));
      else view.insertAdjacentHTML('beforeend',collectionPage(collectionId));
      return;
    }
@@ -990,9 +1042,19 @@ function filterCredits(input){
  const cards=view.querySelectorAll('.cast-list li');
  let count=0;
  cards.forEach(card=>{
-   card.hidden=!card.textContent.toLocaleLowerCase().includes(query);
+   const name=card.querySelector('.credit-name span').textContent;
+   const roles=card.querySelector('small').textContent;
+   card.hidden=!(name+' '+roles).toLocaleLowerCase().includes(query);
+   const extra=card.querySelector('.extra-roles');
+   if(extra){
+     const toggle=card.querySelector('.role-toggle');
+     const reveal=Boolean(query)&&extra.textContent.toLocaleLowerCase().includes(query);
+     extra.hidden=!reveal&&toggle.getAttribute('aria-expanded')!=='true';
+     toggle.hidden=reveal;
+   }
    if(!card.hidden)count++;
  });
+ view.querySelectorAll('.credit-group').forEach(group=>{group.hidden=!group.querySelector('li:not([hidden])')});
  view.querySelector('.credit-count').textContent=query?`${count} of ${cards.length} credits`:`${count} credits`;
  view.querySelector('.no-credit').hidden=count!==0;
 }
@@ -1005,6 +1067,14 @@ view.addEventListener('keydown',e=>{
  e.preventDefault();selectSeason(next,true);
 });
 view.addEventListener('click',e=>{
+ const toggle=e.target.closest('.role-toggle');
+ if(toggle){
+   const extra=document.getElementById(toggle.getAttribute('aria-controls'));
+   extra.hidden=!extra.hidden;
+   toggle.setAttribute('aria-expanded',String(!extra.hidden));
+   toggle.textContent=extra.hidden?toggle.dataset.more:'Show fewer';
+   return;
+ }
  if(e.target.closest('[data-clear-credits]')){
    const input=view.querySelector('.credit-search input');input.value='';filterCredits(input);input.focus();return;
  }

@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Simon's server</title>
+<title>Sign in · Bosh</title>
+<link rel="icon" href="brand/icon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="brand/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="tokens.css">
 <style>
@@ -26,9 +29,6 @@ input{caret-color:var(--color-accent)}
 .door{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr);grid-template-rows:1fr auto;min-height:100dvh}
 .side{grid-row:1/3;grid-column:1;display:flex;flex-direction:column;gap:24px;padding:32px 16px 16px;background:var(--color-sunken);border-right:1px solid var(--color-line);view-transition-name:rail}
 .side-head{padding:0 12px}
-.brand{display:inline-block;font:900 italic var(--text-brand)/.9 var(--font-brand);letter-spacing:-.09em;padding-right:4px;color:var(--color-ink);text-decoration:none}
-.server-name{font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere}
-.host{margin-top:8px;font-size:var(--text-sm);color:var(--color-muted);overflow-wrap:anywhere}
 
 .steps{padding:0 0 0}
 .steps-label,.theme-choice legend{margin:0 12px 6px;padding:0;font:500 var(--text-2xs) var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--color-muted)}
@@ -42,10 +42,14 @@ input{caret-color:var(--color-accent)}
 .steps-then{margin:16px 12px 0;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 .step-count{display:none}
 
-.foot{grid-row:2;grid-column:1;padding:16px;z-index:1}
+.foot{container-type:inline-size;grid-row:2;grid-column:1;padding:16px;z-index:1}
 .theme-choice{border:0;padding:0;min-width:0}
 .theme-track{display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
 .theme-track label{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 6px;border-radius:var(--radius-sm);font:500 var(--text-xs)/1 var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
+@container (max-width:14rem){
+ .theme-track{flex-direction:column}
+ .theme-track label{justify-content:flex-start;padding:8px 12px}
+}
 .theme-track label:hover{color:var(--color-ink)}
 .theme-track label:has(:checked){background:var(--color-raised);color:var(--color-primary-strong);box-shadow:var(--shadow-xs)}
 .theme-track label:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:1px}
@@ -57,10 +61,11 @@ main{grid-row:1/3;grid-column:2;display:grid;align-content:center;padding:var(--
 main:focus{outline:0}
 .panel{width:min(100%,28rem)}
 .panel.wide{width:min(100%,34rem)}
-.panel h1{font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance}
+.panel h1{overflow-wrap:anywhere;font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance}
 .panel h1:focus{outline:0}
 .lede{margin-top:12px;color:var(--color-ink-soft);text-wrap:pretty}
 .panel form{margin-top:32px}
+.signin form,.signin .sso{margin-top:20px}
 .enter{animation:enter .32s cubic-bezier(.16,1,.3,1)}
 @keyframes enter{from{opacity:0;transform:translateY(8px)}}
 
@@ -99,6 +104,8 @@ input.code::placeholder{color:var(--color-muted);letter-spacing:.14em}
 .text-button:hover{color:var(--color-accent)}
 .aside{margin-top:24px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 .aside p+p{margin-top:4px}
+.signin .aside strong{font-weight:600;color:var(--color-ink)}
+.signin .session-note{margin-top:12px;font-size:var(--text-xs)}
 .back-link{display:inline-flex;align-items:center;gap:4px;margin-top:24px;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);text-decoration:none}
 .back-link .icon{width:16px;height:16px}
 
@@ -182,10 +189,8 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  .door{display:block}
  .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:16px var(--space-gutter);border-right:0;border-bottom:1px solid var(--color-line)}
  .side-head{padding:0}
- .brand{font-size:34px}
- .server-name{font-size:var(--text-subheading);line-height:1.2}
- .host{margin-top:2px;font-size:var(--text-xs)}
- .steps{width:100%}
+ .brand-logo{width:100px}
+ #setup-progress{width:100%}
  .steps ol,.steps-label{display:none}
  .steps-then{margin:6px 0 0;font-size:var(--text-xs)}
  .step-count{display:flex;align-items:center;gap:12px;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft)}
@@ -211,7 +216,7 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
 </head>
 <body>
 <div class="door">
- <aside class="side" id="side" aria-label="Server"></aside>
+ <aside class="side" aria-label="Bosh"><div class="side-head"><img class="brand-logo" src="brand/logo.svg" width="291" height="68" alt="Bosh"></div><div id="setup-progress" hidden></div></aside>
  <main id="screen" tabindex="-1"></main>
  <div class="foot">
   <fieldset class="theme-choice">
@@ -283,7 +288,7 @@ const spinner='<svg class="spinner" viewBox="0 0 24 24" aria-hidden="true" focus
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const mock={named:true,sso:false,outcome:'profiles'};
-const server={name:"Simon's server",host:location.host||'192.168.1.20:8096',provider:'Authentik'};
+const server={name:"Simon's server",provider:'Authentik'};
 const profiles=[
  {id:'simon',name:'Simon',tone:1,last:true},
  {id:'alex',name:'Alex',tone:2,pin:true},
@@ -293,30 +298,28 @@ const profiles=[
 const common=['password','password1','12345678','123456789','qwertyuiop','iloveyou','letmein1','bosh1234','sunshine'];
 const codeLetters=/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
 
-const side=document.getElementById('side');
+const progress=document.getElementById('setup-progress');
 const screen=document.getElementById('screen');
 let firstRender=true;
 
-// The side panel: who you're signing in to, or where you are in setup.
+// Setup progress shares the rail with the logo.
 function renderSide(route){
+ progress.hidden=route.page!=='setup';
  if(route.page==='setup'){
   const at=route.step==='account'?2:1;
   const step=(n,label)=>{
    const state=n<at?'done':n===at?'current':'';
    return `<li class="${state}"${state==='current'?' aria-current="step"':''}><span class="step-mark">${state==='done'?icon('check')+'<span class="sr-only">Done: </span>':n}</span>${label}</li>`;
   };
-  side.innerHTML=`<div class="side-head"><span class="brand">bosh</span></div>
+  progress.innerHTML=`
    <nav class="steps" aria-label="Setup">
     <p class="steps-label">Setup</p>
     <ol>${step(1,'Setup code')}${step(2,'Your account')}</ol>
     <p class="step-count"><span>Step ${at} of 2</span><span class="step-bar" aria-hidden="true"><span class="on"></span><span class="${at===2?'on':''}"></span></span></p>
     <p class="steps-then">Then your server's name, your libraries and playback. Each of those can wait.</p>
    </nav>`;
-  return;
+
  }
- side.innerHTML=mock.named
-  ?`<div class="side-head"><p class="server-name">${esc(server.name)}</p><p class="host">${esc(server.host)}</p></div>`
-  :`<div class="side-head"><span class="brand">bosh</span><p class="host">${esc(server.host)}</p></div>`;
 }
 
 const field=({id,label,type='text',auto,hint,optional,value='',extra='',toggle,cls=''})=>`
@@ -341,8 +344,8 @@ const ssoBlock=()=>mock.sso?`<button type="button" class="button secondary sso" 
 const screens={
  signin(route){
   const state=route.step;
-  return `<div class="panel">
-   <h1 tabindex="-1">Sign in</h1>
+  return `<div class="panel signin">
+   <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ''}</h1>
    ${ssoBlock()}
    <div class="notice ${state&&notices[state]?notices[state][0]:''}" id="signin-notice" role="alert" data-say="${state&&notices[state]?esc(noticeHTML(state)):''}"></div>
    <form id="signin-form" novalidate>
@@ -350,7 +353,7 @@ const screens={
     ${field({id:'password',label:'Password',type:'password',auto:'current-password',toggle:true,extra:state==='wrong'?'aria-invalid="true" aria-describedby="signin-notice"':'',value:state&&state!=='wrong'?'••••••••••':''})}
     <div class="actions"><button class="button" id="signin-button"${state==='locked'?' aria-disabled="true"':''}>Sign in</button></div>
    </form>
-   <div class="aside"><p>Forgot your password? Ask the server's owner to reset it.</p><p>You stay signed in on this browser for 30 days after you last use it.</p></div>
+   <div class="aside"><p><strong>Forgot your password?</strong> Ask the server's owner to reset it.</p><p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
   </div>`;
  },
  'two-step'(route){
@@ -417,7 +420,7 @@ const screens={
   </div>`;
  },
  invite(){
-  return accountScreen({title:`You've been invited to ${server.name}`,lede:'Choose a sign-in name and password. This invitation works once, until December 1.',button:'Create account',invite:true});
+  return accountScreen({title:mock.named ? `You've been invited to ${server.name}` : "You've been invited",lede:'Choose a sign-in name and password. This invitation works once, until December 1.',button:'Create account',invite:true});
  }
 };
 
