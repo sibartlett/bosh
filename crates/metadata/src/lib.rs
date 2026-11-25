@@ -35,7 +35,7 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
-pub use crate::artwork::{FETCH, Fetched, Fetcher, picture_client};
+pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, picture_client};
 pub use crate::blobs::Blobs;
 use crate::score::Decision;
 

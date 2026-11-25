@@ -10,6 +10,9 @@
 //! week when trying soon won't help, as the catalog keeps
 //! ([`Catalog::fetch_later`]).
 //!
+//! A blob that can't be written ends the run after its page, and a server
+//! that asks to slow down leaves the rest for the next run.
+//!
 //! The job is queued after a run of matching that matched something, and
 //! on a schedule; it finds its own work in the catalog. Pictures are kept
 //! as the provider gives them: resizing to the widths clients ask for
@@ -35,13 +38,22 @@ pub const FETCH_EVERY: Duration = Duration::from_secs(5 * 60);
 pub const PICTURE_AT_MOST: usize = 20 * 1024 * 1024;
 /// How long one picture may take to fetch.
 pub const PICTURE_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long one may wait for the budget and then fetch: a server that
-/// asked to slow down holds up no run longer than this.
+/// How long one may take, waiting its turn in the budget included.
 const PICTURE_WAITS_AT_MOST: Duration = Duration::from_secs(2 * 60);
 /// Pictures read from the catalog at a time.
 const PAGE: u32 = 32;
 /// Pictures fetched at once.
 const AT_ONCE: usize = 4;
+
+#[derive(Debug, thiserror::Error)]
+pub enum FetchError {
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    /// What's fetched can't be kept: the run ends, rather than fetch
+    /// everything to throw it away.
+    #[error("the blob store can't be written: {0}")]
+    Blobs(String),
+}
 
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,6 +64,8 @@ pub struct Fetched {
     pub failed: usize,
     /// Pictures that changed while they were fetched: left for later.
     pub stale: usize,
+    /// A server asked to slow down: the rest wait for the next run.
+    pub slowed: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
 }
@@ -61,26 +75,30 @@ struct Failure {
     why: String,
     /// Trying again soon won't help.
     for_good: bool,
+    /// It was fetched, but the blob store couldn't take it.
+    store: bool,
 }
 
 impl Failure {
     fn now(why: impl Into<String>) -> Self {
-        Self { why: why.into(), for_good: false }
+        Self { why: why.into(), for_good: false, store: false }
     }
 
     fn for_good(why: impl Into<String>) -> Self {
-        Self { why: why.into(), for_good: true }
+        Self { why: why.into(), for_good: true, store: false }
     }
 }
 
-/// What became of one picture: kept, or why not.
-type Outcome = Result<Kept, Failure>;
-
-/// A picture fetched and kept.
-struct Kept {
-    hash: String,
-    width: u32,
-    height: u32,
+/// What became of one picture.
+enum Outcome {
+    Kept {
+        hash: String,
+        width: u32,
+        height: u32,
+    },
+    Failed(Failure),
+    /// Not asked for: the budget waits after a server asked to slow down.
+    Later,
 }
 
 /// Fetches pictures, and runs [`FETCH`] jobs.
@@ -114,7 +132,7 @@ impl Fetcher {
     }
 
     /// Fetches every chosen picture not fetched yet.
-    pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, CatalogError> {
+    pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
         let mut fetched = Fetched::default();
         let mut after = None;
         loop {
@@ -134,38 +152,57 @@ impl Fetcher {
                 .map(|n| async move {
                     match page.get(n) {
                         Some(picture) => (n, self.fetch(&picture.url).await),
-                        None => (n, Err(Failure::now("gone"))),
+                        None => (n, Outcome::Later),
                     }
                 })
                 .buffer_unordered(AT_ONCE)
                 .collect()
                 .await;
+            // The page is written whole before the run ends, so what was
+            // fetched isn't fetched again.
+            let mut store = None;
             for (n, outcome) in outcomes {
                 let Some(picture) = page.get(n) else { continue };
+                if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
+                    store = store.or_else(|| Some(why.clone()));
+                }
                 self.write(picture, outcome, &mut fetched).await?;
+            }
+            if let Some(why) = store {
+                return Err(FetchError::Blobs(why));
+            }
+            if fetched.slowed {
+                return Ok(fetched);
             }
         }
     }
 
     /// Fetches the picture at `url` into the blob store.
     async fn fetch(&self, url: &str) -> Outcome {
+        if self.http.budget().degraded().is_some() {
+            return Outcome::Later;
+        }
         let Ok(url) = url::Url::parse(url) else {
-            return Err(Failure::for_good("its address can't be read"));
+            return Outcome::Failed(Failure::for_good("its address can't be read"));
         };
+        let named = matches!(url.host(), Some(url::Host::Domain(_)));
         let call = Call::get(url).timeout(PICTURE_TIMEOUT).at_most(PICTURE_AT_MOST);
         let answer = match tokio::time::timeout(PICTURE_WAITS_AT_MOST, self.http.send(call)).await {
-            Err(_) => return Err(Failure::now("its server asked to wait")),
+            Err(_) => return Outcome::Failed(Failure::now("it took more than two minutes, waiting its turn included")),
             Ok(Ok(answer)) => answer,
-            // An address that isn't public may be a name the local network
-            // answers for while the internet is down: tried again, as a
-            // redirect loop is, waiting longer each time.
+            // A name that isn't public may be one the local network answers
+            // for while the internet is down: tried again, as a redirect
+            // loop is, waiting longer each time. An address that isn't
+            // public never will be.
+            Ok(Err(err @ OutsideError::Forbidden { .. })) if named => {
+                return Outcome::Failed(Failure::now(err.to_string()));
+            }
             Ok(Err(
                 err @ (OutsideError::TimedOut { .. }
                 | OutsideError::Failed { .. }
-                | OutsideError::Forbidden { .. }
                 | OutsideError::TooManyRedirects { .. }),
-            )) => return Err(Failure::now(err.to_string())),
-            Ok(Err(err)) => return Err(Failure::for_good(err.to_string())),
+            )) => return Outcome::Failed(Failure::now(err.to_string())),
+            Ok(Err(err)) => return Outcome::Failed(Failure::for_good(err.to_string())),
         };
         let status = answer.status;
         if !status.is_success() {
@@ -173,32 +210,31 @@ impl Fetcher {
             let soon = status.is_server_error()
                 || status == StatusCode::TOO_MANY_REQUESTS
                 || status == StatusCode::REQUEST_TIMEOUT;
-            return Err(if soon { Failure::now(why) } else { Failure::for_good(why) });
+            return Outcome::Failed(if soon { Failure::now(why) } else { Failure::for_good(why) });
         }
         let Some((_, width, height)) = picture::read(&answer.body) else {
-            return Err(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
+            return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
         };
-        // A blob that can't be written may be one folder's trouble: this
-        // picture waits, and the rest go on.
         match self.blobs.put(answer.body).await {
-            Ok(hash) => Ok(Kept { hash, width, height }),
-            Err(err) => {
-                tracing::warn!("a picture can't be written to the blob store: {err}");
-                Err(Failure::now(format!("the blob store can't be written: {err}")))
-            }
+            Ok(hash) => Outcome::Kept { hash, width, height },
+            Err(err) => Outcome::Failed(Failure {
+                why: format!("the blob store can't be written: {err}"),
+                for_good: false,
+                store: true,
+            }),
         }
     }
 
     async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<(), CatalogError> {
         match outcome {
-            Ok(kept) => {
-                if self.catalog.artwork_fetched(picture, &kept.hash, Some(kept.width), Some(kept.height)).await? {
+            Outcome::Kept { hash, width, height } => {
+                if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height)).await? {
                     fetched.fetched += 1;
                 } else {
                     fetched.stale += 1;
                 }
             }
-            Err(failure) => {
+            Outcome::Failed(failure) => {
                 tracing::debug!(work = %picture.work, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
                 if self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0 {
                     fetched.failed += 1;
@@ -206,6 +242,7 @@ impl Fetcher {
                     fetched.stale += 1;
                 }
             }
+            Outcome::Later => fetched.slowed = true,
         }
         Ok(())
     }

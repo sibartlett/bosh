@@ -70,7 +70,8 @@ impl Catalog {
     /// set by a clock since put back, and is over.
     pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
-        let longest = i64::try_from(FETCH_AGAIN_FOR_GOOD.as_millis()).unwrap_or(i64::MAX);
+        // The longest wait, and a day for the clock's corrections.
+        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind, url AS "url!" FROM artwork

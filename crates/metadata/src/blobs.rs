@@ -6,7 +6,8 @@
 //! A blob is written to a temporary file beside the others and renamed into
 //! place, so a reader never sees half of one, and two writers of the same
 //! picture leave the same file. One found damaged (cut short by a copy) is
-//! written again when the picture is next stored.
+//! written again when the picture is next stored, and is never read as
+//! the blob.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -32,16 +33,18 @@ impl Blobs {
         tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
     }
 
-    /// The blob with `hash`; `None` when there's none, or `hash` isn't one.
+    /// The blob with `hash`; `None` when there's none, or `hash` isn't one,
+    /// or what's there isn't whole (its hash is another).
     pub async fn read(&self, hash: &str) -> io::Result<Option<Vec<u8>>> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(None);
         };
-        match tokio::fs::read(path).await {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err),
-        }
+        let bytes = match tokio::fs::read(path).await {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        Ok((hash_of(&bytes) == hash).then_some(bytes))
     }
 }
 
@@ -58,16 +61,19 @@ fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
     Some(root.join(&hash[..2]).join(hash))
 }
 
+/// The SHA-256 of `bytes`, in lowercase hex.
+fn hash_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
-    let hash: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let hash = hash_of(bytes);
     let path = path_of(root, &hash).ok_or_else(|| io::Error::other("a hash that isn't one"))?;
     // One already there is kept only if it's whole: a copy cut short is
     // written again.
-    match std::fs::read(&path) {
-        Ok(there) if there == bytes => return Ok(hash),
-        Ok(_) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err),
+    let same_size = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+    if same_size && std::fs::read(&path).is_ok_and(|there| there == bytes) {
+        return Ok(hash);
     }
     let folder = path.parent().ok_or_else(|| io::Error::other("a blob's path has no folder"))?;
     std::fs::create_dir_all(folder)?;
@@ -103,6 +109,10 @@ mod tests {
         std::fs::write(&path, b"ab").unwrap();
         assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
         assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        std::fs::write(&path, b"abd").unwrap();
+        assert_eq!(blobs.read(&hash).await.unwrap(), None, "what's there isn't the blob");
+        assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
+        assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
     }
 
     #[tokio::test]

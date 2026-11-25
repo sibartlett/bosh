@@ -247,7 +247,7 @@ async fn what_isnt_a_picture_waits_a_week() {
 #[tokio::test]
 async fn a_picture_the_server_cant_give_now_is_tried_again_later_and_later() {
     let s = setup().await;
-    s.pictures.set("/poster.png", StatusCode::SERVICE_UNAVAILABLE, Vec::new());
+    s.pictures.set("/poster.png", StatusCode::INTERNAL_SERVER_ERROR, Vec::new());
     let work = s.matched("Heat", &[("poster", "http://pictures.test/poster.png")]).await;
     assert_eq!(s.run().await.failed, 1);
     s.clock.advance(FETCH_AGAIN_FIRST);
@@ -279,12 +279,22 @@ async fn addresses_outside_the_public_internet_are_never_asked() {
     let work = s.matched("Heat", &[("poster", &local), ("backdrop", "file:///etc/passwd")]).await;
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (0, 2), "{fetched:?}");
-    // A local address may be what a name gives while the internet is
-    // down: it's tried again, never asked.
-    s.clock.advance(FETCH_AGAIN_FIRST);
-    assert_eq!(s.run().await.failed, 1, "the local one is tried again; the file one waits a week");
+    s.clock.advance(FETCH_AGAIN_FIRST * 100);
+    assert_eq!(s.run().await, Fetched::default(), "they wait a week");
     assert!(s.pictures.asked().is_empty(), "{:?}", s.pictures.asked());
     assert!(s.artwork(work).await.iter().all(|a| a.1.is_none()));
+}
+
+#[tokio::test]
+async fn a_name_that_isnt_public_is_tried_again_soon() {
+    let s = setup().await;
+    // The client looks names up as the server would: this one is
+    // loopback's.
+    let work = s.matched("Heat", &[("poster", "http://localhost/poster.png")]).await;
+    assert_eq!(s.run().await.failed, 1);
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.run().await.failed, 1, "tried again after the first wait");
+    assert!(s.artwork(work).await[0].4.as_deref().unwrap().contains("may not reach"), "{:?}", s.artwork(work).await);
 }
 
 #[tokio::test]
@@ -364,7 +374,7 @@ async fn a_wait_set_by_a_clock_since_put_back_is_over() {
 }
 
 #[tokio::test]
-async fn a_picture_the_blob_store_cant_take_waits_and_the_rest_go_on() {
+async fn a_blob_store_that_cant_take_a_picture_ends_the_run_after_its_page() {
     let s = setup().await;
     let elsewhere = tempfile::tempdir().unwrap();
     let hash = Blobs::new(elsewhere.path()).put(png(10, 10)).await.unwrap();
@@ -380,11 +390,42 @@ async fn a_picture_the_blob_store_cant_take_waits_and_the_rest_go_on() {
     s.pictures.set("/a.png", StatusCode::OK, png(10, 10));
     s.pictures.set("/b.png", StatusCode::OK, other);
     let a = s.matched("One", &[("poster", "http://pictures.test/a.png")]).await;
-    s.matched("Two", &[("poster", "http://pictures.test/b.png")]).await;
-    let fetched = s.run().await;
-    assert_eq!((fetched.fetched, fetched.failed), (1, 1), "{fetched:?}");
+    let b = s.matched("Two", &[("poster", "http://pictures.test/b.png")]).await;
+    let ended = s.fetcher.fetch_all(|| false).await;
+    assert!(matches!(ended, Err(metadata::FetchError::Blobs(_))), "{ended:?}");
+    assert!(s.catalog.chosen_picture(b, "poster").await.unwrap().is_some(), "the page is written whole");
     assert!(s.artwork(a).await[0].4.as_deref().unwrap().contains("blob store"));
+    assert_eq!(s.run().await, Fetched::default(), "it waits");
     std::fs::remove_file(s.dir.path().join("blobs").join(&hash[..2])).unwrap();
     s.clock.advance(FETCH_AGAIN_FIRST);
     assert_eq!(s.run().await.fetched, 1, "tried again after the first wait");
+}
+
+#[tokio::test]
+async fn a_server_that_asks_to_slow_down_leaves_the_rest_for_later() {
+    let s = setup().await;
+    let slow = axum::Router::new()
+        .fallback(|| async { (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "3600")]).into_response() });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, slow).await.unwrap() });
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("slow.test", addr), ("pictures.test", s.pictures.clone().serve().await)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    s.matched("Heat", &[("poster", "http://slow.test/poster.png")]).await;
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert_eq!(fetched.failed, 1, "{fetched:?}");
+    s.pictures.set("/poster.png", StatusCode::OK, png(10, 10));
+    let dune = s.matched("Dune", &[("poster", "http://pictures.test/poster.png")]).await;
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert!(fetched.slowed && fetched.failed == 0, "{fetched:?}");
+    assert!(s.pictures.asked().is_empty(), "nothing is asked while the budget waits");
+    assert_eq!(s.artwork(dune).await[0].3, 0, "and nothing counts as a try");
 }

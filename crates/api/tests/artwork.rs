@@ -210,6 +210,18 @@ async fn a_blob_gone_from_the_data_folder_is_fetched_again() {
 }
 
 #[tokio::test]
+async fn a_blob_cut_short_is_never_served_and_is_fetched_again() {
+    let s = server(Some(MEMBER)).await;
+    let work = s.movie("Heat", Some(png(780, 1170))).await;
+    let hash = s.catalog.chosen_picture(work, "poster").await.unwrap().unwrap().hash;
+    let path = s.dir.path().join("blobs").join(&hash[..2]).join(&hash);
+    std::fs::write(&path, &png(780, 1170)[..20]).unwrap();
+    let response = s.get(&format!("/api/v1/works/{work}/artwork/poster?v={hash}"), None).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.catalog.chosen_picture(work, "poster").await.unwrap(), None, "it's fetched again");
+}
+
+#[tokio::test]
 async fn a_blob_that_isnt_a_picture_is_never_served() {
     let s = server(Some(MEMBER)).await;
     let work = s.movie("Heat", Some(b"<svg onload=alert(1)>".to_vec())).await;
