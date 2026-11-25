@@ -40,7 +40,9 @@ export function SignInPage() {
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
   const location = useLocation();
-  const ended = (location.state as SignedOutState | null)?.signedOut;
+  // Why a session ended, until signing in is tried.
+  const [tried, setTried] = useState(false);
+  const ended = tried ? undefined : (location.state as SignedOutState | null)?.signedOut;
   const noticeId = useId();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -96,6 +98,7 @@ export function SignInPage() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (signIn.isPending || locked) return;
+    setTried(true);
     const now = {
       name: name.trim() ? undefined : "Enter your sign-in name.",
       password: password ? undefined : "Enter your password.",

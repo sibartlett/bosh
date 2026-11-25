@@ -109,6 +109,9 @@ function useMoveFocus(screen: string | undefined) {
       return;
     }
     window.scrollTo?.(0, 0);
+    // A screen that put focus in itself (a field in error) keeps it there.
+    const focused = document.activeElement;
+    if (focused && focused !== main.current && main.current?.contains(focused)) return;
     const title = main.current?.querySelector<HTMLElement>("h1");
     (title ?? main.current)?.focus({ preventScroll: true });
   }, [at]);

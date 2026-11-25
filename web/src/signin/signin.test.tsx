@@ -1,7 +1,10 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
+import { forgetDoorShown } from "./Door";
+
+beforeEach(() => forgetDoorShown());
 
 afterEach(() => {
   cleanup();
@@ -193,4 +196,27 @@ test("once the wait after too many tries is over, what said to wait goes", async
   await vi.advanceTimersByTimeAsync(61_000);
   await waitFor(() => expect(screen.queryByText("Too many tries.")).toBeNull());
   expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("aria-disabled")).toBe(false);
+});
+
+test("why the session ended isn't said again once signing in has been tried", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let signedIn = true;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () =>
+      signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } } },
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
+    "GET /api/v1/libraries": () => {
+      signedIn = false;
+      return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+    },
+    "POST /api/v1/auth/sign-in": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "60" } }),
+  });
+  start("/");
+  expect(await screen.findByText("An administrator signed you out of this browser.")).toBeTruthy();
+  await typeAndSend();
+  expect(await screen.findByText("Too many tries.")).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(61_000);
+  await waitFor(() => expect(screen.queryByText("Too many tries.")).toBeNull());
+  expect(screen.queryByText("An administrator signed you out of this browser.")).toBeNull();
 });

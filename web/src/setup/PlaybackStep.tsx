@@ -50,14 +50,17 @@ export function PlaybackStep(props: StepProps) {
       {settings.error && (
         <>
           <Problem className="mt-6" error={settings.error} retry={() => void settings.refetch()} />
-          {/* Finish setup keeps the defaults, which needs nothing read. */}
+          {/* Nothing shown to confirm: finishing leaves Playback skipped, for Settings. */}
           {!settings.data && (
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                props.next();
+                props.skip();
               }}
             >
+              {skipped.length > 0 && (
+                <p className="mt-6 text-sm text-muted">You skipped {listed(skipped)}. Skipped steps wait in Settings.</p>
+              )}
               <StepActions main="Finish setup" />
             </form>
           )}

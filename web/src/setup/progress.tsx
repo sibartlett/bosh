@@ -65,7 +65,9 @@ export function readProgress(account: string): Progress | null {
   } catch {
     // Storage refused: what this page knows.
   }
-  return (stored === null ? null : parseProgress(stored)) ?? memory.get(account) ?? null;
+  // What this page wrote last wins: storage may hold an older record it
+  // could no longer write over.
+  return memory.get(account) ?? (stored === null ? null : parseProgress(stored));
 }
 
 function parseProgress(stored: string): Progress | null {
@@ -96,13 +98,18 @@ export function writeProgress(account: string, progress: Progress) {
 /** Forgets what this page knew of setup, as a newly loaded page would: for tests. */
 export function forgetProgress() {
   memory.clear();
+  laterInMemory = false;
 }
 
 /** Setup's steps after the account, from the start. */
 export const fresh: Progress = { at: "server", done: [], skipped: [] };
 
+/** "Finish setup later", where the browser refuses to keep it: for this page. */
+let laterInMemory = false;
+
 /** Whether "Finish setup later" was chosen in this visit (this tab, until it's closed). */
 export function finishingLater(): boolean {
+  if (laterInMemory) return true;
   try {
     return sessionStorage.getItem(laterKey) === "1";
   } catch {
@@ -111,6 +118,7 @@ export function finishingLater(): boolean {
 }
 
 export function finishLater(later: boolean) {
+  laterInMemory = later;
   try {
     if (later) sessionStorage.setItem(laterKey, "1");
     else sessionStorage.removeItem(laterKey);

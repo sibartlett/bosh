@@ -11,6 +11,14 @@ import { Door, Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { buttonClass, Skeleton } from "../ui";
 
+/** What's read now: movie libraries, for this version; the others later. */
+function reading(found: number, others: number): string {
+  const what = others > 0 ? "movie " : "";
+  const libraries = found === 1 ? `your ${what}library` : `your ${found} ${what}libraries`;
+  const later = others > 0 ? ` ${others === 1 ? "Your other library fills" : "Your other libraries fill"} in a later version.` : "";
+  return `It's reading ${libraries} now. Films arrive on Home as they're found, and each plays as soon as it's there.${later}`;
+}
+
 export function Ready() {
   const server = useQuery(serverQuery);
   const libraries = useQuery(librariesQuery);
@@ -30,8 +38,7 @@ export function Ready() {
         ) : found > 0 ? (
           <>
             <Lede className="mx-auto max-w-[34rem]">
-              It's reading {found === 1 ? "your library" : `your ${found} libraries`} now. Films and shows arrive on Home as
-              they're found, and each plays as soon as it's there.
+              {reading(found, items.length - found)}
             </Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/" className={buttonClass("primary", button)}>

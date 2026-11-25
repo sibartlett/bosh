@@ -4,12 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
+import { forgetDoorShown } from "../signin/Door";
 import { forgetProgress, readProgress, writeProgress, type Progress } from "./progress";
 
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   forgetProgress();
+  forgetDoorShown();
 });
 
 afterEach(() => {
@@ -255,6 +257,8 @@ test("a code gone wrong by the time the account is sent goes back to the code", 
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
   expect(restarted).toBe(true);
+  // Focus goes to the field in error, not the screen's title.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Setup code")));
 });
 
 test("Your server: the name, and the language and country from the browser, then the next step", async () => {
@@ -574,7 +578,7 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
 });
 
-test("a key TMDB refused stays beside the key as a new one is typed", async () => {
+test("a key TMDB refused is said beside the key, and never under the server's settings as a new one is typed", async () => {
   midway(
     {},
     {
@@ -604,7 +608,8 @@ test("a step that can't load still lets setup go on", async () => {
   expect(await screen.findByText("Something went wrong in the server.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
   expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
-  expect(readProgress(me.account.id)?.finished).toBe(true);
+  // Nothing was confirmed: Playback is left skipped.
+  expect(readProgress(me.account.id)).toMatchObject({ finished: true, skipped: ["server", "playback"] });
 });
 
 test("a library added closes its form at once, so it isn't sent twice", async () => {
@@ -664,7 +669,8 @@ test("where the browser keeps nothing, setup still remembers its steps for the v
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
-  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.")).toBeTruthy();
+  // A long way through: given longer than most.
+  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.", undefined, { timeout: 3000 })).toBeTruthy();
 });
 
 test("a session that ends during setup says so on the sign-in page", async () => {
@@ -685,4 +691,63 @@ test("a session that ends during setup says so on the sign-in page", async () =>
   await user.click(await screen.findByRole("button", { name: "Continue" }));
   await client.invalidateQueries({ queryKey: ["me"] });
   expect(await screen.findByText("An administrator signed you out of this browser.")).toBeTruthy();
+});
+
+// What the second review found.
+
+test("where the browser keeps nothing, Finish setup later stays Home for the visit", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("refused", "SecurityError");
+  });
+  newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  await user.click(await screen.findByRole("link", { name: "Finish setup later" }));
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+  expect(at.current).toBe("/");
+});
+
+test("where the browser can't write over an older record, the steps taken since still count", async () => {
+  writeProgress(me.account.id, { at: "server", done: [], skipped: [] });
+  forgetProgress();
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  newServer().madeAlready();
+  const user = userEvent.setup();
+  start("/setup/server");
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  expect(await screen.findByText("You skipped libraries. Skipped steps wait in Settings.")).toBeTruthy();
+  expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();
+});
+
+test("the end of setup with movies and shows says only the films arrive now", async () => {
+  midway(
+    { at: "playback", finished: true },
+    {
+      "GET /api/v1/libraries": () => ({
+        status: 200,
+        body: { items: [{ id: "l1", name: "Movies", kind: "movies" }, { id: "l2", name: "Shows", kind: "shows" }] },
+      }),
+    },
+  );
+  start("/setup/ready");
+  expect(
+    await screen.findByText(
+      "It's reading your movie library now. Films arrive on Home as they're found, and each plays as soon as it's there. Your other library fills in a later version.",
+    ),
+  ).toBeTruthy();
+});
+
+test("the first screen since the page loaded leaves focus where the browser has it", async () => {
+  newServer();
+  start("/setup");
+  expect(await screen.findByRole("heading", { name: "Enter the setup code" })).toBeTruthy();
+  expect(document.activeElement).toBe(document.body);
 });
