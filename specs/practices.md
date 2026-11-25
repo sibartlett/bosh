@@ -153,7 +153,7 @@ name:
 | Other tools | Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)) | Every change to those crates, and nightly |
 | Migrations | Upgrading from the previous release's database | Every change to the schema |
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
-| Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested) | By hand: critical ones for every phase and release, secondary ones before a release |
+| Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
 
 - The transcoder's readers of what comes from outside (Matroska, MP4 and
   fragmented MP4, Dolby Vision and HDR10+ metadata, MPEG-TS edits) are
@@ -294,6 +294,12 @@ transcoder and the web app it embeds:
   it's decided. The security review comes once, at the end. The pull
   request says what each round found and fixed, or why a finding was
   left.
+- **Hand checks**: a pull request that changes what CI can't exercise on
+  real hardware (watching, file systems and shares, a platform's paths,
+  services, real clients) lists the checks it needs by their names in
+  [hand-checks.md](hand-checks.md), and says which were run and where the
+  results are (`bench-results/`). One that brings new behavior that
+  depends on the platform adds or updates checks there in the same change.
 - While one person works on it, they may merge their own pull requests;
   a second person's review is asked for on security, the database's
   schema, and the protocols once there is someone to ask.

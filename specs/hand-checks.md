@@ -1,0 +1,351 @@
+# Hand checks
+
+Status: **draft**. Expect changes. Covers what's built so far: watching
+locations and the scheduled walks, scanning, movies' NFOs, search, play
+sessions and resume, and the Jellyfin API's first slice.
+
+CI builds and tests on Linux, macOS and Windows, but its runners have none
+of what real machines have: a Synology's inotify limit and `@eaDir`
+folders, shares that send no events, a disk unplugged, a slow SD card, an
+Apple TV. These checks are run by hand on those machines. Each has a name
+(`SYN-2`) that pull requests and results use.
+
+Contents: [Running them](#running-them) · [Synology NAS](#synology-nas) ·
+[Linux VM](#linux-vm) · [Windows](#windows) · [Raspberry
+Pi](#raspberry-pi) · [Mac](#mac) · [Network shares](#network-shares) ·
+[Clients](#clients) · [Other systems](#other-systems) ·
+[Results](#results)
+
+## Running them
+
+- **The machines** are those in [practices.md](practices.md#devices): a
+  Synology DS920+ (DSM 7.3, Intel Celeron J4125, Btrfs volume, Linux kernel
+  4.4), a Debian VM on Proxmox under systemd, Windows VMs on x86-64 and
+  ARM64, a Raspberry Pi 4 (Raspberry Pi OS 64-bit, 4 GB, no AES
+  instructions), a Mac on Apple silicon, and an Apple TV.
+- **The build** is the commit under test: the Docker image or release
+  archive the Packages workflow builds ([practices.md](practices.md#ci)),
+  or a local build for the machine.
+- **Logs**: watching says little at `info`. Start the server with
+  `BOSH_LOG=info,scan=debug,sources_local=debug` to see when a location is
+  watched, walked, or why it isn't.
+- **A movie library** with a handful of real movies is enough for most
+  checks. Some need more folders; each says so.
+- **Times** come from the code: a watched location is scanned 5 seconds
+  after its changes stop; a new file is read once it has stayed the same
+  for 60 seconds; a location that isn't watched is walked every 6 hours, a
+  watched one daily; an offline location is looked at every 10 minutes. A
+  new file is in its library within 2 minutes
+  ([quality targets](overview.md#quality-targets)).
+- A check that can't be run says why in the results. It's never marked as
+  passing.
+
+Each check below gives what to set up, what to do, what passes, and what
+it covers.
+
+## Synology NAS
+
+**SYN-1 · Runs in Container Manager**
+- Set up: the Docker image in Container Manager, its data folder on
+  `/volume1`, a shared folder of movies mounted read-only.
+- Do: start it, sign in from a browser, add the library, stop the
+  container, start it again.
+- Pass: it serves within 5 seconds of starting; the first scan lists the
+  movies; stopping takes under 30 seconds and the log ends cleanly; after
+  the restart, the library and its play state are as they were.
+- Covers: [ops.md: starting and stopping](ops.md#starting-and-stopping),
+  [ops.md: the data folder](ops.md#the-data-folder).
+
+**SYN-2 · Watches stay under inotify's limit**
+- Set up: a library on a shared folder that DSM has indexed, so it has
+  `@eaDir` folders. Note `cat /proc/sys/fs/inotify/max_user_watches`
+  (8,192 by default).
+- Do: wait for the first scan. Count the folders a scan reads:
+  `find <root> -type d -not -path '*/@eaDir*' -not -path '*/#snapshot*' -not -path '*/.*' | wc -l`.
+  Count the watches the server holds: the `inotify wd:` lines in
+  `/proc/<pid>/fdinfo/*` for its inotify descriptors.
+- Pass: the watches match the folders, give or take a few; none is under
+  `@eaDir` or `#snapshot`. The log has no "can't be watched".
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes),
+  `crates/sources-local/src/watch.rs`.
+
+**SYN-3 · A new file is found by its watch**
+- Set up: SYN-2's library.
+- Do: from the Mac, copy a movie into it over SMB. Then copy another as
+  `Movie (2020).mkv.part`, wait, and rename it to drop `.part`.
+- Pass: each appears in the web client within 2 minutes of its copy or
+  rename finishing, without Scan now. The `.part` file is never listed.
+  A large copy isn't read until it has finished.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (settling).
+
+**SYN-4 · Snapshots and DSM's folders are left out**
+- Set up: Btrfs snapshots of the shared folder, with "Make snapshot
+  visible" on, so `#snapshot` shows in it; `@eaDir` folders from indexing.
+- Do: take a snapshot while the server runs. Open "Add a library" and
+  browse into the shared folder.
+- Pass: the snapshot queues no scan (the debug log shows none); no work
+  comes from `#snapshot` or `@eaDir`; the folder browser doesn't list
+  them.
+- Covers: [scanning.md: reading a file](scanning.md#reading-a-file),
+  [sources.md](sources.md#finding-changes).
+
+**SYN-5 · A real library's NFOs**
+- Set up: movies whose NFOs were written by Radarr, tinyMediaManager or
+  Jellyfin: `<name>.nfo`, a stack's `Heat.nfo`, and `movie.nfo` in a
+  folder holding one movie; one folder holding two movies and a
+  `movie.nfo`.
+- Do: scan, then edit one NFO's title.
+- Pass: each movie takes its NFO's ids and title; the folder of two
+  movies' `movie.nfo` gives neither of them anything; the edited title
+  shows within 2 minutes.
+- Covers: [scanning.md: sidecars](scanning.md#sidecars).
+
+## Linux VM
+
+A Debian VM on Proxmox, the server run by the systemd unit in
+`deploy/systemd`.
+
+**LIN-1 · The systemd unit**
+- Set up: install as the unit's comments say; media in a folder the `bosh`
+  user can read.
+- Do: `systemctl start bosh`, add a library, then `systemctl stop bosh`.
+  Start it, and kill the process with `kill -9`.
+- Pass: `/var/lib/bosh` is `0700` and its keys `0600`; the library scans
+  under the unit's hardening; the stop ends cleanly within the unit's
+  timeout; after `kill -9` systemd starts it again and nothing is lost.
+- Covers: [ops.md: starting and stopping](ops.md#starting-and-stopping),
+  [ops.md: the data folder](ops.md#the-data-folder).
+
+**LIN-2 · Too many folders to watch**
+- Set up: `sysctl fs.inotify.max_user_watches=2000`. A small library, and
+  a second location with 2,000 empty folders
+  (`mkdir -p big/{1..2000}`) and one movie.
+- Do: add both, restart the server, and copy a movie into each.
+- Pass: the log says the big location "can't be watched, so it's walked",
+  giving its folder count and the limit; the small one is still watched
+  and its new movie appears within 2 minutes; the big one's appears only
+  after Scan now. With the limit raised back and the server restarted,
+  both are watched.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes).
+
+**LIN-3 · A watched disk unmounted**
+- Set up: a second virtual disk mounted at `/mnt/media`, a watched library
+  on it.
+- Do: `umount /mnt/media`, wait 10 minutes, then mount it again. Repeat by
+  renaming the location's root folder and back.
+- Pass: the location goes offline: its movies show as unavailable and
+  none is removed. Within about 10 minutes of the disk coming back, they're
+  available, and a new file is found by the watch again.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (offline locations), `crates/scan/src/watch.rs`.
+
+**LIN-4 · `.ignore` changes**
+- Set up: a watched library with movies in two folders.
+- Do: create an empty `.ignore` in one folder, wait, then delete it.
+- Pass: creating it queues a scan within seconds, and that folder's movies
+  are missing, as removed files are; deleting it within a day brings them
+  back with their play state. No other hidden file's change queues a scan.
+- Covers: [scanning.md: reading a file](scanning.md#reading-a-file).
+
+## Windows
+
+A Windows VM, on x86-64 and on ARM64, with the release archive run from a
+console.
+
+**WIN-1 · Watching with ReadDirectoryChangesW**
+- Set up: a library on an NTFS folder.
+- Do: copy a movie in; rename a movie's folder; play a movie partway first.
+- Pass: the new movie appears within 2 minutes; the renamed folder's movie
+  keeps its work and resume point; nothing scans over and over while the
+  folder sits still.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (moves and renames).
+
+**WIN-2 · Case and odd names**
+- Set up: WIN-1's library, with an NFO named `MOVIE.NFO`.
+- Do: rename `Heat (1995).mkv` to `heat (1995).mkv`. Try to add a library
+  whose root ends in a space or a dot. Open the folder browser at the top.
+- Pass: the case-only rename keeps the work and its resume point; the NFO
+  is read; the root is refused with a clear error; the browser lists the
+  drives.
+- Covers: [scanning.md: paths](scanning.md#paths),
+  [scanning.md: sidecars](scanning.md#sidecars).
+
+**WIN-3 · A share on Windows**
+- Set up: a location at a UNC path (`\\<nas>\video`).
+- Do: copy a movie into the share from another machine.
+- Pass: it's watched, as the code expects of Windows' shares, and the
+  movie appears within 2 minutes. If it doesn't, file a bug: the code says
+  Windows' shares send others' changes.
+- Covers: `unwatchable` in `crates/sources-local/src/watch.rs`.
+
+**WIN-4 · Stopping and the lock**
+- Do: start a second server on the same data folder. Then press Ctrl-C in
+  the first one's console.
+- Pass: the second stops at once, naming the process that holds the lock;
+  Ctrl-C stops the first within 30 seconds.
+- Covers: [ops.md: starting and stopping](ops.md#starting-and-stopping).
+
+## Raspberry Pi
+
+A Raspberry Pi 4 on its SD card, with media on a USB disk.
+
+**PI-1 · Start and first scan on slow disks**
+- Set up: the ARM64 archive or Docker image; a library of a few hundred
+  movies on the USB disk.
+- Do: start the server, add the library, and watch
+  `vcgencmd get_throttled` while it scans and probes.
+- Pass: it serves within 5 seconds; the scan finishes and the library is
+  browsable; probes go one at a time on the disk. Note the times and
+  whether it throttled.
+- Covers: [ops.md: where it runs](ops.md#where-it-runs),
+  [quality targets](overview.md#quality-targets).
+
+**PI-2 · Playing without a hardware encoder**
+- Do: play a movie that plays directly in a browser. Then play one that
+  needs converting, and a second conversion from another browser.
+- Pass: the direct one plays and seeks without stalls; the first
+  conversion plays, or the log says why it can't keep up; the second is
+  refused rather than slowing the first. Note what each client shows.
+- Covers: [playback.md: sessions](playback.md#sessions).
+
+**PI-3 · The USB disk unplugged**
+- Do: unplug the disk while the library is watched, wait 10 minutes, plug
+  it in and mount it again.
+- Pass: as LIN-3: offline, nothing removed, back and watched again.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes).
+
+## Mac
+
+The archive on a Mac on Apple silicon. CI's macOS runs are by hand, so
+these matter more than the Linux ones.
+
+**MAC-1 · Watching with FSEvents**
+- Set up: a library on the Mac's APFS disk.
+- Do: copy a movie in; rename a folder only by its case; add a movie whose
+  name has an accent (`Amélie (2001)`), with its NFO beside it.
+- Pass: each appears within 2 minutes; the renamed one keeps its resume
+  point; the accented name and its NFO match.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes),
+  [scanning.md: paths](scanning.md#paths).
+
+## Network shares
+
+A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
+(`mount -t cifs`, `mount -t nfs`) and on the Mac (Finder's `smb://`,
+`mount -t nfs`).
+
+**SHR-1 · Shares aren't watched**
+- Set up: a library on each of the four mounts.
+- Do: start the server; copy a movie onto the share from another machine.
+- Pass: the debug log says each location "isn't watched, but walked",
+  naming SMB or NFS. The new movie appears only after Scan now, or at the
+  location's walk, 6 hours after its last one.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (shares on this computer).
+
+**SHR-2 · A share that goes offline mid-scan**
+- Set up: a share with a few hundred movies, not yet scanned.
+- Do: start the first scan, and partway through stop the NAS's SMB or NFS
+  service. Start it again after 10 minutes.
+- Pass: the location is marked offline; no movie is removed or shown
+  missing; once the share is back, a scan within about 10 minutes
+  finishes the library.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (offline locations).
+
+**SHR-3 · An empty mount point**
+- Do: unmount a scanned share, leaving its empty mount point, and press
+  Scan now.
+- Pass: the location is offline, not empty: nothing is removed. Mounting
+  it again brings everything back.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes).
+
+**SHR-4 · Case and accents over SMB**
+- Set up: a share mounted over SMB on the Mac and the Linux VM, with
+  `Heat (1995)/Heat (1995).mkv` and `Heat (1995).NFO`, and a folder made on
+  the Mac with an accented name.
+- Do: scan; play Heat partway; rename the file to `heat (1995).mkv` from
+  the other machine; scan again.
+- Pass: the NFO is read despite its case; the rename keeps the work and
+  its resume point; the accented folder's movie and its NFO match from
+  both machines.
+- Covers: [scanning.md: paths](scanning.md#paths),
+  [scanning.md: sidecars](scanning.md#sidecars).
+
+**SHR-5 · Remounting doesn't read everything again**
+- Do: on the Linux VM, unmount and mount the NFS share again, then press
+  Scan now.
+- Pass: the scan finds no changes: no file is fingerprinted or probed
+  again, though the mount numbered its inodes afresh.
+- Covers: `version` in `crates/sources-local/src/lib.rs`.
+
+## Clients
+
+Against the Synology unless the results say otherwise.
+
+**CLI-1 · The early resume check**
+- Set up: a scanned and probed movie library; Swiftfin or Infuse on the
+  Apple TV, the server added as a Jellyfin server at its address and port,
+  signed in with a Bosh name and password.
+- Do: in the web client, play a movie to about 10 minutes and stop. On the
+  Apple TV, open it, resume, watch to about 20 minutes and stop. Open it
+  in the web client.
+- Pass: the Apple TV shows it partly watched and resumes at about 10
+  minutes; the web client then resumes at about 20 minutes. Note the app
+  and its version.
+- Covers: [jellyfin.md: the early resume check](jellyfin.md#the-early-resume-check).
+
+**CLI-2 · Pausing and finishing on the Apple TV**
+- Do: pause for more than 90 seconds, resume, and stop. Then play to the
+  end.
+- Pass: the position still carries over to the web client; at the end
+  the movie is marked watched once.
+- Covers: [playback.md: progress and markers](playback.md#progress-and-markers).
+
+**CLI-3 · Playing in browsers**
+- Set up: one movie that plays directly (H.264 in MP4) and one that
+  doesn't (HEVC in MKV).
+- Do: play each in Safari on the Mac and in Chrome or Firefox; seek; stop
+  partway in one browser and open it in the other.
+- Pass: the first plays directly and the second through HLS; seeking
+  works; the other browser resumes where the first stopped.
+- Covers: [playback.md: sessions](playback.md#sessions),
+  [web.md: browsers and devices](web.md#browsers-and-devices).
+
+**CLI-4 · Search on the reference machine**
+- Set up: the largest library at hand.
+- Do: in a browser, search a title, a title with a slip (`matirx`), one
+  with its year, one without its accent, and a single letter. Note each
+  `/api/v1/search` time in the browser's network panel.
+- Pass: each finds what was meant, first; times are under 100 ms, the
+  listings' target. Search wasn't measured on the DS920+ before.
+- Covers: [catalog.md: search](catalog.md#search).
+
+## Other systems
+
+**FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it
+isn't a release platform)
+- Do: add a library, then copy a movie in.
+- Pass: the debug log says the location isn't watched ("watch with
+  kqueue"); the movie appears after Scan now, or at the 6-hour walk.
+- Covers: `unwatchable` in `crates/sources-local/src/watch.rs`.
+
+## Results
+
+Each run is written up in `bench-results/`, one Markdown file per machine
+and day, named `<date>-<platform>.md` (`2026-12-01-synology.md`), from the
+template in [bench-results/README.md](../bench-results/README.md). It
+records:
+
+- the commit tested, and how it was installed;
+- the machine: its kind, system and version, processor and memory, and
+  the disks or shares used;
+- each check run, by name, with pass, fail or not run, and notes: times,
+  the app and version, what a client showed;
+- what failed, with a link to the issue or pull request that follows it.
+
+No addresses, host names, user names or keys go in it
+([practices.md](practices.md#from-pley)). A release's notes say which
+checks ran and on what ([practices.md](practices.md#releases)).
