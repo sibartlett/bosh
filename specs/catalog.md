@@ -81,7 +81,10 @@ locations, its settings, and who may see it.
 | `videos` | Home videos and other video, in groups |
 
 - **Locations**: one or more, each a connection's `Source` and a root in it
-  ([sources.md](sources.md)). Locations on any backends mix (SRC-8).
+  ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
+  keeps when its last full walk began apart from when it was last
+  scanned, since a scan may look only where things changed
+  ([scanning.md](scanning.md#scanning-what-changed)).
 - **Settings**: metadata language and country, which providers, whether
   to make seek previews and intro markers, import target for automation;
   `.strm` files on or off, and for them whether local addresses are
@@ -339,6 +342,12 @@ Works are refreshed from providers on a schedule that slows with age
 (daily for a show airing now, monthly for an old movie), when a person asks,
 and when a match changes. A refresh never removes a value the provider no
 longer has if the value came from elsewhere.
+
+A show counts as fetched only once its seasons are, and is fetched again
+when a scan adds episodes to it. A work a provider found nothing for is
+looked up again on a wait that grows from a day to a month, from when it
+was last asked (`match_attempts`); a provider's error isn't "found
+nothing" ([scanning.md](scanning.md#needs-a-match)).
 
 ### Where to watch
 

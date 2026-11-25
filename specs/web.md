@@ -418,6 +418,43 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.
+- **A channel played as it comes**: where the decision is the feed as the
+  provider sends it, one MPEG-TS stream, the browser plays it through
+  mpegts.js, with these rules from Pley's live player:
+  - **A cushion**: the player starts playing once 2 s are buffered, and
+    after a stall waits until 4 s are, so the gaps between a provider's
+    bursts play through. Before it first plays, it counts from the start
+    of what's buffered, since a stream's first picture often comes a
+    moment after 0. After a stall it waits at a playback rate of 0, which
+    fires no `pause` (so the wait isn't taken for the person pausing) and
+    which mpegts.js's live catch-up leaves alone. Either wait gives up
+    after 6 s, for a channel sent slower than it plays. The spinner stays
+    up while it waits.
+  - **A stream that starts over**: a stream read again from a provider
+    ([live.md](live.md#tuning)) can start its timestamps over, and
+    mpegts.js then freezes for good: it drops audio behind what it has,
+    and the new pictures land over what already played. When the picture
+    hasn't moved and nothing more is buffered for 8 s while the stream
+    keeps coming (bytes for at least 5 of those seconds, the last within
+    1.5 s), the player opens a new mpegts.js player on the same stream,
+    in the same session, and the server starts it at the pause buffer's
+    last keyframe. It reports to the server first, which marks the
+    session seen across the gap between the two readers
+    ([live.md](live.md#connections)); a session that has ended (`gone`)
+    stops with the server's reason instead of being tuned again. A
+    player that has never moved (moving means the picture moving on two
+    looks in a row, so mpegts.js's seek as it starts doesn't count), or
+    that freezes again within 2 minutes, plays the transcoder's HLS
+    instead, which takes the jump, as one that errors does. A tab in the
+    background that hasn't played yet isn't judged, since the browser may
+    not load its video until it's shown.
+  - **Muting and media errors**: only a refused autoplay
+    (`NotAllowedError`) mutes the channel, never a `play()` cut short as
+    the player lets a stream go (`AbortError`); after hls.js recovers from
+    a media error, the player calls `play()` again, since the recovery
+    leaves the video paused without a `pause` event.
+  - **A quiet provider** isn't touched: when nothing comes, the cushion
+    waits for it.
 - **No free connection**: a dialog listing the connections in use (who
   and what, as far as the person may see), with **Take over** where the
   rules allow ([live.md](live.md#connections)); a viewer taken over or

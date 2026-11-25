@@ -94,7 +94,7 @@ Each location finds changes by what its backend can do
 
 | Backend can | The scanner |
 |---|---|
-| **Push** (file system events on this computer) | Watches the location and scans it a few seconds after changes stop (at least every 5 minutes while they don't), and once its watch begins, since what changed before isn't known; a full walk once a day as a safety net, since events can be lost |
+| **Push** (file system events on this computer) | Watches the location and scans what changed a few seconds after changes stop (at least every 5 minutes while they don't) ([Scanning what changed](#scanning-what-changed)), and walks it whole once its watch begins, since what changed before isn't known; a full walk once a day as a safety net, since events can be lost |
 | **Cursor** (a source server's change feed) | Reads from its cursor on each nudge, and every 5 minutes ([federation.md](federation.md#the-change-feed)) |
 | **List only** (a network share without events, a bucket) | Walks on a schedule the owner sets (default every 6 hours for a share, daily for a metered bucket), comparing size and time with what it has |
 
@@ -127,8 +127,8 @@ Each location finds changes by what its backend can do
   6 hours, and is tried again after 10 minutes, waiting twice as long
   after each failure in a row, up to 5 hours and 20 minutes; an offline location isn't watched until a scan finds it back.
   FreeBSD's kqueue would hold a file open for each file, so there nothing
-  is watched. A walk's schedule counts from when its scan began, whatever
-  it found.
+  is watched. A walk's schedule counts from when the location's last full
+  walk began, whatever it found.
 
 - **A scan when asked**: administrators scan a library or a folder now;
   a work's page scans its folder.
@@ -164,6 +164,61 @@ Each location finds changes by what its backend can do
   plays and what isn't shows so, but none is removed until the files
   return or an administrator confirms. An unmounted NAS never empties a
   library.
+
+### Scanning what changed
+
+A watched location's scan walks only where its events say things changed,
+as Pley's scanner does (its `scope.rs`), not the whole location for one
+new episode:
+
+- **Where it looks**: the folders directly in the location's root that
+  hold the paths that changed (a movie's folder, a show's), or the root's
+  own files when one of those changed, and only those works' sidecars.
+  The ignore files above what it looks at (the root's, and those of the
+  folders on the way) apply as in a full walk. What lies outside is left
+  as it was, never taken for gone, moved or renamed.
+- **The whole location is walked instead** when more than 256 paths
+  changed at once; when the system says events were lost (inotify's queue
+  overflowed); when an ignore file (`.ignore`, `.plexignore`) directly in
+  the root changed, since it covers the whole location; or when the
+  root's listing, which the scan reads anyway, lacks a folder or file the
+  catalog has there that no event named. That last means changes went
+  unnoticed (a share written to from elsewhere, a tool that renamed a
+  folder and reported only its new name), and the files may be anywhere
+  in the location. So too, before anything is written, when the scan
+  would leave a copy with no files (but for a new file in its folder), or
+  finds a new file the size of a known one outside what it looks at
+  that's no longer at its path: one end of a move went unseen, and only a
+  walk sees both, so the file keeps its id ([Moves and
+  renames](#finding-changes)).
+- **A folder moved** within the location is a path that went and one that
+  came, both looked at in one scan, so its files keep their ids by their
+  fingerprints, and its works their people's data, as any move does.
+- **No media where it looked**: a scan that finds no media in the folders
+  it looked at, and none of the files the catalog has there as they were,
+  takes the location as offline, as one that lists nothing is: its works
+  stay, as an unmounted drive's do.
+- **Where scans never look**: changes only in folders no scan reads
+  (`@eaDir`, `#snapshot`, `.Trashes`, `$RECYCLE.BIN`, hidden folders)
+  start no scan, and aren't recorded as one; ignore files are looked for
+  first, so a changed `.ignore` or `.plexignore` isn't passed over as a
+  hidden file. A walk that failed keeps its retries' growing wait
+  ([overview.md](overview.md#work-and-the-scheduler)), and an offline
+  location its look every 10 minutes: neither a nudge that started
+  nothing nor a scan of what changed that worked counts as that walk
+  done, or brings the location back, since neither read what failed;
+  only a full walk that works does.
+- **The last full walk is kept apart from the last scan**: the walk's
+  schedule goes by when the last full walk began (`walked_at`), and the
+  last scan, which Settings → Libraries shows, moves with every scan. A
+  scan of what changed that grew into a walk of the whole location counts
+  as a full walk: it moves `walked_at`, and ends a failed walk's
+  retries.
+- **The daily walk stays**, since events can be lost without the system
+  saying so.
+
+List-only locations are always walked whole; cursor backends read their
+changes from the cursor ([sources.md](sources.md#finding-changes)).
 
 ## Reading a file
 
@@ -225,7 +280,24 @@ Plex and Jellyfin, as Pley's parser does:
   episodes in one file as `S01E01-E02` or `S01E01E02`; specials in
   `Season 00` or `Specials`; daily shows by date (`2026-11-22`); anime by
   absolute number where the folder or the owner says the show is ordered
-  so ([catalog.md](catalog.md#show-orders)).
+  so ([catalog.md](catalog.md#show-orders)). A show is the show folders of
+  one name and year (with case and punctuation folded, nothing more)
+  across the library's locations, so a show spread over drives, a season
+  on each, is one; a TMDB id in a folder's name stands for its name and
+  year, so `Show {tmdb-1}` and a plain `Show` are two shows until matching
+  finds them one. Folders whose ids disagree (a `tvshow.nfo`'s, else those
+  in the folder's name) are different shows however alike their names:
+  two shows called "Show" with no year, in two locations, stay apart. A
+  folder without ids joins the show of its name, and one whose ids come
+  to agree with another show's joins it. A show is named after the folder
+  it was first found in, and keeps that name as others join. A show
+  merged before (by an older scanner, or before a folder had its NFO) is
+  split at the next scan, its episodes' people's data going with their
+  files, as when files move. A scan of what changed walks the whole
+  library instead (each of its locations; only those read whole count as
+  walked, and an offline one stays offline) when a folder would join or
+  leave a show with folders outside what it looks at, or a show folder's
+  `tvshow.nfo` changed. All as Pley's `shows.rs` does.
 - **Music**: tags first; the path (`Artist/Album/01 - Title`) only where
   tags are missing.
 - **Audiobooks**: `Author/Series/Book` or `Author/Book`, one folder per
@@ -383,6 +455,26 @@ their posters, years and why they scored as they did:
 - A choice applies to the copy's folder where its other files are alike
   (the rest of a show's episodes).
 - Copies waiting are browsable, marked, and play like any other.
+- **Tried again**: a work waiting with candidates is tried again after a
+  week. A work the provider found nothing for (no candidates at all, or an
+  id it doesn't know) is looked up again a day after it was added, then
+  each time after as long again as it had been in the library when last
+  looked up, so the waits about double, at most 30 days apart, as Pley's
+  are: a title a provider adds later is found without anyone asking, and
+  one it never will costs a few requests a month.
+- **At most 50 at a time**: each run of the match job takes at most 50
+  works that are due from each library (a show's episodes counted through
+  their show), those waiting longest first, at background priority. A
+  library with many (after moving in, or a provider's outage) goes
+  through them over several runs rather than filling the provider's
+  budget ([integrations.md](integrations.md#budgets)). Pley takes them at
+  its scans of a whole library; Bosh's match job runs on its own schedule
+  and after scans, so a library that's never walked whole (a cursor
+  backend's) still has them looked up again.
+- **A provider that fails hasn't found nothing**: an error, a timeout, a
+  `429` or a connection offline leaves the work as it was, not marked
+  looked up, and it's tried at the next run once the budget's back-off
+  allows.
 
 ## Providers
 
@@ -480,6 +572,14 @@ For an identified work, in the library's language and country
 - **When asked**: a work, a season, a library; and when a match changes.
 - **New episodes** of shows airing now are looked for daily, so they
   appear in the calendar before their files exist.
+- **A show counts as fetched only once its seasons are**: a season the
+  provider didn't answer for (an error, too many requests) leaves the
+  show to be fetched again at the next run, as Pley's does, so its
+  episodes don't stay without details until someone asks.
+- **Episodes added** to a show that was fetched get theirs: a scan that
+  adds episodes has the show fetched again. Episodes the provider doesn't
+  have yet are looked up again as works found nothing for are ([Needs a
+  match](#needs-a-match)).
 - A refresh that fails keeps what was there and tries again later; it
   never removes a value the provider no longer has when it came from
   elsewhere.
@@ -601,3 +701,13 @@ Other scanner targets:
 1. **The identification target.** Ten minutes is confirmed, or changed,
    from the benchmark's first run on the DS920+, before it gates a
    release.
+2. **Works waiting with candidates.** They're tried again after a week,
+   as built; works found nothing for wait from a day to a month ([Needs a
+   match](#needs-a-match)). Pley has no such wait to follow: do both take
+   the growing wait, or does the week stay?
+3. **What a nudge carries.** [Scanning what changed](#scanning-what-changed)
+   needs the paths that changed and whether events were lost, but
+   sources.md's `Nudge` carries nothing and the `local` backend's
+   `changes` is a full listing ([sources.md](sources.md#finding-changes)).
+   Does `Nudge` carry them, or does `changes` answer a push backend with
+   the paths since the last call? sources.md changes with the answer.
