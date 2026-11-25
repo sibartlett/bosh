@@ -2,7 +2,7 @@
 
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
-resume, the Jellyfin API's first slice, and movies' NFOs.
+resume, subtitles, the Jellyfin API's first slice, and movies' NFOs.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
 ([practices.md](practices.md#ci)), but its runners have none
@@ -353,6 +353,23 @@ Against the Synology unless the results say otherwise.
 - Pass: each finds what was meant, first; each answers in under 100 ms,
   search's target. Search wasn't measured on the DS920+ before.
 - Covers: [catalog.md: search](catalog.md#search).
+
+**CLI-5 · Subtitles in browsers**
+- Set up: movies with embedded subtitles: SubRip and styled ASS in MKV;
+  `mov_text` in MP4; PGS from a Blu-ray remux, one of them 4K HDR; a
+  forced English track beside English audio; a foreign film whose
+  English track is marked default.
+- Do: play each in Safari and in Chrome or Firefox. Choose a track from
+  the Subtitles menu, seek past the first minutes, choose Off, then play
+  the next episode of a show whose subtitles were chosen.
+- Pass: text shows within a few seconds of choosing, still showing after
+  a seek far ahead (the cues come as they're read); ASS shows as plain
+  text; PGS is drawn into the video, the details say so, and the 4K HDR
+  one is tone mapped. On the Synology, note the CPU while PGS is drawn
+  in (Quick Sync lays it on). The forced track and the foreign film's
+  shown unasked; Off stays off; the next episode keeps the choice.
+- Covers: [playback.md: subtitles](playback.md#subtitles),
+  [web.md: the player](web.md#the-player).
 
 ## Other systems
 

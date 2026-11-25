@@ -330,6 +330,8 @@ const decision = {
   adaptive: false,
   original_only: false,
   reasons: ["container"],
+  subtitles: null,
+  subtitle_tracks: [],
 };
 
 test("a work plays from its library, and its player reports where it is", async () => {
@@ -496,5 +498,60 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
   first.dispatchEvent(new Event("error"));
   expect(await screen.findByText("The sound was turned off to play on: turn it on in the player.")).toBeTruthy();
   expect((screen.getByLabelText("Player") as HTMLVideoElement).muted).toBe(true);
+  vi.restoreAllMocks();
+});
+
+test("the subtitles menu lists the copy's tracks, and text chosen comes beside the stream", async () => {
+  const tracks = [
+    { id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: true, picture: false },
+    { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true },
+  ];
+  let plays = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:subtitles");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      if (plays === 1) return { status: 200, body: { ...decision, method: "direct", reasons: [], subtitle_tracks: tracks } };
+      return {
+        status: 200,
+        body: {
+          ...decision,
+          session: "s2",
+          url: "/api/v1/streams/n3w/file.mp4",
+          method: "direct",
+          reasons: [],
+          subtitle_tracks: tracks,
+          subtitles: { track: 2, delivery: "beside", url: "/api/v1/streams/n3w/subtitles.vtt" },
+        },
+      };
+    },
+    "GET /api/v1/streams/n3w/subtitles.vtt": () => ({ status: 200, body: "WEBVTT", headers: { "X-Bosh-Complete": "1" } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  const menu = (await screen.findByLabelText("Subtitles")) as HTMLSelectElement;
+  expect([...menu.options].map((o) => o.text)).toEqual(["Off", "English · SDH", "French · Forced"]);
+  expect(menu.value).toBe("off");
+  expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).not.toHaveProperty("subtitles");
+
+  await user.selectOptions(menu, "2");
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[1]?.body).toMatchObject({
+    subtitles: 2,
+    replaces: "s1",
+    keep_previous: true,
+    copy: "c1",
+  });
+  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+  beside.dispatchEvent(new Event("canplay"));
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  await vi.waitFor(() => expect(document.querySelector("video track")?.getAttribute("src")).toBe("blob:subtitles"));
+  expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("2");
+  expect(sent.some((s) => s.route === "GET /api/v1/streams/n3w/subtitles.vtt")).toBe(true);
   vi.restoreAllMocks();
 });

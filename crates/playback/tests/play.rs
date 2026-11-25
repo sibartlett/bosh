@@ -15,8 +15,8 @@ use context::{Context, ManualClock, SeededRandom};
 use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
 use playback::{
-    Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality, QualityId,
-    Reason, Report, Reported, StreamAnswer, StreamError, Transcoder, Transcoders, Who,
+    Delivery, Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality,
+    QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, Transcoder, Transcoders, Who,
 };
 use reqwest::Url;
 use uuid::Uuid;
@@ -141,6 +141,8 @@ impl Setup {
             quality: None,
             choose_quality: false,
             address: None,
+            subtitles: SubtitlesAsked::Unasked,
+            choose_subtitles: false,
         }
     }
 
@@ -166,6 +168,10 @@ impl Setup {
     async fn body(&self, played: &Played, file: &str) -> Result<String, StreamError> {
         match self.playback.stream(&played.key, file).await? {
             StreamAnswer::Hls { body, .. } => {
+                let chunks: Vec<bytes::Bytes> = body.try_collect().await.unwrap();
+                Ok(String::from_utf8(chunks.concat()).unwrap())
+            }
+            StreamAnswer::Subtitles { body, .. } => {
                 let chunks: Vec<bytes::Bytes> = body.try_collect().await.unwrap();
                 Ok(String::from_utf8(chunks.concat()).unwrap())
             }
@@ -822,4 +828,75 @@ impl FromAddress for PlayRequest {
     fn with_address(self, address: &str) -> Self {
         Self { address: Some(address.parse().unwrap()), ..self }
     }
+}
+
+/// A player that plays the file as it is and shows WebVTT beside it.
+fn shows_webvtt() -> DeviceProfile {
+    DeviceProfile { subtitles: vec!["webvtt".into()], ..plays_it_all() }
+}
+
+#[tokio::test]
+async fn text_subtitles_come_beside_the_file_as_webvtt_and_the_choice_is_kept() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let played = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(played.subtitles, None, "no track is flagged to show");
+    let tracks: Vec<(i64, bool)> = played.subtitle_tracks.iter().map(|t| (t.index, t.text)).collect();
+    assert_eq!(tracks, [(2, true), (3, false)]);
+    assert!(matches!(s.playback.stream(&played.key, "subtitles.vtt").await, Err(StreamError::NotFound)));
+
+    let chosen = PlayRequest {
+        subtitles: SubtitlesAsked::Track(2),
+        choose_subtitles: true,
+        replaces: Some(played.session),
+        ..s.request(shows_webvtt())
+    };
+    let played = s.playback.play(sam_on(TV), chosen).await.unwrap();
+    assert_eq!(played.method, Method::Direct, "text beside the file plays it as it is");
+    let subtitles = played.subtitles.clone().unwrap();
+    assert_eq!((subtitles.track, subtitles.delivery, subtitles.file), (2, Delivery::Beside, Some("subtitles.vtt")));
+    assert!(s.body(&played, "subtitles.vtt").await.unwrap().starts_with("WEBVTT"));
+    let StreamAnswer::Subtitles { complete, .. } = s.playback.stream(&played.key, "subtitles.vtt").await.unwrap()
+    else {
+        panic!("not subtitles")
+    };
+    assert!(!complete, "the cues so far, the rest asked for again");
+    let asked = fake.subtitles.lock().unwrap().last().cloned().unwrap();
+    assert!(asked.path.ends_with("Heat (1995).mkv") && asked.partial, "{asked:?}");
+
+    // Asked again without a choice: the one kept, by what the track is like.
+    s.later(1);
+    let again = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(again.subtitles.map(|s| s.track), Some(2));
+    let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };
+    assert_eq!(s.playback.play(sam_on(TV), off).await.unwrap().subtitles, None);
+    assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None, "off is kept too");
+    assert_eq!(s.play(Who { profile: ALEX, device: PHONE }, shows_webvtt()).await.unwrap().subtitles, None, "Sam's");
+}
+
+#[tokio::test]
+async fn picture_subtitles_are_burned_in_which_transcodes() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(3), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.method, Method::Transcode);
+    assert_eq!(played.reasons, [Reason::SubtitlePictures]);
+    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery, s.file)), Some((3, Delivery::Burned, None)));
+    let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(job.subtitle.and_then(|s| s.stream_index), Some(3));
+    assert_eq!(job.video.unwrap().mode, transcoder_api::VideoMode::Transcode);
+    assert!(matches!(s.playback.stream(&played.key, "subtitles.vtt").await, Err(StreamError::NotFound)));
+    // Not asked to keep: nothing kept.
+    s.later(1);
+    assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None);
+}
+
+#[tokio::test]
+async fn subtitles_nothing_can_draw_in_are_left_out() {
+    let s = setup(None).await;
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(3), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!((played.method, played.subtitles), (Method::Direct, None));
+    assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
 }

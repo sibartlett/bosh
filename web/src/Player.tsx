@@ -6,6 +6,9 @@
 // what the copy offers, and in Automatic a report's answer may name another
 // quality. Either way the next stream is made ready beside the one playing,
 // which plays on until the new one can take over from where it got to.
+// Subtitles are the server's choice too (specs/playback.md#subtitles): the
+// menu lists the copy's tracks, a pick is a new stream as a quality is,
+// and text comes beside the stream as WebVTT, shown by the browser.
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
@@ -13,6 +16,7 @@ import { Measurer } from "./measure";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
+import { AGAIN_EVERY_MS, fetchSubtitles, subtitleLabel } from "./subtitles";
 
 type Decision = components["schemas"]["Decision"];
 type Change = components["schemas"]["QualityChange"];
@@ -32,6 +36,8 @@ const READY_WITHIN_MS = 20_000;
 const RETRIES = 2;
 /** Played this far past where it started, a stream's earlier failures are forgotten. */
 const RECOVERED_AFTER_MS = 30_000;
+/** Subtitles that fail to come are asked for this many times more. */
+const SUBTITLE_RETRIES = 3;
 
 /** The server's reasons, in words. */
 const reasons: Record<string, string> = {
@@ -54,6 +60,9 @@ const reasons: Record<string, string> = {
   quality: "A lower quality was chosen.",
   lowered_network: "Lowered for your connection.",
   lowered_device: "Lowered for this device.",
+  subtitle_pictures: "The subtitles are pictures and are drawn into the video.",
+  subtitle_format: "This browser doesn't show the subtitles' format, so they're drawn into the video.",
+  subtitles_left_out: "The subtitles chosen can't be shown here.",
 };
 
 const methods: Record<Decision["method"], string> = {
@@ -69,11 +78,12 @@ export function PlayerPage() {
   return work ? <PlayerFor key={work} work={work} /> : null;
 }
 
-/** A play request: from where, replacing which session, at what quality, of which copy, and whether to make it ready beside the one playing. */
+/** A play request: from where, replacing which session, at what quality, with which subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
 interface Ask {
   start_ms?: number;
   replaces?: string;
   quality?: QualityName;
+  subtitles?: number | null;
   copy?: string;
   beside?: boolean;
 }
@@ -119,6 +129,8 @@ function PlayerFor({ work }: { work: string }) {
           keep_previous: !!ask.beside,
           quality: ask.quality ?? null,
           copy: ask.copy ?? null,
+          // Left out, the subtitles chosen before; null, none.
+          ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
         },
       }),
     ).then(
@@ -135,7 +147,7 @@ function PlayerFor({ work }: { work: string }) {
         if (cancelled) return;
         changing.current = false;
         // The one playing plays on.
-        if (ask.beside) setNotice(`The quality can't change now: ${failed.message}`);
+        if (ask.beside) setNotice(`That can't change now: ${failed.message}`);
         else setError(failed);
       },
     );
@@ -157,14 +169,15 @@ function PlayerFor({ work }: { work: string }) {
     }
   };
 
-  /** Plays at `quality` from where it is, the new stream made ready beside this one. */
-  const changeTo = (quality: QualityName) => {
+  /** Plays at another quality or with other subtitles from where it is, the new stream made ready beside this one. */
+  const change = (to: { quality?: QualityName; subtitles?: number | null }) => {
     if (!decision || changing.current) return;
     changing.current = true;
     setNotice(null);
-    // The same copy: a quality changes the stream, not what's played.
-    setAsk({ start_ms: position.current(), replaces: decision.session, quality, copy: decision.copy, beside: true });
+    // The same copy: a quality or subtitles change the stream, not what's played.
+    setAsk({ start_ms: position.current(), replaces: decision.session, ...to, copy: decision.copy, beside: true });
   };
+  const changeTo = (quality: QualityName) => change({ quality });
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
   const stepped = (change: Change) => {
@@ -186,7 +199,7 @@ function PlayerFor({ work }: { work: string }) {
   const notReady = () => {
     if (!decision) return;
     setNext(null);
-    setAsk({ start_ms: position.current(), replaces: decision.session, quality: ask.quality, copy: ask.copy });
+    setAsk({ start_ms: position.current(), replaces: decision.session, quality: ask.quality, subtitles: ask.subtitles, copy: ask.copy });
   };
 
   const playing = [decision, next].filter((d): d is Decision => d !== null);
@@ -236,6 +249,7 @@ function PlayerFor({ work }: { work: string }) {
         </p>
       )}
       {decision && <QualityMenu decision={decision} changing={next !== null} onChoose={changeTo} />}
+      {decision && <SubtitleMenu decision={decision} changing={next !== null} onChoose={(subtitles) => change({ subtitles })} />}
       {decision && (
         <section aria-label="How it plays">
           <p>{methods[decision.method]}</p>
@@ -275,6 +289,75 @@ function QualityMenu(props: { decision: Decision; changing: boolean; onChoose: (
       </select>
     </label>
   );
+}
+
+/** The Subtitles menu: Off and the copy's tracks, as the server lists them. */
+function SubtitleMenu(props: { decision: Decision; changing: boolean; onChoose: (track: number | null) => void }) {
+  const { subtitle_tracks: tracks, subtitles } = props.decision;
+  if (tracks.length === 0) return null;
+  return (
+    <label>
+      Subtitles
+      <select
+        value={subtitles ? String(subtitles.track) : "off"}
+        disabled={props.changing}
+        onChange={(event) => props.onChoose(event.target.value === "off" ? null : Number(event.target.value))}
+      >
+        <option value="off">Off</option>
+        {tracks.map((track) => (
+          <option key={track.id} value={String(track.id)}>
+            {subtitleLabel(track)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Subtitles beside the stream, as a local address the `<track>` reads:
+ * fetched again while the server is still reading them, so cues further
+ * on come as they're read.
+ */
+function useBesideSubtitles(url: string | null): string | null {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const abort = new AbortController();
+    let made: string | null = null;
+    let last = "";
+    let failures = 0;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      fetchSubtitles(url, abort.signal).then(
+        ({ text, complete }) => {
+          if (abort.signal.aborted) return;
+          failures = 0;
+          if (text !== last) {
+            last = text;
+            const old = made;
+            made = URL.createObjectURL(new Blob([text], { type: "text/vtt" }));
+            setSrc(made);
+            if (old) URL.revokeObjectURL(old);
+          }
+          if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
+        },
+        () => {
+          if (abort.signal.aborted) return;
+          failures += 1;
+          if (failures <= SUBTITLE_RETRIES) again = setTimeout(load, AGAIN_EVERY_MS);
+        },
+      );
+    };
+    load();
+    return () => {
+      abort.abort();
+      clearTimeout(again);
+      if (made) URL.revokeObjectURL(made);
+      setSrc(null);
+    };
+  }, [url]);
+  return src;
 }
 
 function Problem({ error }: { error: Error }) {
@@ -318,6 +401,7 @@ function Playing(props: {
 }) {
   const { decision, active } = props;
   const ref = useRef<HTMLVideoElement>(null);
+  const subtitles = useBesideSubtitles(decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null);
   // Where it is, in ms, as the stream's own effect works it out.
   const where = useRef<() => number>(() => decision.start_ms);
   // The latest callbacks and props, so a new render doesn't start the video again.
@@ -545,6 +629,20 @@ function Playing(props: {
       style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
       aria-label={active ? "Player" : undefined}
       aria-hidden={!active}
-    />
+    >
+      {subtitles && (
+        <track
+          // A new address is a new track: the cues read since.
+          key={subtitles}
+          kind="subtitles"
+          label="Subtitles"
+          src={subtitles}
+          default
+          ref={(track) => {
+            if (track?.track) track.track.mode = "showing";
+          }}
+        />
+      )}
+    </video>
   );
 }

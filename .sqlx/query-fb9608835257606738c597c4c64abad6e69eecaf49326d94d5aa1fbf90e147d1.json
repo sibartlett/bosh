@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.tracks FROM works w JOIN work_states s ON s.work_id = w.root_id\n             WHERE w.id = ?1 AND s.profile_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "tracks",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "tracks"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fb9608835257606738c597c4c64abad6e69eecaf49326d94d5aa1fbf90e147d1"
+}

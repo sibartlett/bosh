@@ -22,8 +22,20 @@ the old stream's last picture, and the network's memory of a step's
 bitrate. Stream keys are random and held with the session in memory,
 rather than signed with `secret.key`: they end with it all the same; the
 network's memory is kept in memory too, under a key made at start, so a
-restart forgets it. Not yet: stored device profiles and failing
-decoders, the edition last chosen, subtitles, copies of several parts,
+restart forgets it. Subtitles: a file's embedded tracks, chosen in a play
+request or left to the profile's choice for the show or movie (kept by
+the track's language, title and flags, not its index), else to the
+file's forced and default flags; text sent beside the stream as WebVTT
+through the transcoder at the session's keyed address
+(`subtitles.vtt`), in the file where a player shows the format itself
+and plays it as it is, else drawn in; pictures drawn into the video,
+which makes the session a transcode; the web player's Subtitles menu.
+Not yet: stored device profiles and failing
+decoders, the edition last chosen, the profile's subtitle preferences
+(always, forced only, never; a language order), picture subtitles fetched
+beside the stream, ASS styling, subtitle timing, subtitle files beside the
+video, added subtitles and providers, subtitles for Jellyfin's apps,
+copies of several parts,
 markers, chapters and seek previews, history, stops from a remote and the
 activity view, the speed test (so Automatic starts at the Original on a
 network it doesn't know, away or not), changing a stream's bitrate for
@@ -162,6 +174,8 @@ The answer is the **decision**:
              server_choice: QualityId | "original" };
   audio: TrackId | null;
   subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
+  subtitle_tracks: { id: TrackId; codec: string; language?: string; title?: string; forced: boolean;
+                     default: boolean; hearing_impaired: boolean; picture: boolean }[]; // for a menu
   adaptive: boolean;              // the stream comes in several sizes
   original_only: boolean;         // the server converts no video (Quality)
   markers: Marker[]; chapters: Chapter[]; previews?: string;
@@ -250,14 +264,34 @@ Without a track asked for, the server chooses, as Pley does:
 - **Choice**: the profile's choice for this show or movie, else its
   preferences (always, forced only, never; a language order). Forced
   subtitles in the audio's language show when nothing else is chosen.
+  - A choice is kept by what the track is like (its language, title,
+    forced, for the hearing impaired, its format), so it carries to the
+    next episode and other copies: the track most like it plays, of its
+    language and as forced, or none.
+  - "Off" is a choice too: forced subtitles don't show after it.
+  - With no choice, after forced ones, a track the file marks default
+    shows when it's in another language than the audio's (a film made to
+    be shown with subtitles). One in the audio's own language doesn't:
+    files often mark one by habit.
+  - Between tracks alike, text comes before pictures, which would be
+    drawn in.
 - **Text** subtitles (SubRip, WebVTT, ASS, mov_text, and added ones) are
   sent beside the stream as WebVTT (`delivery: "beside"`), or in it for
   players that show only what a stream's playlist names (AirPlay); ASS
   styling is kept only by players that show ASS. Never burned in unless
-  the person asks.
+  the person asks. A player that shows the track's format itself, playing
+  the file as it is, shows it from the file (`delivery: "embedded"`). A
+  player that shows neither the format nor WebVTT has the text burned in,
+  having chosen it. The WebVTT comes as the transcoder reads it: an answer
+  with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
+  again.
 - **Pictures** (PGS, VobSub, DVB) are fetched beside the stream by
   players that draw them (`picture_subtitles_beside`), else burned in,
-  which makes the session a transcode.
+  which makes the session a transcode. Burned in, they're drawn on SDR,
+  so HDR is tone mapped.
+- Subtitles that can't show (a transcoder that can't burn them in, a file
+  asked for as it is) are left out, and the decision says so
+  (`subtitles_left_out`).
 - **Added subtitles**: profiles with the Subtitles limit may upload a subtitle file
   (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
   blob store, not written next to the file. Subtitle files that tools such

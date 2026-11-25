@@ -15,10 +15,10 @@ use axum::response::{IntoResponse, Response};
 use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hdr, Hls, Screen, Segments, VideoDecoder};
 use playback::{
-    Asked, Downloaded, Limit, Lowered, Measures, PlayError, PlayRequest, PlayState, Played, Quality, QualityId, Report,
-    StreamAnswer, StreamError, Wait, Who,
+    Asked, Delivery, Downloaded, Limit, Lowered, Measures, PlayError, PlayRequest, PlayState, Played, Quality,
+    QualityId, Report, StreamAnswer, StreamError, SubtitlesAsked, Wait, Who,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sources_api::SourceError;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -59,6 +59,19 @@ pub(crate) struct PlayBody {
     /// The quality, kept as the choice for this profile on this device;
     /// left out, the one chosen last on it, else `auto`.
     quality: Option<QualityName>,
+    /// The subtitle track, by its stream index, or null for none: kept as
+    /// the profile's choice for the show or movie. Left out, that choice,
+    /// else a forced track in the audio's language, or one the file marks
+    /// to show in another language than the audio's.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    subtitles: Option<Option<i64>>,
+}
+
+/// A field that may be null, told apart from one left out: `Some(None)`
+/// for null.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(deserializer).map(Some)
 }
 
 /// A quality of the menu (playback.md#quality): `original`, `auto`, or a
@@ -287,8 +300,62 @@ pub(crate) struct Decision {
     /// `audio_track`, `not_probed`, `several_parts`, `no_streams`,
     /// `asked_direct`, `asked_stream`, `quality` (a quality below the copy
     /// was chosen), `lowered_network` and `lowered_device` (Automatic
-    /// lowered it for the connection, or for the device).
+    /// lowered it for the connection, or for the device),
+    /// `subtitle_pictures` (the subtitles are pictures, drawn into the
+    /// video), `subtitle_format` (the device shows neither the subtitles'
+    /// format nor WebVTT: drawn in), `subtitles_left_out` (they can't
+    /// show here).
     reasons: Vec<String>,
+    /// The subtitles that show; null for none.
+    subtitles: Option<SubtitlesAnswer>,
+    /// The copy's subtitle tracks, for the player's menu.
+    subtitle_tracks: Vec<SubtitleTrackInfo>,
+}
+
+/// The subtitles a session shows.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SubtitlesAnswer {
+    /// The track, by its stream index.
+    track: i64,
+    delivery: SubtitleDelivery,
+    /// For `beside`: the subtitles as WebVTT, keyed as the stream is. An
+    /// answer with `X-Bosh-Complete: 0` has the cues read so far: ask
+    /// again for the rest.
+    url: Option<String>,
+}
+
+/// How subtitles reach the player.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SubtitleDelivery {
+    /// In the file played as it is: the player shows them itself.
+    Embedded,
+    /// At `url`, as WebVTT, beside the stream.
+    Beside,
+    /// Drawn into the video.
+    Burned,
+}
+
+/// A subtitle track of a copy.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SubtitleTrackInfo {
+    /// Its stream index: what a play request's `subtitles` names.
+    id: i64,
+    /// FFprobe's name: `subrip`, `ass`, `mov_text`, `webvtt`,
+    /// `hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`…
+    codec: String,
+    /// As the file names it (`eng`, `fre`…); null when undetermined.
+    language: Option<String>,
+    title: Option<String>,
+    /// Shown for what's spoken in another language than the audio's.
+    forced: bool,
+    /// The file marks it to show.
+    default: bool,
+    /// For the deaf and hard of hearing, as its title says.
+    hearing_impaired: bool,
+    /// Pictures rather than text: they're drawn into the video where the
+    /// player doesn't show them.
+    picture: bool,
 }
 
 /// The quality it plays at.
@@ -348,6 +415,29 @@ impl Decision {
             adaptive: played.adaptive,
             original_only: played.original_only,
             reasons: played.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
+            subtitles: played.subtitles.as_ref().map(|s| SubtitlesAnswer {
+                track: s.track,
+                delivery: match s.delivery {
+                    Delivery::Embedded => SubtitleDelivery::Embedded,
+                    Delivery::Beside => SubtitleDelivery::Beside,
+                    Delivery::Burned => SubtitleDelivery::Burned,
+                },
+                url: s.file.map(|file| format!("{STREAMS}/{}/{file}", played.key)),
+            }),
+            subtitle_tracks: played
+                .subtitle_tracks
+                .iter()
+                .map(|t| SubtitleTrackInfo {
+                    id: t.index,
+                    codec: t.codec.clone(),
+                    language: t.language.clone(),
+                    title: t.title.clone(),
+                    forced: t.forced,
+                    default: t.default,
+                    hearing_impaired: t.hearing_impaired,
+                    picture: !t.text,
+                })
+                .collect(),
         }
     }
 }
@@ -402,6 +492,12 @@ pub(crate) async fn play(
         quality: body.quality.map(QualityName::quality),
         choose_quality: true,
         address: address.0,
+        subtitles: match body.subtitles {
+            None => SubtitlesAsked::Unasked,
+            Some(None) => SubtitlesAsked::Off,
+            Some(Some(track)) => SubtitlesAsked::Track(track),
+        },
+        choose_subtitles: true,
     };
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => Json(Decision::new(played)).into_response(),
@@ -584,11 +680,11 @@ pub(crate) async fn report(
     tag = "playback",
     params(
         ("key" = String, Path, description = "The session's stream key"),
-        ("file" = String, Path, description = "The file, as the decision's `url` or a playlist names it"),
+        ("file" = String, Path, description = "The file, as the decision's `url`, its subtitles' `url` or a playlist names it"),
         ("Range" = Option<String>, Header, description = "One range of bytes, for the file of a direct play"),
     ),
     responses(
-        (status = 200, description = "The file, a playlist or a segment", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 200, description = "The file, a playlist, a segment, or subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come)", content_type = "application/octet-stream", body = Vec<u8>),
         (status = 206, description = "The range asked for", content_type = "application/octet-stream", body = Vec<u8>),
         (status = 404, description = "No such stream or file", body = ApiError),
         (status = 410, description = "The session ended", body = ApiError),
@@ -611,7 +707,7 @@ pub(crate) async fn stream(
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("content-length, content-range, accept-ranges"),
+        HeaderValue::from_static("content-length, content-range, accept-ranges, x-bosh-complete"),
     );
     response
 }
@@ -637,6 +733,22 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
             if let Ok(value) = HeaderValue::from_str(&content_type) {
                 headers.insert(header::CONTENT_TYPE, value);
             }
+            if let Some(length) = length {
+                headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            }
+            response
+        }
+        StreamAnswer::Subtitles { length, complete, body } => {
+            let mut response =
+                Response::new(if method == Method::HEAD { Body::empty() } else { Body::from_stream(body) });
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
+            // Read again as more cues come.
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            headers.insert(
+                header::HeaderName::from_static("x-bosh-complete"),
+                HeaderValue::from_static(if complete { "1" } else { "0" }),
+            );
             if let Some(length) = length {
                 headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
             }
@@ -796,6 +908,20 @@ mod tests {
         assert_eq!(range(b"bytes=1000-", 1000), Ranged::Past);
         assert_eq!(range(b"bytes=-0", 1000), Ranged::Past);
         assert_eq!(range(b"bytes=0-", 0), Ranged::Past);
+    }
+
+    #[test]
+    fn subtitles_left_out_differ_from_none() {
+        let body = |subtitles: &str| -> Option<Option<i64>> {
+            let json = format!(
+                r#"{{"work":"00000000-0000-0000-0000-000000000001","device":"00000000-0000-0000-0000-000000000002",
+                    "profile":{{}}{subtitles}}}"#
+            );
+            serde_json::from_str::<PlayBody>(&json).unwrap().subtitles
+        };
+        assert_eq!(body(""), None);
+        assert_eq!(body(r#","subtitles":null"#), Some(None));
+        assert_eq!(body(r#","subtitles":3"#), Some(Some(3)));
     }
 
     #[test]

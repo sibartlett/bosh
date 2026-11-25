@@ -74,7 +74,8 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     audio_decode: audio,
     audio_passthrough: [],
     audio_channels: 2,
-    subtitles: [],
+    // Text comes beside the stream as WebVTT, which `<track>` shows; pictures are drawn into the video.
+    subtitles: ["webvtt"],
     audio_track_switching: false,
     // It plays the next stream beside this one, and moves over on the last picture.
     seamless_switch: hls,

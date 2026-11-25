@@ -1,6 +1,7 @@
 //! A fake transcoder: it answers `GET /v1/info`, `POST /v1/probe`, HLS jobs
-//! (`POST /v1/jobs`, their files, `DELETE`) and `POST /v1/hold` as the real
-//! one does, to its token alone, and remembers what it was asked.
+//! (`POST /v1/jobs`, their files, `DELETE`), `POST /v1/hold` and text
+//! subtitles (`POST /v1/subtitles`) as the real one does, to its token
+//! alone, and remembers what it was asked.
 
 #![allow(clippy::unwrap_used, dead_code)]
 
@@ -15,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
     API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, MediaInfo, MediaStream, ProbeRequest,
-    StreamKind, TranscoderInfo,
+    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -39,6 +40,8 @@ pub struct Fake {
     pub touches: Arc<Mutex<u32>>,
     /// The most jobs it runs at once.
     pub max_jobs: u32,
+    /// Subtitle tracks asked for.
+    pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
 }
 
 impl Fake {
@@ -53,6 +56,7 @@ impl Fake {
             holds: Arc::default(),
             touches: Arc::default(),
             max_jobs: 8,
+            subtitles: Arc::default(),
         }
     }
 
@@ -72,6 +76,7 @@ impl Fake {
             .route("/v1/jobs/{id}/touch", post(touch_job))
             .route("/v1/jobs/{id}/{file}", get(job_file))
             .route("/v1/hold", post(hold))
+            .route("/v1/subtitles", post(subtitles))
             .with_state(self);
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         addr
@@ -103,6 +108,8 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
             ffprobe_available: fake.ffprobe,
             probe_version: fake.probe_version,
             fmp4_segments: true,
+            subtitle_burn_image: true,
+            subtitle_burn_text: true,
             ..Capabilities::default()
         },
         limits: Limits { max_jobs: fake.max_jobs, max_hw_jobs: 0 },
@@ -112,7 +119,8 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
 }
 
 /// A file named `broken` FFprobe rejects; one named `asleep` times out;
-/// any other is an hour of HEVC with English audio.
+/// any other is an hour of HEVC with English audio, English subtitles in
+/// SubRip and French ones in PGS.
 async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<ProbeRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -143,6 +151,23 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
                 codec: "aac".into(),
                 language: Some("eng".into()),
                 channels: Some(2),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 2,
+                kind: StreamKind::Subtitle,
+                codec: "subrip".into(),
+                language: Some("eng".into()),
+                title: Some("English".into()),
+                text_based: Some(true),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 3,
+                kind: StreamKind::Subtitle,
+                codec: "hdmv_pgs_subtitle".into(),
+                language: Some("fre".into()),
+                text_based: Some(false),
                 ..MediaStream::default()
             },
         ],
@@ -222,4 +247,21 @@ async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     }
     *fake.holds.lock().unwrap() += 1;
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// A text track's cues, the first of them only when `partial`.
+async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<SubtitleRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.subtitles.lock().unwrap().push(request.clone());
+    if request.stream_index != Some(2) {
+        return error(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    let complete = if request.partial { "0" } else { "1" };
+    (
+        [("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, complete)],
+        "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n",
+    )
+        .into_response()
 }

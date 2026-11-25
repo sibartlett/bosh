@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tracks FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "tracks",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "tracks"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4ad0e1d6e9544951e81c8a2f45d94b32dde41932c9e234720441ff39df53a06d"
+}

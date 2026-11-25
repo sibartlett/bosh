@@ -8,8 +8,8 @@
 //! scanning.md#reading-a-file), device profiles ([`profile`]), the
 //! decision ([`decide`]) at a quality ([`quality`]), sessions with their
 //! streams and progress ([`sessions`]), and Automatic quality
-//! ([`automatic`]) with the network's memory ([`network`]). Subtitles
-//! follow.
+//! ([`automatic`]) with the network's memory ([`network`]), and the
+//! subtitles chosen and how they show ([`subtitles`]).
 
 pub mod automatic;
 mod choices;
@@ -20,16 +20,17 @@ pub mod probe;
 pub mod profile;
 pub mod quality;
 pub mod sessions;
+pub mod subtitles;
 pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
-pub use decide::{Asked, Method, Reason};
+pub use decide::{Asked, Delivery, Method, Reason};
 pub use managed::{LogSink, Managed};
 pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober};
 pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
 pub use sessions::{
-    Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedQuality, Report, Reported, StreamAnswer,
-    StreamError, Who,
+    Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedQuality, PlayedSubtitles, Report,
+    Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Who,
 };
 pub use transcoder::{Transcoder, TranscoderError, Transcoders};
