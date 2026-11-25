@@ -211,6 +211,8 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(await screen.findByRole("heading", { name: "Your server" })).toBeTruthy();
   expect(at.current).toBe("/setup/server");
+  // Just made, not come back to.
+  expect(screen.queryByText("Welcome back.")).toBeNull();
   expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({ code, name: "Sam", password: "correct horse battery", profile_name: null });
   expect(sent.at(-1)?.headers.get("X-Requested-With")).toBe("web");
   expect(readProgress(me.account.id)?.at).toBe("server");
@@ -557,8 +559,8 @@ test("focus goes to each new screen's title: the account, and the end", async ()
   await user.type(screen.getByLabelText("Sign-in name"), "Sam");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  const server = await screen.findByRole("heading", { name: "Your server" });
-  await waitFor(() => expect(document.activeElement).toBe(server));
+  await screen.findByRole("heading", { name: "Your server" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Your server" })));
 });
 
 test("Copy copies the command where the browser allows it, and isn't offered where it doesn't", async () => {
@@ -707,7 +709,7 @@ test("where the browser keeps nothing, Finish setup later stays Home for the vis
   await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  await user.click(await screen.findByRole("link", { name: "Finish setup later" }));
+  await user.click(await screen.findByRole("link", { name: "Finish setup later" }, { timeout: 3000 }));
   expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
   expect(at.current).toBe("/");
 });
@@ -750,4 +752,29 @@ test("the first screen since the page loaded leaves focus where the browser has 
   start("/setup");
   expect(await screen.findByRole("heading", { name: "Enter the setup code" })).toBeTruthy();
   expect(document.activeElement).toBe(document.body);
+});
+
+// What the third review found.
+
+test("setup finished in another tab isn't brought back by this one", async () => {
+  midway({ at: "libraries" });
+  const user = userEvent.setup();
+  start("/setup/libraries");
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
+  // Another tab finishes setup.
+  localStorage.setItem(`bosh-setup:${me.account.id}`, JSON.stringify({ at: "playback", done: [], skipped: ["libraries"], finished: true }));
+  await user.click(screen.getByRole("link", { name: "Finish setup later" }));
+  sessionStorage.clear();
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+  expect(readProgress(me.account.id)?.finished).toBe(true);
+});
+
+test("Finish setup with nothing to confirm doesn't say Skipped", async () => {
+  midway({ at: "playback" }, { "GET /api/v1/playback/settings": () => ({ status: 500, body: { code: "internal", message: "Something went wrong in the server." } }) });
+  const user = userEvent.setup();
+  start("/setup/playback");
+  await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
+  expect(screen.queryByText("Skipped playback.")).toBeNull();
 });

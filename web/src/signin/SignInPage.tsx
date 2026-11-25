@@ -98,7 +98,6 @@ export function SignInPage() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (signIn.isPending || locked) return;
-    setTried(true);
     const now = {
       name: name.trim() ? undefined : "Enter your sign-in name.",
       password: password ? undefined : "Enter your password.",
@@ -106,6 +105,7 @@ export function SignInPage() {
     setMissing(now);
     if (now.name) return nameField.current?.querySelector("input")?.focus();
     if (now.password) return passwordField.current?.querySelector("input")?.focus();
+    setTried(true);
     signIn.mutate({ name: name.trim(), password });
   };
 

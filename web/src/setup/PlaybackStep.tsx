@@ -55,7 +55,7 @@ export function PlaybackStep(props: StepProps) {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                props.skip();
+                props.leave();
               }}
             >
               {skipped.length > 0 && (

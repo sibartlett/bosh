@@ -220,3 +220,11 @@ test("why the session ended isn't said again once signing in has been tried", as
   await waitFor(() => expect(screen.queryByText("Too many tries.")).toBeNull());
   expect(screen.queryByText("An administrator signed you out of this browser.")).toBeNull();
 });
+
+test("why the session ended stays said when an empty form is sent", async () => {
+  endsSession("signed_out_by_admin");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Sign in" }));
+  expect(screen.getByText("Enter your sign-in name.")).toBeTruthy();
+  expect(screen.getByText("An administrator signed you out of this browser.")).toBeTruthy();
+});

@@ -23,6 +23,7 @@ import {
   fresh,
   isLaterStep,
   laterSteps,
+  startedHere,
   stepIndex,
   stepOf,
   useProgress,
@@ -62,7 +63,7 @@ function AfterAccount({ me }: { me: Me }) {
   const [progress, change] = useProgress(me.account.id);
   return (
     <Routes>
-      <Route index element={<Resume progress={progress} />} />
+      <Route index element={<Resume progress={progress} account={me.account.id} />} />
       <Route path="ready" element={<Ready />} />
       <Route path=":step" element={<LaterStepPage me={me} progress={progress} change={change} />} />
     </Routes>
@@ -70,11 +71,14 @@ function AfterAccount({ me }: { me: Me }) {
 }
 
 /** `/setup` once the account exists: where setup was left, or Home when it's done. */
-function Resume({ progress }: { progress: Progress | null }) {
+function Resume({ progress, account }: { progress: Progress | null; account: string }) {
   if (!progress || progress.finished) return <Navigate to="/" replace />;
   // Coming back means carrying on: no longer finishing later.
   finishLater(false);
-  return <Navigate to={`/setup/${progress.at}`} replace state={{ resumed: true }} />;
+  // The account just made here passes this way to its first step: that's
+  // carrying on, not coming back.
+  const resumed = !startedHere(account);
+  return <Navigate to={`/setup/${progress.at}`} replace state={resumed ? { resumed: true } : null} />;
 }
 
 export type StepProps = {
@@ -86,6 +90,8 @@ export type StepProps = {
   next: () => void;
   /** Skipped: on to the next step. */
   skip: () => void;
+  /** Left skipped without saying so, where the person chose another button (Finish setup, with nothing to confirm). */
+  leave: () => void;
 };
 
 function LaterStepPage(props: { me: Me; progress: Progress | null; change: (update: (was: Progress) => Progress) => void }) {
@@ -135,7 +141,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
     }));
     onward();
   };
-  const skip = () => {
+  const skipped = (said: boolean) => {
     change((was) => ({
       ...was,
       skipped: was.skipped.includes(id) ? was.skipped : [...was.skipped, id],
@@ -143,11 +149,13 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
       lastSkipped: id,
       at: following ?? id,
     }));
-    say(`Skipped ${stepOf(id).name.toLowerCase()}.`);
+    if (said) say(`Skipped ${stepOf(id).name.toLowerCase()}.`);
     onward();
   };
+  const skip = () => skipped(true);
+  const leave = () => skipped(false);
   const notice = stepNotice(id, progress, welcome === id);
-  const stepProps: StepProps = { me: props.me, progress, notice, next, skip };
+  const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>
       <title>{`${stepOf(id).name} · Setup · Bosh`}</title>

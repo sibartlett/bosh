@@ -56,18 +56,21 @@ function laterSteps_(value: unknown): LaterStep[] {
 
 /** What this page knows, where the browser refuses to keep it: setup goes on, and can't resume. */
 const memory = new Map<string, Progress>();
+/** The accounts whose last write the browser refused: what this page knows wins. */
+const unwritten = new Set<string>();
 
 /** What this browser kept of setup for `account`, if anything. */
 export function readProgress(account: string): Progress | null {
-  let stored: string | null = null;
+  // Storage, which another tab may have written since; but where this page
+  // couldn't write over it, it holds an older record than this page knows.
+  if (unwritten.has(account)) return memory.get(account) ?? null;
+  let stored: string | null;
   try {
     stored = localStorage.getItem(key(account));
   } catch {
-    // Storage refused: what this page knows.
+    return memory.get(account) ?? null;
   }
-  // What this page wrote last wins: storage may hold an older record it
-  // could no longer write over.
-  return memory.get(account) ?? (stored === null ? null : parseProgress(stored));
+  return (stored === null ? null : parseProgress(stored)) ?? memory.get(account) ?? null;
 }
 
 function parseProgress(stored: string): Progress | null {
@@ -90,14 +93,32 @@ export function writeProgress(account: string, progress: Progress) {
   memory.set(account, progress);
   try {
     localStorage.setItem(key(account), JSON.stringify(progress));
+    unwritten.delete(account);
   } catch {
+    unwritten.add(account);
     // Storage refused: setup still goes on, from what this page knows.
   }
+}
+
+/** The accounts whose setup this page started: not come back to. */
+const started = new Set<string>();
+
+/** Setup's later steps begin, as the owner's account is made. */
+export function startSetup(account: string) {
+  started.add(account);
+  writeProgress(account, fresh);
+}
+
+/** Whether this page started `account`'s setup (so it's carrying on, not coming back). */
+export function startedHere(account: string): boolean {
+  return started.has(account);
 }
 
 /** Forgets what this page knew of setup, as a newly loaded page would: for tests. */
 export function forgetProgress() {
   memory.clear();
+  unwritten.clear();
+  started.clear();
   laterInMemory = false;
 }
 

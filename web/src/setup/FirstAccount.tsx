@@ -15,7 +15,7 @@ import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
 import { Button, cx, Field, Icon, Notice } from "../ui";
-import { fresh, writeProgress } from "./progress";
+import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
 /** What setup codes are written with: no 0, O, 1 or I to misread. */
@@ -149,7 +149,7 @@ export function FirstAccount() {
           }}
           onAlreadySetUp={() => setDone(true)}
           onMade={(me) => {
-            writeProgress(me.account.id, fresh);
+            startSetup(me.account.id);
             navigate("/setup/server", { replace: true });
           }}
         />
