@@ -8,18 +8,18 @@ import {
   Outlet,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useOutletContext,
   useSearchParams,
 } from "react-router";
 import { api, call, Failure, type Me } from "./api";
-import logoUrl from "./brand/logo.svg";
 import { HomePage } from "./home";
 import { LibraryPage } from "./library";
 import { SearchPage } from "./search";
 import { Shell } from "./shell";
 import { WorkPage } from "./work";
-import { Button, Field, fieldsOf, LoadBoundary, Problem, Spinner } from "./ui";
+import { Button, Field, fieldsOf, LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
 const SettingsPage = lazy(() => import("./settings/SettingsPage"));
@@ -76,20 +76,27 @@ export function App() {
         <Route
           path="/settings/*"
           element={
-            <WithMe>
-              {(me) => (
-                <LoadBoundary what="Settings">
-                  <Suspense fallback={<Spinner />}>
-                    <SettingsPage me={me} />
-                  </Suspense>
-                </LoadBoundary>
-              )}
-            </WithMe>
+            <WithMe>{(me) => <Settings me={me} />}</WithMe>
           }
         />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+  );
+}
+
+/**
+ * Settings, loaded on demand. A failure shown for one area is left behind
+ * on moving to another: the boundary starts afresh at each address.
+ */
+function Settings({ me }: { me: Me }) {
+  const { pathname } = useLocation();
+  return (
+    <LoadBoundary key={pathname} what="Settings">
+      <Suspense fallback={<Spinner />}>
+        <SettingsPage me={me} />
+      </Suspense>
+    </LoadBoundary>
   );
 }
 
@@ -328,13 +335,7 @@ function SetupPage() {
 function Outside({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh grid-rows-[auto_1fr] gap-6 px-gutter py-6">
-      <img
-        className="brand-logo"
-        src={logoUrl}
-        width={291}
-        height={68}
-        alt="Bosh"
-      />
+      <Logo label="Bosh" />
       <main className="w-full max-w-[28rem] self-center justify-self-center rounded-lg bg-raised p-6 shadow-md wide:p-8">
         {children}
       </main>

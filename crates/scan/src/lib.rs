@@ -9,6 +9,9 @@
 //! fingerprints, NFOs ([`nfo`]), pictures ([`artwork`]) and subtitle files
 //! ([`subtitles`]), when a location's watch nudges ([`watch`]), on its
 //! walk's schedule, and when asked. Extras follow.
+//!
+//! Each scan says when it starts and ends ([`Scanner::changes`]), for the
+//! event stream ([api.md](../../../specs/api.md#events)).
 
 pub mod artwork;
 mod fingerprint;
@@ -99,6 +102,50 @@ pub struct Scanned {
     pub stopped: bool,
 }
 
+/// A scan starting or ending, by its location and the location's library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanChange {
+    pub library: Uuid,
+    pub location: Uuid,
+    /// Whether it started (true) or ended (false), however it ended.
+    pub running: bool,
+}
+
+/// Who's told of scans' starts and ends. Each listener has its own queue,
+/// without a limit, so none misses an end however far behind it falls:
+/// a missed end would leave a scan running for good.
+#[derive(Default)]
+struct Listeners(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<ScanChange>>>);
+
+impl Listeners {
+    fn send(&self, change: ScanChange) {
+        let mut listeners = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // One that's gone is let go.
+        listeners.retain(|listener| listener.send(change).is_ok());
+    }
+}
+
+/// Says a scan ended when it's dropped, so a scan that fails, stops or
+/// panics still says so.
+struct Running<'a> {
+    listeners: &'a Listeners,
+    change: ScanChange,
+}
+
+impl<'a> Running<'a> {
+    fn start(listeners: &'a Listeners, library: Uuid, location: Uuid) -> Self {
+        let change = ScanChange { library, location, running: true };
+        listeners.send(change);
+        Self { listeners, change }
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.listeners.send(ScanChange { running: false, ..self.change });
+    }
+}
+
 /// A job a scan queues when it added or changed files: work it leaves to
 /// other parts (probing, matching), by their job's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +167,7 @@ pub struct Scanner {
     /// Where pictures beside files are stored; without it, they aren't
     /// read.
     blobs: Option<metadata::Blobs>,
+    listeners: Listeners,
 }
 
 impl Scanner {
@@ -137,7 +185,15 @@ impl Scanner {
         follow_ups: Vec<FollowUp>,
         blobs: Option<metadata::Blobs>,
     ) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, follow_ups, blobs })
+        Arc::new(Self { context, catalog, connections, follow_ups, blobs, listeners: Listeners::default() })
+    }
+
+    /// Each scan's start and end from now on, of the kinds of library
+    /// scanned, in order, none missed.
+    pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<ScanChange> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.listeners.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
+        receiver
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work:
@@ -179,6 +235,7 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
+        let _running = Running::start(&self.listeners, target.library, location);
         // The next walk counts from this one's start, whatever it finds.
         self.catalog.set_walked(location, self.now_ms()).await?;
         let Some(open) = self.connections.get(target.connection) else {

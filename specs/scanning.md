@@ -510,7 +510,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 
 - Each library shows its scan: files found, read, grouped, identified,
   fetched, with time left once the pace can be told; on the event stream
-  for the web client ([web.md](web.md#home)).
+  for the web client ([web.md](web.md#home)). So far the stream says when
+  each location's scan starts and ends (`scan_started`, `scan_finished`;
+  [api.md](api.md#events)); the counts come later.
 - Settings → Libraries lists each location's last scan, how it finds
   changes, whether it's online, and what waits in Needs a match.
 - Background work shows what it is doing and why the rest waits

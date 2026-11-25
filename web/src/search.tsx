@@ -9,7 +9,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
 import { librariesQuery } from "./shell";
 import { GridSkeleton, PosterCard } from "./browse";
-import { EmptyState, Icon, kindIcon, Problem } from "./ui";
+import { EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How long typing pauses before a search is sent. */
 const SEARCH_PAUSE_MS = 250;
@@ -86,15 +86,21 @@ export function SearchPage({ me }: { me: Me }) {
     );
   }
   const titles = found.data.titles;
+  // A failure after they're shown leaves them shown, and says so above.
+  const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
   if (titles.length === 0) {
     return (
-      <EmptyState icon="search" title={`No matches for “${query}”`} level={1} action={<Link to="/">Go to Home</Link>}>
-        Try a few words from a film's name, or its year.
-      </EmptyState>
+      <>
+        {stale}
+        <EmptyState icon="search" title={`No matches for “${query}”`} level={1} action={<Link to="/">Go to Home</Link>}>
+          Try a few words from a film's name, or its year.
+        </EmptyState>
+      </>
     );
   }
   return (
     <div className="search">
+      {stale}
       <div className="search-line">
         <h1>
           Results for “<bdi>{query}</bdi>”

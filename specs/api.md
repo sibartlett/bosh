@@ -275,6 +275,15 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   or one the server hasn't reached, the first event is `reset`: the client
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
+- When a scan of a library's location starts, everyone gets
+  `scan_started` with its `library` and `location`, and `scan_finished`
+  with the same when it ends, however it ended; what it found is in the
+  library by then ([scanning.md](scanning.md#progress)). A stream that
+  starts afresh (no `after`), or after `reset`, begins with a
+  `scan_started` for each scan running then, numbered as the stream's
+  last event, so a client knows what's being scanned without asking. A
+  client asks again while a library is scanned, and stops at its end:
+  never by guessing how long a scan takes.
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

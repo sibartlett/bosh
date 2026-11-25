@@ -1,7 +1,7 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { Fragment, StrictMode } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
@@ -58,3 +58,51 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
 
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
 
+
+/**
+ * The event stream, stood in for: the streams the client opened (their
+ * addresses), and the server's side of the newest one.
+ */
+export function events() {
+  const opened: Stream[] = [];
+  class Stream extends EventTarget {
+    static readonly CONNECTING = 0;
+    static readonly OPEN = 1;
+    static readonly CLOSED = 2;
+    readyState = 1;
+    onerror: ((event: Event) => void) | null = null;
+    constructor(readonly url: string) {
+      super();
+      opened.push(this);
+    }
+    close() {
+      this.readyState = 2;
+    }
+  }
+  vi.stubGlobal("EventSource", Stream);
+  let seq = 1000;
+  const newest = () => {
+    const stream = opened.at(-1);
+    if (!stream || stream.readyState === 2) throw new Error("no stream is open");
+    return stream;
+  };
+  return {
+    opened,
+    /** The last event's id. */
+    get seq() {
+      return seq;
+    },
+    /** Sends an event of `name` with `data`, numbered next. */
+    send(name: string, data: Record<string, unknown> = {}) {
+      seq += 1;
+      const event = new MessageEvent(name, { data: JSON.stringify({ seq, ...data }), lastEventId: String(seq) });
+      act(() => void newest().dispatchEvent(event));
+    },
+    /** The browser gives up on the stream, as it does on an answer that isn't one. */
+    giveUp() {
+      const stream = newest();
+      stream.readyState = 2;
+      act(() => stream.onerror?.(new Event("error")));
+    },
+  };
+}

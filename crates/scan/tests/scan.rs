@@ -1963,3 +1963,48 @@ async fn a_subtitle_file_still_being_written_waits() {
     assert_eq!(s.scan().await.subtitles, 1);
     assert_eq!(s.subtitle_files("Heat (1995)/Heat (1995).mkv").await, ["Heat (1995)/Heat (1995).en.srt en subrip"]);
 }
+
+#[tokio::test]
+async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
+    let s = setup().await;
+    let mut changes = s.scanner.changes();
+    s.file("Heat (1995)/Heat (1995).mkv", 1000);
+    s.scan().await;
+    let start = changes.try_recv().unwrap();
+    assert_eq!(start, scan::ScanChange { library: s.library, location: s.location, running: true });
+    assert_eq!(changes.try_recv().unwrap(), scan::ScanChange { running: false, ..start });
+    assert!(changes.try_recv().is_err(), "once each");
+
+    // One that can't read its location ends all the same.
+    let root = s.media.path().to_owned();
+    std::fs::remove_dir_all(&root).unwrap();
+    let scanned = s.scan().await;
+    assert!(scanned.offline, "{scanned:?}");
+    assert!(changes.try_recv().unwrap().running);
+    assert!(!changes.try_recv().unwrap().running);
+}
+
+#[tokio::test]
+async fn a_listener_far_behind_misses_no_scans_end() {
+    let s = setup().await;
+    let mut changes = s.scanner.changes();
+    let mut gone = s.scanner.changes();
+    gone.close();
+    for _ in 0..600 {
+        s.scan().await;
+    }
+    let mut told = 0;
+    while let Ok(change) = changes.try_recv() {
+        assert_eq!(change.running, told % 2 == 0);
+        told += 1;
+    }
+    assert_eq!(told, 1200);
+}
+
+#[tokio::test]
+async fn a_scan_of_a_location_that_isnt_there_says_nothing() {
+    let s = setup().await;
+    let mut changes = s.scanner.changes();
+    s.scanner.scan(Uuid::from_u128(9), || false).await.unwrap();
+    assert!(changes.try_recv().is_err());
+}

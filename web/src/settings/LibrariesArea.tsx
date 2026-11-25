@@ -11,9 +11,8 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
-import { Badge, Button, buttonClass, EmptyState, Field, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { Badge, Button, buttonClass, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
-import { FolderPicker } from "./FolderPicker";
 import { countryChoices, languageChoices } from "./places";
 import { serverSettingsQuery } from "./ServerArea";
 

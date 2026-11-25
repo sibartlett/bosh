@@ -1,16 +1,18 @@
 // Home (specs/web.md#home, DESIGN.md#shelf-and-grid): the rows the server
 // composes, in its order; a row kind the client doesn't know is skipped.
 // The most recent thing in progress leads as the hero, the rest of
-// Continue Watching follows, then each library's Recently Added.
+// Continue Watching follows, then each library's Recently Added. While a
+// library is scanned, what it finds arrives as it goes; its end brings the
+// rest (shell/events.tsx).
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { duration } from "./format";
 import { PlayButton } from "./play";
-import { isAdmin, librariesQuery } from "./shell";
-import { Picture, PosterCard, Shelf, ShelfSkeleton, useFilling } from "./browse";
-import { EmptyState, Problem, Skeleton } from "./ui";
+import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import { EmptyState, Problem, Skeleton, Stale } from "./ui";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -19,22 +21,9 @@ const known = new Set<string>(["continue_watching", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
-  // Only films are read for now: another kind's library stays empty.
-  const ids = libraries.data?.items.filter((l) => l.kind === "movies").map((l) => l.id) ?? [];
-  // Another library added starts asking again.
-  const filling = useFilling(ids.join());
-  const home = useQuery({
-    ...homeQuery,
-    // A library with nothing of it here yet: what its first reading finds
-    // arrives as it goes.
-    refetchInterval: (query) => {
-      const rows = query.state.data?.rows.filter((row) => row.kind === "recently_added" && row.items.length > 0);
-      if (!rows) return false;
-      const waiting = ids.some((id) => !rows.some((row) => row.library === id));
-      return filling(waiting, rows.map((row) => `${row.library ?? ""}:${row.items.map((w) => w.id).join()}`).join("|"));
-    },
-  });
-  // A failure after they're shown leaves them shown.
+  const scanning = useScanning();
+  const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
+  // A failure after they're shown leaves them shown, and says so above.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
   if (libraries.error && !libraries.data) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
@@ -47,10 +36,21 @@ export function HomePage({ me }: { me: Me }) {
     );
   }
   const rows = home.data.rows.filter((row) => known.has(row.kind) && row.items.length > 0);
+  const stale = (
+    <Stale
+      className="mb-4"
+      error={home.isRefetchError ? home.error : libraries.isRefetchError ? libraries.error : null}
+      retry={() => {
+        if (home.isRefetchError) void home.refetch();
+        if (libraries.isRefetchError) void libraries.refetch();
+      }}
+    />
+  );
   if (libraries.data.items.length === 0) {
     return (
       <div className="home">
         <h1 className="sr-only">Home</h1>
+        {stale}
         <EmptyState icon="libraries" title="No libraries yet" action={isAdmin(me) && <AddLibrary kind="primary" />}>
           {isAdmin(me)
             ? "Add a library from a folder of films on this server, and Bosh reads it."
@@ -63,6 +63,7 @@ export function HomePage({ me }: { me: Me }) {
     return (
       <div className="home">
         <h1 className="sr-only">Home</h1>
+        {stale}
         <EmptyState icon="movie" title="Nothing here yet" action={isAdmin(me) && <AddLibrary />}>
           Works arrive here as their libraries are read. A first look takes a few minutes.
         </EmptyState>
@@ -74,6 +75,7 @@ export function HomePage({ me }: { me: Me }) {
   return (
     <div className="home">
       <h1 className="sr-only">Home</h1>
+      {stale}
       {hero && <Hero work={hero} />}
       {rows.map((row) => {
         const items = row === first && hero ? row.items.slice(1) : row.items;

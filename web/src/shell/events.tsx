@@ -1,0 +1,200 @@
+// The event stream (specs/api.md#events, specs/web.md#shape): one per
+// signed-in page, held by the shell. What it says refreshes what changed:
+// a library added, changed or removed; a scan's end, which brings what it
+// found. While a library is scanned its pages ask again every few seconds,
+// as what it finds arrives as it goes; once it ends they stop.
+//
+// The client opens the stream again itself whenever it drops, from the
+// last event seen, and gets what it missed, or `reset`, which reloads
+// what's shown. It waits longer each time it fails in a row, and asks who's
+// signed in, so an ended session goes to sign-in rather than asking on;
+// once the server answers again after it didn't (the server bar's check,
+// or the browser back online), it tries at once.
+// A hidden page lets its stream go and opens it again when it's shown:
+// browsers allow a server only a few connections at once over HTTP/1.1,
+// and a stream held by each tab left open would use them up.
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { components } from "../schema";
+
+/** How long after the stream drops it's opened again, at first. */
+export const reopenAfter = 5000;
+/** How long at most between tries, failing in a row. */
+export const reopenAtMost = 30_000;
+
+/** The event types the server sends (crates/api/openapi.json). */
+type EventName = components["schemas"]["EventType"];
+/** Every type, so the last event's id moves on whatever it was. */
+const names: Record<EventName, true> = {
+  reset: true,
+  server_stopping: true,
+  connection_health: true,
+  library_changed: true,
+  scan_started: true,
+  scan_finished: true,
+};
+
+/** The libraries being scanned now, by their ids. */
+const Scanning = createContext<ReadonlySet<string>>(new Set());
+/** How many of each library's scans have ended since the page loaded, by its id. */
+const Ended = createContext<ReadonlyMap<string, number>>(new Map());
+
+/** The libraries being scanned now, by their ids, as the event stream says. */
+export function useScanning(): ReadonlySet<string> {
+  return useContext(Scanning);
+}
+
+/** The locations being scanned now: each one's library, by the location. */
+const Running = createContext<ReadonlyMap<string, string>>(new Map());
+
+/**
+ * `library`'s scans: how many run now, and how many have ended since the
+ * page loaded, counted, so a scan that starts and ends between two renders
+ * still counts.
+ */
+export function useScans(library: string): { running: number; ended: number } {
+  const running = [...useContext(Running).values()].filter((of) => of === library).length;
+  return { running, ended: useContext(Ended).get(library) ?? 0 };
+}
+
+export function Events({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  // The scans running: each location's library, by the location.
+  const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [ended, setEnded] = useState<ReadonlyMap<string, number>>(() => new Map());
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    let last: string | null = null;
+    let source: EventSource | null = null;
+    let reopen: ReturnType<typeof setTimeout> | undefined;
+    // How long the next try waits; back to the first wait once one opens.
+    let wait = reopenAfter;
+    // When the next try is due, while one waits.
+    let due: number | null = null;
+    const handle = (name: EventName, data: Record<string, unknown>) => {
+      const { library, location } = data;
+      switch (name) {
+        case "reset":
+          // The scans running follow it.
+          setScans(new Map());
+          void client.invalidateQueries();
+          return;
+        case "library_changed":
+          void client.invalidateQueries({ queryKey: ["libraries"] });
+          void client.invalidateQueries({ queryKey: ["home"] });
+          if (typeof library === "string") void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+          return;
+        case "scan_started":
+          if (typeof library !== "string" || typeof location !== "string") return;
+          setScans((was) => (was.get(location) === library ? was : new Map(was).set(location, library)));
+          return;
+        case "scan_finished":
+          if (typeof library !== "string" || typeof location !== "string") return;
+          setScans((was) => {
+            if (!was.has(location)) return was;
+            const now = new Map(was);
+            now.delete(location);
+            return now;
+          });
+          setEnded((was) => new Map(was).set(library, (was.get(library) ?? 0) + 1));
+          // What it found is in the library now: every page loaded, once.
+          void client.invalidateQueries({ queryKey: ["home"] });
+          void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+          void client.invalidateQueries({ queryKey: ["search"] });
+          return;
+        default:
+          return;
+      }
+    };
+    const close = () => {
+      clearTimeout(reopen);
+      source?.close();
+      source = null;
+    };
+    const open = () => {
+      close();
+      due = null;
+      // A stream that starts afresh begins with the scans running.
+      if (last === null) setScans(new Map());
+      const stream = new EventSource(last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`);
+      source = stream;
+      let opened = false;
+      stream.addEventListener("open", () => {
+        opened = true;
+        wait = reopenAfter;
+      });
+      for (const name of Object.keys(names) as EventName[]) {
+        stream.addEventListener(name, (event) => {
+          const message = event as MessageEvent<string>;
+          if (message.lastEventId) last = message.lastEventId;
+          let data: unknown;
+          try {
+            data = JSON.parse(message.data);
+          } catch {
+            return;
+          }
+          if (data && typeof data === "object") handle(name, data as Record<string, unknown>);
+        });
+      }
+      stream.onerror = () => {
+        if (source !== stream) return;
+        // Opened again from here, not by the browser: its own try would ask
+        // from this address's `after`, not the last event seen since.
+        close();
+        // Refused rather than dropped: perhaps the session ended.
+        if (!opened) void client.invalidateQueries({ queryKey: ["me"] });
+        later(wait);
+        wait = Math.min(wait * 2, reopenAtMost);
+      };
+    };
+    const later = (after: number) => {
+      clearTimeout(reopen);
+      due = Date.now() + after;
+      reopen = setTimeout(open, after);
+    };
+    // Shown again: a try that was waiting keeps its time.
+    const shown = () => {
+      if (document.visibilityState === "hidden") {
+        close();
+        return;
+      }
+      if (source) return;
+      if (due !== null && due > Date.now()) later(due - Date.now());
+      else open();
+    };
+    // The server answering again, while a try waits: now, from the start.
+    const back = () => {
+      if (source || due === null || document.visibilityState === "hidden") return;
+      wait = reopenAfter;
+      open();
+    };
+    // Only an answer after the check failed: it's asked again on every
+    // return to the page, which isn't the server coming back.
+    let lost = false;
+    const answered = client.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.query.queryKey[0] !== "server") return;
+      if (event.action.type === "error") lost = true;
+      if (event.action.type === "success" && lost) {
+        lost = false;
+        back();
+      }
+    });
+    document.addEventListener("visibilitychange", shown);
+    globalThis.addEventListener("online", back);
+    if (document.visibilityState !== "hidden") open();
+    return () => {
+      answered();
+      document.removeEventListener("visibilitychange", shown);
+      globalThis.removeEventListener("online", back);
+      close();
+    };
+  }, [client]);
+  const libraries = useMemo(() => new Set(scans.values()), [scans]);
+  return (
+    <Scanning.Provider value={libraries}>
+      <Running.Provider value={scans}>
+        <Ended.Provider value={ended}>{children}</Ended.Provider>
+      </Running.Provider>
+    </Scanning.Provider>
+  );
+}

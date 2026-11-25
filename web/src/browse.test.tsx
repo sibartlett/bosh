@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "./testing";
+import { reopenAfter } from "./shell";
+import { at, events, me, serve, start, type Handler } from "./testing";
 
 // The player's own work isn't tested here: it's asked to play, and fails.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -301,8 +302,9 @@ test("only films have Scan now, as only films are read", async () => {
   expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
 });
 
-test("a library filling shows what arrives, and a page that failed isn't asked for again by itself", async () => {
+test("a library filling shows what arrives while it's scanned, and a page that failed isn't asked for again by itself", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
   let found = false;
   let asked = 0;
   // The end of the grid is always in view.
@@ -327,67 +329,89 @@ test("a library filling shows what arrives, and a page that failed isn't asked f
   });
   start("/libraries/l1");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
   found = true;
   await vi.advanceTimersByTimeAsync(5000);
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   expect(await screen.findByText("The second page broke.")).toBeTruthy();
-  await vi.advanceTimersByTimeAsync(2000);
+  await vi.advanceTimersByTimeAsync(6000);
   expect(asked).toBe(1);
 });
 
-test("a library stops asking after a while, and a scan asked for starts it again", async () => {
+test("while a library is scanned only its first page is asked again, and its end refreshes every page once", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  const asked: string[] = [];
+  let arrived = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      const after = url.searchParams.get("after") ?? "";
+      asked.push(after);
+      if (after === "n1") return { status: 200, body: { total: 2, items: [work("w2", "Ronin", 1998)] } };
+      const items = arrived ? [work("w0", "Alien", 1979), work("w1", "Heat", 1995)] : [work("w1", "Heat", 1995)];
+      return { status: 200, body: { total: items.length + 1, next: "n1", items } };
+    },
+  });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  asked.length = 0;
+
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  arrived = true;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await screen.findByRole("link", { name: "Alien, 1979" })).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asked.length).toBeGreaterThanOrEqual(2);
+  expect(asked.every((after) => after === ""), "only the first page").toBe(true);
+  // What was further on stays.
+  expect(screen.getByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+
+  asked.length = 0;
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(asked).toEqual(["", "n1"]));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toEqual(["", "n1"]);
+  expect(screen.queryByText(/Scanning/)).toBeNull();
+  expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1/works").length).toBeGreaterThan(2);
+});
+
+test("an empty library isn't asked again with no scan running", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
   let asked = 0;
   signedIn({
     "GET /api/v1/libraries/l1/works": () => {
       asked += 1;
       return { status: 200, body: { total: 0, items: [] } };
     },
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
   });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   start("/libraries/l1");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
-  await vi.advanceTimersByTimeAsync(11 * 60_000);
-  const after = asked;
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(asked).toBe(after);
-  await user.click(screen.getByRole("button", { name: "Scan now" }));
-  await vi.advanceTimersByTimeAsync(5000);
-  await vi.waitFor(() => expect(asked).toBeGreaterThan(after));
+  expect(asked).toBe(1);
+  // Another library's scan isn't this one's.
+  stream.send("scan_started", { library: "l9", location: "o9" });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toBe(1);
 });
 
-test("a library goes on asking while works go on arriving", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  let total = 0;
-  let asked = 0;
+test("a scan asked for is queued, then scanning, then done", async () => {
+  const stream = events();
   signedIn({
-    "GET /api/v1/libraries/l1/works": () => {
-      asked += 1;
-      const items = Array.from({ length: total }, (_, i) => work(`w${i}`, `Film ${i}`, 2000));
-      return { status: 200, body: { total, items } };
-    },
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
     "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
   });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const user = userEvent.setup();
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
-  // A long scan: something new every few minutes, for longer than the wait.
-  for (let minute = 0; minute < 24; minute += 3) {
-    total += 1;
-    await vi.advanceTimersByTimeAsync(3 * 60_000);
-  }
-  const before = asked;
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(asked).toBeGreaterThan(before);
-  // An hour on, it stops, however much goes on arriving.
-  for (let minute = 24; minute < 63; minute += 3) {
-    total += 1;
-    await vi.advanceTimersByTimeAsync(3 * 60_000);
-  }
-  const after = asked;
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(asked).toBe(after);
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/Scanning|A scan is queued/)).toBeNull());
 });
 
 test("a library's grid stays shown when asking again fails", async () => {
@@ -401,15 +425,55 @@ test("a library's grid stays shown when asking again fails", async () => {
   fail = true;
   await client.refetchQueries({ queryKey: ["works", "l1"] });
   expect(screen.getByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  expect(screen.queryByText("Broke.")).toBeNull();
+  // Said above it, quietly, with Retry.
+  const notice = await screen.findByText("This page couldn't be brought up to date.");
+  expect(notice.closest("[role=status]")?.textContent).toMatch(/Broke\./);
+  fail = false;
+  await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+  await vi.waitFor(() => expect(screen.queryByText("This page couldn't be brought up to date.")).toBeNull());
+  expect(screen.getByRole("link", { name: "Heat, 1995" })).toBeTruthy();
 });
 
-test("Home asks again while a library of films has nothing on it yet, not for another kind", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  let asked = 0;
-  let libraries = [movies, { id: "l2", name: "Shows", kind: "shows" }];
+test("Home stays shown when asking again fails, and says so", async () => {
+  let fail = false;
   signedIn({
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/home": () =>
+      fail
+        ? { status: 500, body: { code: "internal", message: "Broke." } }
+        : { status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } },
+  });
+  const { client } = start("/");
+  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
+  fail = true;
+  await client.refetchQueries({ queryKey: ["home"] });
+  expect(await screen.findByText("This page couldn't be brought up to date.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
+});
+
+test("a page asked again while the server is out of reach leaves that to the server bar", async () => {
+  let gone = false;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }),
+    "GET /api/v1/home": () =>
+      gone
+        ? { status: 502, raw: "Bad gateway" }
+        : { status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } },
+  });
+  const { client } = start("/");
+  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
+  gone = true;
+  await client.refetchQueries({ queryKey: ["home"] });
+  expect(screen.queryByText("This page couldn't be brought up to date.")).toBeNull();
+});
+
+test("Home asks again while a library is scanned, and stops at the scan's end", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let asked = 0;
+  signedIn({
     "GET /api/v1/home": () => {
       asked += 1;
       return { status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } };
@@ -417,17 +481,280 @@ test("Home asks again while a library of films has nothing on it yet, not for an
   });
   start("/");
   expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
-  const first = asked;
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(asked).toBe(first);
-  cleanup();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toBe(1);
 
-  libraries = [movies, { id: "l3", name: "Classics", kind: "movies" }];
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asked).toBeGreaterThanOrEqual(3);
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(asked).toBeGreaterThanOrEqual(4));
+  const ended = asked;
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toBe(ended);
+});
+
+test("a stream that starts afresh says which scans are running, and reset reloads what's shown", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/home": () => {
+      asked += 1;
+      return { status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } };
+    },
+  });
   start("/");
   expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
-  const second = asked;
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events"]);
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  // `reset` forgets the scans, reloads, and the server says again which run.
+  stream.send("reset");
+  await vi.waitFor(() => expect(asked).toBe(2));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toBe(2);
+});
+
+test("a stream the browser gives up on is opened again from the last event seen", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("library_changed", { library: "l1" });
+  const last = stream.seq;
+  stream.giveUp();
+  expect(stream.opened).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(reopenAfter);
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${last}`]);
+});
+
+test("the stream is opened again from the last event of any kind, waiting longer each time it's refused", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.opened[0]!.dispatchEvent(new Event("open"));
+  stream.send("library_changed", { library: "l1" });
+  stream.send("connection_health", { connection: "c1", health: null });
+  const last = stream.seq;
+  // Dropped after it opened: tried again soon, from the last event.
+  stream.giveUp();
+  await vi.advanceTimersByTimeAsync(reopenAfter);
+  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}`);
+  // Refused before it opens, again and again: each wait is twice the last.
+  stream.giveUp();
+  await vi.advanceTimersByTimeAsync(reopenAfter * 2 - 100);
+  expect(stream.opened).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(stream.opened).toHaveLength(3);
+  stream.giveUp();
+  await vi.advanceTimersByTimeAsync(reopenAfter * 4 - 100);
+  expect(stream.opened).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(stream.opened).toHaveLength(4);
+  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}`);
+});
+
+test("a stream refused because the session ended leads to sign-in", async () => {
+  const stream = events();
+  let signedOut = false;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => (signedOut ? { status: 401, body: { code: "unauthorized", message: "Sign in." } } : { status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  signedOut = true;
+  stream.giveUp();
+  await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
+});
+
+test("a hidden page lets its stream go, and opens it again from where it was when it's shown", async () => {
+  const stream = events();
+  let hidden = false;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("library_changed", { library: "l1" });
+  hidden = true;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(stream.opened[0]!.readyState).toBe(2);
+  hidden = false;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+});
+
+test("a scan asked for while another ran stays queued until one that starts after it ends", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a scan that starts and ends before the ask's answer comes isn't left queued", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => {
+      // The job runs at once: the stream says so before the answer.
+      stream.send("scan_started", { library: "l1", location: "o1" });
+      stream.send("scan_finished", { library: "l1", location: "o1" });
+      return { status: 202, body: {} };
+    },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Scan now" }).getAttribute("aria-busy")).not.toBe("true"));
+  expect(screen.queryByText(/A scan is queued/)).toBeNull();
+});
+
+test("a second ask while the first's scan runs stays queued after it", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a stream waiting to be tried again is tried at once when the server comes back, and keeps its time over a hidden spell", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let hidden = false;
+  let down = false;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+  signedIn({
+    "GET /api/v1/server": () => (down ? { status: 502, raw: "Bad gateway" } : { status: 200, body: { version: "1" } }),
+  });
+  const { client } = start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  // Refused twice: the next try waits 10 seconds.
+  stream.giveUp();
+  await vi.advanceTimersByTimeAsync(reopenAfter);
+  stream.giveUp();
+  expect(stream.opened).toHaveLength(2);
+  // Hidden and shown again meanwhile, as the browser says it: still
+  // waiting, though the page asks the server again on its return.
+  const visibility = () => act(() => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  hidden = true;
+  visibility();
+  hidden = false;
+  visibility();
+  await vi.advanceTimersByTimeAsync(100);
+  await client.refetchQueries({ queryKey: ["server"] });
+  expect(stream.opened).toHaveLength(2);
+  // The server out of reach, then back: tried now.
+  down = true;
+  await client.refetchQueries({ queryKey: ["server"] });
+  down = false;
+  await client.refetchQueries({ queryKey: ["server"] });
+  expect(stream.opened).toHaveLength(3);
+});
+
+test("a scan that starts and ends between two renders still ends the ask", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  // Both at once, as a stream opened again sends what it missed.
+  act(() => {
+    stream.send("scan_started", { library: "l1", location: "o1" });
+    stream.send("scan_finished", { library: "l1", location: "o1" });
+  });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a failed ask stays said when another scan ends, and a library's other locations' scans running count", async () => {
+  const stream = events();
+  let refuse = true;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => (refuse ? { status: 500, body: { code: "internal", message: "No scan today." } } : { status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText("No scan today.")).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  expect(screen.getByText("No scan today.")).toBeTruthy();
+
+  // Two of its locations scanned when it's asked: both end before its own.
+  refuse = false;
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o2" });
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  // Said as Scanning while they run.
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  await vi.waitFor(() => expect(screen.queryByText("No scan today.")).toBeNull());
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o2" });
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a first page that failed while a library was scanned isn't held against it once the scan has ended", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let fail = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () =>
+      fail ? { status: 500, body: { code: "internal", message: "Broke." } } : { status: 200, body: { total: 1, items: [work("w1", "Heat", 1995)] } },
+  });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  fail = true;
   await vi.advanceTimersByTimeAsync(5000);
-  expect(asked).toBeGreaterThan(second);
+  expect(await screen.findByText("This page couldn't be brought up to date.")).toBeTruthy();
+  fail = false;
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText("This page couldn't be brought up to date.")).toBeNull());
+});
+
+test("a library changed elsewhere is shown as it is now", async () => {
+  const stream = events();
+  let name = "Movies";
+  signedIn({ "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, name }] } }) });
+  start("/");
+  expect(await screen.findByRole("link", { name: "Movies" })).toBeTruthy();
+  name = "Films";
+  stream.send("library_changed", { library: "l1" });
+  expect(await screen.findByRole("link", { name: "Films" })).toBeTruthy();
 });
 
 test("Home doesn't keep asking with no libraries", async () => {
@@ -465,7 +792,7 @@ test("a work's page stays shown when asking again fails", async () => {
   fail = true;
   await client.refetchQueries({ queryKey: ["work", "w1"] });
   expect(screen.getByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();
-  expect(screen.queryByText("Broke.")).toBeNull();
+  expect(await screen.findByText("This page couldn't be brought up to date.")).toBeTruthy();
 });
 
 test("a shelf offers its arrows once what arrives makes it overflow", () => {

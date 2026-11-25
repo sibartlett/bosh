@@ -8,18 +8,26 @@ the shell with its sidebar, top bar and bottom bar on phones, the user
 menu with Appearance and Sign out, Settings (a placeholder for now), Skip
 to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
-library's Recently Added), unknown row kinds skipped, and filling as the
-first reading goes; a library as a grid of posters by title, a page at a
+library's Recently Added), unknown row kinds skipped, and filling while
+a library is scanned; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
 with its banner, poster, facts, story, Play or Resume split with From the
 start, the place, and the playback line opening How it plays (copy,
 audio, subtitles, sent with the play request); and search as it's typed,
 titles only, with the recent searches (kept in the browser for now) and
-the libraries to browse. The player is the plain one of phase 0, loaded
-on demand.
-Not yet: i18next (the words are still in the code); live updates from the
-event stream; Continue Watching's remove; My List, ratings, marks, cast
+the libraries to browse; the event stream, for libraries changed and
+scans' starts and ends (a page asks again every few seconds while a
+library it shows is scanned, a library its first page only, and the end
+refreshes it once; the client opens the stream again itself from the
+last event seen, waiting longer each time it's refused, and a hidden page
+lets it go until it's shown, as HTTP/1.1 allows a server only a few
+connections per browser); a page that can't be brought up to date stays
+as it was, under a notice with Retry. The player is the plain one of phase 0,
+loaded on demand.
+Not yet: i18next (the words are still in the code); the event stream's
+other live updates (matching's and fetching's changes to works after a
+scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
 and crew, seasons and episodes, people, collections, playlists; sorts,
 filters and the alphabet bar; virtualized grids; casting; profiles'
 switching; the administrator's indicator; the player's design; end-to-end
