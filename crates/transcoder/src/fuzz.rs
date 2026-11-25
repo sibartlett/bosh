@@ -13,9 +13,6 @@
 //! further into a parser than noise does. `BOSH_FUZZ_CASES=<n>` runs `n`
 //! cases of each check instead of its own few, and `BOSH_FUZZ_SEED=<n>`
 //! other cases, to look harder on one's own computer.
-//!
-//! The server has the same file (`apps/server/src/fuzz.rs`): the two
-//! programs share no code.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

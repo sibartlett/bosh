@@ -6,8 +6,7 @@
 //! transcoder's, its jobs' FFmpeg).
 //!
 //! A test that runs FFmpeg is skipped where FFmpeg, ffprobe, or an encoder or
-//! filter it needs isn't there, unless `BOSH_TEST_FFMPEG=1` (which CI sets):
-//! then it fails. What only some builds or versions of FFmpeg have (libx265
+//! filter it needs isn't there, unless `BOSH_TEST_FFMPEG=1`: then it fails. What only some builds or versions of FFmpeg have (libx265
 //! with HDR10+, FFmpeg 7.1's `dovi_rpu` filter) is skipped either way, saying
 //! so.
 //!

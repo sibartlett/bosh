@@ -177,9 +177,7 @@ fn on_path(program: &Path) -> Option<PathBuf> {
 }
 
 /// A command to start `program` (FFmpeg, ffprobe), set up by
-/// [`configure_child`]: the only way the transcoder starts a program, which
-/// clippy holds it to (`clippy.toml`).
-#[allow(clippy::disallowed_methods)]
+/// [`configure_child`]: the only way the transcoder starts a program.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(program);
     configure_child(&mut cmd);
