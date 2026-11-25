@@ -2,9 +2,10 @@
 
 Status: **draft**. Expect changes. Built so far, in `crates/integrations`:
 the `Integration` and `Connection` traits, the registry, settings and
-secrets, health and its check, budgets, `OutsideClient` and `Locator`. The
-role crates and the read proxy come with the first integrations that use
-them.
+secrets, health and its check, budgets, `OutsideClient` and `Locator`; the
+first role crate, `sources-api`, with the `local` integration
+(`crates/sources-local`). The other role crates and the read proxy come
+with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an
@@ -86,15 +87,10 @@ pub struct Opened {
 pub trait Connection: Send + Sync {
     async fn health(&self) -> Health;
 
-    fn source(&self) -> Option<Arc<dyn Source>> { None }
-    fn live_provider(&self) -> Option<Arc<dyn LiveProvider>> { None }
-    fn guide_source(&self) -> Option<Arc<dyn GuideSource>> { None }
-    fn download_client(&self) -> Option<Arc<dyn DownloadClient>> { None }
-    fn indexer(&self) -> Option<Arc<dyn Indexer>> { None }
-    fn metadata_provider(&self) -> Option<Arc<dyn MetadataProvider>> { None }
-    fn fulfiller(&self) -> Option<Arc<dyn Fulfiller>> { None }
-    fn subtitle_provider(&self) -> Option<Arc<dyn SubtitleProvider>> { None }
-    fn notifier(&self) -> Option<Arc<dyn Notifier>> { None }
+    /// What it does for `role`, type-erased: each role's crate reads it
+    /// with a typed accessor (`sources_api::source_of`), since those
+    /// crates build on this one.
+    fn role(&self, role: Role) -> Option<RoleHandle> { None }
 
     /// Called when settings change or the connection is removed.
     async fn close(&self) {}

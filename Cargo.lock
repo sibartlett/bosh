@@ -429,6 +429,7 @@ dependencies = [
  "jobs",
  "serde",
  "serde_json",
+ "sources-local",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3527,6 +3528,33 @@ name = "sorted-index-buffer"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea06cc588e43c632923a55450401b8f25e628131571d4e1baea1bdfdb2b5ed06"
+
+[[package]]
+name = "sources-api"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "integrations",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sources-local"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "schemars",
+ "serde_json",
+ "sources-api",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "spez"

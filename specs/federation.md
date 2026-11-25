@@ -441,9 +441,9 @@ Covered fully in [playback.md](playback.md#copies-on-other-servers). In short:
 
 Everything a source server sends is checked like any other outside input:
 
-- Pages at most 1,000 entries and 8 MiB; an entry's `path` at most 1,024
-  bytes, with no `..` and no absolute paths; `media` at most 4 KiB; a
-  probe fetched on its own at most 64 KiB.
+- Pages at most 1,000 entries and 8 MiB; an entry's `path` at most 4,096
+  bytes, checked as any source's ([sources.md](sources.md#the-traits));
+  `media` at most 4 KiB; a probe fetched on its own at most 64 KiB.
 - Owner's metadata at most 256 KiB; text fields trimmed to set lengths.
 - Pictures only as JPEG, PNG, WebP or GIF, checked by content, at most
   20 MiB each; sidecars at most 10 MiB, subtitles in the formats the

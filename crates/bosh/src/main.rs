@@ -149,10 +149,14 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), catalog, auth);
         let mut serving = tokio::spawn(api.serve(listener));
         // Integrations register here as they're built.
+        let mut registry = integrations::Registry::new();
+        if let Err(err) = registry.register(Arc::new(sources_local::Local)) {
+            tracing::error!("an integration couldn't register: {err}");
+        }
         let connections = integrations::Connections::new(
             context.clone(),
             db.clone(),
-            integrations::Registry::new(),
+            registry,
             secret_key,
             folder.path().join("cache").join("connections"),
         );
