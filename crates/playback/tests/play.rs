@@ -619,7 +619,7 @@ async fn a_quality_below_the_copy_is_converted_at_and_kept_for_the_device() {
     let played = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Original))).await.unwrap();
     assert_eq!(played.method, Method::Direct);
     let offered: Vec<_> = played.quality.offered.iter().map(|o| (o.id, o.kbps, o.lines)).collect();
-    assert_eq!(offered, [(QualityId::M4, 4_000, 720), (QualityId::M2, 2_000, 480)]);
+    assert_eq!(offered, [(QualityId::M4, 4_000, Some(720)), (QualityId::M2, 2_000, Some(480))]);
     assert_eq!((played.quality.playing, played.quality.server_choice), (None, None));
 
     let request =
@@ -929,4 +929,86 @@ async fn a_track_asked_for_without_its_copy_isnt_kept() {
     assert_eq!(s.playback.play(sam_on(TV), request).await.unwrap().subtitles.map(|s| s.track), Some(2));
     s.later(1);
     assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None);
+}
+
+impl Setup {
+    /// A second English SubRip track in the movie's file, as the first in
+    /// every way a choice keeps, at stream index 4.
+    async fn twin_subtitles(&self) {
+        let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(self.db.read()).await.unwrap();
+        let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+        let streams = probe["streams"].as_array_mut().unwrap();
+        let mut twin = streams.iter().find(|s| s["index"] == 2).cloned().unwrap();
+        twin["index"] = 4.into();
+        streams.push(twin);
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE files SET probe = ?1").bind(probe.to_string()).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_retry_on_the_same_copy_keeps_its_track_and_another_copy_gets_the_one_most_like_it() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    s.twin_subtitles().await;
+    let first = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    let chosen = PlayRequest {
+        copy: Some(first.copy),
+        subtitles: SubtitlesAsked::Track(4),
+        choose_subtitles: true,
+        replaces: Some(first.session),
+        ..s.request(shows_webvtt())
+    };
+    let played = s.playback.play(sam_on(TV), chosen).await.unwrap();
+    assert_eq!(played.subtitles.as_ref().map(|s| s.track), Some(4));
+
+    // Asked again after a failure, naming neither copy nor track: the same
+    // copy plays, and the same track, not the first like it.
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(played.session), ..s.request(shows_webvtt()) };
+    let retried = s.playback.play(sam_on(TV), retry).await.unwrap();
+    assert_eq!((retried.copy, retried.subtitles.as_ref().map(|s| s.track)), (played.copy, Some(4)));
+    s.later(1);
+    let fresh = s.play(sam_on(PHONE), shows_webvtt()).await.unwrap();
+    assert_eq!(fresh.subtitles.map(|s| s.track), Some(2), "a new play: the track most like the choice");
+
+    // Another copy: the track most like the choice there.
+    let older = s.older_mp4().await;
+    s.later(1);
+    let elsewhere = PlayRequest { copy: Some(older), replaces: Some(retried.session), ..s.request(shows_webvtt()) };
+    let moved = s.playback.play(sam_on(TV), elsewhere).await.unwrap();
+    assert_eq!((moved.copy, moved.subtitles.map(|s| s.track)), (older, Some(2)));
+}
+
+#[tokio::test]
+async fn a_copy_with_only_its_height_known_isnt_ranked_by_it() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let older = s.older_mp4().await;
+    // The older copy's video is 2160 tall, its width not known: perhaps a
+    // portrait video 1215 wide, so not taken for 4K.
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files WHERE id = ?1")
+        .bind(Uuid::from_u128(500))
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+    let video = probe["streams"].as_array_mut().unwrap().iter_mut().find(|s| s["index"] == 0).unwrap();
+    video["height"] = 2160.into();
+    video.as_object_mut().unwrap().remove("width");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?1, width = NULL, height = 2160 WHERE id = ?2")
+        .bind(probe.to_string())
+        .bind(Uuid::from_u128(500))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let both = DeviceProfile { containers: vec!["mkv".into(), "mp4".into()], ..plays_it_all() };
+    let played = s.play(sam_on(TV), both.clone()).await.unwrap();
+    assert_ne!(played.copy, older, "the 1080p copy, of known size, first");
+    let asked = PlayRequest { copy: Some(older), ..s.request(both) };
+    s.later(1);
+    let played = s.playback.play(sam_on(TV), asked).await.unwrap();
+    assert!(played.quality.offered.iter().all(|o| o.lines.is_none()), "{:?}", played.quality.offered);
 }

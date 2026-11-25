@@ -49,102 +49,18 @@ pub fn is_text(track: &MediaStream) -> bool {
     track.text_based.unwrap_or_else(|| is_text_subtitle_codec(&track.codec))
 }
 
-/// A track's language, `None` when undetermined, as one code whichever a
-/// file gives: ISO 639-2's terminology code (`fra`, `deu`), for its
-/// bibliographic one (`fre`, `ger`, as Matroska has them) or a two-letter
-/// one (`fr`, as MP4 often has), in lower case.
+/// A track's language, `None` when undetermined, as
+/// [`crate::language::normalized`] gives it.
 pub fn language(track: &MediaStream) -> Option<String> {
-    normalized(track.language.as_deref()?)
-}
-
-/// A language code as [`language`] gives it: the language alone, any
-/// region or script after it left off.
-pub fn normalized(code: &str) -> Option<String> {
-    tagged(code).map(|(language, _)| language)
+    crate::language::normalized(track.language.as_deref()?)
 }
 
 /// A track's language with any region or script after it (`por-br`,
 /// `zho-hant`), `None` when undetermined: what a choice keeps, so Brazilian
 /// Portuguese is chosen over European where a file has both.
 pub fn tag(track: &MediaStream) -> Option<String> {
-    whole(track.language.as_deref()?)
+    crate::language::tag(track.language.as_deref()?)
 }
-
-/// A language code as [`tag`] gives it.
-fn whole(code: &str) -> Option<String> {
-    let (language, rest) = tagged(code)?;
-    Some(if rest.is_empty() { language } else { format!("{language}-{rest}") })
-}
-
-/// A code's language, as [`language`] gives it, and the rest of it in
-/// lower case.
-fn tagged(code: &str) -> Option<(String, String)> {
-    let code = code.trim().to_ascii_lowercase().replace('_', "-");
-    let (code, rest) = code.split_once('-').unwrap_or((&code, ""));
-    if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
-        return None;
-    }
-    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
-    Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
-}
-
-/// Languages by their two-letter code, ISO 639-2 bibliographic code where
-/// it differs (else the terminology code again), and terminology code.
-const LANGUAGES: &[(&str, &str, &str)] = &[
-    ("ar", "ara", "ara"),
-    ("bg", "bul", "bul"),
-    ("bo", "tib", "bod"),
-    ("ca", "cat", "cat"),
-    ("cs", "cze", "ces"),
-    ("cy", "wel", "cym"),
-    ("da", "dan", "dan"),
-    ("de", "ger", "deu"),
-    ("el", "gre", "ell"),
-    ("en", "eng", "eng"),
-    ("es", "spa", "spa"),
-    ("et", "est", "est"),
-    ("eu", "baq", "eus"),
-    ("fa", "per", "fas"),
-    ("fi", "fin", "fin"),
-    ("fr", "fre", "fra"),
-    ("ga", "gle", "gle"),
-    ("he", "heb", "heb"),
-    ("hi", "hin", "hin"),
-    ("hr", "hrv", "hrv"),
-    ("hu", "hun", "hun"),
-    ("hy", "arm", "hye"),
-    ("id", "ind", "ind"),
-    ("is", "ice", "isl"),
-    ("it", "ita", "ita"),
-    ("ja", "jpn", "jpn"),
-    ("ka", "geo", "kat"),
-    ("ko", "kor", "kor"),
-    ("lt", "lit", "lit"),
-    ("lv", "lav", "lav"),
-    ("mi", "mao", "mri"),
-    ("mk", "mac", "mkd"),
-    ("ms", "may", "msa"),
-    ("my", "bur", "mya"),
-    ("nb", "nob", "nob"),
-    ("nl", "dut", "nld"),
-    ("nn", "nno", "nno"),
-    ("no", "nor", "nor"),
-    ("pl", "pol", "pol"),
-    ("pt", "por", "por"),
-    ("ro", "rum", "ron"),
-    ("ru", "rus", "rus"),
-    ("sk", "slo", "slk"),
-    ("sl", "slv", "slv"),
-    ("sq", "alb", "sqi"),
-    ("sr", "srp", "srp"),
-    ("sv", "swe", "swe"),
-    ("ta", "tam", "tam"),
-    ("th", "tha", "tha"),
-    ("tr", "tur", "tur"),
-    ("uk", "ukr", "ukr"),
-    ("vi", "vie", "vie"),
-    ("zh", "chi", "zho"),
-];
 
 pub fn is_hearing_impaired(track: &MediaStream) -> bool {
     track.title.as_deref().is_some_and(names_hearing_impaired)
@@ -173,24 +89,30 @@ pub fn choose<'a>(media: &'a MediaInfo, wanted: &Wanted, audio_language: Option<
 }
 
 /// The track most like the one chosen before: of its language (an
-/// undetermined one only for an undetermined one) and as forced; then of
-/// its region or script too (`pt-BR`), of its title, for the hearing impaired or not, in its codec; then text
-/// over pictures, which needn't be drawn into the video; then the file's
-/// default, then the first.
+/// undetermined one only for an undetermined one) and as forced; then the
+/// closest to its tag by RFC 4647 lookup (`zh-Hant-TW`, else `zh-Hant`,
+/// else `zh`: [`crate::language::closeness`]); then of its title, for the
+/// hearing impaired or not, in its codec; then text over pictures, which
+/// needn't be drawn into the video; then the file's default, then the
+/// first.
 fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStream> {
-    let wanted = like.language.as_deref().and_then(normalized);
-    let wanted_tag = like.language.as_deref().and_then(whole);
-    tracks(media).filter(|t| language(t) == wanted && t.forced == like.forced).max_by_key(|t| {
-        (
-            tag(t) == wanted_tag,
-            t.title.is_some() && t.title == like.title,
-            is_hearing_impaired(t) == like.hearing_impaired,
-            like.codec.as_deref() == Some(t.codec.as_str()),
-            is_text(t),
-            t.default,
-            -t.index,
-        )
-    })
+    let wanted = like.language.as_deref();
+    let close = |t: &MediaStream| crate::language::closeness(wanted, t.language.as_deref());
+    tracks(media)
+        .filter(|t| t.forced == like.forced)
+        .filter_map(|t| Some((t, close(t)?)))
+        .max_by_key(|(t, close)| {
+            (
+                *close,
+                t.title.is_some() && t.title == like.title,
+                is_hearing_impaired(t) == like.hearing_impaired,
+                like.codec.as_deref() == Some(t.codec.as_str()),
+                is_text(t),
+                t.default,
+                -t.index,
+            )
+        })
+        .map(|(t, _)| t)
 }
 
 /// With no choice yet: a forced track in the audio's language (the parts
@@ -288,11 +210,6 @@ mod tests {
 
     #[test]
     fn one_language_is_one_whichever_code_the_file_gives() {
-        for code in ["fre", "fra", "fr", "FR", "fr-CA"] {
-            assert_eq!(normalized(code).as_deref(), Some("fra"), "{code}");
-        }
-        assert_eq!(normalized("und"), None);
-        assert_eq!(normalized("tlh").as_deref(), Some("tlh"), "one it doesn't know, as it is");
         let mkv = subtitle(1, "subrip", "fre");
         let mp4 = media(vec![subtitle(4, "mov_text", "fra")]);
         assert_eq!(chosen(&mp4, &Wanted::Like(like(&mkv)), None), Some(4), "chosen in an MKV, found in an MP4");
@@ -314,5 +231,19 @@ mod tests {
         let mut forced = subtitle(5, "subrip", "zh-Hant");
         forced.forced = true;
         assert_eq!(chosen(&media(vec![forced]), &Wanted::Unchosen, Some("zho")), Some(5));
+    }
+
+    #[test]
+    fn a_kept_tag_is_looked_up_a_subtag_at_a_time() {
+        let kept = Wanted::Like(TrackLike { language: Some("zho-hant-tw".into()), ..TrackLike::default() });
+        let simplified = subtitle(1, "subrip", "zh-Hans");
+        let plain = subtitle(2, "subrip", "chi");
+        let traditional = subtitle(3, "subrip", "zh-Hant");
+        let hong_kong = subtitle(4, "subrip", "zh-Hant-HK");
+        let m = media(vec![simplified.clone(), plain.clone(), traditional, hong_kong]);
+        assert_eq!(chosen(&m, &kept, None), Some(3), "zh-Hant, the kept tag less its region");
+        let m = media(vec![simplified.clone(), plain]);
+        assert_eq!(chosen(&m, &kept, None), Some(2), "zh, less its script too");
+        assert_eq!(chosen(&media(vec![simplified]), &kept, None), Some(1), "any of the language, last");
     }
 }

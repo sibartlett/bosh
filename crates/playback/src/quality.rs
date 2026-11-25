@@ -107,20 +107,23 @@ impl CopySize {
         self.bitrate.filter(|b| *b > 0).map(|b| u32::try_from(b / 1000).unwrap_or(u32::MAX))
     }
 
-    /// The lines it's named by, when its size is known.
+    /// The lines it's named by, when its size is known: both its sides.
+    /// One side alone may be a portrait copy's long one, which would name
+    /// it too big, so it names nothing.
     pub fn lines(self) -> Option<u32> {
-        (self.width.unwrap_or(0) > 0 || self.height.unwrap_or(0) > 0).then(|| lines(self.width, self.height))
+        (self.width.unwrap_or(0) > 0 && self.height.unwrap_or(0) > 0).then(|| lines(self.width, self.height))
     }
 }
 
 /// A quality a copy offers: its id, and the bitrate and lines it plays at
 /// for that copy, by which clients name it ("8 Mbps 720p" for a 720p
-/// copy's `8m`).
+/// copy's `8m`). The lines are `None` for a copy whose size isn't known:
+/// it's named by its bitrate alone ("8 Mbps").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offered {
     pub id: QualityId,
     pub kbps: u32,
-    pub lines: u32,
+    pub lines: Option<u32>,
 }
 
 /// The lines qualities are named by for a `width`×`height` video: 2160,
@@ -147,7 +150,9 @@ pub fn lines(width: Option<i64>, height: Option<i64>) -> u32 {
 /// The fixed qualities a copy offers (playback.md#quality): each that
 /// makes it smaller, with fewer lines or at most 80 % of its bitrate (every
 /// one when neither is known), named by the copy's own lines when it's
-/// shorter, once for each bitrate and lines, tallest first then highest.
+/// shorter, and by no lines when its size isn't known
+/// ([`CopySize::lines`]); once for each bitrate and lines, tallest first
+/// then highest.
 pub fn offered(copy: CopySize) -> Vec<Offered> {
     let own = copy.lines();
     let kbps = copy.kbps();
@@ -159,22 +164,24 @@ pub fn offered(copy: CopySize) -> Vec<Offered> {
         if known && !fewer_lines && !lighter {
             continue;
         }
-        let shown = own.map_or(id.lines(), |l| id.lines().min(l));
+        let shown = own.map(|l| id.lines().min(l));
         if out.iter().any(|o| (o.kbps, o.lines) == (id.kbps(), shown)) {
             continue;
         }
         out.push(Offered { id, kbps: id.kbps(), lines: shown });
     }
-    out.sort_by(|a, b| b.lines.cmp(&a.lines).then(b.kbps.cmp(&a.kbps)));
+    let tall = |o: &Offered| o.lines.unwrap_or(o.id.lines());
+    out.sort_by(|a, b| tall(b).cmp(&tall(a)).then(b.kbps.cmp(&a.kbps)));
     out
 }
 
 /// The server's own quality for a copy it converts at the Original
-/// (Pley's `closest_quality_within`): the copy's lines, no more than
-/// `most_lines` (a decoder's), at the highest bitrate up to half again the
-/// copy's, or those lines' lowest for a copy with fewer bits than any.
+/// (Pley's `closest_quality_within`): the copy's lines (1080 when its size
+/// isn't known), no more than `most_lines` (a decoder's), at the highest
+/// bitrate up to half again the copy's, or those lines' lowest for a copy
+/// with fewer bits than any.
 pub fn server_choice(copy: CopySize, most_lines: Option<u32>) -> QualityId {
-    let own = lines(copy.width, copy.height);
+    let own = copy.lines().unwrap_or(1080);
     let tier = match most_lines {
         Some(most) => [2160, 1080, 720, 480].into_iter().find(|l| *l <= own && *l <= most).unwrap_or(480),
         None => own,
@@ -283,14 +290,16 @@ mod tests {
         let o = offered(copy(1280, 720, 12.0));
         // 30m to 12m aren't at most 80 % of 12 Mbps, nor fewer lines.
         assert_eq!(ids(&o), ["8m", "4m", "2m"]);
-        assert_eq!((o[0].kbps, o[0].lines), (8_000, 720), "named \"8 Mbps 720p\"");
+        assert_eq!((o[0].kbps, o[0].lines), (8_000, Some(720)), "named \"8 Mbps 720p\"");
         let film = offered(copy(1920, 800, 25.0));
         assert_eq!(ids(&film), ["20m", "15m", "12m", "8m", "4m", "2m"], "15m is 1080p's 15: below 20");
     }
 
     #[test]
     fn a_copy_of_unknown_size_and_bitrate_offers_every_quality() {
-        assert_eq!(offered(CopySize::default()).len(), 7);
+        let o = offered(CopySize::default());
+        assert_eq!(ids(&o), ["30m", "15m", "20m", "12m", "8m", "4m", "2m"]);
+        assert!(o.iter().all(|o| o.lines.is_none()), "named by bitrate alone: {o:?}");
     }
 
     #[test]
@@ -314,9 +323,22 @@ mod tests {
     #[test]
     fn a_portrait_copys_lines_are_its_width() {
         assert_eq!(lines(Some(720), Some(1280)), 720);
-        assert_eq!(lines(None, Some(1080)), 1080, "a height alone");
         let o = offered(copy(1080, 1920, 10.0));
-        assert!(o.iter().all(|o| o.lines <= 1080), "{o:?}");
+        assert!(o.iter().all(|o| o.lines.is_some_and(|l| l <= 1080)), "{o:?}");
+    }
+
+    #[test]
+    fn a_copy_with_one_side_known_isnt_named_by_it() {
+        // A portrait copy 1080 wide whose width isn't known: its height
+        // would name it 4K.
+        let tall = CopySize { width: None, height: Some(1920), bitrate: Some(10_000_000) };
+        assert_eq!(tall.lines(), None);
+        let o = offered(tall);
+        assert_eq!(ids(&o), ["8m", "4m", "2m"], "those at most 80 % of its bitrate");
+        assert!(o.iter().all(|o| o.lines.is_none()), "{o:?}");
+        assert_eq!(server_choice(tall, None), QualityId::M12, "as a copy of unknown size: 1080p");
+        let wide = CopySize { width: Some(1920), height: None, bitrate: None };
+        assert_eq!(wide.lines(), None);
     }
 
     #[test]

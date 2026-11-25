@@ -382,8 +382,9 @@ pub(crate) struct OfferedQuality {
     /// Kilobits a second.
     kbps: u32,
     /// Its height in lines: 2160, 1080, 720 or 480, or the copy's own
-    /// when shorter.
-    lines: u32,
+    /// when shorter. Null when the copy's size isn't known: the quality is
+    /// named by its bitrate alone.
+    lines: Option<u32>,
 }
 
 impl Decision {

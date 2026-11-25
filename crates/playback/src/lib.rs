@@ -9,11 +9,13 @@
 //! decision ([`decide`]) at a quality ([`quality`]), sessions with their
 //! streams and progress ([`sessions`]), and Automatic quality
 //! ([`automatic`]) with the network's memory ([`network`]), and the
-//! subtitles chosen and how they show ([`subtitles`]).
+//! subtitles chosen and how they show ([`subtitles`]), with the tracks'
+//! languages compared alike ([`language`]).
 
 pub mod automatic;
 mod choices;
 pub mod decide;
+pub mod language;
 pub mod managed;
 pub mod network;
 pub mod probe;

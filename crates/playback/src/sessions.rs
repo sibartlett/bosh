@@ -20,7 +20,8 @@
 //!
 //! Its subtitles (playback.md#subtitles) are the ones asked for, else the
 //! profile's choice for the show or movie, else what the file's flags
-//! show; a choice asked for is kept as the profile's. Text subtitles
+//! show; a choice asked for is kept as the profile's. A session that
+//! replaces another on the same copy keeps its track exactly. Text subtitles
 //! beside the stream come from the transcoder as WebVTT, at the session's
 //! address too (`subtitles.vtt`).
 
@@ -497,6 +498,7 @@ impl Playback {
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
         let wanted = self.subtitles_wanted(who, &request).await;
+        let wanted = Subtitled { replaced: self.replaced_track(who, &request, &wanted), wanted };
         let can_convert = self.inner.transcoders.current().is_some();
         let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
         self.check_streams(who, request.replaces)?;
@@ -611,6 +613,22 @@ impl Playback {
                 }
             },
         }
+    }
+
+    /// The track the session a request replaces shows, and its copy, when
+    /// the request wants the profile's choice: on that copy the same track
+    /// shows again, rather than another as like the choice (two untitled
+    /// English SubRip tracks). Another copy gets the one most like it.
+    fn replaced_track(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<(Uuid, i64)> {
+        if !matches!(wanted, Wanted::Like(_)) {
+            return None;
+        }
+        let state = self.state();
+        let replaced = state.sessions.get(&request.replaces?)?;
+        if replaced.profile != who.profile || replaced.work != request.work {
+            return None;
+        }
+        Some((replaced.copy, replaced.subtitles.as_ref()?.track))
     }
 
     /// Once its session starts: subtitles the person asked for are kept as
@@ -1467,6 +1485,13 @@ fn hold_background(transcoder: Transcoder) {
     });
 }
 
+/// The subtitles a request wants, and the track the session it replaces
+/// shows with its copy, which that copy shows again.
+struct Subtitled {
+    wanted: Wanted,
+    replaced: Option<(Uuid, i64)>,
+}
+
 /// A copy that plays here, with its decision.
 struct Candidate<'a> {
     copy: &'a CopyToPlay,
@@ -1493,7 +1518,7 @@ fn candidates<'a>(
     converter: Converter,
     can_convert: bool,
     asking: &Asking,
-    wanted: &Wanted,
+    subtitled: &Subtitled,
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
     let mut reachable = false;
@@ -1515,6 +1540,9 @@ fn candidates<'a>(
             height: video.and_then(|v| v.height).or(part.height),
             bitrate: media.as_ref().and_then(|m| m.bitrate),
         };
+        // The replaced session's own track on its copy; else the choice.
+        let same = subtitled.replaced.filter(|(of, _)| *of == copy.id).map(|(_, track)| Wanted::Track(track));
+        let wanted = same.as_ref().unwrap_or(&subtitled.wanted);
         // A file not probed offers none: what it is isn't known.
         let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };
         let input = Input {
@@ -1576,10 +1604,12 @@ fn candidates<'a>(
             });
         }
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
-        // Its shorter side, as the screen's: a portrait copy's width.
+        // Its shorter side, as the screen's: a portrait copy's width. Its
+        // size is known only by both sides, as it's named (`CopySize::lines`):
+        // one alone ranks it as a copy of unknown size.
         let lines = match (size.width, size.height) {
-            (Some(width), Some(height)) if width > 0 => width.min(height),
-            (_, height) => height.unwrap_or(0),
+            (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
+            _ => 0,
         };
         found.push((candidate, lines));
     }
