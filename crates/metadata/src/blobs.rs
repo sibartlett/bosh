@@ -39,12 +39,15 @@ impl Blobs {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(None);
         };
-        let bytes = match tokio::fs::read(path).await {
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(err) => return Err(err),
-        };
-        Ok((hash_of(&bytes) == hash).then_some(bytes))
+        let hash = hash.to_owned();
+        // Hashed off the async threads, as a blob may be large.
+        tokio::task::spawn_blocking(move || match std::fs::read(path) {
+            Ok(bytes) => Ok((hash_of(&bytes) == hash).then_some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 }
 

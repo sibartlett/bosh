@@ -19,6 +19,7 @@
 //! comes later.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, ToFetch};
@@ -51,7 +52,7 @@ pub enum FetchError {
     Catalog(#[from] CatalogError),
     /// What's fetched can't be kept: the run ends, rather than fetch
     /// everything to throw it away.
-    #[error("the blob store can't be written: {0}")]
+    #[error("{0}")]
     Blobs(String),
 }
 
@@ -99,6 +100,8 @@ enum Outcome {
     Failed(Failure),
     /// Not asked for: the budget waits after a server asked to slow down.
     Later,
+    /// Not asked for: the blob store couldn't take one before it.
+    Skipped,
 }
 
 /// Fetches pictures, and runs [`FETCH`] jobs.
@@ -148,12 +151,19 @@ impl Fetcher {
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
             let page = &page;
+            // Once the blob store can't take one, no more are fetched.
+            let full = &AtomicBool::new(false);
             let outcomes: Vec<(usize, Outcome)> = stream::iter(0..page.len())
                 .map(|n| async move {
-                    match page.get(n) {
-                        Some(picture) => (n, self.fetch(&picture.url).await),
-                        None => (n, Outcome::Later),
+                    let outcome = match page.get(n) {
+                        Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
+                        Some(picture) => self.fetch(&picture.url).await,
+                        None => Outcome::Skipped,
+                    };
+                    if let Outcome::Failed(Failure { store: true, .. }) = outcome {
+                        full.store(true, Ordering::Relaxed);
                     }
+                    (n, outcome)
                 })
                 .buffer_unordered(AT_ONCE)
                 .collect()
@@ -169,6 +179,7 @@ impl Fetcher {
                 self.write(picture, outcome, &mut fetched).await?;
             }
             if let Some(why) = store {
+                tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
                 return Err(FetchError::Blobs(why));
             }
             if fetched.slowed {
@@ -185,16 +196,17 @@ impl Fetcher {
         let Ok(url) = url::Url::parse(url) else {
             return Outcome::Failed(Failure::for_good("its address can't be read"));
         };
-        let named = matches!(url.host(), Some(url::Host::Domain(_)));
         let call = Call::get(url).timeout(PICTURE_TIMEOUT).at_most(PICTURE_AT_MOST);
         let answer = match tokio::time::timeout(PICTURE_WAITS_AT_MOST, self.http.send(call)).await {
+            // Waiting on a server that asked to slow down isn't a try.
+            Err(_) if self.http.budget().degraded().is_some() => return Outcome::Later,
             Err(_) => return Outcome::Failed(Failure::now("it took more than two minutes, waiting its turn included")),
             Ok(Ok(answer)) => answer,
             // A name that isn't public may be one the local network answers
             // for while the internet is down: tried again, as a redirect
             // loop is, waiting longer each time. An address that isn't
-            // public never will be.
-            Ok(Err(err @ OutsideError::Forbidden { .. })) if named => {
+            // public (given, or redirected to) never will be.
+            Ok(Err(err @ OutsideError::Forbidden { .. })) if !is_address(&err) => {
                 return Outcome::Failed(Failure::now(err.to_string()));
             }
             Ok(Err(
@@ -243,8 +255,17 @@ impl Fetcher {
                 }
             }
             Outcome::Later => fetched.slowed = true,
+            Outcome::Skipped => {}
         }
         Ok(())
+    }
+}
+
+/// Whether `err` refused an address, rather than a name that gave one.
+fn is_address(err: &OutsideError) -> bool {
+    match err {
+        OutsideError::Forbidden { host } => host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok(),
+        _ => false,
     }
 }
 

@@ -323,6 +323,8 @@ async fn a_redirect_to_the_local_network_is_refused() {
     let fetched = fetcher.fetch_all(|| false).await.unwrap();
     assert_eq!((fetched.fetched, fetched.failed), (0, 1), "{fetched:?}");
     assert!(!s.pictures.asked().contains(&"/secret.png".to_owned()));
+    s.clock.advance(FETCH_AGAIN_FIRST * 100);
+    assert_eq!(fetcher.fetch_all(|| false).await.unwrap(), Fetched::default(), "an address waits a week");
 }
 
 #[tokio::test]
