@@ -27,8 +27,18 @@ refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
 lets it go until it's shown, as HTTP/1.1 allows a server only a few
 connections per browser); a page that can't be brought up to date stays
-as it was, under a notice with Retry. The player is the plain one of phase 0,
-loaded on demand.
+as it was, under a notice with Retry. The player, loaded on demand, as
+DESIGN.md draws it: over the whole window on night, its controls hiding
+while it plays; the seek bar with its value said; quality, speed, audio and
+subtitles, the subtitles' style and timing, and How it plays, from its
+panels; the keys, listed with `?`; the system's media controls; Resume from
+the place or Start over when it opens without being told where to start;
+cards for a work that can't play here, is unavailable, can't start, or
+meets a limit; and the small player in a corner once it's left. A work that
+can't be reached says beneath Play that nothing has been removed, with Try
+again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
+next and previous are built, and show once the play answer carries them:
+it doesn't yet.
 Not yet: i18next (the words are still in the code); the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`), and the server saying why a session ended (the page
@@ -41,8 +51,10 @@ other live updates (matching's and fetching's changes to works after a
 scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
 and crew, seasons and episodes, people, collections, playlists; sorts,
 filters and the alphabet bar; virtualized grids; casting; profiles'
-switching; the administrator's indicator; the player's design; end-to-end
-tests.
+switching; the administrator's indicator; the player's Play on… and the
+copy that plays here as it is, offered when the one asked for can't, and,
+for administrators, which folder can't be reached and since when (the API
+doesn't say yet); end-to-end tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web

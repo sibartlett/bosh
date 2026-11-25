@@ -1,18 +1,25 @@
 // Play, one button everywhere a title has one (DESIGN.md#hero-and-banner):
 // the verb alone ("Play", "Resume"), split with its ▾ holding the other ways
 // to play it just this time (From the start), and the place hanging from
-// it: a bar and the time left. Casting adds its devices here later.
+// it: a bar and the time left. Casting adds its devices here later. A work
+// none of whose copies can be reached says so beneath, and that nothing has
+// been removed, with Try again (mockups/web/states.js, the unavailable
+// notice).
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
+import type { Me } from "./api";
 import { timeLeft } from "./format";
 import { PlayMark, share } from "./browse";
-import { Icon, Menu } from "./ui";
+import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
 export interface PlayChoice {
   title: string;
   /** Left out, the resume point. */
   start_ms?: number;
+  /** Resume was chosen: the player plays from the place without asking. */
+  resume?: boolean;
   copy?: string;
   audio?: number;
   subtitles?: number | null;
@@ -43,7 +50,7 @@ export function PlayButton(props: {
   const verb = resume ? "Resume" : "Play";
   const start = (start_ms?: number) => {
     if (!props.available) return;
-    play({ title: props.title, ...props.choice, ...(start_ms === undefined ? {} : { start_ms }) });
+    play({ title: props.title, ...props.choice, ...(start_ms === undefined ? { resume: true } : { start_ms }) });
   };
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
@@ -109,11 +116,55 @@ export function PlayButton(props: {
           <span>{timeLeft(resume.position_ms, resume.duration_ms)}</span>
         </p>
       ) : null}
-      {!props.available && (
-        <p className="play-place" id={`${props.work}-unavailable`}>
-          No copy of it can be reached now.
-        </p>
-      )}
+      {!props.available && <Unavailable work={props.work} />}
     </div>
+  );
+}
+
+/**
+ * Why Play does nothing: no copy can be reached. Nothing has been removed,
+ * and Try again asks the server again. An administrator also gets the way
+ * to the locations in Settings; which folder, and since when, the server
+ * doesn't say yet.
+ */
+function Unavailable({ work }: { work: string }) {
+  const client = useQueryClient();
+  const me = client.getQueryData<Me>(["me"]);
+  const admin = !!me && me.profile.role !== "member";
+  const [trying, setTrying] = useState(false);
+  // Asked again and still unavailable (else this is gone): it's said.
+  const [still, setStill] = useState(false);
+  const retry = async () => {
+    setTrying(true);
+    setStill(false);
+    await Promise.all([
+      client.refetchQueries({ queryKey: ["work", work] }),
+      client.refetchQueries({ queryKey: ["home"] }),
+    ]);
+    setTrying(false);
+    setStill(true);
+  };
+  return (
+    <Notice
+      tone="problem"
+      live={false}
+      className="mt-3 max-w-[40rem]"
+      title="Can't play right now."
+      action={
+        <span className="flex flex-wrap items-center gap-3">
+          <Button kind="secondary" icon="refresh" busy={trying && "Trying…"} onClick={() => void retry()}>
+            Try again
+          </Button>
+          {admin && <Link to="/settings/libraries">See the locations in Settings</Link>}
+        </span>
+      }
+    >
+      <p id={`${work}-unavailable`}>
+        Its files are in a folder the server can't reach right now. Nothing has been removed: it plays again when the folder is back.
+      </p>
+      <p role="status" className="text-sm">
+        {still && !trying ? "Still can't play: the folder is still out of reach." : ""}
+      </p>
+    </Notice>
   );
 }

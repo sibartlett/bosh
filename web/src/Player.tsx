@@ -1,25 +1,44 @@
-// The player (specs/web.md#the-player), kept to what the server decides:
-// it asks to play with the browser's profile, plays the address it's given
-// (the file in `<video>`, or HLS, through hls.js where the browser doesn't
-// play HLS itself), and reports where it is and what it measures. The
-// quality is the server's too (specs/playback.md#quality): the menu lists
-// what the copy offers, and in Automatic a report's answer may name another
-// quality. Either way the next stream is made ready beside the one playing,
-// which plays on until the new one can take over from where it got to.
-// Subtitles are the server's choice too (specs/playback.md#subtitles): the
-// menu lists the copy's tracks, a pick is a new stream as a quality is,
-// and text comes beside the stream as WebVTT, shown by the browser. A copy
-// of several parts played as it is plays its files one after the other, in
-// one timeline (specs/playback.md#streams); streamed, the server joins them.
-import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { api, call, Failure } from "./api";
+// The player (specs/web.md#the-player; DESIGN.md#the-players-controls), kept
+// to what the server decides: it asks to play with the browser's profile,
+// plays the address it's given (the file in `<video>`, or HLS, through
+// hls.js where the browser doesn't play HLS itself), and reports where it
+// is and what it measures. The quality is the server's too
+// (specs/playback.md#quality): the menu lists what the copy offers, and in
+// Automatic a report's answer may name another quality. Either way the next
+// stream is made ready beside the one playing, which plays on until the new
+// one can take over from where it got to. Audio and subtitles are the
+// server's choice too (specs/playback.md#subtitles): the menu lists the
+// copy's tracks, a pick is a new stream as a quality is, and text comes
+// beside the stream as WebVTT, shown by the browser in the person's style
+// and timing. A copy of several parts played as it is plays its files one
+// after the other, in one timeline (specs/playback.md#streams); streamed,
+// the server joins them.
+//
+// Drawn on night over the whole window, with controls that hide while it
+// plays; left while it plays, it carries on small in a corner (player/layer).
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { api, call, type Me } from "./api";
+import { audioLabel, clock } from "./format";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
+import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
+import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
+import { Help } from "./player/Help";
+import { PIcon } from "./player/icons";
+import { commandFor, type Command } from "./player/keys";
+import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
+import { useMedia, type Handle } from "./player/media";
+import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
+import { askToPlay, problemOf } from "./player/problems";
+import { SeekBar } from "./player/SeekBar";
+import type { Opened } from "./player/store";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
+import "./player/player.css";
 
 type Decision = components["schemas"]["Decision"];
 type Change = components["schemas"]["QualityChange"];
@@ -41,45 +60,13 @@ const RETRIES = 2;
 const RECOVERED_AFTER_MS = 30_000;
 /** Subtitles that fail to come are asked for this many times more. */
 const SUBTITLE_RETRIES = 3;
+/** The controls hide after this long playing with nothing touched. */
+const HIDE_AFTER_MS = 3_000;
+/** A notice in the corner shows this long. */
+const NOTICE_FOR_MS = 6_000;
 
-/** The server's reasons, in words. */
-const reasons: Record<string, string> = {
-  container: "This browser doesn't open the file's format.",
-  video_codec: "This browser doesn't play the video's codec.",
-  video_profile: "This browser doesn't play the video's profile.",
-  video_size: "The video is larger than this browser plays.",
-  frame_rate: "The video's frame rate is higher than this browser plays.",
-  bit_depth: "This browser doesn't play the video's bit depth.",
-  video_level: "This browser doesn't play the video's level.",
-  video_bitrate: "The video's bitrate is higher than this browser plays.",
-  dynamic_range: "This screen doesn't show the video's HDR, so it's converted to SDR.",
-  audio_codec: "This browser doesn't play the audio's codec.",
-  audio_track: "The audio chosen isn't the file's first, and this browser doesn't switch tracks.",
-  not_probed: "The file hasn't been read yet.",
-  several_parts: "It's in several files, joined into one stream.",
-  no_streams: "This browser plays no streams the server converts.",
-  asked_direct: "Played as it is, as asked.",
-  asked_stream: "Streamed, as asked.",
-  quality: "A lower quality was chosen.",
-  lowered_network: "Lowered for your connection.",
-  lowered_device: "Lowered for this device.",
-  subtitle_pictures: "The subtitles are pictures and are drawn into the video.",
-  subtitle_format: "This browser doesn't show the subtitles' format, so they're drawn into the video.",
-  subtitles_left_out: "The subtitles chosen can't be shown here.",
-};
-
-const methods: Record<Decision["method"], string> = {
-  direct: "Plays as it is.",
-  remux: "Streams the file's video and audio as they are.",
-  audio: "Streams the video as it is, with the audio converted.",
-  transcode: "Streams the video converted.",
-};
-
-export function PlayerPage() {
-  const { work } = useParams();
-  // Another work starts afresh: none of this one's position or failures.
-  return work ? <PlayerFor key={work} work={work} /> : null;
-}
+/** Why Automatic stepped down, in words. */
+const loweredFor: Record<string, string> = { network: "for the connection", device: "for this device" };
 
 /** A play request: from where, replacing which session, at what quality, with which audio and subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
 interface Ask {
@@ -87,21 +74,19 @@ interface Ask {
   replaces?: string;
   quality?: QualityName;
   audio?: number;
+  /** The audio is the person's pick here, kept once the server takes it. */
+  audioPicked?: boolean;
   subtitles?: number | null;
   copy?: string;
   beside?: boolean;
 }
 
-/** What the page that opened the player chose (`PlayChoice`): its title, and where, which copy and which tracks to play. */
-interface Opened {
-  title?: string;
-  start_ms?: number;
-  copy?: string;
-  audio?: number;
-  subtitles?: number | null;
+/** Whether the page that opened the player chose where to start: else the player asks. */
+function chose(opened: Opened | null): boolean {
+  return !!opened && (typeof opened.start_ms === "number" || opened.resume === true);
 }
 
-/** The first request: what the page chose, or the resume point at the quality chosen on this device. */
+/** The first request: what the page chose, or the resume point. */
 function firstAsk(opened: Opened | null): Ask {
   if (!opened) return {};
   const ask: Ask = {};
@@ -112,29 +97,62 @@ function firstAsk(opened: Opened | null): Ask {
   return ask;
 }
 
-function PlayerFor({ work }: { work: string }) {
+/** How playing ended: played to the end, ended by the server, or failing too often. */
+interface Ended {
+  at: number;
+  why: "end" | "gone" | "failing";
+}
+
+/** Whether the pointer is coarse (a finger), where a tap shows the controls rather than pausing. */
+function coarse(): boolean {
+  return globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+}
+
+export function PlayerPage(props: {
+  work: string;
+  opened: Opened | null;
+  /** Small in a corner, while the person browses. */
+  mini: boolean;
+  /** Leaves the player, which plays on in a corner. */
+  onLeave: () => void;
+  /** Stops it and closes the player. */
+  onClose: () => void;
+  /** Brings the small player back over the window. */
+  onExpand: (title?: string) => void;
+}) {
+  const { work, mini } = props;
   const location = useLocation();
   const navigate = useNavigate();
   // What the page chose counts for the first request only: a reload, or
-  // coming Back here, plays from the resume point again.
-  const [opened] = useState(() => location.state as Opened | null);
-  const title = opened?.title;
+  // coming Back here, asks again where to start.
+  const [opened] = useState(() => props.opened);
   useEffect(() => {
     if (opened && Object.keys(opened).some((key) => key !== "title")) {
       navigate(location.pathname + location.search, { replace: true, state: opened.title ? { title: opened.title } : null });
     }
     // Once, as the player opens.
   }, []);
+  const client = useQueryClient();
+  const me = client.getQueryData<Me>(["me"]);
+  const admin = !!me && me.profile.role !== "member";
+  // The work, for its title, picture, place and copies' tracks: as its page has it.
+  const info = useQuery({
+    queryKey: ["work", work],
+    queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id: work } } })),
+    retry: false,
+  });
+  const title = opened?.title ?? info.data?.title ?? null;
+
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.
   const [next, setNext] = useState<Decision | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Where it was when the session ended.
-  const [ended, setEnded] = useState<number | null>(null);
-  // The next request: at first what the page chose, else the resume point
-  // at the quality chosen on this device.
-  const [ask, setAsk] = useState<Ask>(() => firstAsk(opened));
+  const [ended, setEnded] = useState<Ended | null>(null);
+  // Asked where to start, with the place: when the player opened without being told.
+  const [prompt, setPrompt] = useState<{ at: number; length: number | null } | null>(null);
+  // The next request: what the page chose, else held until it's known whether to ask.
+  const [ask, setAsk] = useState<Ask | null>(() => (chose(opened) ? firstAsk(opened) : null));
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
   const audioPicked = useRef<{ track: number; copy: string } | undefined>(
     opened && typeof opened.audio === "number" && typeof opened.copy === "string" ? { track: opened.audio, copy: opened.copy } : undefined,
@@ -153,8 +171,23 @@ function PlayerFor({ work }: { work: string }) {
   // copy plays at another quality, so the same track plays rather than one
   // like it. A track is a copy's own: another copy gets the choice kept.
   const picked = useRef<{ track: number | null; copy: string } | undefined>(undefined);
+  // The last subtitles shown, for C to turn back on.
+  const lastSubtitles = useRef<number | null>(null);
+
+  // Not told where to start: the place, if there is one, is asked about.
+  useEffect(() => {
+    if (ask !== null || prompt || info.isPending) return;
+    const resume = info.data?.resume;
+    if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
+    else setAsk(firstAsk(opened));
+  }, [ask, prompt, info.isPending, info.data]);
+
+  // The stream the controls drive, and its state.
+  const [handle, setHandle] = useState<Handle | null>(null);
+  const media = useMedia(handle);
 
   useEffect(() => {
+    if (!ask) return;
     let cancelled = false;
     if (!ask.beside) {
       setDecision(null);
@@ -162,8 +195,9 @@ function PlayerFor({ work }: { work: string }) {
       setError(null);
       setEnded(null);
       setHandoff(null);
+      setHandle(null);
     }
-    call(
+    askToPlay(
       api.POST("/api/v1/play", {
         body: {
           work,
@@ -185,6 +219,8 @@ function PlayerFor({ work }: { work: string }) {
         // Kept only as shown: subtitles left out aren't asked for again.
         if (ask.subtitles !== undefined)
           picked.current = (decided.subtitles?.track ?? null) === ask.subtitles ? { track: ask.subtitles, copy: decided.copy } : undefined;
+        if (ask.audioPicked && typeof ask.audio === "number" && decided.audio === ask.audio)
+          audioPicked.current = { track: ask.audio, copy: decided.copy };
         if (ask.beside) setNext(decided);
         else {
           changing.current = false;
@@ -222,32 +258,38 @@ function PlayerFor({ work }: { work: string }) {
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
+      setHandle(null);
       endedOn.current = null;
-      setEnded(position);
-      setError(new Error("The stream keeps failing."));
+      setEnded({ at: position, why: "failing" });
     } else {
       again(position, session);
     }
   };
 
-  /** Plays at another quality or with other subtitles from where it is, the new stream made ready beside this one. */
-  const change = (to: { quality?: QualityName; subtitles?: number | null }) => {
+  /** Plays at another quality, or with other audio or subtitles, from where it is, the new stream made ready beside this one. */
+  const change = (to: { quality?: QualityName; subtitles?: number | null; audio?: number }) => {
     if (!decision || changing.current) return;
     changing.current = true;
     setNotice(null);
-    // The same copy: a quality or subtitles change the stream, not what's played.
+    // The same copy: a quality or tracks change the stream, not what's played.
     const kept = picked.current?.copy === decision.copy ? { subtitles: picked.current.track } : {};
     const audio = audioPicked.current?.copy === decision.copy ? { audio: audioPicked.current.track } : {};
-    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...audio, ...to, copy: decision.copy, beside: true });
+    const chosenAudio = to.audio === undefined ? {} : { audioPicked: true };
+    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...audio, ...to, ...chosenAudio, copy: decision.copy, beside: true });
   };
   const changeTo = (quality: QualityName) => change({ quality });
   const changeSubtitles = (subtitles: number | null) => change({ subtitles });
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
-  const stepped = (change: Change) => {
+  const [lastStep, setLastStep] = useState<string | null>(null);
+  const stepped = (step: Change) => {
     if (!decision || changing.current) return;
     changeTo("auto");
-    if (change.reason) setNotice(`Quality lowered to ${qualityLabel(change.quality, decision.quality.offered)}.`);
+    if (step.reason) {
+      const label = qualityLabel(step.quality, decision.quality.offered);
+      setNotice(`Quality lowered to ${label}.`);
+      setLastStep(`Down to ${label} at ${clock(position.current())}, ${loweredFor[step.reason] ?? step.reason}.`);
+    }
   };
 
   /** The next stream is ready: it takes over from where this one got to. */
@@ -261,7 +303,7 @@ function PlayerFor({ work }: { work: string }) {
 
   /** The next stream didn't get ready: it's asked for again, at the quality it was asked at, replacing this one outright. */
   const notReady = () => {
-    if (!decision) return;
+    if (!decision || !ask) return;
     setNext(null);
     setAsk({
       start_ms: position.current(),
@@ -273,25 +315,412 @@ function PlayerFor({ work }: { work: string }) {
     });
   };
 
+  // ---- What the person sets ----
+  const [volume, setVolumeState] = useState<Volume>(loadVolume);
+  const [rate, setRate] = useState(1);
+  const [style, setStyleState] = useState<SubtitleStyle>(loadStyle);
+  const [offset, setOffset] = useState(0);
+  // What a stream that takes over starts with.
+  const prefs = useRef({ level: volume.level, muted: volume.muted, rate });
+  prefs.current = { level: volume.level, muted: volume.muted, rate };
+  const setVolume = (to: Volume) => {
+    setVolumeState(to);
+    saveVolume(to);
+  };
+  const setStyle = (to: SubtitleStyle) => {
+    setStyleState(to);
+    saveStyle(to);
+  };
+  useEffect(() => {
+    if (!handle) return;
+    handle.video.volume = volume.level / 100;
+    handle.video.muted = volume.muted || volume.level === 0;
+    handle.video.playbackRate = rate;
+  }, [handle, volume, rate]);
+
+  // ---- Said aloud, and shown in the corner ----
+  const [said, setSaid] = useState({ text: "", n: 0 });
+  const say = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
+  useEffect(() => {
+    if (!notice) return;
+    const gone = setTimeout(() => setNotice(null), NOTICE_FOR_MS);
+    return () => clearTimeout(gone);
+  }, [notice]);
+
+  // ---- Panels, details and help ----
+  const [panel, setPanel] = useState<{ name: PanelName; view: string } | null>(null);
+  const [details, setDetails] = useState(false);
+  const [help, setHelp] = useState(false);
+  const tracksButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const closePanel = (focus = true) => {
+    if (!panel) return;
+    const trigger = panel.name === "tracks" ? tracksButton : settingsButton;
+    setPanel(null);
+    if (focus) trigger.current?.focus({ preventScroll: true });
+  };
+  const togglePanel = (name: PanelName) => {
+    setDetails(false);
+    setPanel(panel?.name === name ? null : { name, view: "main" });
+  };
+  const closeDetails = () => {
+    setDetails(false);
+    settingsButton.current?.focus({ preventScroll: true });
+  };
+
+  // ---- The work's timeline: none of it from the server yet ----
+  const markers: Markers = NO_MARKERS;
+  const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
+  // In place of this one: Back goes where this was opened from.
+  const playNext = (to: Next) => navigate(`/play/${to.work}`, { replace: true, state: { title: to.title, start_ms: 0 } });
+  const live = !!decision && !ended && !error;
+  const upNext = useUpNext(markers, media.time, live, playNext);
+
+  // ---- What's shown over the picture ----
+  const firstStream = handoff === null && !replaced;
+  let card = null;
+  if (prompt) {
+    card = (
+      <ResumeCard
+        title={title}
+        at={prompt.at}
+        length={prompt.length}
+        onResume={() => {
+          setPrompt(null);
+          setAsk({ ...firstAsk(opened), start_ms: prompt.at });
+        }}
+        onStartOver={() => {
+          setPrompt(null);
+          setAsk({ ...firstAsk(opened), start_ms: 0 });
+        }}
+      />
+    );
+  } else if (ended && ended.why !== "end") {
+    card = (
+      <EndedCard
+        why={ended.why}
+        title={title}
+        at={ended.at}
+        onAgain={() => {
+          failures.current = 0;
+          again(ended.at, undefined, endedOn.current);
+        }}
+        onBack={props.onClose}
+      />
+    );
+  } else if (ended) {
+    card = (
+      <EndedCard
+        why="end"
+        title={title}
+        at={ended.at}
+        onAgain={() => {
+          failures.current = 0;
+          again(0, undefined, endedOn.current);
+        }}
+        onBack={props.onClose}
+      />
+    );
+  } else if (error) {
+    card = (
+      <ErrorCard
+        problem={problemOf(error)}
+        title={title}
+        admin={admin}
+        onRetry={() => {
+          failures.current = 0;
+          setAsk(ask ? { ...ask } : firstAsk(opened));
+        }}
+        onBack={props.onClose}
+      />
+    );
+  } else if (!decision) {
+    card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
+  } else if (decision.method === "transcode" && firstStream && !media.loaded && media.paused) {
+    card = <StartingCard title={title} converting onBack={props.onClose} />;
+  }
+  const blocked = card !== null || !decision;
+
+  // ---- The controls hide while it plays ----
+  const [idle, setIdle] = useState(false);
+  const hovering = useRef(false);
+  const dragging = useRef(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const canHide = useRef(false);
+  canHide.current = !mini && !media.paused && !panel && !details && !help && !blocked && !hovering.current && !dragging.current;
+  const poke = () => {
+    setIdle(false);
+    clearTimeout(hideTimer.current);
+    const wait = () => {
+      hideTimer.current = setTimeout(() => {
+        if (canHide.current) setIdle(true);
+        else if (handle && !handle.video.paused) wait();
+      }, HIDE_AFTER_MS);
+    };
+    wait();
+  };
+  useEffect(() => {
+    if (!media.paused) poke();
+    else setIdle(false);
+  }, [media.paused]);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
+
+  // ---- Doing what's asked ----
+  const toggle = () => {
+    const video = handle?.video;
+    if (!video || blocked) return;
+    if (video.paused) void video.play()?.catch(() => undefined);
+    else video.pause();
+  };
+  const seekTo = (ms: number, announce = false) => {
+    if (!handle || !decision?.seekable || blocked) return;
+    const to = Math.max(0, Math.min(ms, Math.max(0, length - 1000)));
+    handle.seek(to);
+    if (announce) say(clock(to));
+  };
+  const seekBy = (ms: number) => handle && seekTo(handle.position() + ms, true);
+  const changeVolume = (by: number) => {
+    const level = Math.max(0, Math.min(100, volume.level + by));
+    setVolume({ level, muted: false });
+    say(level ? `Volume ${level}%` : "Muted");
+  };
+  const toggleMute = () => {
+    const muted = !(volume.muted || volume.level === 0);
+    setVolume({ level: !muted && volume.level === 0 ? 50 : volume.level, muted });
+    say(muted ? "Muted" : "Sound on");
+  };
+  const changeRate = (to: number) => {
+    setRate(to);
+    say(`Speed: ${speedLabel(to)}`);
+  };
+  const stepRate = (by: number) => {
+    const at = SPEEDS.indexOf(rate as (typeof SPEEDS)[number]);
+    changeRate(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (at < 0 ? 2 : at) + by))]!);
+  };
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const changed = () => setFullScreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  const toggleFullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
+    else if (root.current?.requestFullscreen) void root.current.requestFullscreen().catch(() => undefined);
+    // Safari on iPhone: the video alone goes full screen.
+    else (handle?.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined)?.webkitEnterFullscreen?.();
+  };
+  const [pip, setPip] = useState(false);
+  const pipOffered = typeof document !== "undefined" && document.pictureInPictureEnabled === true;
+  useEffect(() => {
+    const video = handle?.video;
+    if (!video) return;
+    const enter = () => setPip(true);
+    const leave = () => setPip(false);
+    video.addEventListener("enterpictureinpicture", enter);
+    video.addEventListener("leavepictureinpicture", leave);
+    return () => {
+      video.removeEventListener("enterpictureinpicture", enter);
+      video.removeEventListener("leavepictureinpicture", leave);
+    };
+  }, [handle]);
+  const togglePip = () => {
+    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
+    else void handle?.video.requestPictureInPicture?.().catch(() => undefined);
+  };
+  const textTracks = decision?.subtitle_tracks ?? [];
+  const toggleSubtitles = () => {
+    if (!decision) return;
+    if (decision.subtitles) {
+      lastSubtitles.current = decision.subtitles.track;
+      changeSubtitles(null);
+      say("Subtitles: Off");
+      return;
+    }
+    const track =
+      textTracks.find((t) => t.id === lastSubtitles.current) ?? textTracks.find((t) => !t.picture && !t.forced) ?? textTracks[0];
+    if (!track) {
+      say("This has no subtitles");
+      return;
+    }
+    changeSubtitles(track.id);
+    say(`Subtitles: ${subtitleLabel(track)}`);
+  };
+  const run = (command: Command) => {
+    if (typeof command === "object") return seekTo((length * command.jump) / 10, true);
+    const commands: Record<Exclude<Command, object>, () => void> = {
+      toggle,
+      back10: () => seekBy(-10_000),
+      forward10: () => seekBy(10_000),
+      back5: () => seekBy(-5_000),
+      forward5: () => seekBy(5_000),
+      louder: () => changeVolume(5),
+      quieter: () => changeVolume(-5),
+      fullScreen: toggleFullScreen,
+      mute: toggleMute,
+      subtitles: toggleSubtitles,
+      next: () => (markers.next ? playNext(markers.next) : say("Nothing comes next")),
+      previous: () => say("Nothing comes before this"),
+      slower: () => stepRate(-1),
+      faster: () => stepRate(1),
+      help: () => {
+        setPanel(null);
+        setHelp(true);
+      },
+    };
+    commands[command]();
+  };
+
+  // ---- Keys, while the player covers the window ----
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKey.current = (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.key === "Escape") {
+      if (help) setHelp(false);
+      else if (panel && panel.view !== "main") setPanel({ ...panel, view: "main" });
+      else if (panel) closePanel();
+      else if (details) closeDetails();
+      else if (document.fullscreenElement) return;
+      else props.onLeave();
+      event.preventDefault();
+      return;
+    }
+    if (help) {
+      if (event.key === "?") {
+        setHelp(false);
+        event.preventDefault();
+      }
+      return;
+    }
+    poke();
+    const command = commandFor(event.key, {
+      inField: !!target?.matches("input, select, textarea"),
+      onButton: !!target?.matches("button, a"),
+      inPanel: !!panel,
+    });
+    if (command === null) return;
+    if (blocked && command !== "fullScreen" && command !== "help") return;
+    event.preventDefault();
+    run(command);
+  };
+  useEffect(() => {
+    if (mini) return;
+    const listener = (event: KeyboardEvent) => onKey.current(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [mini]);
+
+  // ---- The system's media controls (the Media Session API) ----
+  const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
+  sessionActions.current = {
+    play: () => void handle?.video.play()?.catch(() => undefined),
+    pause: () => handle?.video.pause(),
+    seekbackward: () => seekBy(-10_000),
+    seekforward: () => seekBy(10_000),
+  };
+  const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
+  useEffect(() => {
+    const session = globalThis.navigator?.mediaSession;
+    if (!session) return;
+    try {
+      if (typeof MediaMetadata !== "undefined")
+        session.metadata = new MediaMetadata({
+          title: title ?? "",
+          artwork: artwork ? [{ src: new URL(artwork, globalThis.location.origin).href }] : [],
+        });
+    } catch {
+      // A browser that refuses the picture keeps what it had.
+    }
+    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward"];
+    for (const action of actions) {
+      try {
+        session.setActionHandler(action, () => sessionActions.current[action]?.());
+      } catch {
+        // An action the browser doesn't have.
+      }
+    }
+    try {
+      session.setActionHandler("seekto", (details) => {
+        if (typeof details.seekTime === "number") seekTo(details.seekTime * 1000);
+      });
+    } catch {
+      // An action the browser doesn't have.
+    }
+    return () => {
+      for (const action of [...actions, "seekto" as const]) {
+        try {
+          session.setActionHandler(action, null);
+        } catch {
+          // As above.
+        }
+      }
+      session.metadata = null;
+    };
+  }, [title, artwork, handle]);
+
+  // ---- Leaving, and the small player ----
+  // Only what plays, or is starting, carries on small: anything else closes.
+  const keepable = ask !== null && !prompt && !error && !ended;
+  useEffect(() => {
+    if (!mini) return;
+    setPanel(null);
+    setDetails(false);
+    setHelp(false);
+    setIdle(false);
+    if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
+    if (!keepable) props.onClose();
+  }, [mini, keepable]);
+  // Over the window again, the focus goes to Play, unless a card holds it.
+  useEffect(() => {
+    if (!mini && !card && decision) playButton.current?.focus({ preventScroll: true });
+  }, [mini, card === null, decision === null]);
+
+  const [part, setPart] = useState<{ index: number; of: number } | null>(null);
+  const copy = info.data?.copies.find((c) => c.id === decision?.copy);
+  const audioTracks = (copy?.audio_tracks ?? []).map((t) => ({ id: t.id, label: audioLabel(t) }));
+  const audioPlaying = decision?.audio ?? copy?.audio ?? null;
+  const subtitleTracks = textTracks.map((t) => ({ id: t.id, label: subtitleLabel(t) }));
   const playing = [decision, next].filter((d): d is Decision => d !== null);
+  const paused = media.paused;
+  const playLabel = paused ? "Play" : "Pause";
+  const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
+  const quiet = volume.muted || volume.level === 0;
+  const frames = handle?.video.getVideoPlaybackQuality?.();
+  const intro = live && inIntro(markers, media.time);
 
   return (
-    <>
-      <p>
-        <Link className="back" to={`/works/${work}`}>
-          {title ? (
-            <>
-              Back to <bdi>{title}</bdi>
-            </>
-          ) : (
-            "Back"
-          )}
-        </Link>
-      </p>
-      <h1>{title ?? "Playing"}</h1>
-      {error && <Problem error={error} />}
-      {!decision && !error && <p aria-busy="true">Starting…</p>}
-      <div style={{ position: "relative" }}>
+    <section
+      ref={root}
+      className={[
+        "player",
+        mini && "mini",
+        paused && "is-paused",
+        blocked && "is-blocked",
+        idle && !mini && "p-idle",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-labelledby="p-title"
+      data-sub-size={style.size}
+      data-sub-color={style.color}
+      data-sub-back={style.back}
+      onPointerMove={() => !mini && poke()}
+    >
+      <div
+        className="p-frame"
+        onClick={() => {
+          if (mini) props.onExpand(title ?? undefined);
+          else if (panel || details) {
+            closePanel(false);
+            setDetails(false);
+          } else if (coarse()) {
+            if (idle) poke();
+            else setIdle(true);
+          } else toggle();
+        }}
+      >
         {playing.map((d) => {
           const active = d === decision;
           return (
@@ -302,116 +731,345 @@ function PlayerFor({ work }: { work: string }) {
               handoff={active ? handoff : null}
               takesOver={active && (handoff !== null || replaced)}
               position={position}
-              onEnded={(at) => {
+              prefs={prefs}
+              offset={offset}
+              poster={artwork}
+              onActive={setHandle}
+              onPart={(index) => setPart(d.parts.length > 1 ? { index, of: d.parts.length } : null)}
+              onEnded={(at, why) => {
                 endedOn.current = d.copy;
-                setEnded(at);
+                setEnded({ at, why });
               }}
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
               onReady={ready}
-              onMuted={() => setNotice("The sound was turned off to play on: turn it on in the player.")}
+              onMuted={() => {
+                setVolumeState((v) => ({ ...v, muted: true }));
+                setNotice("The sound was turned off to play on: turn it on in the player.");
+              }}
             />
           );
         })}
-      </div>
-      <p role="status">{notice}</p>
-      {ended !== null && (
-        <p>
-          This playback ended.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              failures.current = 0;
-              again(ended, undefined, endedOn.current);
-            }}
-          >
-            Play again
-          </button>
-        </p>
-      )}
-      {decision && <QualityMenu decision={decision} changing={next !== null} onChoose={changeTo} />}
-      {decision && <SubtitleMenu decision={decision} changing={next !== null} onChoose={changeSubtitles} />}
-      {decision && (
-        <section aria-label="How it plays">
-          <p>{methods[decision.method]}</p>
-          {decision.reasons.length > 0 && (
-            <ul>
-              {decision.reasons.map((reason) => (
-                <li key={reason}>{reasons[reason] ?? reason}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-    </>
-  );
-}
-
-/** The Quality menu: the Original, Automatic and what the copy offers, as the server lists them. */
-function QualityMenu(props: { decision: Decision; changing: boolean; onChoose: (quality: QualityName) => void }) {
-  const { quality, original_only } = props.decision;
-  const playing = quality.playing === "original" ? "Original" : qualityLabel(quality.playing, quality.offered);
-  return (
-    <label>
-      Quality
-      <select
-        value={original_only ? "original" : quality.chosen}
-        disabled={props.changing}
-        onChange={(event) => props.onChoose(event.target.value as QualityName)}
-      >
-        <option value="original">Original</option>
-        {!original_only && <option value="auto">{quality.chosen === "auto" ? `Automatic · ${playing}` : "Automatic"}</option>}
-        {!original_only &&
-          quality.offered.map((o) => (
-            <option key={o.id} value={o.id}>
-              {qualityLabel(o.id, quality.offered)}
-            </option>
+        {!decision &&
+          (artwork ? (
+            <img alt="" src={artwork} />
+          ) : (
+            <span className="p-noframe" aria-hidden="true">
+              <PIcon name="movie" />
+              <span>{title}</span>
+            </span>
           ))}
-      </select>
-    </label>
-  );
-}
-
-/** The Subtitles menu: Off and the copy's tracks, as the server lists them. */
-function SubtitleMenu(props: { decision: Decision; changing: boolean; onChoose: (track: number | null) => void }) {
-  const { subtitle_tracks: tracks, subtitles } = props.decision;
-  if (tracks.length === 0) return null;
-  return (
-    <label>
-      Subtitles
-      <select
-        value={subtitles ? String(subtitles.track) : "off"}
-        disabled={props.changing}
-        onChange={(event) => props.onChoose(event.target.value === "off" ? null : Number(event.target.value))}
-      >
-        <option value="off">Off</option>
-        {tracks.map((track) => (
-          <option key={track.id} value={String(track.id)}>
-            {subtitleLabel(track)}
-          </option>
-        ))}
-      </select>
-    </label>
+        {pip && (
+          <p className="p-pip-note">
+            <PIcon name="pip" />
+            Playing in picture in picture
+          </p>
+        )}
+      </div>
+      {!mini && (
+        <>
+          <div className="p-scrim" aria-hidden="true" />
+          {media.waiting && !card && (
+            <div className="p-spinner" aria-hidden="true">
+              <svg viewBox="0 0 48 48">
+                <circle cx="24" cy="24" r="20" />
+              </svg>
+            </div>
+          )}
+          <div className="p-top" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
+            <button type="button" className="p-button" aria-label="Leave the player (it keeps playing)" title="Leave the player" onClick={props.onLeave}>
+              <PIcon name="minimize" />
+            </button>
+            <div className="p-titles">
+              <h2 id="p-title">{title ?? "Playing"}</h2>
+              {part && (
+                <p>
+                  Part {part.index + 1} of {part.of}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="p-button p-help-button"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              onClick={() => {
+                setPanel(null);
+                setHelp(true);
+              }}
+            >
+              <PIcon name="keyboard" />
+            </button>
+            <button type="button" className="p-button" aria-label="Stop and close the player" title="Stop and close" onClick={props.onClose}>
+              <PIcon name="close" />
+            </button>
+          </div>
+          <div className="p-center">
+            <button type="button" className="p-button p-skip-step" aria-label="Back 10 seconds" title="Back 10 seconds (J)" onClick={() => seekBy(-10_000)}>
+              <PIcon name="back10" />
+            </button>
+            <button type="button" className="p-button p-big" aria-label={playLabel} tabIndex={-1} onClick={toggle}>
+              <PIcon name={paused ? "play" : "pause"} />
+            </button>
+            <button type="button" className="p-button p-skip-step" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => seekBy(10_000)}>
+              <PIcon name="fwd10" />
+            </button>
+          </div>
+          <div className="p-cornered">
+            <div className="p-notice" role="status" hidden={!notice}>
+              {notice}
+            </div>
+            {intro && markers.intro && (
+              <button
+                type="button"
+                className="p-pill"
+                onClick={() => {
+                  seekTo(markers.intro!.end_ms);
+                  say("Intro skipped");
+                  playButton.current?.focus();
+                }}
+              >
+                <PIcon name="skip" />
+                Skip intro
+              </button>
+            )}
+            {upNext.pill && markers.next && (
+              <button type="button" className="p-pill" onClick={() => playNext(markers.next!)}>
+                <PIcon name="next" />
+                Next: {markers.next.title}
+              </button>
+            )}
+            {upNext.counting && markers.next && (
+              <UpNext
+                next={markers.next}
+                left={upNext.left}
+                paused={paused}
+                onPlay={() => playNext(markers.next!)}
+                onStay={() => {
+                  upNext.stay();
+                  say("Staying for the credits");
+                }}
+              />
+            )}
+          </div>
+          <div className="p-bottom" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
+            <SeekBar
+              time={media.time}
+              length={length}
+              loadedTo={media.loadedTo}
+              markers={markers}
+              seekable={!!decision?.seekable && !blocked}
+              onSeek={(ms) => seekTo(ms)}
+              onDragging={(on) => {
+                dragging.current = on;
+                if (!on) poke();
+              }}
+            />
+            <div className="p-controls">
+              <div className="p-group">
+                <button ref={playButton} type="button" className="p-button p-play" aria-label={playLabel} title={`${playLabel} (K)`} onClick={toggle}>
+                  <PIcon name={paused ? "play" : "pause"} />
+                </button>
+                <button type="button" className="p-button p-step" aria-label="Back 10 seconds" title="Back 10 seconds (J)" onClick={() => seekBy(-10_000)}>
+                  <PIcon name="back10" />
+                </button>
+                <button type="button" className="p-button p-step" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => seekBy(10_000)}>
+                  <PIcon name="fwd10" />
+                </button>
+                {markers.next && (
+                  <button type="button" className="p-button" aria-label={`Next: ${markers.next.title}`} title="Next (N)" onClick={() => playNext(markers.next!)}>
+                    <PIcon name="next" />
+                  </button>
+                )}
+                <div className="p-volume">
+                  <button type="button" className="p-button" aria-label={quiet ? "Unmute" : "Mute"} title={`${quiet ? "Unmute" : "Mute"} (M)`} onClick={toggleMute}>
+                    <PIcon name={quiet ? "muted" : "volume"} />
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={quiet ? 0 : volume.level}
+                    aria-label="Volume"
+                    aria-valuetext={quiet ? "Muted" : `${volume.level}%`}
+                    onChange={(event) => {
+                      const level = Number(event.target.value);
+                      setVolume({ level, muted: level === 0 });
+                    }}
+                  />
+                </div>
+                <p className="p-time-inline">
+                  <span>{clock(media.time)}</span> / <span>{clock(length)}</span>
+                </p>
+              </div>
+              <div className="p-group">
+                <button
+                  ref={tracksButton}
+                  type="button"
+                  className="p-button"
+                  aria-label="Audio and subtitles"
+                  title="Audio and subtitles"
+                  aria-expanded={panel?.name === "tracks"}
+                  aria-controls="p-tracks"
+                  disabled={!decision}
+                  onClick={() => togglePanel("tracks")}
+                >
+                  <PIcon name="subtitles" />
+                </button>
+                <button
+                  ref={settingsButton}
+                  type="button"
+                  className="p-button"
+                  aria-label="Settings: quality, speed and details"
+                  title="Settings"
+                  aria-expanded={panel?.name === "settings"}
+                  aria-controls="p-settings"
+                  disabled={!decision}
+                  onClick={() => togglePanel("settings")}
+                >
+                  <PIcon name="gear" />
+                </button>
+                {pipOffered && (
+                  <button type="button" className="p-button p-pip" aria-label="Picture in picture" aria-pressed={pip} title="Picture in picture" onClick={togglePip}>
+                    <PIcon name="pip" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="p-button"
+                  aria-label={fullScreen ? "Exit full screen" : "Full screen"}
+                  title={`${fullScreen ? "Exit full screen" : "Full screen"} (F)`}
+                  onClick={toggleFullScreen}
+                >
+                  <PIcon name={fullScreen ? "unfull" : "full"} />
+                </button>
+              </div>
+            </div>
+          </div>
+          {panel?.name === "tracks" && decision && (
+            <TracksPanel
+              view={panel.view}
+              onView={(view) => setPanel({ name: "tracks", view })}
+              onClose={() => closePanel()}
+              audio={audioTracks}
+              audioPlaying={audioPlaying}
+              onAudio={(track) => {
+                change({ audio: track });
+                say(`Audio: ${audioTracks.find((t) => t.id === track)?.label ?? track}`);
+              }}
+              subtitles={subtitleTracks}
+              subtitlesShown={decision.subtitles?.track ?? null}
+              onSubtitles={(track) => {
+                if (decision.subtitles) lastSubtitles.current = decision.subtitles.track;
+                changeSubtitles(track);
+                say(`Subtitles: ${track === null ? "Off" : (subtitleTracks.find((t) => t.id === track)?.label ?? track)}`);
+              }}
+              changing={next !== null}
+              style={style}
+              onStyle={setStyle}
+              timing={decision.subtitles?.delivery === "beside"}
+              offset={offset}
+              onOffset={(seconds) => {
+                setOffset(seconds);
+                if (seconds === 0) say("Subtitles back to the file's timing");
+              }}
+            />
+          )}
+          {panel?.name === "settings" && decision && (
+            <SettingsPanel
+              view={panel.view}
+              onView={(view) => setPanel({ name: "settings", view })}
+              onClose={() => closePanel()}
+              decision={decision}
+              copy={copy}
+              changing={next !== null}
+              onQuality={(quality) => {
+                changeTo(quality);
+                say(`Quality: ${quality === "original" ? "Original" : quality === "auto" ? "Automatic" : qualityLabel(quality, decision.quality.offered)}`);
+              }}
+              rate={rate}
+              onRate={changeRate}
+              chapters={markers.chapters}
+              time={media.time}
+              onChapter={(chapter) => {
+                seekTo(chapter.start_ms + 500);
+                say(`${clock(chapter.start_ms)}, ${chapter.name}`);
+                closePanel();
+              }}
+              onDetails={() => {
+                setPanel(null);
+                setDetails(true);
+              }}
+            />
+          )}
+          {details && decision && (
+            <Details
+              decision={decision}
+              copy={copy}
+              audio={audioTracks.find((t) => t.id === audioPlaying)?.label ?? null}
+              subtitles={subtitleTracks.find((t) => t.id === decision.subtitles?.track)?.label ?? null}
+              lastStep={lastStep}
+              loadedAhead={media.loadedTo === null ? null : media.loadedTo - media.time}
+              waiting={media.waiting}
+              frames={frames ? { total: frames.totalVideoFrames, dropped: frames.droppedVideoFrames } : null}
+              onClose={closeDetails}
+            />
+          )}
+          {help && <Help onClose={() => setHelp(false)} />}
+          {card}
+        </>
+      )}
+      {mini && (
+        <div className="p-mini-bar">
+          <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
+            <span className="p-sr">Open the player: </span>
+            <strong>{title ?? "Playing"}</strong>
+          </button>
+          <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
+            <PIcon name={paused ? "play" : "pause"} />
+          </button>
+          <button type="button" className="p-button p-mini-expand" aria-label="Open the player" title="Open the player" onClick={() => props.onExpand(title ?? undefined)}>
+            <PIcon name="expand" />
+          </button>
+          <button type="button" className="p-button" aria-label="Stop and close the player" title="Stop and close" onClick={props.onClose}>
+            <PIcon name="close" />
+          </button>
+          <span className="p-mini-progress" aria-hidden="true">
+            <span style={{ width: `${share}%` } as CSSProperties} />
+          </span>
+        </div>
+      )}
+      <p className="p-sr" aria-live="polite">
+        <span key={said.n}>{said.text}</span>
+      </p>
+    </section>
   );
 }
 
 /**
  * Subtitles beside the stream, as cues of one text track of `video`'s:
  * fetched again while the server is still reading them, the cues read
- * since added as they come. Not before `ready`: hls.js clears the
- * video's text tracks as it attaches.
+ * since added as they come, moved by the person's timing (`offset`, in
+ * seconds). Not before `ready`: hls.js clears the video's text tracks as
+ * it attaches.
  */
-function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean, part: Part | null) {
+function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean, part: Part | null, offset: number) {
   // A part of several, played as it is: its own cues, at its own times.
   const partStart = part?.start_ms ?? null;
   const partLength = part?.duration_ms ?? null;
+  const offsetNow = useRef(offset);
+  offsetNow.current = offset;
+  // The cues shown, by their times in the file, to move when the timing does.
+  const showing = useRef<Shown<VTTCue> | null>(null);
   useEffect(() => {
     const media = video.current;
     if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
     const track = media.addTextTrack("subtitles", "Subtitles");
     track.mode = "showing";
     const shown: Shown<VTTCue> = new Map();
+    showing.current = shown;
     const abort = new AbortController();
     let failures = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -422,7 +1080,10 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
           failures = 0;
           const cues = parseCues(text);
           const own = partStart === null ? cues : cuesOfPart(cues, { start_ms: partStart, duration_ms: partLength });
-          addCues(track, shown, own, (cue) => new VTTCue(cue.start, cue.end, cue.text));
+          addCues(track, shown, own, (cue) => {
+            const by = offsetNow.current;
+            return new VTTCue(Math.max(0, cue.start + by), Math.max(0, cue.end + by), cue.text);
+          });
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
         () => {
@@ -436,14 +1097,18 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
     return () => {
       abort.abort();
       clearTimeout(again);
+      showing.current = null;
       track.mode = "disabled";
     };
   }, [video, url, ready, partStart, partLength]);
-}
-
-function Problem({ error }: { error: Error }) {
-  const why = error instanceof Failure && error.status === 422 ? " It can't play in this browser." : "";
-  return <p role="alert">{error.message + why}</p>;
+  // The timing moved: every cue shown moves with it, from its time in the file.
+  useEffect(() => {
+    for (const [key, { cue }] of showing.current ?? []) {
+      const [start = 0, end = 0] = key.split(" ").map(Number);
+      cue.startTime = Math.max(0, start + offset);
+      cue.endTime = Math.max(0, end + offset);
+    }
+  }, [offset]);
 }
 
 /** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */
@@ -469,7 +1134,18 @@ function Playing(props: {
   takesOver: boolean;
   /** Set, while active, to where it is. */
   position: { current: () => number };
-  onEnded: (position: number) => void;
+  /** The volume and speed it takes on as it becomes the one playing. */
+  prefs: { current: { level: number; muted: boolean; rate: number } };
+  /** The subtitles' timing, in seconds. */
+  offset: number;
+  /** The work's picture, until the video's first comes. */
+  poster: string | null;
+  /** It's the one playing now: what the controls drive. */
+  onActive: (handle: Handle) => void;
+  /** The part of several that plays, played as it is. */
+  onPart: (index: number) => void;
+  /** Played to its end, or ended by the server. */
+  onEnded: (position: number, why: "end" | "gone") => void;
   onFailed: (position: number) => void;
   /** It has played on long enough that earlier failures don't count. */
   onRecovered: () => void;
@@ -492,6 +1168,7 @@ function Playing(props: {
     decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null,
     tracksReady,
     list ? (decision.parts[part] ?? null) : null,
+    props.offset,
   );
   // Moves the playhead to a time in the copy, in ms: into another part where it's there.
   const seekTo = useRef<(ms: number) => void>(() => {});
@@ -500,6 +1177,10 @@ function Playing(props: {
   // The latest callbacks and props, so a new render doesn't start the video again.
   const on = useRef(props);
   on.current = props;
+
+  useEffect(() => {
+    if (active && list) on.current.onPart(part);
+  }, [active, part]);
 
   useEffect(() => {
     const video = ref.current;
@@ -541,6 +1222,8 @@ function Playing(props: {
       );
     };
     seekTo.current = (ms: number) => {
+      // Moved before it played, it plays from there.
+      started = true;
       if (!parts) {
         video.currentTime = ms / 1000;
         return;
@@ -567,7 +1250,7 @@ function Playing(props: {
         .then(({ data, response }) => {
           if (response.status === 410 && !gone) {
             gone = true;
-            on.current.onEnded(position());
+            on.current.onEnded(position(), "gone");
           } else if (data?.change && !gone && on.current.active) {
             on.current.onChange(data.change);
           }
@@ -682,7 +1365,7 @@ function Playing(props: {
       }
       report("stopped");
       gone = true;
-      on.current.onEnded(position());
+      on.current.onEnded(position(), "end");
     };
     const leaving = () => report("stopped", true);
     video.addEventListener("canplay", canPlay);
@@ -748,11 +1431,16 @@ function Playing(props: {
     };
   }, [decision]);
 
-  // Taking over: from where the one before got to, with sound.
+  // Taking over: from where the one before got to, at the person's volume
+  // and speed, and the controls drive it from now.
   useEffect(() => {
     const video = ref.current;
     if (!video || !active) return;
     on.current.position.current = () => where.current();
+    const prefs = on.current.prefs.current;
+    video.volume = prefs.level / 100;
+    video.playbackRate = prefs.rate;
+    on.current.onActive({ video, position: () => where.current(), seek: (ms) => seekTo.current(ms) });
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
       seekTo.current(props.handoff);
     }
@@ -763,7 +1451,7 @@ function Playing(props: {
       on.current.onMuted();
       void video.play()?.catch(() => undefined);
     };
-    video.muted = false;
+    video.muted = prefs.muted || prefs.level === 0;
     try {
       void video.play()?.catch((err: unknown) => {
         // Only in taking over: a first stream refused waits for the play button.
@@ -776,23 +1464,16 @@ function Playing(props: {
   }, [active]);
 
   return (
-    <>
-      <video
-        ref={ref}
-        controls={active}
-        autoPlay={active}
-        muted={!active}
-        playsInline
-        preload="auto"
-        style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
-        aria-label={active ? "Player" : undefined}
-        aria-hidden={!active}
-      />
-      {list && active && (
-        <p>
-          Part {part + 1} of {decision.parts.length}
-        </p>
-      )}
-    </>
+    <video
+      ref={ref}
+      autoPlay={active}
+      muted={!active}
+      playsInline
+      preload="auto"
+      poster={props.poster ?? undefined}
+      className={active ? undefined : "p-beside"}
+      aria-label={active ? "Video" : undefined}
+      aria-hidden={!active}
+    />
   );
 }

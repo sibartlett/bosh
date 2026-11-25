@@ -534,6 +534,9 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
 - Menus are panels on `night-raised` with views that drill in (Quality,
   Speed, Subtitle style, Subtitle timing) and back; choices are radio
   rows with a check.
+- Subtitles beside the stream are the browser's own text track, drawn in
+  the person's size, color and background through `::cue` (kept in the
+  browser, as the volume is); a browser that ignores `::cue` draws its own.
 
 ### Progress and status bars
 
