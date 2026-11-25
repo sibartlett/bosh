@@ -95,8 +95,12 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       // With Bosh's own key to fall back on, only yours goes; without one,
       // so does the connection.
       if (builtIn) {
-        await call(
+        const answer = await call(
           api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: null } } }),
+        );
+        // Bosh's own key at once, whatever reading the list again finds.
+        client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) =>
+          list ? { ...list, items: list.items.map((c) => (c.id === answer.connection.id ? answer.connection : c)) } : list,
         );
       } else {
         await call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: connection.id } } }));

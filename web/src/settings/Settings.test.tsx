@@ -536,6 +536,7 @@ test("a dialog the browser shuts while its action is under way is shown again", 
   expect(await screen.findByRole("dialog", { name: "Remove Movies?" })).toBeTruthy();
   answer(new Response(JSON.stringify({ code: "internal", message: "It couldn't be removed." }), { status: 500 }));
   expect(await within(await screen.findByRole("dialog")).findByText("It couldn't be removed.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
 });
 
 test("a name typed back to what it was, before the answer, is kept and sent", async () => {
@@ -555,11 +556,11 @@ test("a name typed back to what it was, before the answer, is kept and sent", as
   await userEvent.type(field, "Films{Enter}");
   await userEvent.clear(field);
   await userEvent.type(field, "Movies");
-  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
-  expect(field.value).toBe("Movies");
+  // Left before the answer: what it will be is "Films", so "Movies" is sent.
   await userEvent.tab();
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
   await waitFor(() => expect(patches).toBe(2));
+  expect(field.value).toBe("Movies");
   expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1").length).toBeGreaterThan(0);
 });
 
@@ -621,4 +622,42 @@ test("going back from a top that can't be read", async () => {
   expect(await screen.findByText("The top can't be read.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Go back" }));
   expect(await screen.findByRole("button", { name: "Use this folder" })).toBeTruthy();
+});
+
+test("a name typed back to what's saved follows a change from elsewhere", async () => {
+  let reads = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1": () => {
+      reads += 1;
+      return { status: 200, body: { ...detail(movies, "/media/Movies"), name: reads === 1 ? "Movies" : "Films" } };
+    },
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
+    "POST /api/v1/libraries/l1/locations": () => ({ status: 201, body: { id: "f2", connection: "c", root: "/media", reachable: true } }),
+  });
+  start("/settings/libraries/l1");
+  const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
+  await userEvent.type(field, "x{Backspace}");
+  // Renamed elsewhere; read again when a folder's added.
+  await userEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  await waitFor(() => expect(field.value).toBe("Films"));
+});
+
+test("removing your key with Bosh's own to fall back on shows Bosh's own at once", async () => {
+  let removed = false;
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/connections": () =>
+      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+    "PATCH /api/v1/connections/t": () => {
+      removed = true;
+      return { status: 200, body: { connection: tmdb(false), facts: [] } };
+    },
+  });
+  start("/settings/connections");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove your key…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the key" }));
+  expect(await screen.findByText("Bosh's own, built into this copy")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove your key…" })).toBeNull();
 });

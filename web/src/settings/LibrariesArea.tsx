@@ -363,7 +363,8 @@ function EditLibrary({ library }: { library: Detail }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const say = useSay();
-  const [name, setName] = useEdited(library.name);
+  const [sending, setSending] = useState<string | undefined>(undefined);
+  const [name, setName] = useEdited(library.name, sending);
   const [empty, setEmpty] = useState(false);
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
   const [adding, setAdding] = useState(false);
@@ -389,7 +390,14 @@ function EditLibrary({ library }: { library: Detail }) {
       say(words);
     },
   });
-  const rename = useMutation(changeOf("name", "Saved."));
+  const rename = useMutation({
+    ...changeOf("name", "Saved."),
+    onMutate: (body: components["schemas"]["LibraryChangeRequest"]) => {
+      setSaved((s) => ({ ...s, name: false }));
+      setSending(body.name ?? undefined);
+    },
+    onSettled: () => setSending(undefined),
+  });
   const place = useMutation(
     changeOf("place", scanned(library.kind) ? "Saved. Works waiting for a match are looked up again in the background." : "Saved."),
   );
@@ -435,13 +443,13 @@ function EditLibrary({ library }: { library: Detail }) {
   const saveName = (event?: FormEvent) => {
     event?.preventDefault();
     const trimmed = name.trim();
-    if (trimmed === library.name) {
+    // What it will be: the name being sent, else the saved one. The same
+    // again (Enter, then leaving the field) is sent once.
+    if (trimmed === (rename.isPending ? rename.variables?.name : library.name)) {
       setEmpty(false);
       return;
     }
     setEmpty(!trimmed);
-    // Sent already (Enter, then leaving the field): once is enough.
-    if (rename.isPending && rename.variables?.name === trimmed) return;
     if (trimmed) rename.mutate({ name: trimmed });
   };
   const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(rename.error, "name");

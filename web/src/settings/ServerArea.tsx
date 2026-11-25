@@ -38,7 +38,8 @@ function ServerForm(props: { name: string; language: string; country: string }) 
   const client = useQueryClient();
   const say = useSay();
   const libraries = useQuery(librariesQuery);
-  const [name, setName] = useEdited(props.name);
+  const [sending, setSending] = useState<string | undefined>(undefined);
+  const [name, setName] = useEdited(props.name, sending);
   const [empty, setEmpty] = useState(false);
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean }>({});
   const [refetch, setRefetch] = useState<string[]>([]);
@@ -48,7 +49,11 @@ function ServerForm(props: { name: string; language: string; country: string }) 
   const saveName = useMutation({
     scope: { id: "server-settings" },
     mutationFn: (change: Change) => call(api.PATCH("/api/v1/server/settings", { body: change })),
-    onMutate: () => setSaved((s) => ({ ...s, name: false })),
+    onMutate: (change: Change) => {
+      setSaved((s) => ({ ...s, name: false }));
+      setSending(change.name ?? undefined);
+    },
+    onSettled: () => setSending(undefined),
     onSuccess: (answer: Saved) => {
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       setSaved((s) => ({ ...s, name: true }));
@@ -72,14 +77,13 @@ function ServerForm(props: { name: string; language: string; country: string }) 
   const submitName = (event?: FormEvent) => {
     event?.preventDefault();
     const trimmed = name.trim();
-    // Left as it was (a server not named yet, passed through): nothing to say.
-    if (trimmed === props.name) {
+    // Left as it will be (a server not named yet, passed through; the name
+    // being sent, after Enter): nothing to say or send again.
+    if (trimmed === (saveName.isPending ? saveName.variables?.name : props.name)) {
       setEmpty(false);
       return;
     }
     setEmpty(!trimmed);
-    // Sent already (Enter, then leaving the field): once is enough.
-    if (saveName.isPending && saveName.variables?.name === trimmed) return;
     if (trimmed) saveName.mutate({ name: trimmed });
   };
   const nameError = empty ? "Enter a name. People see it when they sign in." : fieldError(saveName.error, "name");

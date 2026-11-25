@@ -155,7 +155,10 @@ export function AskFirst(props: {
   // again, so the answer, or what went wrong, is seen.
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
-  useEffect(() => cancel.current?.focus(), [shown]);
+  // And again once an answer comes back, when Cancel can be pressed again.
+  useEffect(() => {
+    if (!props.busy) cancel.current?.focus();
+  }, [shown, props.busy]);
   const close = () => {
     if (!props.busy) {
       props.onCancel();
@@ -227,21 +230,25 @@ export async function callWithReason<T>(request: Promise<{ data?: T; error?: unk
 }
 
 /**
- * Text being edited from a saved value: it follows the saved value until
- * it's edited (a change from elsewhere), and keeps what's typed once it
- * is, so an earlier save's answer never wipes what came after; once the
- * saved value is what's typed, it follows again.
+ * Text being edited from a saved value: it follows the saved value while
+ * what's typed is that value (or the one being sent), so a change from
+ * elsewhere shows; once it differs, what's typed is kept, so an earlier
+ * save's answer never wipes what came after.
  */
-export function useEdited(saved: string): [string, (text: string) => void] {
+export function useEdited(saved: string, sending?: string): [string, (text: string) => void] {
   const [text, setText] = useState(saved);
   const typed = useRef(saved);
   const edited = useRef(false);
+  const target = useRef(sending ?? saved);
+  target.current = sending ?? saved;
   useEffect(() => {
-    if (!edited.current) setText(saved);
-    else if (typed.current.trim() === saved) edited.current = false;
+    if (!edited.current) {
+      typed.current = saved;
+      setText(saved);
+    } else if (typed.current.trim() === saved) edited.current = false;
   }, [saved]);
   const edit = useCallback((next: string) => {
-    edited.current = true;
+    edited.current = next.trim() !== target.current;
     typed.current = next;
     setText(next);
   }, []);

@@ -9,7 +9,7 @@ import { Notice } from "./Notice";
 /** Whether `error` is a part of the page that didn't come, rather than a fault in it. */
 function notLoaded(error: unknown): boolean {
   const message = error instanceof Error ? error.message : "";
-  return /dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message);
+  return /dynamically imported module|Importing a module script failed|Unable to preload CSS|MIME type/i.test(message);
 }
 
 export class LoadBoundary extends Component<{ what: string; children: ReactNode }, { failed: "load" | "fault" | null }> {
@@ -17,11 +17,6 @@ export class LoadBoundary extends Component<{ what: string; children: ReactNode 
 
   static getDerivedStateFromError(error: unknown) {
     return { failed: notLoaded(error) ? "load" : "fault" };
-  }
-
-  componentDidCatch(error: unknown) {
-    // For whoever looks in the browser's console: what went wrong.
-    console.error(`${this.props.what} failed:`, error);
   }
 
   render() {
@@ -38,7 +33,7 @@ export class LoadBoundary extends Component<{ what: string; children: ReactNode 
             </Button>
           }
         >
-          The browser's console says what. If reloading doesn't help, the server's owner can report it.
+          React logs what in the browser's console. If reloading doesn't help, the server's owner can report it.
         </Notice>
       );
     }

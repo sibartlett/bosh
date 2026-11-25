@@ -449,7 +449,7 @@ test("a part that fails to load says so, with Reload, rather than blanking the p
   expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
 });
 
-test("a part with a fault says so and is logged, apart from one that didn't load", () => {
+test("a part with a fault says so, apart from one that didn't load", () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   function Broken(): never {
     throw new TypeError("Cannot read properties of undefined");
@@ -460,7 +460,6 @@ test("a part with a fault says so and is logged, apart from one that didn't load
     </LoadBoundary>,
   );
   expect(screen.getByRole("alert").textContent).toContain("Something went wrong showing Settings.");
-  expect(logged.mock.calls.some((call) => call[0] === "Settings failed:")).toBe(true);
   logged.mockRestore();
 });
 
@@ -474,4 +473,18 @@ test("a stepper shows its value again when what was set didn't hold, keeping foc
   await userEvent.click(more);
   expect((screen.getByLabelText("Streams") as HTMLInputElement).value).toBe("4");
   expect(document.activeElement).toBe(more);
+});
+
+test("a part whose styles didn't come didn't load either", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  function NoStyles(): never {
+    throw new Error("Unable to preload CSS for /assets/SettingsPage-abc.css");
+  }
+  render(
+    <LoadBoundary what="Settings">
+      <NoStyles />
+    </LoadBoundary>,
+  );
+  quiet.mockRestore();
+  expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
 });
