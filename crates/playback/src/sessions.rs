@@ -626,7 +626,7 @@ impl Playback {
     /// one most like the choice. A session kept while another of the work
     /// gets ready gave its place to that one, whose track it is (the person
     /// may just have picked it).
-    fn replaced_subtitles(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<(Uuid, Wanted)> {
+    fn replaced_subtitles(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<Replaced> {
         if !matches!(wanted, Wanted::Like(_) | Wanted::Unchosen) {
             return None;
         }
@@ -643,7 +643,7 @@ impl Playback {
             Some(None) => Wanted::Off,
             None => Wanted::Track(replaced.subtitles.as_ref()?.track),
         };
-        Some((replaced.copy, had))
+        Some(Replaced { copy: replaced.copy, had, asked: replaced.subtitles_asked })
     }
 
     /// Once its session starts: subtitles the person asked for are kept as
@@ -1505,7 +1505,16 @@ fn hold_background(transcoder: Transcoder) {
 /// on its copy, which that copy shows again.
 struct Subtitled {
     wanted: Wanted,
-    replaced: Option<(Uuid, Wanted)>,
+    replaced: Option<Replaced>,
+}
+
+/// What a replaced session had on its copy: the subtitles it shows again,
+/// and what of them was asked for by name (`Session::subtitles_asked`),
+/// carried on as it was, so a track only shown isn't taken for one asked.
+struct Replaced {
+    copy: Uuid,
+    had: Wanted,
+    asked: Option<Option<i64>>,
 }
 
 /// A copy that plays here, with its decision.
@@ -1558,16 +1567,21 @@ fn candidates<'a>(
             height: video.and_then(|v| v.height).or(part.height),
             bitrate: media.as_ref().and_then(|m| m.bitrate),
         };
-        // What the replaced session had on its copy; else the choice.
-        let wanted = match &subtitled.replaced {
-            Some((of, had)) if *of == copy.id => had,
-            _ => &subtitled.wanted,
-        };
-        // Asked for by name on this copy: a retry here asks again.
-        let asked = match wanted {
-            Wanted::Track(track) => Some(Some(*track)),
-            Wanted::Off => Some(None),
-            Wanted::Like(_) | Wanted::Unchosen => None,
+        // What the replaced session had on its copy, a track it still
+        // has; else what's asked for, or the choice. Asked for by name on
+        // this copy, a retry here asks again; a choice kept, even Off,
+        // isn't.
+        let has = |track: i64| media.as_ref().is_some_and(|m| subtitles::tracks(m).any(|t| t.index == track));
+        let (wanted, asked) = match &subtitled.replaced {
+            Some(r) if r.copy == copy.id && !matches!(r.had, Wanted::Track(t) if !has(t)) => (&r.had, r.asked),
+            _ => {
+                let asked = match request.subtitles {
+                    SubtitlesAsked::Track(track) => Some(Some(track)),
+                    SubtitlesAsked::Off => Some(None),
+                    SubtitlesAsked::Unasked => None,
+                };
+                (&subtitled.wanted, asked)
+            }
         };
         // A file not probed offers none: what it is isn't known.
         let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };

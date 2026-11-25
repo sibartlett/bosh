@@ -1095,3 +1095,52 @@ async fn a_retry_keeps_a_track_asked_for_over_the_choice_kept() {
     s.later(1);
     assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles.map(|s| s.track), Some(2), "kept");
 }
+
+#[tokio::test]
+async fn a_retry_after_off_kept_follows_a_choice_made_since() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };
+    s.playback.play(sam_on(TV), off).await.unwrap();
+    s.later(1);
+    // Off by the choice kept, not asked for by name.
+    let a = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(a.subtitles, None);
+    // English chosen on the phone.
+    s.later(1);
+    let english = PlayRequest {
+        copy: Some(a.copy),
+        subtitles: SubtitlesAsked::Track(2),
+        choose_subtitles: true,
+        ..s.request(shows_webvtt())
+    };
+    s.playback.play(sam_on(PHONE), english).await.unwrap();
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(a.session), ..s.request(shows_webvtt()) };
+    assert_eq!(s.playback.play(sam_on(TV), retry).await.unwrap().subtitles.map(|s| s.track), Some(2));
+}
+
+#[tokio::test]
+async fn a_retry_doesnt_ask_for_a_track_the_copy_no_longer_has() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    s.twin_subtitles().await;
+    let first = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    let chosen = PlayRequest {
+        copy: Some(first.copy),
+        subtitles: SubtitlesAsked::Track(4),
+        choose_subtitles: true,
+        replaces: Some(first.session),
+        ..s.request(shows_webvtt())
+    };
+    let played = s.playback.play(sam_on(TV), chosen).await.unwrap();
+    // Probed again, without the twin.
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+    probe["streams"].as_array_mut().unwrap().retain(|s| s["index"] != 4);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?1").bind(probe.to_string()).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(played.session), ..s.request(shows_webvtt()) };
+    let retried = s.playback.play(sam_on(TV), retry).await.unwrap();
+    assert_eq!((retried.subtitles.map(|s| s.track), retried.reasons), (Some(2), vec![]), "the one like the choice");
+}

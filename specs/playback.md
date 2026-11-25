@@ -322,8 +322,9 @@ Without a track asked for, the server chooses, as Pley does:
   the track it showed, though another may be just like it (two untitled
   English SubRip tracks). A profile's choice of Off still wins. A session
   kept while its replacement got ready counts as that replacement.
-  Another copy gets the track most like the choice kept. A track asked for is kept as the choice even where it's
-  left out: the choice is the person's, and another player may show it.
+  Another copy gets the track most like the choice kept. A track asked
+  for is kept as the choice even where it's left out: the choice is the
+  person's, and another player may show it.
 - Languages are compared as one code, whichever the file gives
   (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant-TW`) is
   kept with the choice and looked up as RFC 4647 does: the whole tag
