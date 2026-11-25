@@ -276,10 +276,14 @@ mod tests {
         assert_eq!(config.transcoder.parent(), exe.parent());
         assert!(config.transcoder.file_name().unwrap().to_string_lossy().starts_with("bosh-transcoder"));
         assert_eq!((config.ffmpeg, config.ffprobe), (None, None));
-        std::fs::write(dir.path().join(FILE_NAME), "transcoder = \"/opt/t\"\nffprobe = \"/opt/ffprobe\"\n").unwrap();
+        // Absolute on every system ("/opt/t" isn't, on Windows); TOML's
+        // literal strings keep a Windows path's backslashes.
+        let (transcoder, ffprobe) = (dir.path().join("opt").join("t"), dir.path().join("opt").join("ffprobe"));
+        let file = format!("transcoder = '{}'\nffprobe = '{}'\n", transcoder.display(), ffprobe.display());
+        std::fs::write(dir.path().join(FILE_NAME), file).unwrap();
         let config = Config::resolve(&flags(dir.path())).unwrap();
-        assert_eq!(config.transcoder, Path::new("/opt/t"));
-        assert_eq!(config.ffprobe.as_deref(), Some(Path::new("/opt/ffprobe")));
+        assert_eq!(config.transcoder, transcoder);
+        assert_eq!(config.ffprobe.as_deref(), Some(ffprobe.as_path()));
     }
 
     #[test]
