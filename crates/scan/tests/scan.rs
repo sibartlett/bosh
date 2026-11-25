@@ -339,3 +339,110 @@ async fn a_location_of_a_library_that_went_scans_as_nothing() {
     assert!(s.catalog.remove_library(s.library).await.unwrap());
     assert_eq!(s.scan().await, Scanned::default());
 }
+
+#[tokio::test]
+async fn an_emptied_location_is_offline_not_empty() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    // An unmounted share: its mount point is an empty folder.
+    std::fs::remove_dir_all(s.media.path().join("Heat (1995)")).unwrap();
+    let scanned = s.scan().await;
+    assert!(scanned.offline, "{scanned:?}");
+    assert_eq!(scanned.missing, 0);
+    assert_eq!(s.works().await, ["Heat (1995): 1/0"]);
+}
+
+#[tokio::test]
+async fn so_many_files_missing_at_once_is_the_location_offline() {
+    let s = setup().await;
+    for n in 0..30 {
+        s.file(&format!("Film {n} (2001)/Film {n} (2001).mkv"), 1_000 + n);
+    }
+    s.file("Kept (2002)/Kept (2002).mkv", 5_000);
+    s.scan().await;
+    for n in 0..30 {
+        std::fs::remove_dir_all(s.media.path().join(format!("Film {n} (2001)"))).unwrap();
+    }
+    let scanned = s.scan().await;
+    assert!(scanned.offline, "{scanned:?}");
+    assert_eq!(scanned.missing, 0);
+    s.clock.advance(Duration::from_secs(2 * 24 * 60 * 60));
+    assert_eq!(s.scan().await.removed, 0, "nothing removed while it's offline");
+    assert_eq!(s.works().await.len(), 31);
+}
+
+#[tokio::test]
+async fn a_scan_stopped_partway_takes_nothing_for_gone() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    std::fs::rename(
+        s.media.path().join("Heat (1995)/Heat (1995).mkv"),
+        s.media.path().join("Heat (1995)/Heat.1995.1080p.mkv"),
+    )
+    .unwrap();
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    // Stops once it's past the files it knows, before reading new ones.
+    let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 1;
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    assert_eq!(scanned.missing, 0);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.moved, scanned.added), (1, 0), "still a move: {scanned:?}");
+}
+
+#[tokio::test]
+async fn new_discs_beside_a_whole_file_are_a_copy_of_their_own() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.avi", 80_000);
+    s.scan().await;
+    let mut copies: Vec<usize> = s.copies("Heat").await.iter().map(|(_, parts)| parts.len()).collect();
+    copies.sort();
+    assert_eq!(copies, [1, 2]);
+}
+
+#[tokio::test]
+async fn a_stack_missing_a_disc_doesnt_play() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd2.avi")).unwrap();
+    s.scan().await;
+    s.clock.advance(Duration::from_secs(25 * 60 * 60));
+    assert_eq!(s.scan().await.removed, 0, "kept while the copy has another part");
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/0"]);
+
+    std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd1.avi")).unwrap();
+    s.scan().await;
+    s.clock.advance(Duration::from_secs(25 * 60 * 60));
+    assert_eq!(s.scan().await.removed, 2, "all gone, together");
+    assert!(s.works().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_made_in_the_future_is_read_now() {
+    let s = setup().await;
+    s.file_at("Heat (1995)/Heat (1995).mkv", 300_000, NOW + 3_600);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.settling), (1, 0));
+}
+
+#[tokio::test]
+async fn a_removed_library_takes_its_copies() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    assert!(s.catalog.remove_library(s.library).await.unwrap());
+    let left: (i64, Option<i64>) =
+        sqlx::query_as("SELECT (SELECT COUNT(*) FROM copies), (SELECT copies_gone FROM works WHERE title = 'Heat')")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(left.0, 0, "no copies left");
+    assert!(left.1.is_some(), "the work is marked for removing");
+}

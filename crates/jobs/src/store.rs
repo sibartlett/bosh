@@ -66,7 +66,7 @@ pub(crate) async fn queue(
          ON CONFLICT (kind, subject) DO UPDATE SET
              again = CASE WHEN running = 1 THEN 1 ELSE again END,
              class_since = CASE WHEN excluded.class < class THEN excluded.class_since ELSE class_since END,
-             not_before = CASE WHEN excluded.class < class THEN 0 ELSE not_before END,
+             not_before = CASE WHEN excluded.class < class OR excluded.class = 1 THEN 0 ELSE not_before END,
              class = min(class, excluded.class),
              soon = max(soon, excluded.soon)",
         id,

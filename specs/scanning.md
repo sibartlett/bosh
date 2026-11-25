@@ -6,7 +6,8 @@ asked for: which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, and offline locations. Not
 yet: the probe, NFO and sidecars, extras as works, `.plexignore`, watching
-for changes, and shows and music.
+for changes, an administrator confirming an offline location's files gone,
+and shows and music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from
 Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its
@@ -85,7 +86,9 @@ Each location finds changes by what its backend can do
   with one that came, with the same fingerprint and size, in one scan.
 - **Gone files** get `missing_since`; their copies go when the file has
   been missing for a day, so a file replaced in two steps (deleted, then
-  copied in) doesn't lose its people's data in between.
+  copied in) doesn't lose its people's data in between. A stack's missing
+  disc stays, missing, while another of its parts is there: the copy
+  shows it can't play whole.
 - **A location that disappears is offline, not empty.** When a location's
   root can't be read, or a scan finds more than a fifth of its files
   missing at once (and more than 20), the scanner marks the location
@@ -139,7 +142,9 @@ Plex and Jellyfin, as Pley's parser does:
   `{tmdb-949}`, `{imdb-tt0113277}`, Jellyfin's `[tmdbid-949]`,
   `[imdbid-tt0113277]`. Editions as
   [catalog.md](catalog.md#grouping-files-into-copies) says; parts as
-  `CD1`, `part2`, `disc 1`.
+  `CD1`, `part2`, `disc 1`. A `part` or `pt` is a disc's only when the
+  name or its folder gives a year: `Harry Potter and the Deathly Hallows
+  - Part 1` and `- Part 2` are two films.
 - **Shows**: `Show (Year)/Season 01/Show - S01E02 - Title`; ids in the
   show folder's name as for movies (`{tvdb-…}`, `[tvdbid-…]`); several
   episodes in one file as `S01E01-E02` or `S01E01E02`; specials in

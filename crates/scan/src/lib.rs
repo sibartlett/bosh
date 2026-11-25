@@ -7,8 +7,7 @@
 //!
 //! So far: movie libraries, by a full listing, with files' names and
 //! fingerprints. The transcoder's probe, sidecars (NFOs, artwork,
-//! subtitles), extras, watching for changes and the rule that a location
-//! that disappears is offline rather than empty follow.
+//! subtitles), extras and watching for changes follow.
 
 mod fingerprint;
 pub mod media;
@@ -35,6 +34,11 @@ pub const SCAN_LOCATION: &str = "scan.location";
 /// it's read: one still being copied or downloaded waits
 /// (scanning.md#finding-changes).
 pub const SETTLE: Duration = Duration::from_secs(60);
+
+/// More files than this missing at once, and more than a fifth of a
+/// location's, is the location gone rather than its files
+/// (scanning.md#finding-changes).
+const MANY_MISSING: usize = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
@@ -94,7 +98,11 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
-        let open = self.connections.get(target.connection).ok_or(ScanError::NotOpen)?;
+        let Some(open) = self.connections.get(target.connection) else {
+            // Its works can't be played meanwhile; a retry finds it open.
+            self.catalog.set_reachable(location, false).await?;
+            return Err(ScanError::NotOpen);
+        };
         let backend = sources_api::source_of(open.as_ref()).ok_or(ScanError::NotASource)?;
         let source = backend.at(&target.root)?;
 
@@ -103,13 +111,22 @@ impl Scanner {
             scanned.offline = true;
             return Ok(scanned);
         };
-        self.catalog.set_reachable(location, true).await?;
         scanned.unreadable = listing.unreadable.len();
 
         let now = self.now_ms();
         let settled_before = now.saturating_sub(i64::try_from(SETTLE.as_millis()).unwrap_or(i64::MAX));
-        let unsettled = |entry: &Entry| entry.modified.is_some_and(|modified| modified > settled_before);
+        // A time in the future (a wrong clock, an archive's) never settles
+        // by waiting: it's taken as settled.
+        let unsettled =
+            |entry: &Entry| entry.modified.is_some_and(|modified| modified > settled_before && modified <= now);
         let known = self.catalog.location_files(location).await?;
+        // An unmounted share reads as an empty folder: a location with
+        // files that lists nothing at all is offline, not emptied.
+        if listing.empty && known.iter().any(|k| !k.missing) {
+            self.catalog.set_reachable(location, false).await?;
+            scanned.offline = true;
+            return Ok(scanned);
+        }
         let mut by_path: HashMap<&str, &KnownFile> = known.iter().map(|k| (k.path.as_str(), k)).collect();
         let mut new = Vec::new();
         let mut returned = Vec::new();
@@ -152,8 +169,10 @@ impl Scanner {
         let mut stacks: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
         for entry in new {
             if stop() {
+                // Before anything's taken for gone: what it hasn't read
+                // yet may be a gone file, moved.
                 scanned.stopped = true;
-                break;
+                return Ok(scanned);
             }
             let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
             let name = names::parse_movie(entry.path.as_str(), max_year);
@@ -169,10 +188,10 @@ impl Scanner {
             });
         }
         scanned.moved = moved.len();
-        // Files already known in each stack, for a part that came later.
+        // Parts already known in each stack, for a part that came later.
         let mut known_stacks: HashMap<String, Uuid> = HashMap::new();
         for k in &known {
-            if !moved.contains(&k.id) {
+            if !moved.contains(&k.id) && names::parse_movie(&k.path, max_year).part.is_some() {
                 known_stacks.entry(names::stack_key(&k.path)).or_insert(k.id);
             }
         }
@@ -209,6 +228,16 @@ impl Scanner {
         }
 
         let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
+        let present = known.iter().filter(|k| !k.missing).count();
+        if missing.len() > MANY_MISSING && missing.len() * 5 > present {
+            // A share half mounted, a disk going: nothing is taken for
+            // gone until they're back (or, later, an administrator says).
+            tracing::warn!(%location, missing = missing.len(), "so many files are missing that the location is offline");
+            self.catalog.set_reachable(location, false).await?;
+            scanned.offline = true;
+            return Ok(scanned);
+        }
+        self.catalog.set_reachable(location, true).await?;
         scanned.missing = missing.len();
         scanned.returned = returned.len();
         self.catalog.files_missing(&missing).await?;
@@ -287,6 +316,8 @@ pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Resul
 struct Listing {
     movies: Vec<Entry>,
     unreadable: Vec<SourcePath>,
+    /// Nothing at all was found under the root.
+    empty: bool,
 }
 
 /// Lists a location; `None` when its root can't be read.
@@ -297,12 +328,14 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut ignored = Vec::new();
     let mut unreadable = Vec::new();
     let mut seen = 0_usize;
+    let mut seen_any = 0_usize;
     while let Some(found) = walk.next().await {
         seen += 1;
         if seen > MAX_LISTING {
             return Err(SourceError::TooMany.into());
         }
         match found {
+            Ok(entry) if entry.path.as_str().is_empty() => {}
             Ok(entry) if entry.kind == EntryKind::File => {
                 if entry.path.name() == Some(media::IGNORE_FILE) {
                     ignored.push(entry.path.parent().unwrap_or_else(SourcePath::root));
@@ -310,7 +343,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
                     files.push(entry);
                 }
             }
-            Ok(_) => {}
+            Ok(_) => seen_any += 1,
             Err(SourceError::Offline(_)) => return Ok(None),
             Err(SourceError::Unreadable { path, err }) => {
                 tracing::warn!(%path, "a folder in a location can't be read: {err}");
@@ -321,11 +354,12 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
             Err(err) => return Err(err.into()),
         }
     }
+    let empty = files.is_empty() && seen_any == 0 && unreadable.is_empty();
     let movies = files
         .into_iter()
         .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
         .collect();
-    Ok(Some(Listing { movies, unreadable }))
+    Ok(Some(Listing { movies, unreadable, empty }))
 }
 
 async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>> {

@@ -337,8 +337,9 @@ impl Jobs {
     }
 
     /// Queues a job of `kind` for `subject`. One already waiting is raised
-    /// to `class` if that's higher, never queued twice; one running runs
-    /// once more after.
+    /// to `class` if that's higher, never queued twice, and runs without
+    /// its wait (a retry's, [`Done::After`]'s) when it's raised or queued
+    /// as `Waiting`, as someone asked; one running runs once more after.
     pub async fn queue(&self, kind: &str, subject: &str, class: Class, soon: bool) -> Result<(), DbError> {
         let id = self.inner.context.new_id();
         store::queue(&self.inner.db, id, kind, subject, class, soon, self.now()).await?;

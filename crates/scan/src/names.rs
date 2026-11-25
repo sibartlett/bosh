@@ -128,7 +128,7 @@ static EDITION_IN: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)\b{}\b",
 static EDITION_START: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)^{}\b", *EDITIONS)));
 /// What is in brackets, parentheses or braces.
 static GROUPS: LazyLock<Regex> = LazyLock::new(|| re(r"\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}"));
-static PART_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ ._-]+(?:cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
+static PART_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ ._-]+(cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
 
 /// A pattern of this file's: constants, each built by a test.
 #[allow(clippy::expect_used, reason = "the patterns are constants, and a test builds every one")]
@@ -352,15 +352,18 @@ fn is_generic_word(stem: &str) -> bool {
         || lower.starts_with("title_t")
 }
 
-/// A stem's part number (`Heat - cd2` → 2), and the stem without it.
-fn part_of(stem: &str) -> (Option<u32>, &str) {
-    match PART_SUFFIX.captures(stem) {
-        Some(caps) => {
-            let start = caps.get(0).map_or(stem.len(), |m| m.start());
-            (caps[1].parse().ok().filter(|n| *n > 0), &stem[..start])
-        }
-        None => (None, stem),
+/// A stem's part number (`Heat - cd2` → 2), and the stem without it. A
+/// "part" or "pt" is a disc's only when the name or its `folder` gives a
+/// year: `… Deathly Hallows - Part 1` and `- Part 2` are two films.
+fn part_of<'a>(stem: &'a str, folder: Option<&str>) -> (Option<u32>, &'a str) {
+    let Some(caps) = PART_SUFFIX.captures(stem) else { return (None, stem) };
+    let start = caps.get(0).map_or(stem.len(), |m| m.start());
+    let rest = &stem[..start];
+    let word = caps[1].to_ascii_lowercase();
+    if (word == "part" || word == "pt") && !YEAR.is_match(rest) && !folder.is_some_and(|f| YEAR.is_match(f)) {
+        return (None, stem);
     }
+    (caps[2].parse().ok().filter(|n| *n > 0), rest)
 }
 
 /// What a movie file at `path` (from its location's root) is called. Years
@@ -368,8 +371,8 @@ fn part_of(stem: &str) -> (Option<u32>, &str) {
 pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
     let names = names(path);
     let file = names.last().copied().unwrap_or_default();
-    let (part, stem) = part_of(file_stem(file));
     let folder = (names.len() >= 2).then(|| names[names.len() - 2]);
+    let (part, stem) = part_of(file_stem(file), folder);
 
     let (mut tmdb_id, mut imdb_id) = extract_ids(stem);
     if let Some(f) = folder {
@@ -430,7 +433,7 @@ pub fn extra_of(path: &str) -> Option<ExtraKind> {
 /// part number (`Heat (1995)/Heat (1995) - cd1.avi` and `… - cd2.avi`).
 pub fn stack_key(path: &str) -> String {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (_, stem) = part_of(file_stem(file));
+    let (_, stem) = part_of(file_stem(file), folder.rsplit('/').next());
     format!("{folder}/{}", stem.to_lowercase())
 }
 
@@ -560,6 +563,14 @@ mod tests {
         assert_eq!((m.title.as_str(), m.year, m.part), ("Heat", Some(1995), Some(1)));
         let m = movie("Heat (1995)/Heat (1995) part2.avi");
         assert_eq!((m.title.as_str(), m.part), ("Heat", Some(2)));
+        let m = movie("Kill Bill (2003)/Kill Bill - pt1.mkv");
+        assert_eq!((m.title.as_str(), m.part), ("Kill Bill", Some(1)), "the folder's year");
+        let m = movie("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv");
+        assert_eq!((m.title.as_str(), m.part), ("Harry Potter and the Deathly Hallows - Part 2", None), "a title's");
+        assert_ne!(
+            stack_key("Harry Potter/Harry Potter and the Deathly Hallows - Part 1.mkv"),
+            stack_key("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv")
+        );
         let m = movie("Amélie.2001.1080p.mkv");
         assert_eq!((m.title.as_str(), m.year), ("Amélie", Some(2001)));
         let m = movie("Untitled Home Video.mp4");

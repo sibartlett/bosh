@@ -365,7 +365,9 @@ impl Catalog {
 
     /// Removes a location's files missing for longer than [`MISSING_FOR`],
     /// and copies left with no files. Their works stay
-    /// (catalog.md#when-works-go). Returns how many files went.
+    /// (catalog.md#when-works-go). A stack's missing disc stays while
+    /// another of its parts is there, so that the copy shows it can't play
+    /// whole. Returns how many files went.
     pub async fn remove_missing(&self, location: Uuid) -> Result<u64, CatalogError> {
         let now = now_ms(&self.context);
         let before = now.saturating_sub(MISSING_FOR);
@@ -379,11 +381,17 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let removed =
-            sqlx::query!("DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2", location, before)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
+        let removed = sqlx::query!(
+            "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
+                     SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
+                     JOIN files g ON g.id = q.file_id
+                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))",
+            location,
+            before
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         if removed > 0 {
             next_seq(&mut tx).await?;
         }
@@ -628,7 +636,7 @@ async fn works_of_file(tx: &mut Transaction<'static, Sqlite>, file: Uuid) -> Res
 }
 
 /// Copies of `work` with no files left go (catalog.md#copies).
-async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
     sqlx::query!(
         "DELETE FROM copies WHERE work_id = ?1 AND NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = copies.id)",
         work
@@ -640,14 +648,20 @@ async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) 
 
 /// Brings `work`'s rows in `library_works` up to date with its copies: in
 /// each library, how many it has and how many play now (every part's file
-/// there, in a reachable location); and when it first had one. A work with
+/// there, in a reachable location, and none of a stack's missing); and when
+/// it first had one. A work with
 /// no copies left is marked so, for removing it later
 /// (catalog.md#when-works-go).
-async fn availability(tx: &mut Transaction<'static, Sqlite>, work: Uuid, now: i64) -> Result<(), CatalogError> {
+pub(crate) async fn availability(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    now: i64,
+) -> Result<(), CatalogError> {
     let rows = sqlx::query!(
         r#"WITH per_copy AS (
                SELECT c.id, c.added, l.library_id,
-                      MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) AS ok
+                      CASE WHEN MAX(p.position) > 0 AND COUNT(*) <> MAX(p.position) THEN 0
+                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)

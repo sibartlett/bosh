@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (\n                     SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id\n                     JOIN files g ON g.id = q.file_id\n                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "890864db19039fae214b231ab1b3e68582edb4e623bc4269fcf8375629846f9d"
+}

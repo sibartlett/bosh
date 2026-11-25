@@ -173,7 +173,8 @@ Parts cover the cases one file per copy doesn't:
   part of that file with its times.
 
 A copy's `media` and `duration` come from its parts. When its files change,
-the copy is checked again; when all its files are gone, the copy goes.
+the copy is checked again; when all its files are gone, the copy goes, and
+a copy missing one of its parts doesn't count as playing.
 
 ### Grouping files into copies
 

@@ -214,6 +214,21 @@ async fn a_job_done_for_now_runs_again_after_its_wait() {
 }
 
 #[tokio::test]
+async fn a_job_asked_for_again_runs_without_its_wait() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::Waiting, true).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    jobs.queue("test.step", "later", Class::Waiting, true).await.unwrap();
+    until("it ran again, at once", async || s.handler.log().len() == 4).await;
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_failing_job_waits_longer_each_time_then_is_given_up_on() {
     let s = setup().await;
     s.handler.failing.lock().unwrap().push("x".into());
