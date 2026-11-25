@@ -44,6 +44,12 @@ pub enum ErrorCode {
     TooManyRequests,
     /// Something failed in the server.
     Internal,
+    /// No copy of the work plays on the device; `details.reasons` says why
+    /// (playback.md#errors).
+    NotPlayable,
+    /// A stream or conversion limit; `details.limit` names it
+    /// (playback.md#sessions).
+    LimitReached,
     /// Starting, stopping, or a part it needs is down.
     Unavailable,
 }
@@ -52,7 +58,7 @@ impl ErrorCode {
     pub fn status(self) -> StatusCode {
         match self {
             Self::BadRequest => StatusCode::BAD_REQUEST,
-            Self::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid | Self::NotPlayable => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
@@ -61,7 +67,7 @@ impl ErrorCode {
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::TooManyRequests | Self::LimitReached => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }

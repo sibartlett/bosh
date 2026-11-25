@@ -15,6 +15,7 @@ mod error;
 pub mod events;
 mod layers;
 mod libraries;
+mod play;
 mod web;
 
 use std::future::Future;
@@ -99,6 +100,8 @@ pub(crate) struct Inner {
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
+    /// Set once the server has playback ([`Api::with_playback`]).
+    pub(crate) playback: OnceLock<playback::Playback>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -132,6 +135,7 @@ impl Api {
             connections,
             jobs,
             blobs: OnceLock::new(),
+            playback: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -142,6 +146,14 @@ impl Api {
     /// Serves pictures from `blobs`; without it, none are.
     pub fn with_blobs(self, blobs: metadata::Blobs) -> Self {
         let _ = self.state.blobs.set(blobs);
+        self
+    }
+
+    /// Plays works through `playback`: without it, playing answers
+    /// `unavailable`.
+    pub fn with_playback(self, playback: playback::Playback) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.playback.set(playback);
         self
     }
 
@@ -197,6 +209,7 @@ impl Api {
         (name = "auth", description = "Setting up, signing in and out, and who is signed in"),
         (name = "libraries", description = "Libraries, and the folders to make them from"),
         (name = "connections", description = "Connections to what's outside the server"),
+        (name = "playback", description = "Playing works: decisions, sessions and their streams"),
     ),
     components(schemas(ErrorCode, EventType)),
 )]
@@ -218,9 +231,12 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(artwork::get))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::remove))
+        .routes(routes!(play::play))
+        .routes(routes!(play::report))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Streams run for as long as the client stays.
-        .routes(routes!(events::stream));
+        .routes(routes!(events::stream))
+        .routes(routes!(play::stream));
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))
         .routes(routes!(ready))

@@ -1,0 +1,577 @@
+//! Playing ([playback.md](../../../specs/playback.md)): asking to play a
+//! work, the session's reports, and its streams at keyed addresses
+//! ([api.md](../../../specs/api.md#media-addresses)). The decision is
+//! `playback`'s; these routes only translate it.
+
+use std::io;
+use std::ops::Range;
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use futures_util::TryStreamExt;
+use playback::profile::{DeviceProfile, Hdr, Hls, Screen, Segments, VideoDecoder};
+use playback::{Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
+use serde::{Deserialize, Serialize};
+use sources_api::SourceError;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorCode};
+
+/// Where the API's stream addresses start.
+const STREAMS: &str = "/api/v1/streams";
+
+/// A request to play a work on a device.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct PlayBody {
+    work: Uuid,
+    /// The copy to play; left out, the server chooses.
+    copy: Option<Uuid>,
+    /// The player's own id for the device it runs on, the same each time:
+    /// a device plays one session at a time.
+    device: Uuid,
+    /// What the device plays.
+    profile: ProfileBody,
+    /// Where to start, in milliseconds; left out, the resume point.
+    start_ms: Option<i64>,
+    /// The audio track, by its stream index; left out, the server chooses.
+    audio: Option<i64>,
+    /// `direct` to play the file as it is whatever the decision, `stream`
+    /// never to.
+    method: Option<AskedMethod>,
+    /// The session this one takes over from.
+    replaces: Option<Uuid>,
+}
+
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AskedMethod {
+    Direct,
+    Stream,
+}
+
+/// What a device plays (playback.md#device-profiles). Names the server
+/// doesn't know are dropped; lists past 64 entries are cut.
+#[derive(Serialize, Deserialize, ToSchema, Default)]
+#[serde(default)]
+pub(crate) struct ProfileBody {
+    /// `mp4`, `mkv`, `webm`, `ts`…
+    containers: Vec<String>,
+    /// Every decoder: a video plays when one of them takes it.
+    video: Vec<VideoDecoderBody>,
+    /// `hdr10`, `hdr10plus`, `hlg`, `dolby_vision`: what the screen shows.
+    hdr: Vec<String>,
+    /// Audio decoded on the device, by FFprobe's names: `aac`, `opus`…
+    audio_decode: Vec<String>,
+    /// Audio sent as it is to a receiver: `ac3`, `eac3`, `truehd`, `dts`.
+    audio_passthrough: Vec<String>,
+    /// The most channels its output takes; 2 if left out.
+    audio_channels: Option<u32>,
+    /// Subtitles the player shows itself.
+    subtitles: Vec<String>,
+    /// It switches a file's audio tracks itself.
+    audio_track_switching: bool,
+    /// The HLS it plays; left out or null, none.
+    hls: Option<HlsBody>,
+    screen: Option<ScreenBody>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Default)]
+#[serde(default)]
+pub(crate) struct VideoDecoderBody {
+    /// FFprobe's name: `h264`, `hevc`, `vp9`, `av1`…
+    codec: String,
+    /// `Main`, `Main 10`, `High`…; empty, every profile.
+    profiles: Vec<String>,
+    max_width: Option<i64>,
+    max_height: Option<i64>,
+    max_fps: Option<f64>,
+    max_bit_depth: Option<i64>,
+    max_level: Option<i64>,
+    /// Bits a second.
+    max_bitrate: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Default)]
+#[serde(default)]
+pub(crate) struct HlsBody {
+    /// `ts`, `fmp4`.
+    segments: Vec<String>,
+    /// It moves between sizes by itself.
+    variants: bool,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Default)]
+pub(crate) struct ScreenBody {
+    width: i64,
+    height: i64,
+}
+
+impl ProfileBody {
+    fn into_profile(self) -> DeviceProfile {
+        DeviceProfile {
+            containers: self.containers,
+            video: self
+                .video
+                .into_iter()
+                .map(|v| VideoDecoder {
+                    codec: v.codec,
+                    profiles: v.profiles,
+                    max_width: v.max_width,
+                    max_height: v.max_height,
+                    max_fps: v.max_fps,
+                    max_bit_depth: v.max_bit_depth,
+                    max_level: v.max_level,
+                    max_bitrate: v.max_bitrate,
+                })
+                .collect(),
+            hdr: self.hdr.iter().filter_map(|h| Hdr::named(h)).collect(),
+            audio_decode: self.audio_decode,
+            audio_passthrough: self.audio_passthrough,
+            audio_channels: self.audio_channels.unwrap_or(2),
+            subtitles: self.subtitles,
+            audio_track_switching: self.audio_track_switching,
+            hls: self.hls.map(|h| Hls {
+                segments: h
+                    .segments
+                    .iter()
+                    .filter_map(|s| match s.as_str() {
+                        "ts" => Some(Segments::Ts),
+                        "fmp4" => Some(Segments::Fmp4),
+                        _ => None,
+                    })
+                    .collect(),
+                variants: h.variants,
+            }),
+            screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
+        }
+        .bounded()
+    }
+}
+
+/// How a copy plays.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PlayMethod {
+    /// The file as it is.
+    Direct,
+    /// Video and audio copied into HLS.
+    Remux,
+    /// Video copied, audio converted.
+    Audio,
+    /// Video converted.
+    Transcode,
+}
+
+/// The server's decision, with the session it started.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Decision {
+    /// The playback session: its reports go to `/playback/{session}/report`.
+    session: Uuid,
+    /// The copy that plays.
+    copy: Uuid,
+    method: PlayMethod,
+    /// Where the stream is: the file for `direct`, else an HLS multivariant
+    /// playlist. On this server, and keyed for this session alone: it takes
+    /// no cookie or token, and answers `gone` once the session ends.
+    url: String,
+    /// Whether the player may seek.
+    seekable: bool,
+    /// Where to start, in milliseconds: as asked, or the resume point.
+    start_ms: i64,
+    duration_ms: Option<i64>,
+    /// The audio track that plays, by its stream index.
+    audio: Option<i64>,
+    /// Why it plays this way, as keys: `container`, `video_codec`,
+    /// `video_profile`, `video_size`, `frame_rate`, `bit_depth`,
+    /// `video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,
+    /// `audio_track`, `not_probed`, `several_parts`, `no_streams`,
+    /// `asked_direct`, `asked_stream`.
+    reasons: Vec<String>,
+}
+
+impl Decision {
+    fn new(played: Played) -> Self {
+        Self {
+            session: played.session,
+            copy: played.copy,
+            method: match played.method {
+                playback::Method::Direct => PlayMethod::Direct,
+                playback::Method::Remux => PlayMethod::Remux,
+                playback::Method::Audio => PlayMethod::Audio,
+                playback::Method::Transcode => PlayMethod::Transcode,
+            },
+            url: format!("{STREAMS}/{}/{}", played.key, played.entry),
+            seekable: true,
+            start_ms: played.start_ms,
+            duration_ms: played.duration_ms,
+            audio: played.audio,
+            reasons: played.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
+        }
+    }
+}
+
+/// Plays a work, or one of its copies, on a device (playback.md#asking-to-play):
+/// the server chooses the copy, decides how it plays from the device's
+/// profile, and starts a session, ending the device's last one.
+#[utoipa::path(
+    post,
+    path = "/play",
+    operation_id = "play",
+    tag = "playback",
+    request_body = PlayBody,
+    responses(
+        (status = 200, description = "The decision", body = Decision),
+        (status = 400, description = "The body isn't a play request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No such work or copy", body = ApiError),
+        (status = 422, description = "`not_playable`: no copy plays on this device; `details.reasons` says why", body = ApiError),
+        (status = 429, description = "`limit_reached`: a stream or conversion limit; `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`", body = ApiError),
+        (status = 503, description = "Every copy is offline, or a stream is needed and the transcoder isn't running", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn play(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<PlayBody>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a play request.").into_response();
+    };
+    let Some(playback) = state.playback.get() else {
+        return unavailable();
+    };
+    let request = PlayRequest {
+        work: body.work,
+        copy: body.copy,
+        profile: body.profile.into_profile(),
+        start_ms: body.start_ms,
+        audio: body.audio,
+        asked: body.method.map(|m| match m {
+            AskedMethod::Direct => Asked::Direct,
+            AskedMethod::Stream => Asked::Stream,
+        }),
+        replaces: body.replaces,
+    };
+    match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
+        Ok(played) => Json(Decision::new(played)).into_response(),
+        Err(err) => play_error(err),
+    }
+}
+
+/// Where a player is.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ReportBody {
+    /// Its position, in milliseconds.
+    position_ms: i64,
+    state: ReportState,
+}
+
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReportState {
+    Playing,
+    Paused,
+    Buffering,
+    /// The player stopped: the session ends.
+    Stopped,
+}
+
+/// The answer to a report. Steps of Automatic quality and stops from a
+/// remote come in it later.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ReportAnswer {}
+
+/// A player's report (playback.md#sessions): every 10 seconds while it
+/// plays, and on a pause, a seek and a stop. A session without one for 90
+/// seconds ends.
+#[utoipa::path(
+    post,
+    path = "/playback/{id}/report",
+    operation_id = "report_playback",
+    tag = "playback",
+    params(("id" = Uuid, Path, description = "The session's id")),
+    request_body = ReportBody,
+    responses(
+        (status = 200, description = "Taken", body = ReportAnswer),
+        (status = 400, description = "The body isn't a report", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No such session of the profile's", body = ApiError),
+        (status = 410, description = "The session ended", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ReportBody>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a report.").into_response();
+    };
+    let Some(playback) = state.playback.get() else {
+        return unavailable();
+    };
+    let report = Report {
+        position_ms: body.position_ms,
+        state: match body.state {
+            ReportState::Playing => PlayState::Playing,
+            ReportState::Paused => PlayState::Paused,
+            ReportState::Buffering => PlayState::Buffering,
+            ReportState::Stopped => PlayState::Stopped,
+        },
+    };
+    match playback.report(viewer.profile, id, report).await {
+        Ok(()) => Json(ReportAnswer {}).into_response(),
+        Err(err) => play_error(err),
+    }
+}
+
+/// A session's stream (playback.md#streams): its file, with ranges, or its
+/// HLS playlists and segments. The key is the session's own; it takes no
+/// cookie or token, and answers any origin.
+#[utoipa::path(
+    get,
+    path = "/streams/{key}/{file}",
+    operation_id = "get_stream",
+    tag = "playback",
+    params(
+        ("key" = String, Path, description = "The session's stream key"),
+        ("file" = String, Path, description = "The file, as the decision's `url` or a playlist names it"),
+        ("Range" = Option<String>, Header, description = "One range of bytes, for the file of a direct play"),
+    ),
+    responses(
+        (status = 200, description = "The file, a playlist or a segment", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 206, description = "The range asked for", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 404, description = "No such stream or file", body = ApiError),
+        (status = 410, description = "The session ended", body = ApiError),
+        (status = 416, description = "The range is past the end", body = ApiError),
+        (status = 503, description = "The stream can't be made now", body = ApiError),
+    ),
+    extensions(("x-access" = json!("key"))),
+)]
+pub(crate) async fn stream(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Response {
+    let mut response = match path {
+        Ok(Path((key, file))) => serve(&state, &method, &headers, &key, &file).await,
+        Err(_) => ApiError::not_found().into_response(),
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("content-length, content-range, accept-ranges"),
+    );
+    response
+}
+
+async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str, file: &str) -> Response {
+    let Some(playback) = state.playback.get() else {
+        return unavailable();
+    };
+    let answer = match playback.stream(key, file).await {
+        Ok(answer) => answer,
+        Err(StreamError::NotFound) => return ApiError::not_found().into_response(),
+        Err(StreamError::Gone) => return gone(),
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a stream can't be made: {why}");
+            return ApiError::new(ErrorCode::Unavailable, "The stream can't be made now. Try again.").into_response();
+        }
+    };
+    match answer {
+        StreamAnswer::Hls { content_type, length, body } => {
+            let mut response =
+                Response::new(if method == Method::HEAD { Body::empty() } else { Body::from_stream(body) });
+            let headers = response.headers_mut();
+            if let Ok(value) = HeaderValue::from_str(&content_type) {
+                headers.insert(header::CONTENT_TYPE, value);
+            }
+            if let Some(length) = length {
+                headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            }
+            response
+        }
+        StreamAnswer::File { source, path, size, content_type } => {
+            let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
+                None | Some(Ranged::Whole) => None,
+                Some(Ranged::Part(part)) => Some(part),
+                Some(Ranged::Past) => {
+                    let mut response =
+                        ApiError::new(ErrorCode::BadRequest, "The range is past the end of the file.").into_response();
+                    *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+                    if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                        response.headers_mut().insert(header::CONTENT_RANGE, value);
+                    }
+                    return response;
+                }
+            };
+            let (status, read, length) = match &range {
+                Some(part) => (StatusCode::PARTIAL_CONTENT, Some(part.clone()), part.end - part.start),
+                None => (StatusCode::OK, None, size),
+            };
+            let body = if method == Method::HEAD {
+                Body::empty()
+            } else {
+                match source.read(&path, read).await {
+                    Ok(bytes) => Body::from_stream(bytes.map_err(io::Error::other)),
+                    Err(SourceError::NotFound) => return ApiError::not_found().into_response(),
+                    Err(err) => {
+                        tracing::warn!("a stream's file can't be read: {err}");
+                        return ApiError::new(ErrorCode::Unavailable, "The file can't be read now. Try again.")
+                            .into_response();
+                    }
+                }
+            };
+            let mut response = Response::new(body);
+            *response.status_mut() = status;
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+            headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            if let Some(part) = range
+                && let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1))
+            {
+                headers.insert(header::CONTENT_RANGE, value);
+            }
+            response
+        }
+    }
+}
+
+/// What a `Range` header asks of a file `size` bytes long.
+#[derive(Debug, PartialEq, Eq)]
+enum Ranged {
+    /// The whole file: no range it can take (several ranges, another
+    /// unit, one it can't read), which the server may ignore (RFC 9110).
+    Whole,
+    /// These bytes, the end exclusive.
+    Part(Range<u64>),
+    /// It starts past the end.
+    Past,
+}
+
+/// One range of bytes: `bytes=0-499`, `bytes=500-`, `bytes=-500`.
+fn range(value: &[u8], size: u64) -> Ranged {
+    let Ok(value) = std::str::from_utf8(value) else { return Ranged::Whole };
+    let Some(spec) = value.trim().strip_prefix("bytes=") else { return Ranged::Whole };
+    if spec.contains(',') {
+        return Ranged::Whole;
+    }
+    let Some((first, last)) = spec.trim().split_once('-') else { return Ranged::Whole };
+    let number = |s: &str| -> Option<u64> {
+        let s = s.trim();
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) { None } else { s.parse().ok() }
+    };
+    match (first.trim().is_empty(), last.trim().is_empty()) {
+        // The last `n` bytes.
+        (true, false) => match number(last) {
+            Some(0) => Ranged::Past,
+            Some(_) if size == 0 => Ranged::Past,
+            Some(n) => Ranged::Part(size.saturating_sub(n)..size),
+            None => Ranged::Whole,
+        },
+        (false, open) => {
+            let Some(start) = number(first) else { return Ranged::Whole };
+            let end = if open {
+                size
+            } else {
+                match number(last) {
+                    Some(last) if last >= start => last.saturating_add(1).min(size),
+                    _ => return Ranged::Whole,
+                }
+            };
+            if start >= size { Ranged::Past } else { Ranged::Part(start..end) }
+        }
+        (true, true) => Ranged::Whole,
+    }
+}
+
+fn unavailable() -> Response {
+    ApiError::new(ErrorCode::Unavailable, "Playing isn't available yet. Try again.").into_response()
+}
+
+fn gone() -> Response {
+    ApiError::new(ErrorCode::Gone, "This playback ended. Ask to play again.").into_response()
+}
+
+fn play_error(err: PlayError) -> Response {
+    match err {
+        PlayError::NotFound => ApiError::new(ErrorCode::NotFound, "That isn't in your libraries.").into_response(),
+        PlayError::NotPlayable(reasons) => {
+            ApiError::new(ErrorCode::NotPlayable, "No copy of this plays on this device.")
+                .with_details(serde_json::json!({ "reasons": reasons.iter().map(|r| r.as_str()).collect::<Vec<_>>() }))
+                .into_response()
+        }
+        PlayError::Unavailable(why) => ApiError::new(ErrorCode::Unavailable, format!("This can't play now: {why}."))
+            .with_details(serde_json::json!({ "why": why }))
+            .into_response(),
+        PlayError::LimitReached { limit, sessions } => {
+            let message = match limit {
+                Limit::Streams => "You're playing as many things as you may at once. Stop one to play this.",
+                Limit::Conversions | Limit::VideoConversions => {
+                    "The server is converting as many streams as it can. Try again when one ends."
+                }
+            };
+            ApiError::new(ErrorCode::LimitReached, message)
+                .with_details(serde_json::json!({ "limit": limit.as_str(), "sessions": sessions }))
+                .into_response()
+        }
+        PlayError::Gone => gone(),
+        PlayError::TooMany => {
+            let mut response =
+                ApiError::new(ErrorCode::TooManyRequests, "Too many requests to play. Try again in a second.")
+                    .into_response();
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+            response
+        }
+        PlayError::Catalog(err) => {
+            tracing::error!("playing can't read or write the catalog: {err}");
+            ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_of_one_part_are_taken() {
+        assert_eq!(range(b"bytes=0-499", 1000), Ranged::Part(0..500));
+        assert_eq!(range(b"bytes=500-", 1000), Ranged::Part(500..1000));
+        assert_eq!(range(b"bytes=-200", 1000), Ranged::Part(800..1000));
+        assert_eq!(range(b"bytes=-2000", 1000), Ranged::Part(0..1000));
+        assert_eq!(range(b"bytes=900-5000", 1000), Ranged::Part(900..1000), "an end past the file's is its end");
+        assert_eq!(range(b"bytes=1000-", 1000), Ranged::Past);
+        assert_eq!(range(b"bytes=-0", 1000), Ranged::Past);
+        assert_eq!(range(b"bytes=0-", 0), Ranged::Past);
+    }
+
+    #[test]
+    fn ranges_it_cant_take_give_the_whole_file() {
+        for value in ["bytes=0-1,5-9", "items=0-5", "bytes=5-1", "bytes=a-b", "bytes=-", "bytes=+1-2", "0-5"] {
+            assert_eq!(range(value.as_bytes(), 1000), Ranged::Whole, "{value}");
+        }
+        assert_eq!(range(&[0xff, 0xfe], 1000), Ranged::Whole);
+    }
+}
