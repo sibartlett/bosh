@@ -441,7 +441,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `subtitle?` | `{stream_index?, external_path?}`: an embedded track or a subtitle file (`.srt`, `.ass`, `.sup`, …) to burn in |
 | `segment_seconds?` | segment length, 1 to 10 s (default 4) |
 | `start_ms?` | start transcoding here right away (playback start or resume) |
-| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default |
+| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job's init is made ahead, by a process that stops once it's made unless a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks |
 | `options` | `TranscodeOptions` |
 | `variants` | lower renditions, highest first: `[{max_width?, max_height?, max_bitrate_kbps?}]` ([Renditions](#renditions)) |
 | `segment_format` | `ts` (default) or `fmp4` ([fMP4 segments](#fmp4-segments)); `JobCreated.segment_format` says what the job makes |

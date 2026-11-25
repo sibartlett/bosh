@@ -48,6 +48,9 @@ pub struct Fake {
     /// Files, by the end of their path, whose video is another codec and
     /// size: (end, codec, width, height).
     pub videos: Arc<Mutex<Vec<Video>>>,
+    /// Files, by the end of their path, whose sound is another codec in
+    /// other channels: (end, codec, channels).
+    pub audios: Arc<Mutex<Vec<(String, String, i64)>>>,
     /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
     pub hdr_hardware: bool,
     /// Files, by the end of their path, whose subtitles it can't read now.
@@ -71,6 +74,7 @@ impl Fake {
             touches: Arc::default(),
             touched: Arc::default(),
             videos: Arc::default(),
+            audios: Arc::default(),
             unreadable_subtitles: Arc::default(),
             hdr_hardware: false,
             max_jobs: 8,
@@ -170,6 +174,13 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
         .iter()
         .find(|(end, ..)| request.path.ends_with(end.as_str()))
         .map_or(("hevc".to_owned(), 1920, 1080), |(_, codec, w, h)| (codec.clone(), *w, *h));
+    let (audio, channels) = fake
+        .audios
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(end, ..)| request.path.ends_with(end.as_str()))
+        .map_or(("aac".to_owned(), 2), |(_, codec, channels)| (codec.clone(), *channels));
     let hdr = codec == "hevc-hdr10";
     let codec = if hdr { "hevc".to_owned() } else { codec };
     Json(MediaInfo {
@@ -191,9 +202,9 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
             MediaStream {
                 index: 1,
                 kind: StreamKind::Audio,
-                codec: "aac".into(),
+                codec: audio,
                 language: Some("eng".into()),
-                channels: Some(2),
+                channels: Some(channels),
                 ..MediaStream::default()
             },
             MediaStream {

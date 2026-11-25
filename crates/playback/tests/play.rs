@@ -105,7 +105,8 @@ async fn setup_files(transcoder: Option<Fake>, files: &[&str], beside: &[&str]) 
     // Probed by a fake, which then stays the transcoder or goes: alike,
     // to the videos it's given.
     let videos = transcoder.as_ref().map(|f| f.videos.clone()).unwrap_or_default();
-    let prober_fake = Fake { videos, ..Fake::new(TOKEN) };
+    let audios = transcoder.as_ref().map(|f| f.audios.clone()).unwrap_or_default();
+    let prober_fake = Fake { videos, audios, ..Fake::new(TOKEN) };
     let addr = prober_fake.clone().serve().await;
     let url = Url::parse(&format!("http://{addr}/")).unwrap();
     let probing = Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap());
@@ -1598,4 +1599,53 @@ async fn parts_converted_alike_but_for_their_range_are_all_made_sdr() {
         jobs.iter().map(|(_, j)| j.video.as_ref().map(|v| (v.mode, v.codec, v.dynamic_range))).collect();
     let sdr = Some((transcoder_api::VideoMode::Transcode, transcoder_api::VideoCodec::Hevc, OutputRange::Sdr));
     assert_eq!(videos, [sdr, sdr], "the first part's HDR isn't kept for the second's SDR");
+}
+
+#[tokio::test]
+async fn a_part_whose_job_expired_is_made_again_when_sought_back_to() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+    // Played into the second part long enough for the first's job to
+    // expire.
+    s.body(&played, "p2-0.ts").await.unwrap();
+    fake.running.lock().unwrap().retain(|job| job != "job1");
+
+    // Sought back: the first part's job is made again, to start when
+    // asked, and the player's playlist still names its files.
+    assert_eq!(s.body(&played, "p1-0.ts").await.unwrap(), "segment 0.ts");
+    let jobs = fake.jobs.lock().unwrap().clone();
+    assert_eq!(jobs.len(), 3);
+    let (id, again) = &jobs[2];
+    assert_eq!(id, "job3");
+    assert!(again.input.ends_with("cd1.mkv"));
+    assert_eq!((again.start_ms, again.deferred), (None, true));
+    assert_eq!(again.video, jobs[0].1.video);
+    let index = s.body(&played, "index.m3u8").await.unwrap();
+    assert!(index.contains("p1-0.ts") && index.contains("p2-0.ts"), "{index}");
+    assert_eq!(fake.jobs.lock().unwrap().len(), 3, "made once");
+
+    // The session's end ends it.
+    s.later(10);
+    s.report(sam_on(PHONE), &played, 60_000, PlayState::Stopped).await.unwrap();
+    assert!(fake.running.lock().unwrap().is_empty(), "{:?}", fake.running.lock().unwrap());
+}
+
+#[tokio::test]
+async fn parts_whose_sound_differs_are_all_converted_to_one_sound() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 6));
+    let s = two_parts(&fake).await;
+    // It decodes both, in 5.1: each part's could be copied.
+    let surround =
+        DeviceProfile { audio_decode: vec!["aac".into(), "ac3".into()], audio_channels: 6, ..plays_it_all() };
+    let played = s.play(sam_on(TV), surround).await.unwrap();
+    assert_eq!(played.method, Method::Audio);
+    assert!(played.reasons.contains(&Reason::SeveralParts), "{:?}", played.reasons);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let sounds: Vec<_> =
+        jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| (a.mode, a.codec, a.channels, a.stream_index))).collect();
+    let aac = Some((transcoder_api::AudioMode::Transcode, transcoder_api::AudioCodec::Aac, Some(2), Some(1)));
+    assert_eq!(sounds, [aac, aac], "AAC, as the stereo part has it, in its channels");
+    assert!(jobs.iter().all(|(_, j)| j.video.as_ref().is_some_and(|v| v.mode == transcoder_api::VideoMode::Copy)));
 }
