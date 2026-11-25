@@ -49,10 +49,14 @@ it covers.
 ## Synology NAS
 
 **SYN-1 · Runs in Container Manager**
-- Set up: the Docker image in a Container Manager project made from
-  `deploy/docker/compose.yaml` (it gives the 30 seconds to stop), its data
-  folder on `/volume1`, a shared folder of movies mounted read-only, and
-  `PUID` and `PGID` set to a DSM user who can read that folder.
+- Set up: a Container Manager project made from
+  `deploy/docker/compose.yaml` (it gives the 30 seconds to stop), with
+  the variables in `deploy/docker/README.md`: `BOSH_IMAGE` set to the
+  image under test and `BOSH_PULL_POLICY=missing`; `BOSH_UID` and
+  `BOSH_GID` set to a DSM user who can read the movies;
+  `BOSH_PUBLISH=0.0.0.0:2674`, so other computers reach it;
+  `BOSH_CONFIG_DIR` on `/volume1` and `BOSH_MEDIA_DIR` at a shared folder
+  of movies.
 - Do: start it, sign in from a browser, add the library, stop the
   container, start it again.
 - Pass: it serves within 5 seconds of starting; the first scan lists the
@@ -62,17 +66,18 @@ it covers.
   [ops.md: the data folder](ops.md#the-data-folder).
 
 **SYN-2 · Watches stay under inotify's limit**
-- Set up: a library on a shared folder that DSM has indexed, so it has
-  `@eaDir` folders, with fewer than 7,000 folders (past nine tenths of the
-  limit it isn't watched: LIN-2). Note
+- Set up: one library, of one location, on a shared folder that DSM has
+  indexed, so it has `@eaDir` folders; no `.ignore` files; fewer than
+  7,000 folders (past nine tenths of the limit it isn't watched: LIN-2). Note
   `cat /proc/sys/fs/inotify/max_user_watches` (8,192 by default).
 - Do: wait for the first scan. Count the folders a scan reads, leaving out
   those it skips (`media::left_out_folder`):
-  `find <root> -type d \( -name '.*' -o -iname '@eaDir' -o -iname '#snapshot' -o -iname '#recycle' -o -iname 'sample' -o -iname 'samples' -o -iname '_UNPACK_*' -o -iname 'lost+found' \) -prune -o -type d -print | wc -l`.
+  `find <root> -type d \( -name '.*' -o -iname '@eaDir' -o -iname '#snapshot' -o -iname '#recycle' -o -iname 'sample' -o -iname 'samples' -o -iname '_UNPACK_*' -o -iname 'lost+found' -o -iname '$recycle.bin' -o -iname 'system volume information' \) -prune -o -type d -print | wc -l`.
   Count the watches the server holds: the `inotify wd:` lines in
   `/proc/<pid>/fdinfo/*` for its inotify descriptors. To see which folder
-  a watch is, match its hex `ino:` with `find <root> -type d -printf '%i %p\n'`.
-- Pass: the watches match the folders; none is under `@eaDir`,
+  a watch is, give its hex `ino:` to `find <root> -inum $((0x<ino>))`.
+- Pass: the watches match the folders, give or take a few folders made
+  or removed meanwhile; none is under `@eaDir`,
   `#snapshot` or `#recycle`. The log has no "can't be watched".
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes),
   `crates/sources-local/src/watch.rs`.
@@ -265,8 +270,8 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   press Scan now.
 - Pass: no movie is removed or shown missing: folders the first scan
   couldn't read keep what they had. The scan while it's down marks the
-  location offline. The last scan finishes the library. A share that
-  isn't watched isn't scanned again by itself before its 6-hour walk.
+  location offline, and it's scanned again by itself every 10 minutes
+  until it's back. Once back, a scan finishes the library.
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes)
   (offline locations).
 
