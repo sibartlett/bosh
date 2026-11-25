@@ -159,12 +159,26 @@ mod tests {
     use crate::fuzz;
     use crate::names::tests::{arbitrary_path, path_limit};
 
+    /// An arbitrary path, as a source names it: no empty name, `.`, `..`
+    /// or NUL, and no longer than a path may be.
+    fn as_a_source_names(rng: &mut fuzz::Rng) -> String {
+        let path = arbitrary_path(rng).replace('\0', "_");
+        let names = path.split('/').map(|name| if matches!(name, "" | "." | "..") { "_" } else { name });
+        let mut path = names.collect::<Vec<_>>().join("/");
+        let end = (0..=sources_api::MAX_PATH).rev().find(|&i| path.is_char_boundary(i)).unwrap_or(0);
+        path.truncate(end);
+        while path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") {
+            path.pop();
+        }
+        if matches!(path.as_str(), "." | "..") { "_".to_owned() } else { path }
+    }
+
     /// Any path a source gives is told what it is, quickly; and one under a
     /// folder an `.ignore` file leaves out is never kept.
     #[test]
     fn any_name_is_told_what_it_is() {
-        fuzz::check("names in a walk", 2000, arbitrary_path, path_limit, |path| {
-            let Ok(path) = SourcePath::new(path.as_str()) else { return };
+        fuzz::check("names in a walk", 2000, as_a_source_names, path_limit, |path| {
+            let path = SourcePath::new(path.as_str()).unwrap();
             let names: Vec<&str> = path.names().collect();
             for name in &names {
                 left_out_folder(name);

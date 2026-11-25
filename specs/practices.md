@@ -160,18 +160,19 @@ name:
   transcoder's (Matroska, MP4 and fragmented MP4, Dolby Vision and HDR10+
   metadata, MPEG-TS edits) and the scan's (movie file and folder names,
   which files a walk keeps, NFO files, subtitle files' names, language
-  codes), with playback's language codes. Each test runs its parser on
-  inputs from a fixed seed (random bytes and text, and valid inputs
-  changed) and fails at the first that panics, takes more than 10 seconds
-  or, in the transcoder and the scan, holds more memory than it may (a
-  counting allocator in their test builds), naming the case and its
-  input. A few thousand cases each keep CI to seconds; to look further on
-  your own computer, `BOSH_FUZZ_CASES=<n>` runs `n` cases of each and
-  `BOSH_FUZZ_SEED=<n>` other ones, best in a debug build, which checks
-  arithmetic for overflow (`BOSH_FUZZ_CASES=100000 cargo test -p scan
-  --lib`). An input that fails is fixed in the parser and added to its
-  tests. The transcoder's tests that run FFmpeg are skipped where it isn't
-  installed, unless `BOSH_TEST_FFMPEG=1`.
+  codes). Each test runs its parser on inputs from a fixed seed (random
+  bytes and text, and valid inputs changed) and fails at the first that
+  panics, takes more than 10 seconds or holds more memory than it may (a
+  counting allocator in their test builds), naming the case and its input.
+  Playback's language codes have a smaller check of their own, without the
+  memory count, its cases timed together. A few thousand cases each keep
+  CI to seconds; to look further on your own computer,
+  `BOSH_FUZZ_CASES=<n>` runs `n` cases of each and `BOSH_FUZZ_SEED=<n>`
+  other ones, best in a debug build, which checks arithmetic for overflow
+  (`BOSH_FUZZ_CASES=100000 cargo test -p scan --lib`). An input that fails
+  is fixed in the parser and added to its tests. The transcoder's tests
+  that run FFmpeg are skipped where it isn't installed, unless
+  `BOSH_TEST_FFMPEG=1`.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test

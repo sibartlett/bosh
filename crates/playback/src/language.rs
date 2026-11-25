@@ -265,13 +265,18 @@ mod tests {
     }
 
     /// Whatever code is given, it reads at once, as one code, and is as
-    /// close to itself as its subtags make it.
+    /// close to itself as its subtags make it. `BOSH_FUZZ_CASES` and
+    /// `BOSH_FUZZ_SEED` choose other cases, as the scan's checks do; a
+    /// failure names the codes.
     #[test]
     #[allow(clippy::disallowed_methods, reason = "a test's own time")]
     fn any_code_reads() {
+        // As the scan's: other cases, and more of them, to look further.
+        let number = |var: &str| std::env::var(var).ok().and_then(|v| v.trim().parse::<u64>().ok());
+        let cases = number("BOSH_FUZZ_CASES").unwrap_or(3000);
+        let mut codes = Codes(number("BOSH_FUZZ_SEED").unwrap_or(0x504C_4559));
         let started = std::time::Instant::now();
-        let mut codes = Codes(0x504C_4559);
-        for _ in 0..3000 {
+        for _ in 0..cases {
             let (wanted, found) = (codes.code(), codes.code());
             let (normal, tagged) = (normalized(&wanted), tag(&wanted));
             assert_eq!(normal.is_some(), tagged.is_some(), "{wanted:?}");
@@ -289,7 +294,9 @@ mod tests {
             assert!(close.is_none_or(|n| n <= subtags), "{wanted:?}, {found:?}: {close:?}");
             closeness(None, Some(&found));
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        // A few seconds for the cases asked for, at a thousand a second.
+        let most = std::time::Duration::from_secs(5 + cases / 1000);
+        assert!(started.elapsed() < most, "{:?}", started.elapsed());
     }
 
     #[test]

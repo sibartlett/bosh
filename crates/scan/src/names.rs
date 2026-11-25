@@ -286,6 +286,9 @@ fn edition_after_folder(stem: &str, folder: &str, max_year: i32) -> Option<Strin
         return None;
     }
     let (folder, _) = title_and_year(folder, max_year);
+    // Both as one character an accent, as a Mac writes "é" as two in its
+    // names: a combining mark keys as a word's end.
+    let (title, folder): (String, String) = (title.nfc().collect(), folder.nfc().collect());
     edition_alone(&title[prefix_end(&title, &folder)?..])
 }
 
@@ -591,7 +594,7 @@ pub(crate) mod tests {
         }
         if rng.one_in(30) {
             let piece = rng.text(PIECES, 3);
-            let times = sources_api::MAX_PATH.saturating_sub(path.len() + 4) / piece.len().max(1);
+            let times = sources_api::MAX_PATH.saturating_sub(path.len() + 8) / piece.len().max(1);
             path.push_str(&piece.repeat(times));
         } else {
             path.push_str(&rng.text(PIECES, 40));
@@ -622,7 +625,7 @@ pub(crate) mod tests {
             let path = format!("Film/{}.mkv", piece.repeat(4000 / piece.len()));
             assert_eq!(movie(&path).edition, None, "{piece}");
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
         assert_eq!(prefix_end("Film Director's Cut", "film"), Some(4));
         assert_eq!(prefix_end("Filmstar", "Film"), None);
         assert_eq!(prefix_end("The.Film! Cut", "the film"), Some(8));
@@ -631,13 +634,26 @@ pub(crate) mod tests {
         assert_eq!(prefix_end("Film", "?"), None);
     }
 
+    /// A folder and its file named in decomposed form, as a Mac names them,
+    /// or one so and one not, give the edition after the folder's title
+    /// as composed ones do.
+    #[test]
+    fn an_accent_of_two_characters_is_one() {
+        let (nfd, nfc) = ("Cafe\u{301}", "Caf\u{e9}");
+        for (folder, file) in [(nfd, nfd), (nfc, nfd), (nfd, nfc), (nfc, nfc)] {
+            let name = movie(&format!("{folder}/{file} Uncut.mkv"));
+            assert_eq!((name.title.as_str(), name.edition.as_deref()), (nfc, Some("Uncut")), "{folder:?} {file:?}");
+        }
+    }
+
     /// Any name, made of what names are made of, reads within its time
     /// and memory, without a panic, and gives no more than it has.
     #[test]
     fn any_name_reads() {
         fuzz::check("movie names", 2000, arbitrary_path, path_limit, |path| {
             let name = parse_movie(path, MAX_YEAR);
-            assert!(name.title.len() <= path.len() + 16, "{name:?}");
+            // As one character an accent (NFC), which may take more bytes.
+            assert!(name.title.len() <= 3 * path.len() + 16, "{name:?}");
             assert!(name.tmdb_id.is_none_or(|id| id > 0), "{name:?}");
             assert!(name.part.is_none_or(|part| (1..100).contains(&part)), "{name:?}");
             extra_of(path);

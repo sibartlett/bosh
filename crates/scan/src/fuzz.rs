@@ -14,19 +14,22 @@
 //! cases of each check instead of its own few, and `BOSH_FUZZ_SEED=<n>`
 //! other cases, to look harder on one's own computer.
 //!
-//! The transcoder has the same file (`crates/transcoder/src/fuzz.rs`): the
-//! two share no code. Its counting allocator is the global allocator of
-//! this crate's test build only, the one place the crate has `unsafe`
-//! (`Cargo.toml`).
+//! The transcoder has the same file (`crates/transcoder/src/fuzz.rs`),
+//! but for how a failing case's input is shown (here from what the case
+//! made, not made again) and the harness's own tests, which here run
+//! whatever `BOSH_FUZZ_CASES` says: the two share no code. Its counting
+//! allocator is the global allocator of this crate's test build only, the
+//! one place the crate has `unsafe` (`Cargo.toml`).
 
 // Its own clock, for a case's time; tests may read one (clippy.toml).
 #![allow(clippy::disallowed_methods, reason = "a case's time is the computer's, in tests alone")]
 // The counting allocator: `GlobalAlloc` is an unsafe trait.
 #![allow(unsafe_code, reason = "the test build's counting allocator, each block said sound")]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fmt;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// How long one case may take: a parser takes milliseconds on these inputs,
@@ -167,45 +170,58 @@ impl fmt::Debug for Bytes {
 /// own, on a thread of its own, and fails at the first input that makes it
 /// panic, take longer than [`CASE_TIME`] or hold more bytes at once (what it
 /// allocated and hadn't freed yet) than `limit` gives for that input, saying
-/// which input it was and how to make it again.
+/// which input it was and how to make it again. `BOSH_FUZZ_CASES` and
+/// `BOSH_FUZZ_SEED` choose other cases.
 pub fn check<T: fmt::Debug + 'static>(
     name: &str,
     cases: usize,
-    input: impl Fn(&mut Rng) -> T + Send + Sync + 'static,
+    input: impl Fn(&mut Rng) -> T + Send + 'static,
     limit: impl Fn(&T) -> usize + Send + 'static,
     test: impl Fn(&T) + Send + 'static,
 ) {
     let number = |var: &str| std::env::var(var).ok().and_then(|v| v.trim().parse::<u64>().ok());
     let cases = number("BOSH_FUZZ_CASES").map_or(cases, |n| n as usize);
     let seed = number("BOSH_FUZZ_SEED").unwrap_or(SEED);
+    check_with(name, cases, seed, input, limit, test);
+}
+
+/// [`check`], of `cases` cases from `seed`, whatever the environment says.
+fn check_with<T: fmt::Debug + 'static>(
+    name: &str,
+    cases: usize,
+    seed: u64,
+    input: impl Fn(&mut Rng) -> T + Send + 'static,
+    limit: impl Fn(&T) -> usize + Send + 'static,
+    test: impl Fn(&T) + Send + 'static,
+) {
     let name_seed = name.bytes().fold(seed, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3));
     let case_seed = move |case: usize| Rng::new(name_seed ^ (case as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)).next();
-    let input = Arc::new(input);
-    let (started, cases_started) = mpsc::channel();
-    let worker = {
-        let input = input.clone();
-        std::thread::Builder::new()
-            .name(format!("fuzz {name}"))
-            .spawn(move || {
-                for case in 0..cases {
-                    let _ = started.send(case);
-                    let made = input(&mut Rng::new(case_seed(case)));
-                    let limit = limit(&made);
-                    let began = Instant::now();
-                    Held::count();
-                    test(&made);
-                    let held = Held::most();
-                    assert!(held <= limit, "it held {held} bytes at once, more than the {limit} it may");
-                    let took = began.elapsed();
-                    assert!(took <= CASE_TIME, "it took {took:?}, more than {CASE_TIME:?}");
-                }
-            })
-            .expect("a thread for the cases")
-    };
-    let mut case = None;
+    // Each case is told as it starts, then with its input as it was made: the
+    // input is shown from what the worker made, so a generator that hangs or
+    // panics is reported, not made again here.
+    let (started, cases_started) = mpsc::channel::<(usize, Option<String>)>();
+    let worker = std::thread::Builder::new()
+        .name(format!("fuzz {name}"))
+        .spawn(move || {
+            for case in 0..cases {
+                let _ = started.send((case, None));
+                let made = input(&mut Rng::new(case_seed(case)));
+                let _ = started.send((case, Some(shown(&made))));
+                let limit = limit(&made);
+                let began = Instant::now();
+                Held::count();
+                test(&made);
+                let held = Held::most();
+                assert!(held <= limit, "it held {held} bytes at once, more than the {limit} it may");
+                let took = began.elapsed();
+                assert!(took <= CASE_TIME, "it took {took:?}, more than {CASE_TIME:?}");
+            }
+        })
+        .expect("a thread for the cases");
+    let (mut case, mut input) = (0, None);
     let (failure, stuck) = loop {
         match cases_started.recv_timeout(CASE_TIME) {
-            Ok(next) => case = Some(next),
+            Ok((next, made)) => (case, input) = (next, made),
             Err(mpsc::RecvTimeoutError::Timeout) => break (format!("it was still running after {CASE_TIME:?}"), true),
             Err(mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
                 Ok(()) => return,
@@ -217,15 +233,9 @@ pub fn check<T: fmt::Debug + 'static>(
             },
         }
     };
-    let case = case.unwrap_or_default();
-    let mut shown = format!("{:?}", input(&mut Rng::new(case_seed(case))));
-    if shown.len() > SHOWN {
-        let end = (0..=SHOWN).rev().find(|&i| shown.is_char_boundary(i)).unwrap_or(0);
-        shown.truncate(end);
-        shown.push('…');
-    }
+    let input = input.unwrap_or_else(|| "none: making it failed".to_owned());
     let report = format!(
-        "{name}, case {case} of {cases} (BOSH_FUZZ_SEED={seed}): {failure}\ninput: {shown}\n\
+        "{name}, case {case} of {cases} (BOSH_FUZZ_SEED={seed}): {failure}\ninput: {input}\n\
          Fix the code it found, then add the input to the module's tests."
     );
     if stuck {
@@ -236,6 +246,29 @@ pub fn check<T: fmt::Debug + 'static>(
         let _ = writeln!(std::io::stderr(), "{report}");
     }
     panic!("{report}");
+}
+
+/// The start of `input` as it's shown, at most [`SHOWN`] bytes of it and
+/// an ellipsis: formatting stops there, so a megabyte's input costs no more
+/// than a short one's.
+fn shown(input: &impl fmt::Debug) -> String {
+    struct Upto(String);
+    impl fmt::Write for Upto {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let room = SHOWN - self.0.len();
+            if text.len() <= room {
+                self.0.push_str(text);
+                return Ok(());
+            }
+            let end = (0..=room).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+            self.0.push_str(&text[..end]);
+            self.0.push('…');
+            Err(fmt::Error)
+        }
+    }
+    let mut upto = Upto(String::new());
+    let _ = fmt::write(&mut upto, format_args!("{input:?}"));
+    upto.0
 }
 
 /// What the thread running a case holds, counted by [`Counting`] from the
@@ -373,15 +406,40 @@ mod tests {
         drop(kept);
     }
 
+    // The harness's own tests run their cases whatever `BOSH_FUZZ_CASES`
+    // says: of none, nothing would fail.
+
     #[test]
     #[should_panic(expected = "panics, case 0 of")]
     fn a_panic_names_its_case() {
-        check("panics", 3, |rng| rng.next(), |_| usize::MAX, |_| panic!("found"));
+        check_with("panics", 3, SEED, |rng| rng.next(), |_| usize::MAX, |_| panic!("found"));
     }
 
     #[test]
     #[should_panic(expected = "more than the 1000 it may")]
     fn holding_too_much_fails() {
-        check("holds", 3, |_| (), |_| 1000, |_| drop(std::hint::black_box(vec![0u8; 4000])));
+        check_with("holds", 3, SEED, |_| (), |_| 1000, |_| drop(std::hint::black_box(vec![0u8; 4000])));
+    }
+
+    /// A generator that fails is told as the case it failed at, without
+    /// being run again for its input.
+    #[test]
+    fn a_generator_that_fails_is_told() {
+        let made = std::sync::atomic::AtomicUsize::new(0);
+        let input = move |_: &mut Rng| {
+            assert_ne!(made.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 1, "made badly");
+        };
+        let failed = std::panic::catch_unwind(|| check_with("made", 3, SEED, input, |_| usize::MAX, |_| ()));
+        let report = failed.unwrap_err().downcast::<String>().unwrap();
+        assert!(report.starts_with("made, case 1 of 3 (BOSH_FUZZ_SEED=1347175769): "), "{report}");
+        assert!(report.contains("made badly") && report.contains("\ninput: none: making it failed\n"), "{report}");
+    }
+
+    #[test]
+    fn an_input_is_shown_to_a_point() {
+        assert_eq!(shown(&"ab"), r#""ab""#);
+        let long = shown(&"é".repeat(SHOWN));
+        assert!(long.len() <= SHOWN + '…'.len_utf8() && long.ends_with('…'), "{}", long.len());
+        assert_eq!(shown(&Bytes(vec![0; 3])), r#"3 bytes: b"\x00\x00\x00""#);
     }
 }
