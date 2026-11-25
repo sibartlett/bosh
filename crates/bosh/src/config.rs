@@ -35,6 +35,18 @@ pub struct Flags {
     /// How log lines are written [default: text]
     #[arg(long, env = "BOSH_LOG_FORMAT", value_enum, global = true)]
     pub log_format: Option<LogFormat>,
+
+    /// The transcoder the server runs beside it [default: bosh-transcoder in the server's own folder]
+    #[arg(long, env = "BOSH_TRANSCODER", value_name = "PROGRAM", global = true)]
+    pub transcoder: Option<PathBuf>,
+
+    /// FFmpeg, which the transcoder runs [default: ffmpeg from PATH]
+    #[arg(long, env = "BOSH_FFMPEG", value_name = "PROGRAM", global = true)]
+    pub ffmpeg: Option<PathBuf>,
+
+    /// FFprobe, which the transcoder runs [default: ffprobe from PATH]
+    #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
+    pub ffprobe: Option<PathBuf>,
 }
 
 /// How log lines are written.
@@ -55,6 +67,9 @@ struct File {
     listen: Option<String>,
     log: Option<String>,
     log_format: Option<LogFormat>,
+    transcoder: Option<PathBuf>,
+    ffmpeg: Option<PathBuf>,
+    ffprobe: Option<PathBuf>,
 }
 
 /// The configuration the server runs with.
@@ -65,6 +80,11 @@ pub struct Config {
     /// Log levels, in `EnvFilter`'s syntax; checked when logging starts.
     pub log: String,
     pub log_format: LogFormat,
+    /// The managed transcoder's program.
+    pub transcoder: PathBuf,
+    /// FFmpeg's programs, for the transcoder; its own defaults when not set.
+    pub ffmpeg: Option<PathBuf>,
+    pub ffprobe: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -101,7 +121,21 @@ impl Config {
             listen,
             log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
             log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
+            transcoder: flags.transcoder.clone().or(file.transcoder).unwrap_or_else(default_transcoder),
+            ffmpeg: flags.ffmpeg.clone().or(file.ffmpeg),
+            ffprobe: flags.ffprobe.clone().or(file.ffprobe),
         })
+    }
+}
+
+/// `bosh-transcoder` beside the server's own program, as the release
+/// archives, the Docker image and the packages put it; from `PATH` when the
+/// server's folder can't be told.
+fn default_transcoder() -> PathBuf {
+    let name = format!("bosh-transcoder{}", std::env::consts::EXE_SUFFIX);
+    match std::env::current_exe() {
+        Ok(exe) => exe.parent().map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name)),
+        Err(_) => PathBuf::from(name),
     }
 }
 
@@ -216,6 +250,21 @@ mod tests {
         assert_eq!(parse_listen(all.listen.as_deref().unwrap()).unwrap().port(), DEFAULT_PORT);
         assert_eq!(all.log.as_deref(), Some("info"));
         assert_eq!(all.log_format, Some(LogFormat::Text));
+        assert!(all.transcoder.is_some() && all.ffmpeg.is_some() && all.ffprobe.is_some());
+    }
+
+    #[test]
+    fn the_transcoder_is_beside_the_server_unless_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(config.transcoder.parent(), exe.parent());
+        assert!(config.transcoder.file_name().unwrap().to_string_lossy().starts_with("bosh-transcoder"));
+        assert_eq!((config.ffmpeg, config.ffprobe), (None, None));
+        std::fs::write(dir.path().join(FILE_NAME), "transcoder = \"/opt/t\"\nffprobe = \"/opt/ffprobe\"\n").unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.transcoder, Path::new("/opt/t"));
+        assert_eq!(config.ffprobe.as_deref(), Some(Path::new("/opt/ffprobe")));
     }
 
     #[test]

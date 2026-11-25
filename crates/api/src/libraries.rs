@@ -199,6 +199,11 @@ pub(crate) async fn add(
             if let Err(err) = metadata::queue(&state.jobs, detail.library.id, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's matching can't be queued: {err}");
             }
+            // Its files are probed as the scan adds them, and the schedule
+            // catches those added after.
+            if let Err(err) = playback::probe::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
+                tracing::error!(library = %detail.library.id, "a new library's probes can't be queued: {err}");
+            }
             (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
         }
         Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
@@ -343,7 +348,11 @@ pub(crate) async fn scan(
         Err(err) => return internal(&err),
     };
     let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-    match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+    let queued = match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        Ok(()) => playback::probe::queue(&state.jobs, &locations, jobs::Class::Waiting).await,
+        Err(err) => Err(err),
+    };
+    match queued {
         Ok(()) => {
             // Matching after it, as new files are: what this run misses,
             // the next one, on its schedule, takes.

@@ -3,9 +3,9 @@
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
 //! opens the database, prints the setup code while there's no account,
-//! then serves the API and the web client and runs the job queue (scanning and
-//! matching among its jobs) and the connections to what's outside until it's
-//! stopped; `bosh health` asks a running server
+//! then serves the API and the web client and runs the job queue (scanning,
+//! matching and probing among its jobs), the connections to what's outside and
+//! the managed transcoder until it's stopped; `bosh health` asks a running server
 //! whether it's ready. The server's other parts come next.
 
 mod config;
@@ -77,6 +77,8 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the job queue may take to stop: its jobs' wait, and a little
 /// more to record how they ended.
 const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_secs(5));
+/// How long the managed transcoder may take to stop.
+const TRANSCODER_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
@@ -170,12 +172,16 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
+        let transcoders = playback::Transcoders::new();
+        let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
             .handler(scanner)
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
+            .handler(prober)
+            .schedule(playback::Prober::schedule())
             .build();
         let api = api::Api::new(
             context.clone(),
@@ -206,6 +212,14 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Ok(None) => {}
             Err(err) => tracing::error!("can't tell whether Bosh has an account: {err}"),
         }
+        // Started alongside, not before: playback and probes wait for it
+        // (ops.md#starting-and-stopping).
+        let (stop_transcoder, transcoder_stopping) = tokio::sync::watch::channel(false);
+        let mut transcoding = tokio::spawn(managed_transcoder(&config, folder.path()).run(
+            context.clone(),
+            transcoders,
+            transcoder_stopping,
+        ));
         // Opened after start, so a slow service never holds it up.
         let opening = tokio::spawn({
             let connections = connections.clone();
@@ -232,6 +246,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
             opening.abort();
+            stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;
             db.close().await;
             let err = match ended {
@@ -265,6 +280,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         opening.abort();
+        // After the jobs, which may be waiting on a probe.
+        stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
         close_connections(&connections).await;
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.
@@ -278,6 +295,32 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// The managed transcoder, as the configuration says: working in
+/// `transcode/` in the data folder, logging to `logs/transcoder.log`.
+fn managed_transcoder(config: &Config, data: &std::path::Path) -> playback::Managed {
+    let mut managed = playback::Managed::new(
+        config.transcoder.clone(),
+        data.join("transcode"),
+        Arc::new(logging::transcoder_log(data)),
+    );
+    for (var, path) in [("BOSH_FFMPEG", &config.ffmpeg), ("BOSH_FFPROBE", &config.ffprobe)] {
+        if let Some(path) = path {
+            managed.env.push((var.into(), path.into()));
+        }
+    }
+    managed
+}
+
+/// Stops the managed transcoder, waiting no longer than
+/// [`TRANSCODER_STOP_WAIT`]; it exits by itself when the server does in any
+/// case.
+async fn stop_managed_transcoder(stop: &tokio::sync::watch::Sender<bool>, running: &mut tokio::task::JoinHandle<()>) {
+    stop.send_replace(true);
+    if tokio::time::timeout(TRANSCODER_STOP_WAIT, running).await.is_err() {
+        tracing::warn!("the transcoder didn't stop within {} s", TRANSCODER_STOP_WAIT.as_secs());
+    }
 }
 
 /// Closes the connections to what's outside, waiting no longer than

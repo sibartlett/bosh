@@ -116,6 +116,10 @@ async fn an_administrator_adds_reads_and_removes_a_library() {
     assert_eq!(added["locations"][0]["root"], root.as_str());
     assert_eq!(added["locations"][0]["reachable"], true);
     let id = added["id"].as_str().unwrap().to_owned();
+    // Its files are probed as they come in.
+    let location = added["locations"][0]["id"].as_str().unwrap().to_owned();
+    let jobs = s.jobs.list(100).await.unwrap();
+    assert!(jobs.iter().any(|j| j.kind == playback::PROBE && j.subject == location), "{jobs:?}");
 
     let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
     assert_eq!(read, added);

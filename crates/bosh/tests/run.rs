@@ -20,6 +20,9 @@ fn bosh(data: &Path, args: &[&str]) -> Command {
         .env_remove("BOSH_LISTEN")
         .env_remove("BOSH_LOG")
         .env_remove("BOSH_LOG_FORMAT")
+        // No transcoder: these tests are of the server alone, which goes on
+        // without one.
+        .env("BOSH_TRANSCODER", data.join("no-transcoder"))
         .stdin(Stdio::null());
     command
 }

@@ -60,15 +60,20 @@ Other environment variables:
 ### Managed and external mode
 
 - **Managed (default).** The server starts
-  `bosh-transcoder --listen 127.0.0.1:0 --announce --exit-with-parent` from
-  the server binary's folder (or `--transcoder-path`), with a random token in
-  its environment. It reads the announced address and restarts the
-  transcoder with backoff if it dies. The transcoder exits with the server.
+  `bosh-transcoder --listen 127.0.0.1:0 --announce --exit-with-parent
+  --work-dir <data>/transcode` from the server binary's folder (or the
+  server's `--transcoder`, `BOSH_TRANSCODER` or `transcoder` in
+  `bosh.toml`), with a token made for each start in its environment and the
+  server's FFmpeg paths, if set, in `BOSH_FFMPEG` and `BOSH_FFPROBE`. It
+  reads the announced address, speaks to it only if it's a loopback one,
+  and restarts the transcoder with backoff (1 s, doubling to a minute) if it
+  dies. The transcoder exits with the server; its log is the data folder's
+  `logs/transcoder.log`.
 - **External.** Start the transcoder yourself (on a computer with a GPU, say)
-  with its token in `BOSH_TRANSCODER_TOKEN`. Point the server at it with
-  `transcoder_url = "http://host:7540"` and the same `transcoder_token` (or
-  `BOSH_TRANSCODER_TOKEN` in the server's environment). Media paths must be
-  identical on both computers, for example through the same network mount.
+  with its token in `BOSH_TRANSCODER_TOKEN`. The server's setting for its
+  address and token comes with Settings → Playback
+  ([playback.md](../specs/playback.md#the-transcoder)); Bosh doesn't speak
+  to one yet.
 
 ### Work folder
 
