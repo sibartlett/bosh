@@ -50,10 +50,13 @@ pub struct KnownFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupFile {
     /// One the catalog has; with its new facts when it moved here this
-    /// scan, the same file by its fingerprint and size.
+    /// scan, the same file by its fingerprint and size. `renamed` when its
+    /// name now names another stack: within its own (another extension,
+    /// another disc number) it's the film it was.
     Known {
         id: Uuid,
         moved: Option<FileFacts>,
+        renamed: bool,
     },
     New(FileFacts),
 }
@@ -312,12 +315,12 @@ impl Catalog {
         let mut taken: HashSet<Uuid> = HashSet::new();
         let mut works: Vec<Uuid> = Vec::new();
         for group in groups {
-            // The group's files, written: (id, place, moved here).
+            // The group's files, written: (id, place, renamed or new).
             let mut files: Vec<(Uuid, i64, bool)> = Vec::with_capacity(group.parts.len());
             for part in &group.parts {
                 let (id, moved) = match &part.file {
-                    GroupFile::Known { id, moved: None } => (*id, false),
-                    GroupFile::Known { id, moved: Some(facts) } => {
+                    GroupFile::Known { id, moved: None, .. } => (*id, false),
+                    GroupFile::Known { id, moved: Some(facts), renamed } => {
                         sqlx::query!(
                             "UPDATE files SET path = ?2, size = ?3, modified = ?4, version = ?5, missing_since = NULL,
                                  change_seq = ?6
@@ -331,7 +334,7 @@ impl Catalog {
                         )
                         .execute(&mut *tx)
                         .await?;
-                        (*id, true)
+                        (*id, *renamed)
                     }
                     GroupFile::New(facts) => {
                         done.added += 1;
@@ -374,11 +377,10 @@ impl Catalog {
                     .fetch_optional(&mut *tx)
                     .await?
                     .is_some()
+                    && present_parts(&mut tx, *copy).await?.is_empty()
                 {
-                    // Only missing files of the name are in it: the group
-                    // writes them again, and the copy keeps its work.
                     let mut left = Candidate::read(&mut tx, *copy, &group.guess).await?;
-                    left.kept = true;
+                    left.left = true;
                     candidates.push(left);
                 }
             }
@@ -390,7 +392,10 @@ impl Catalog {
             // A name that gives ids is looked up by them: it may be how
             // the owner put a match right.
             let named = |c: &Candidate| c.named && group.guess.ids.is_empty();
-            let kept = candidates.iter().find(|c| c.by_owner || c.kept || named(c)).map(|c| (c.id, c.work, c.by_owner));
+            let kept = candidates
+                .iter()
+                .find(|c| !c.left && (c.by_owner || c.kept || named(c)))
+                .map(|c| (c.id, c.work, c.by_owner));
             let (copy, work, by_owner) = match kept {
                 Some(kept) => kept,
                 None => {
@@ -401,7 +406,7 @@ impl Catalog {
                     let work = self.work_for(&mut tx, &library, &group.guess, print, Some(first), seq, now).await?;
                     works.push(work);
                     let mut chosen = None;
-                    for c in &candidates {
+                    for c in candidates.iter().filter(|c| !c.left) {
                         let present = present_parts(&mut tx, c.id).await?;
                         let whole = group.stack && !present.is_empty() && present.iter().all(|f| ids.contains(f));
                         if c.work == work || c.ours >= 2 || whole {
@@ -409,8 +414,12 @@ impl Catalog {
                             break;
                         }
                     }
-                    match chosen {
-                        Some(c) => {
+                    // Else a copy of only missing files of the name, which
+                    // the group writes again: it keeps its work.
+                    let left = candidates.iter().find(|c| c.left);
+                    match (chosen, left) {
+                        (None, Some(c)) => (c.id, c.work, c.by_owner),
+                        (Some(c), _) => {
                             if c.work != work {
                                 sqlx::query!("UPDATE copies SET work_id = ?2 WHERE id = ?1", c.id, work)
                                     .execute(&mut *tx)
@@ -418,7 +427,7 @@ impl Catalog {
                             }
                             (c.id, work, false)
                         }
-                        None => {
+                        (None, None) => {
                             let copy = insert_copy(
                                 &mut tx,
                                 self.context.new_id(),
@@ -865,6 +874,8 @@ struct Candidate {
     /// wasn't moved.
     ours: usize,
     kept: bool,
+    /// It has none of them, only missing files of the group's name.
+    left: bool,
 }
 
 impl Candidate {
@@ -879,7 +890,15 @@ impl Candidate {
         )
         .fetch_one(&mut **tx)
         .await?;
-        Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named: row.named, ours: 0, kept: false })
+        Ok(Self {
+            id: copy,
+            work: row.work,
+            by_owner: row.by_owner,
+            named: row.named,
+            ours: 0,
+            kept: false,
+            left: false,
+        })
     }
 }
 

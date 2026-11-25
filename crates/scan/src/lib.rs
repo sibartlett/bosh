@@ -325,8 +325,19 @@ impl Scanner {
             let mut at = 0;
             while let Some(key) = keys.get(at).cloned() {
                 at += 1;
-                for &n in by_key.get(key.as_str()).into_iter().flatten() {
-                    for &m in there[n].copy.and_then(|copy| by_copy.get(&copy)).into_iter().flatten() {
+                // The copies of its files, and of its missing files.
+                let copies =
+                    by_key
+                        .get(key.as_str())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|&n| there[n].copy)
+                        .chain([true, false].iter().flat_map(|stack| {
+                            missing_copies.get(&(key.clone(), *stack)).into_iter().flatten().copied()
+                        }))
+                        .collect::<Vec<_>>();
+                for copy in copies {
+                    for &m in by_copy.get(&copy).into_iter().flatten() {
                         if done.insert(there[m].key.clone()) {
                             keys.push(there[m].key.clone());
                         }
@@ -338,8 +349,14 @@ impl Scanner {
                 let files: Vec<&There> = by_key.get(key.as_str()).into_iter().flatten().map(|&n| &there[n]).collect();
                 groups.extend(group(key, &files, &missing_copies));
             }
-            // A copy goes first to the files that stayed in it.
-            groups.sort_by_key(|g| !g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { moved: None, .. })));
+            // A copy goes first to the files that stayed in it, then to
+            // those that moved, which leave theirs before new files look
+            // for one.
+            groups.sort_by_key(|g| {
+                let stayed = g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { moved: None, .. }));
+                let known = g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { .. }));
+                (!stayed, !known)
+            });
             if groups.is_empty() {
                 continue;
             }
@@ -560,7 +577,7 @@ struct There {
 impl There {
     fn known(k: &KnownFile, in_stack: bool, max_year: i32) -> Self {
         Self {
-            file: GroupFile::Known { id: k.id, moved: None },
+            file: GroupFile::Known { id: k.id, moved: None, renamed: false },
             key: names::stack_key(&k.path),
             name: names::parse_movie(&k.path, max_year),
             path: k.path.clone(),
@@ -575,7 +592,11 @@ impl There {
             key: names::stack_key(file.entry.path.as_str()),
             path: file.entry.path.as_str().to_owned(),
             in_stack,
-            file: GroupFile::Known { id: k.id, moved: Some(facts(file.entry, Some(file.fingerprint))) },
+            file: GroupFile::Known {
+                id: k.id,
+                renamed: names::stack_key(&k.path) != names::stack_key(file.entry.path.as_str()),
+                moved: Some(facts(file.entry, Some(file.fingerprint))),
+            },
             name: file.name,
             copy: k.copy,
             position: k.position,
@@ -602,8 +623,9 @@ type Discs<'a> = Vec<(i64, &'a There)>;
 /// numbered as discs, each a different one, are a stack, with a disc of a
 /// stack renamed without a number at its place still; each other file is a
 /// copy of its own. Discs numbered twice over are two releases: each copy
-/// they're in keeps its own, and new ones are stacked by their extension;
-/// those still numbered twice are each a copy of their own.
+/// keeps its discs, and a new one joins the release with its extension and
+/// not its number, else starts one; discs still numbered twice are each a
+/// copy of their own.
 fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid>>) -> Vec<Group> {
     let also = |stack: bool| missing.get(&(key.to_owned(), stack)).cloned().unwrap_or_default();
     let numbered = files.iter().any(|f| f.name.part.is_some());
@@ -616,15 +638,25 @@ fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid
     let twice = |discs: &[(i64, &There)]| discs.windows(2).any(|w| w[0].0 == w[1].0);
     let mut stacks: Vec<Discs<'_>> = Vec::new();
     if twice(&stacked) {
-        let mut by: BTreeMap<(Option<Uuid>, String), Discs<'_>> = BTreeMap::new();
+        // Discs already in a copy first, so new ones find their release.
+        stacked.sort_by_key(|(_, file)| file.copy.is_none());
+        let extension = |f: &There| f.path.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+        let mut releases: Vec<(Option<Uuid>, String, Discs<'_>)> = Vec::new();
         for (place, file) in stacked {
-            let extension = match file.copy {
-                Some(_) => String::new(),
-                None => file.path.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default(),
+            let ext = extension(file);
+            let found = match file.copy {
+                Some(copy) => releases.iter_mut().find(|r| r.0 == Some(copy)),
+                None => releases.iter_mut().find(|r| r.1 == ext && !r.2.iter().any(|(p, _)| *p == place)),
             };
-            by.entry((file.copy, extension)).or_default().push((place, file));
+            match found {
+                Some(release) => release.2.push((place, file)),
+                None => releases.push((file.copy, ext, vec![(place, file)])),
+            }
         }
-        stacks.extend(by.into_values());
+        for (_, _, mut discs) in releases {
+            discs.sort_by_key(|(place, _)| *place);
+            stacks.push(discs);
+        }
     } else if !stacked.is_empty() {
         stacks.push(stacked);
     }

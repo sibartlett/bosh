@@ -967,3 +967,76 @@ async fn a_disc_without_a_number_keeps_its_place_while_its_stack_comes_and_goes(
     );
     assert_eq!(s.works().await, ["Heat (2003): 2/2"]);
 }
+
+#[tokio::test]
+async fn a_second_release_coming_a_disc_at_a_time_comes_together() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.avi", 80_000);
+    s.scan().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 71_000);
+    s.scan().await;
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 81_000);
+    s.scan().await;
+    assert_eq!(s.parts("Heat").await, [2, 2]);
+    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+}
+
+#[tokio::test]
+async fn a_stack_renamed_in_place_keeps_its_copy_beside_an_old_release() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.avi", 80_000);
+    s.scan().await;
+    for n in [1, 2] {
+        std::fs::remove_file(s.media.path().join(format!("Heat (1995)/Heat (1995) - cd{n}.avi"))).unwrap();
+    }
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 71_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 81_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET edition = 'Mine'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'provider', title = 'Heat!'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    // An older copy of only missing discs beside it.
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 60_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - cd1.avi")).unwrap();
+    s.scan().await;
+    for n in [1, 2] {
+        s.rename(&format!("Heat (1995)/Heat (1995) - cd{n}.mkv"), &format!("Heat (1995)/Heat (1995) - part{n}.mkv"));
+    }
+    assert_eq!(s.scan().await.moved, 2);
+    let parts: Vec<String> = sqlx::query_scalar(
+        "SELECT f.path FROM copy_parts p JOIN files f ON f.id = p.file_id
+         WHERE f.missing_since IS NULL ORDER BY p.position",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(parts, ["Heat (1995)/Heat (1995) - part1.mkv", "Heat (1995)/Heat (1995) - part2.mkv"]);
+    assert_eq!(
+        s.works().await,
+        ["Heat! (1995): 1/1", "Heat (1995): 1/0"],
+        "its own copy and work; the old copy, of a missing disc, beside it"
+    );
+}
+
+#[tokio::test]
+async fn discs_swapped_through_another_name_play_in_their_new_order() {
+    let s = setup().await;
+    s.file("Heat (2003)/Heat (2003) - cd1.avi", 70_000);
+    s.file("Heat (2003)/Heat (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/swap.avi");
+    s.rename("Heat (2003)/Heat (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.rename("Heat (2003)/swap.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+    s.scan().await;
+    let sizes: Vec<i64> =
+        sqlx::query_scalar("SELECT f.size FROM copy_parts p JOIN files f ON f.id = p.file_id ORDER BY p.position")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(sizes, [80_000, 70_000]);
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+}
