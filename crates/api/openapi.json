@@ -1376,6 +1376,99 @@
         "x-access": "session"
       }
     },
+    "/api/v1/metadata/candidates": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Searches the movie libraries' provider (TMDB) for movies that may be\nthe one titled so, scored as matching scores them. For Fix the match on\na work's page and Needs a match alike.",
+        "operationId": "search_candidates",
+        "parameters": [
+          {
+            "name": "title",
+            "in": "query",
+            "description": "The title to search for.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only works of about this year, when given.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "description": "The library whose language and country the provider is asked in;\nthe server's when not given.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The search can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": [
@@ -1396,6 +1489,126 @@
           }
         },
         "x-access": "public"
+      }
+    },
+    "/api/v1/people/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A person, with their works the profile may see.",
+        "operationId": "get_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/people/{id}/photo": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A person's photo, as it was fetched: a JPEG, PNG, WebP or GIF.",
+        "operationId": "get_person_photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The photo is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such person, or no photo of them yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/play": {
@@ -2072,6 +2285,156 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/artwork": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A work's posters and backdrops to choose from.",
+        "operationId": "list_work_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its pictures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkChoices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/artwork/options/{option}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "One of a work's pictures to choose from, fetched from the provider the\nfirst time it's asked for.",
+        "operationId": "get_work_artwork_option",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "option",
+            "in": "path",
+            "description": "The picture's id, as the work's pictures list it",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such picture, or it can't be fetched now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/artwork/{kind}": {
       "get": {
         "tags": [
@@ -2135,6 +2498,417 @@
           },
           "404": {
             "description": "There's no such work, or it has no picture of that kind yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Chooses a work's picture of a kind, or lets the server choose again. It\nstays chosen through refreshes.",
+        "operationId": "choose_work_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`poster` or `backdrop`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, kind or picture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/fields": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A work's details that can be edited, with where each value came from.",
+        "operationId": "get_work_fields",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkFields"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Edits a work's details: each field set becomes the owner's and stays\nthrough refreshes; one reverted takes back the value it replaced.",
+        "operationId": "change_work_fields",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkFields"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/match": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Makes a work the one a provider's id names: its details, artwork and\ncredits replaced by that work's, what was edited by hand kept. A work\nwaiting in Needs a match is matched the same way. Another work that's\nalready the one named takes this one's copies.",
+        "operationId": "match_work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The work changed meanwhile, or is kept apart from the one named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provider has no work with that id; `details.fields` says so",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/scan": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Scans the folders a work's files are in now, for changed or new files.",
+        "operationId": "scan_work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The scan is queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, or it has no files",
             "content": {
               "application/json": {
                 "schema": {
@@ -2220,6 +2994,112 @@
           }
         }
       },
+      "ArtworkChoice": {
+        "type": "object",
+        "description": "A choice of picture.",
+        "properties": {
+          "option": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The picture's id, as the work's pictures list it; null to let the\nserver choose again (local artwork, then the file's own, then the\nprovider's best in the library's language)."
+          }
+        }
+      },
+      "ArtworkChoices": {
+        "type": "object",
+        "description": "A work's pictures to choose from, by kind.",
+        "required": [
+          "kinds"
+        ],
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtworkKind"
+            },
+            "description": "Posters, then backdrops."
+          }
+        }
+      },
+      "ArtworkKind": {
+        "type": "object",
+        "description": "The pictures of one kind.",
+        "required": [
+          "kind",
+          "by_owner",
+          "options"
+        ],
+        "properties": {
+          "by_owner": {
+            "type": "boolean",
+            "description": "Chosen by an administrator, rather than as the server chooses."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`poster` or `backdrop`."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtworkOptionInfo"
+            },
+            "description": "In the order the server would choose them: local first, then the\nprovider's best."
+          }
+        }
+      },
+      "ArtworkOptionInfo": {
+        "type": "object",
+        "description": "A picture to choose.",
+        "required": [
+          "id",
+          "source",
+          "address",
+          "chosen"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to see it: fetched as it's asked for, the first time."
+          },
+          "chosen": {
+            "type": "boolean",
+            "description": "Shown now."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What a choice names."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language of its text; none without any."
+          },
+          "source": {
+            "type": "string",
+            "description": "`local` (beside the file), `embedded`, `provider` or `generated`."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "AskedMethod": {
         "type": "string",
         "enum": [
@@ -2268,6 +3148,83 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CandidateInfo": {
+        "type": "object",
+        "description": "A work a provider has, and how well it matches the search.",
+        "required": [
+          "provider",
+          "id",
+          "kind",
+          "title",
+          "score",
+          "same_title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider's id for it: what `/works/{id}/match` takes."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`."
+          },
+          "same_title": {
+            "type": "boolean",
+            "description": "Its title, or original title, is the one searched for, folded for\ncase, accents, punctuation and articles."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "years_off": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many years off the year searched for it is, when both are known.",
+            "minimum": 0
+          }
+        }
+      },
+      "CandidateList": {
+        "type": "object",
+        "description": "Works a provider has that may be the one searched for.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateInfo"
+            },
+            "description": "Best first."
           }
         }
       },
@@ -2423,6 +3380,13 @@
             ],
             "description": "Its edition (`Director's Cut`), if it has one."
           },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileInfo"
+            },
+            "description": "Its files, in the order it plays them: for administrators only,\nand empty for everyone else."
+          },
           "height": {
             "type": [
               "integer",
@@ -2457,6 +3421,47 @@
             ],
             "format": "int64",
             "description": "Its picture's size, once known."
+          }
+        }
+      },
+      "CreditInfo": {
+        "type": "object",
+        "description": "A person's part in a work.",
+        "required": [
+          "person",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "character": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whom they play, for cast."
+          },
+          "name": {
+            "type": "string"
+          },
+          "person": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The person's id: their page."
+          },
+          "photo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoInfo",
+                "description": "Their photo, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "description": "`cast`, `director`, `writer`, `producer` or `composer`; a list that\ngrows."
           }
         }
       },
@@ -2648,6 +3653,117 @@
           "scan_started",
           "scan_finished"
         ]
+      },
+      "FieldInfo": {
+        "type": "object",
+        "description": "One field of a work's details.",
+        "required": [
+          "field",
+          "value",
+          "source"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "`title`, `sort_title`, `original_title`, `date`, `content_rating`,\n`genres`, `tagline` or `summary`."
+          },
+          "replaced": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplacedInfo",
+                "description": "For an edit, the value it replaced."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "`owner` for an edit, else where the value came from: `local`,\n`embedded`, `provider` or `generated`."
+          },
+          "value": {
+            "type": "object",
+            "description": "Text, a list of text for `genres`, or null."
+          }
+        }
+      },
+      "FieldsChange": {
+        "type": "object",
+        "description": "Changes to a work's details.",
+        "properties": {
+          "revert": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fields to take back to the value their edit replaced."
+          },
+          "set": {
+            "type": "object",
+            "description": "Fields to set, each becoming the owner's: text, a list of text for\n`genres`, or null for none."
+          }
+        }
+      },
+      "FileInfo": {
+        "type": "object",
+        "description": "A file of a copy, as Copies and files shows it to administrators.",
+        "required": [
+          "path",
+          "size",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether it can be read now: its location reachable, the file there."
+          },
+          "bit_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bits a second, once probed."
+          },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the probe read it: `matroska`, `mp4`…"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it is: its location's root and its path there."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes."
+          },
+          "video_codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its video's codec, as FFprobe names it, once probed."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "FolderInfo": {
         "type": "object",
@@ -3040,6 +4156,43 @@
           "device"
         ]
       },
+      "MatchRequest": {
+        "type": "object",
+        "description": "Which work a work is, by a provider's id.",
+        "required": [
+          "provider",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider's id: `949`, or `tt0113277`."
+          },
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`, or `imdb` (looked up on TMDB)."
+          }
+        }
+      },
+      "MatchResult": {
+        "type": "object",
+        "description": "What a match made by hand did.",
+        "required": [
+          "work",
+          "merged"
+        ],
+        "properties": {
+          "merged": {
+            "type": "boolean",
+            "description": "The work went into another."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work it is now: the same one, or the work it was merged into,\nwhich already was the one chosen."
+          }
+        }
+      },
       "MeInfo": {
         "type": "object",
         "description": "Who is signed in: the account, and the profile watching.",
@@ -3198,6 +4351,142 @@
               "null"
             ],
             "description": "Played as it is, the part's file, keyed as `url` is; null for a\nstream, which joins the parts."
+          }
+        }
+      },
+      "PersonDetail": {
+        "type": "object",
+        "description": "A person, as their page shows them.",
+        "required": [
+          "id",
+          "name",
+          "works"
+        ],
+        "properties": {
+          "biography": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthplace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "born": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`."
+          },
+          "died": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "photo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonWorkInfo"
+            },
+            "description": "Their works the profile may see, newest first, each with their part."
+          }
+        }
+      },
+      "PersonFound": {
+        "type": "object",
+        "description": "A person a search found.",
+        "required": [
+          "id",
+          "name",
+          "works",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "photo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "description": "The role they have in the most of them: `cast`, `director`,\n`writer`, `producer` or `composer`."
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the works the profile may see they're credited in."
+          }
+        }
+      },
+      "PersonWorkInfo": {
+        "type": "object",
+        "description": "One of a person's works, and their part in it.",
+        "required": [
+          "work",
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleInfo"
+            },
+            "description": "Their roles in it, cast first."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkInfo"
+          }
+        }
+      },
+      "PhotoInfo": {
+        "type": "object",
+        "description": "A person's photo, as a listing gives it.",
+        "required": [
+          "address",
+          "hash"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to fetch it."
+          },
+          "hash": {
+            "type": "string",
+            "description": "Its SHA-256: a changed photo has a new one."
           }
         }
       },
@@ -3646,6 +4935,30 @@
           }
         }
       },
+      "ReplacedInfo": {
+        "type": "object",
+        "description": "The value an edit replaced: where a field goes back to.",
+        "required": [
+          "value",
+          "source"
+        ],
+        "properties": {
+          "on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the edit was made, in milliseconds since 1970."
+          },
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object"
+          }
+        }
+      },
       "ReportAnswer": {
         "type": "object",
         "description": "The answer to a report. Stops from a remote come in it later.",
@@ -3782,6 +5095,26 @@
           }
         }
       },
+      "RoleInfo": {
+        "type": "object",
+        "description": "A role a person had in a work.",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "character": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whom they play, for cast."
+          },
+          "role": {
+            "type": "string",
+            "description": "`cast`, `director`, `writer`, `producer` or `composer`."
+          }
+        }
+      },
       "RoleName": {
         "type": "string",
         "description": "A profile's role.",
@@ -3818,11 +5151,19 @@
       },
       "SearchResults": {
         "type": "object",
-        "description": "What a search found, grouped by kind, best first in each. More kinds\nmay come (Live TV, people).",
+        "description": "What a search found, grouped by kind, best first in each. More kinds\nmay come (Live TV).",
         "required": [
-          "titles"
+          "titles",
+          "people"
         ],
         "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonFound"
+            },
+            "description": "People credited in the works the profile may see, whose names have\na word starting with each word searched for; those in the most\nworks first."
+          },
           "titles": {
             "type": "array",
             "items": {
@@ -4269,6 +5610,9 @@
           "id",
           "kind",
           "title",
+          "genres",
+          "ids",
+          "credits",
           "origin",
           "available",
           "watched",
@@ -4289,12 +5633,33 @@
               }
             ]
           },
+          "content_rating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its age rating (`PG-13`) in the library's country, when known."
+          },
           "copies": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CopyInfo"
             },
             "description": "Its copies, newest first."
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditInfo"
+            },
+            "description": "Who's in it and who made it: cast in order, then crew by role. A\nperson with several jobs has a credit for each."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its release, `YYYY-MM-DD`, when known."
           },
           "duration_ms": {
             "type": [
@@ -4304,9 +5669,23 @@
             "format": "int64",
             "description": "How long it runs: its newest copy's duration that's known."
           },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its genres, in the provider's order."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderId"
+            },
+            "description": "Its providers' ids, by provider and then value."
           },
           "kind": {
             "type": "string",
@@ -4374,6 +5753,29 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "WorkFields": {
+        "type": "object",
+        "description": "A work's details that can be edited, with where each came from.",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInfo"
+            },
+            "description": "In the order a form shows them."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider it's matched to (`tmdb`), whose values a field that\nisn't edited takes."
           }
         }
       },

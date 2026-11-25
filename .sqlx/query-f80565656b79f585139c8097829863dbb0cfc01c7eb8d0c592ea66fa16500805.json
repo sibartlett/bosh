@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f80565656b79f585139c8097829863dbb0cfc01c7eb8d0c592ea66fa16500805"
+}

@@ -15,6 +15,8 @@ mod error;
 pub mod events;
 mod layers;
 mod libraries;
+mod manage;
+mod people;
 mod play;
 mod search;
 mod settings;
@@ -113,6 +115,9 @@ pub(crate) struct Inner {
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
+    /// Fetches pictures as an administrator waits: set by
+    /// [`Api::with_fetcher`].
+    pub(crate) fetcher: OnceLock<Arc<metadata::Fetcher>>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
     /// What answers in front of the API: set by [`Api::with_front`].
@@ -152,6 +157,7 @@ impl Api {
             connections,
             jobs,
             blobs: OnceLock::new(),
+            fetcher: OnceLock::new(),
             playback: OnceLock::new(),
             front: OnceLock::new(),
             stopping: watch::Sender::new(false),
@@ -164,6 +170,13 @@ impl Api {
     /// Serves pictures from `blobs`; without it, none are.
     pub fn with_blobs(self, blobs: metadata::Blobs) -> Self {
         let _ = self.state.blobs.set(blobs);
+        self
+    }
+
+    /// Fetches pictures an administrator looks at to choose with
+    /// `fetcher`: without it, those not fetched yet aren't shown.
+    pub fn with_fetcher(self, fetcher: Arc<metadata::Fetcher>) -> Self {
+        let _ = self.state.fetcher.set(fetcher);
         self
     }
 
@@ -286,9 +299,17 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::folders))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
-        .routes(routes!(artwork::get))
+        .routes(routes!(artwork::get, manage::choose_artwork))
+        .routes(routes!(manage::artwork))
+        .routes(routes!(manage::artwork_option))
         .routes(routes!(works::home))
         .routes(routes!(works::get))
+        .routes(routes!(manage::get_fields, manage::change_fields))
+        .routes(routes!(manage::match_work))
+        .routes(routes!(manage::scan))
+        .routes(routes!(manage::candidates))
+        .routes(routes!(people::get))
+        .routes(routes!(people::photo))
         .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::change, connections::remove))

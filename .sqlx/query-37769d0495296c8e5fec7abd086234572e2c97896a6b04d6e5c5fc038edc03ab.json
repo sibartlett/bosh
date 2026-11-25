@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", origin, original_title, summary FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT p.id AS \"id!: Uuid\", i.provider, i.value, p.language FROM people p\n               JOIN person_ids i ON i.person_id = p.id\n               WHERE p.id = ?1 AND p.refreshed IS NULL AND i.provider = 'tmdb'",
   "describe": {
     "columns": [
       {
@@ -9,41 +9,41 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "works",
+            "table": "people",
             "name": "id"
           }
         }
       },
       {
-        "name": "origin",
+        "name": "provider",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "origin"
+            "table": "person_ids",
+            "name": "provider"
           }
         }
       },
       {
-        "name": "original_title",
+        "name": "value",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "original_title"
+            "table": "person_ids",
+            "name": "value"
           }
         }
       },
       {
-        "name": "summary",
+        "name": "language",
         "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "summary"
+            "table": "people",
+            "name": "language"
           }
         }
       }
@@ -54,9 +54,9 @@
     "nullable": [
       true,
       false,
-      true,
-      true
+      false,
+      false
     ]
   },
-  "hash": "7086cac7832d776bdd044f2f746100cdaf7f8b306d6af56df7a832c1b1e9fac2"
+  "hash": "37769d0495296c8e5fec7abd086234572e2c97896a6b04d6e5c5fc038edc03ab"
 }

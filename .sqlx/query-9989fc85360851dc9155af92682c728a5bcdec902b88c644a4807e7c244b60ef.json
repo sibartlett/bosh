@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.name, p.photo,\n                      (SELECT COUNT(DISTINCT c.work_id) FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)) AS \"works!: i64\",\n                      (SELECT c.role FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)\n                       GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role\n                       LIMIT 1) AS \"role!: String\"\n               FROM people p\n               WHERE (p.name LIKE ?1 OR p.name LIKE ?2 OR p.name LIKE ?3)\n                 AND EXISTS (SELECT 1 FROM credits c JOIN library_works lw ON lw.work_id = c.work_id\n                             WHERE c.person_id = p.id)\n               ORDER BY \"works!: i64\" DESC, p.sort_name, p.id LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "photo",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "photo"
+          }
+        }
+      },
+      {
+        "name": "works!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "role!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credits",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "9989fc85360851dc9155af92682c728a5bcdec902b88c644a4807e7c244b60ef"
+}

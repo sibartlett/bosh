@@ -727,8 +727,8 @@ pub(crate) async fn cards(
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProviderId {
     /// `tmdb`, `imdb`…
-    provider: String,
-    value: String,
+    pub(crate) provider: String,
+    pub(crate) value: String,
 }
 
 /// A library's works, by title. Until one is matched online, it's titled as

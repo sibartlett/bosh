@@ -22,6 +22,8 @@ const OTHER_YEAR: i64 = -40;
 pub const TAKE_AT: i64 = SAME_TITLE + YEAR_OFF_BY_ONE;
 /// How far ahead of the next it must be.
 pub const AHEAD_BY: i64 = 15;
+/// The most a candidate scores: the same title and year.
+pub const BEST: i64 = SAME_TITLE + SAME_YEAR;
 
 /// A candidate and its score.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,11 +48,7 @@ pub enum Decision<'a> {
 /// namesakes ("Dune" 1984 and 2021) can't be told apart: a candidate is
 /// taken only when it's the only one with the same title.
 pub fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Decision<'a> {
-    let wanted = fold(title);
-    let mut scored: Vec<Scored<'a>> =
-        candidates.iter().map(|candidate| Scored { candidate, score: score(&wanted, year, candidate) }).collect();
-    // Best first; equal scores by the provider's own order.
-    scored.sort_by_key(|s| std::cmp::Reverse(s.score));
+    let scored = scored(title, year, candidates);
     let best = scored.first().map_or(i64::MIN, |s| s.score);
     let next = scored.get(1).map_or(i64::MIN, |s| s.score);
     let take = match year {
@@ -61,6 +59,16 @@ pub fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidat
         Some(first) if take => Decision::Take(first.candidate),
         _ => Decision::Unsure(scored),
     }
+}
+
+/// `candidates` scored for a work titled `title`, of `year`: best first,
+/// equal scores in the provider's own order.
+pub fn scored<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Vec<Scored<'a>> {
+    let wanted = fold(title);
+    let mut scored: Vec<Scored<'a>> =
+        candidates.iter().map(|candidate| Scored { candidate, score: score(&wanted, year, candidate) }).collect();
+    scored.sort_by_key(|s| std::cmp::Reverse(s.score));
+    scored
 }
 
 fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> i64 {

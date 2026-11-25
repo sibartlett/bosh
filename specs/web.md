@@ -16,10 +16,21 @@ library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
-with its banner, poster, facts, story, Play or Resume split with From the
-start, the place, and the playback line opening How it plays (copy,
-audio, subtitles, sent with the play request); and search as it's typed,
-titles only, with the recent searches (kept in the browser for now) and
+with its banner, poster, facts (year, runtime, age rating, genres, and
+Released beside the poster), story, "Directed by", Play or Resume split
+with From the start, the place, the playback line opening How it plays
+(copy, audio, subtitles, sent with the play request), and Cast & crew
+(round portraits or initials, a person's jobs as one credit, searchable
+past 24, each opening the person's page); for administrators, More with
+Fix the match (the candidates with their scores and why, searching again,
+or an id from TMDB or IMDb), Edit details (each field saved as it's left,
+with the value it replaced and a way back), Choose artwork (poster and
+backdrop, each picture with its language, or the automatic choice) and
+Scan its folder, and Copies and files folded at the foot; a person's
+page (photo or initials, what they're known for, born, a biography
+clamped to three lines, and their works here with their part, narrowed
+by job with counts in the address); and search as it's typed, titles
+and people, with the recent searches (kept in the browser for now) and
 the libraries to browse; the event stream, for libraries changed and
 scans' starts and ends (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
@@ -48,8 +59,11 @@ the same browser only), a Docker server with nothing mounted told apart
 (the Libraries step's note follows the way of running chosen on the
 code step), and the transcoder's address in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
-scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
-and crew, seasons and episodes, people, collections, playlists; sorts,
+scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks,
+seasons and episodes, collections, playlists; "Starring" and the best
+match's works under People in search; candidates' posters (the page's
+policy loads pictures only from the server); uploading artwork;
+splitting copies, merging works and editions; sorts,
 filters and the alphabet bar; virtualized grids; casting; profiles'
 switching; the administrator's indicator; the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't, and,
@@ -72,7 +86,7 @@ server adds often needs no change here.
 Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 [First-run setup](#first-run-setup) · [Home](#home) ·
 [Libraries](#libraries) · [A work's page](#a-works-page) ·
-[Search](#search) · [The player](#the-player) · [Music](#music) ·
+[A person's page](#a-persons-page) · [Search](#search) · [The player](#the-player) · [Music](#music) ·
 [Live TV](#live-tv) · [Requests and the calendar](#requests-and-the-calendar) ·
 [Casting and remote control](#casting-and-remote-control) ·
 [Account](#account) · [Administration](#administration) ·
@@ -345,6 +359,33 @@ What it shows and in what order comes with the work from the server:
   and a way back), choose artwork, split a copy off or merge works, set a
   copy's edition, and see each copy's files and how they probe (folded
   away at the foot of the page until opened).
+  Fix the match lists the provider's candidates for the work's title and
+  year, best first, each with its score out of 100 and why (the title
+  matches or differs, how many years off), the current match marked and
+  not chosen again; below them, searching again with another title or
+  year, and entering an id (TMDB's, or IMDb's looked up on TMDB). A work
+  matched to one already in the libraries joins it, and the page goes
+  there. Edit details saves each field as it's left. Choose artwork saves
+  a choice at once; the automatic choice gives it back to the server.
+  Scan its folder scans the locations its files are in.
+
+## A person's page
+
+- **Who they are**: their photo (or their initials), name, what they're
+  known for (their departments, most titles first), when and where they
+  were born, and their biography clamped to three lines, with More when
+  it's longer. What the provider says of them is fetched the first time
+  the page is opened; the page shows what's known without it.
+- **In your libraries**: their works the profile can see, newest first,
+  as posters with the year and their part ("as Neil", "Director,
+  Writer"). A choice of the jobs that narrow the list (Acting, Directing,
+  Writing, Producing, Music) with how many titles each, kept in the
+  address (`/people/{id}/acting`); a job in every title names the first
+  choice instead of All.
+- **Back** to where they were opened from (the work, or the search), or
+  to Search when opened by its address.
+- Someone with no works the profile can see is "Nobody by that name
+  here".
 
 ## Search
 

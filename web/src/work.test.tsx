@@ -1,0 +1,483 @@
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Handler } from "./testing";
+
+// The player isn't tested here.
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const member = { ...me, profile: { ...me.profile, role: "member" } };
+const photo = (id: string) => ({ address: `/api/v1/people/${id}/photo?v=ab`, hash: "ab" });
+
+const tenet = {
+  id: "w1",
+  kind: "movie",
+  title: "Tenet",
+  year: 2020,
+  date: "2020-08-26",
+  genres: ["Action", "Thriller"],
+  content_rating: "PG-13",
+  summary: "Armed with only one word, a protagonist fights for the survival of the world.",
+  origin: "provider",
+  available: true,
+  watched: false,
+  library: movies,
+  duration_ms: 9_000_000,
+  ids: [
+    { provider: "imdb", value: "tt6723592" },
+    { provider: "tmdb", value: "577922" },
+  ],
+  credits: [
+    { person: "p1", name: "John David Washington", role: "cast", character: "The Protagonist", photo: photo("p1") },
+    { person: "p2", name: "Robert Pattinson", role: "cast", character: "Neil" },
+    { person: "p3", name: "Christopher Nolan", role: "director", photo: photo("p3") },
+    { person: "p3", name: "Christopher Nolan", role: "writer", photo: photo("p3") },
+    { person: "p4", name: "Emma Thomas", role: "producer" },
+    { person: "p3", name: "Christopher Nolan", role: "producer", photo: photo("p3") },
+    { person: "p5", name: "Ludwig Göransson", role: "composer" },
+  ],
+  copies: [
+    {
+      id: "c1",
+      available: true,
+      width: 3840,
+      height: 1600,
+      dynamic_range: "hdr10",
+      audio_tracks: [{ id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true }],
+      subtitle_tracks: [],
+      subtitles: null,
+      files: [
+        {
+          path: "Movies/Tenet (2020)/Tenet.mkv",
+          size: 58_200_000_000,
+          available: true,
+          container: "matroska",
+          video_codec: "hevc",
+          width: 3840,
+          height: 1600,
+          bit_rate: 52_100_000,
+        },
+      ],
+    },
+  ],
+};
+
+/** A signed-in server with Tenet, as `who`, and `routes`. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
+    ...routes,
+  });
+}
+
+test("a film's page has its facts, who directed it, and its cast and crew, each opening their page", async () => {
+  signedIn({
+    "GET /api/v1/people/p3": () => ({
+      status: 200,
+      body: { id: "p3", name: "Christopher Nolan", works: [] },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
+  // Year, runtime, rating, genres; Released beside the poster.
+  expect(screen.getByText("2 hr 30 min")).toBeTruthy();
+  expect(screen.getByLabelText("Rated PG-13")).toBeTruthy();
+  expect(screen.getByText("Action, Thriller")).toBeTruthy();
+  expect(screen.getByText("Released").nextElementSibling?.textContent).toBe("August 26, 2020");
+  // The byline names the director, a link to their page.
+  const byline = screen.getByText(/Directed by/);
+  expect(within(byline).getByRole("link", { name: "Christopher Nolan" }).getAttribute("href")).toBe("/people/p3");
+
+  const credits = screen.getByRole("region", { name: "Cast & crew" });
+  expect(within(credits).getByText("5 credits")).toBeTruthy();
+  const cast = within(credits).getByRole("region", { name: "Cast" });
+  expect(within(cast).getAllByRole("link").map((a) => a.textContent)).toEqual(["John David Washington", "Robert Pattinson"]);
+  expect(within(cast).getByText("Neil")).toBeTruthy();
+  // A person with several jobs is one credit, directors first; without a photo, their initials.
+  const crew = within(credits).getByRole("region", { name: "Crew" });
+  expect(within(crew).getAllByRole("link").map((a) => a.textContent)).toEqual(["Christopher Nolan", "Emma Thomas", "Ludwig Göransson"]);
+  expect(within(crew).getByText("Director, Writer, Producer")).toBeTruthy();
+  expect(within(crew).getByText("Music")).toBeTruthy();
+  expect(within(crew).getByText("ET")).toBeTruthy();
+  // No search over so few.
+  expect(screen.queryByRole("searchbox", { name: "Find a person or role in these credits" })).toBeNull();
+
+  // Their page goes back to the film.
+  await user.click(within(crew).getByRole("link", { name: "Christopher Nolan" }));
+  expect(at.current).toBe("/people/p3");
+  expect((await screen.findByRole("link", { name: "Tenet" })).getAttribute("href")).toBe("/works/w1");
+});
+
+test("a long list of credits can be searched by name or role", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ person: `x${i}`, name: `Actor ${i}`, role: "cast", character: `Part ${i}` }));
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, credits: [...tenet.credits, ...many] } }) });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  const find = await screen.findByRole("searchbox", { name: "Find a person or role in these credits" });
+  await user.type(find, "music");
+  const credits = screen.getByRole("region", { name: "Cast & crew" });
+  expect(within(credits).getByText("1 of 35 credits")).toBeTruthy();
+  expect(within(credits).getAllByRole("link").map((a) => a.textContent)).toEqual(["Ludwig Göransson"]);
+  await user.clear(find);
+  await user.type(find, "nobody");
+  expect(within(credits).getByText("No matching credits.")).toBeTruthy();
+  await user.click(within(credits).getByRole("button", { name: "Clear search" }));
+  expect(within(credits).getByText("35 credits")).toBeTruthy();
+});
+
+test("members have no administrators' More, nor the copies' files", async () => {
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [] }] } }) }, member);
+  start("/works/w1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  expect(screen.queryByText("Copies and files")).toBeNull();
+});
+
+test("Copies and files, folded at the foot, says how each copy's files were read", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  const files = await screen.findByRole("region", { name: "Copies and files Administrators" });
+  const fold = files.querySelector("details.files-fold") as HTMLDetailsElement;
+  expect(fold.open).toBe(false);
+  await user.click(within(files).getByRole("heading", { name: "Copies and files Administrators" }));
+  expect(fold.open).toBe(true);
+  expect(within(files).getByText("4K · HDR10")).toBeTruthy();
+  expect(within(files).getByText("Online")).toBeTruthy();
+  expect(within(files).getByText("Movies/Tenet (2020)/Tenet.mkv")).toBeTruthy();
+  expect(within(files).getByText("matroska")).toBeTruthy();
+  expect(within(files).getByText(/^hevc · 3840 × 1600 · 52\.1\sMbps$/)).toBeTruthy();
+  expect(within(files).getByText("English 5.1")).toBeTruthy();
+  expect(within(files).getAllByText(/^58\.2\sGB$/).length).toBeGreaterThan(0);
+});
+
+test("Fix the match lists the candidates with why they scored, and choosing one matches it", async () => {
+  const sent = signedIn({
+    "GET /api/v1/metadata/candidates": (_, url) => ({
+      status: 200,
+      body: {
+        items:
+          url.searchParams.get("title") === "Tenet"
+            ? [
+                { provider: "tmdb", id: "577922", kind: "movie", title: "Tenet", year: 2020, score: 96, same_title: true, years_off: 0 },
+                { provider: "tmdb", id: "999", kind: "movie", title: "Tenet", year: 2018, score: 70, same_title: true, years_off: 2 },
+              ]
+            : [{ provider: "tmdb", id: "5", kind: "movie", title: "Ten Nights", year: 1999, score: 30, same_title: false, years_off: null }],
+      },
+    }),
+    "POST /api/v1/works/w1/match": () => ({ status: 200, body: { work: "w1", merged: false } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  const more = screen.getByRole("dialog", { name: "More for Tenet" });
+  expect(within(more).getByText("Matched to TMDB 577922")).toBeTruthy();
+  await user.click(within(more).getByRole("button", { name: /Fix the match/ }));
+
+  const dialog = screen.getByRole("dialog", { name: "Fix the match" });
+  expect(within(dialog).getByText(/Now matched to/).textContent).toContain("Tenet (2020), TMDB 577922");
+  const list = await within(dialog).findByRole("list", { name: "Candidates, best first" });
+  const [current, other] = within(list).getAllByRole("listitem").filter((li) => li.classList.contains("cand"));
+  // The current match can't be chosen again.
+  expect(within(current!).getByText("Current match")).toBeTruthy();
+  expect(within(current!).queryByRole("button")).toBeNull();
+  expect(within(other!).getByText("The year is 2 years off")).toBeTruthy();
+  expect(within(other!).getByText(/Score 70/)).toBeTruthy();
+  expect(sent.find((s) => s.route === "GET /api/v1/metadata/candidates")).toBeTruthy();
+
+  // Searching again asks with the new words.
+  const title = within(dialog).getByRole("textbox", { name: "Title" });
+  await user.clear(title);
+  await user.type(title, "Ten Nights");
+  await user.clear(within(dialog).getByRole("textbox", { name: "Year (optional)" }));
+  await user.click(within(dialog).getByRole("button", { name: "Search" }));
+  expect(await within(dialog).findByText("Ten Nights")).toBeTruthy();
+  expect(within(dialog).getByText("The title differs")).toBeTruthy();
+
+  await user.click(within(dialog).getByRole("button", { name: "Choose Ten Nights (1999)" }));
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/works/w1/match")).toBe(true));
+  expect(sent.find((s) => s.route === "POST /api/v1/works/w1/match")?.body).toEqual({ provider: "tmdb", id: "5" });
+  expect(await screen.findByText("Matched to Ten Nights (1999). Bosh is fetching its artwork.")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Fix the match" })).toBeNull();
+});
+
+test("an id entered that the provider doesn't have says so by the field, and a match merged goes to the work it joined", async () => {
+  let tries = 0;
+  const sent = signedIn({
+    "GET /api/v1/metadata/candidates": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/works/w1/match": () => {
+      tries += 1;
+      return tries === 1
+        ? { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { id: "The provider has nothing with that id." } } } }
+        : { status: 200, body: { work: "w2", merged: true } };
+    },
+    "GET /api/v1/works/w2": () => ({ status: 200, body: { ...tenet, id: "w2" } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Fix the match/ }));
+  const dialog = screen.getByRole("dialog", { name: "Fix the match" });
+  expect(await within(dialog).findByText(/No candidates/)).toBeTruthy();
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Provider" }), "imdb");
+  await user.type(within(dialog).getByRole("textbox", { name: "Id" }), "tt0000001");
+  await user.click(within(dialog).getByRole("button", { name: "Look up" }));
+  expect(await within(dialog).findByText("The provider has nothing with that id.")).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/works/w1/match")?.body).toEqual({ provider: "imdb", id: "tt0000001" });
+
+  await user.click(within(dialog).getByRole("button", { name: "Look up" }));
+  await vi.waitFor(() => expect(at.current).toBe("/works/w2"));
+  expect(await screen.findByText(/this copy joined it/)).toBeTruthy();
+});
+
+const fields = (title: { value: string; source: string; replaced?: unknown }) => ({
+  provider: "tmdb",
+  fields: [
+    { field: "title", ...title },
+    { field: "sort_title", value: title.value, source: "provider" },
+    { field: "date", value: "2020-08-26", source: "provider" },
+    { field: "genres", value: ["Action", "Thriller"], source: "provider" },
+    { field: "summary", value: "Armed with only one word.", source: "provider" },
+  ],
+});
+
+test("Edit details saves a field as it's left, and goes back to the provider's value", async () => {
+  const edited = fields({ value: "Tenet (IMAX)", source: "owner", replaced: { value: "Tenet", source: "provider", on: Date.UTC(2026, 10, 24, 12) } });
+  const sent = signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+    "PATCH /api/v1/works/w1/fields": (body) =>
+      (body as { revert?: string[] }).revert ? { status: 200, body: fields({ value: "Tenet", source: "provider" }) } : { status: 200, body: edited },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Edit details/ }));
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const title = await within(dialog).findByRole("textbox", { name: "Title" });
+  expect(within(dialog).getAllByText("From TMDB").length).toBe(5);
+  expect((within(dialog).getByRole("textbox", { name: "Genres" }) as HTMLInputElement).value).toBe("Action, Thriller");
+
+  // Leaving a field unchanged sends nothing.
+  await user.click(title);
+  await user.tab();
+  expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+
+  await user.clear(title);
+  await user.type(title, "Tenet (IMAX)");
+  await user.tab();
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
+  expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({ set: { title: "Tenet (IMAX)" } });
+  expect(await within(dialog).findByText("Saved title.")).toBeTruthy();
+  expect(within(dialog).getByText(/Your edit, Nov 24, 2026\. It replaced the value from TMDB: “Tenet”/)).toBeTruthy();
+
+  await user.click(within(dialog).getByRole("button", { name: "Use TMDB's" }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields").length).toBe(2));
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[1]?.body).toEqual({ revert: ["title"] });
+  expect(await within(dialog).findByText("Title went back to the value it replaced.")).toBeTruthy();
+  expect((within(dialog).getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("Tenet");
+
+  // Genres go as a list.
+  const genres = within(dialog).getByRole("textbox", { name: "Genres" });
+  await user.clear(genres);
+  await user.type(genres, "Action, Science Fiction,");
+  await user.tab();
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields").length).toBe(3));
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[2]?.body).toEqual({ set: { genres: ["Action", "Science Fiction"] } });
+
+  await user.click(within(dialog).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull();
+});
+
+test("Edit details says why a value was refused, by its field", async () => {
+  signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+    "PATCH /api/v1/works/w1/fields": () => ({ status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { value: "A title can't be that long." } } } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Edit details/ }));
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const title = await within(dialog).findByRole("textbox", { name: "Title" });
+  await user.type(title, "!");
+  await user.tab();
+  expect(await within(dialog).findByText("A title can't be that long.")).toBeTruthy();
+  expect(title.getAttribute("aria-invalid")).toBe("true");
+});
+
+test("Choose artwork offers each kind's pictures by language, and a choice saves at once", async () => {
+  let byOwner = false;
+  const sent = signedIn({
+    "GET /api/v1/works/w1/artwork": () => ({
+      status: 200,
+      body: {
+        kinds: [
+          {
+            kind: "poster",
+            by_owner: byOwner,
+            options: [
+              { id: "a1", source: "provider", language: "en", width: 2000, height: 3000, chosen: !byOwner, address: "/api/v1/works/w1/artwork/options/a1" },
+              { id: "a2", source: "provider", language: "fr", width: 1000, height: 1500, chosen: byOwner, address: "/api/v1/works/w1/artwork/options/a2" },
+            ],
+          },
+          {
+            kind: "backdrop",
+            by_owner: false,
+            options: [{ id: "b1", source: "provider", language: null, width: 3840, height: 2160, chosen: true, address: "/api/v1/works/w1/artwork/options/b1" }],
+          },
+        ],
+      },
+    }),
+    "PUT /api/v1/works/w1/artwork/poster": (body) => {
+      byOwner = (body as { option: string | null }).option !== null;
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Choose artwork/ }));
+  const dialog = screen.getByRole("dialog", { name: "Choose artwork" });
+  const posterTab = await within(dialog).findByRole("tab", { name: "Poster" });
+  expect(posterTab.getAttribute("aria-selected")).toBe("true");
+  const poster = within(dialog).getByRole("tabpanel", { name: "Poster" });
+  expect((within(poster).getByRole("radio", { name: /Automatic choice/ }) as HTMLInputElement).checked).toBe(true);
+  expect(within(poster).getByText("Shown now", { exact: false })).toBeTruthy();
+
+  await user.click(within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }));
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")).toBe(true));
+  expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: "a2" });
+  expect(await within(dialog).findByText("Poster chosen.")).toBeTruthy();
+  await vi.waitFor(() => expect((within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }) as HTMLInputElement).checked).toBe(true));
+
+  // Back to Bosh's own choice.
+  await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")[1]?.body).toEqual({ option: null }));
+  expect(await within(dialog).findByText("Poster left to Bosh.")).toBeTruthy();
+
+  // The arrow keys move between the kinds.
+  posterTab.focus();
+  await user.keyboard("{ArrowRight}");
+  const backdrop = within(dialog).getByRole("tabpanel", { name: "Backdrop" });
+  expect(within(backdrop).getByText("TMDB · No text")).toBeTruthy();
+  expect(within(dialog).getByRole("tab", { name: "Backdrop" }).getAttribute("aria-selected")).toBe("true");
+});
+
+test("Scan its folder asks for a scan, and says so", async () => {
+  const sent = signedIn({ "POST /api/v1/works/w1/scan": () => ({ status: 202, body: {} }) });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Scan its folder/ }));
+  expect(await screen.findByText(/Scanning its folder/)).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/works/w1/scan")).toBe(true);
+});
+
+const nolan = {
+  id: "p3",
+  name: "Christopher Nolan",
+  born: "1970-07-30",
+  birthplace: "London, England",
+  biography: "Christopher Nolan is a British and American filmmaker.",
+  photo: photo("p3"),
+  works: [
+    {
+      work: { id: "w1", kind: "movie", title: "Tenet", year: 2020, available: true, watched: false, copies: 1, origin: "provider", ids: [] },
+      roles: [{ role: "director" }, { role: "writer" }, { role: "producer" }],
+    },
+    {
+      work: { id: "w3", kind: "movie", title: "Following", year: 1998, available: true, watched: false, copies: 1, origin: "provider", ids: [] },
+      roles: [{ role: "director" }, { role: "cast", character: "Burglar" }],
+    },
+  ],
+};
+
+test("a person's page has who they are, and their works here with their part, narrowed by job", async () => {
+  signedIn({ "GET /api/v1/people/p3": () => ({ status: 200, body: nolan }) });
+  const user = userEvent.setup();
+  start("/people/p3");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Christopher Nolan" })).toBeTruthy();
+  expect(screen.getByText("Directing · Acting · Writing · Producing")).toBeTruthy();
+  expect(screen.getByText(/Born July 30, 1970/).textContent).toBe("Born July 30, 1970, London, England");
+  expect(screen.getByText("Christopher Nolan is a British and American filmmaker.")).toBeTruthy();
+  // A visit by address goes back to Search.
+  expect(screen.getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
+
+  const works = screen.getByRole("region", { name: /In your libraries/ });
+  expect(within(works).getByText("2 titles")).toBeTruthy();
+  expect(within(works).getByRole("link", { name: "Tenet, 2020, Director, Writer, Producer" }).getAttribute("href")).toBe("/works/w1");
+  expect(within(works).getByRole("link", { name: "Following, 1998, as Burglar · Director" })).toBeTruthy();
+
+  // Directing is in every title: it names the first choice; the rest narrow it.
+  const choice = within(works).getByRole("navigation", { name: "Show their work in" });
+  expect(within(choice).getAllByRole("link").map((a) => a.textContent)).toEqual(["Directing2", "Acting1", "Writing1", "Producing1"]);
+  expect(within(choice).getByRole("link", { name: "Directing2" }).getAttribute("aria-current")).toBe("page");
+  await user.click(within(choice).getByRole("link", { name: "Acting1" }));
+  expect(at.current).toBe("/people/p3/acting");
+  expect(within(works).getAllByRole("link", { name: /, 19|, 20/ }).map((a) => a.getAttribute("href"))).toEqual(["/works/w3"]);
+  expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("a person without a photo shows their initials, and one not here says so", async () => {
+  signedIn({
+    "GET /api/v1/people/p4": () => ({ status: 200, body: { id: "p4", name: "Emma Thomas", works: [nolan.works[0]] } }),
+  });
+  start("/people/p4");
+  expect(await screen.findByRole("heading", { level: 1, name: "Emma Thomas" })).toBeTruthy();
+  expect(screen.getByText("ET")).toBeTruthy();
+  // One title: no choice to make.
+  expect(screen.queryByRole("navigation", { name: "Show their work in" })).toBeNull();
+  cleanup();
+
+  start("/people/gone");
+  expect(await screen.findByRole("heading", { level: 1, name: "Nobody by that name here" })).toBeTruthy();
+});
+
+test("search lists the people it finds after the titles, each opening their page", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: {
+        titles: [],
+        people: [
+          { id: "p3", name: "Christopher Nolan", works: 2, role: "director", photo: photo("p3") },
+          { id: "p9", name: "Nolan North", works: 1, role: "cast" },
+        ],
+      },
+    }),
+    "GET /api/v1/people/p3": () => ({ status: 200, body: nolan }),
+  });
+  const user = userEvent.setup();
+  start("/search?q=nolan");
+
+  const people = await screen.findByRole("region", { name: "People" });
+  expect(screen.getByText("2 matches")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Titles" })).toBeNull();
+  expect(within(people).getByRole("link", { name: "Nolan North, Acting, 1 title" })).toBeTruthy();
+  await user.click(within(people).getByRole("link", { name: "Christopher Nolan, Directing, 2 titles" }));
+  expect(at.current).toBe("/people/p3");
+  expect((await screen.findByRole("link", { name: "Search" })).getAttribute("href")).toBe("/search?q=nolan");
+});

@@ -1,0 +1,691 @@
+//! What administrators do to a work from its page (web.md#a-works-page):
+//! fix its match, edit its details, choose its artwork and scan its folder.
+//!
+//! Searching a provider for candidates is its own route,
+//! `/metadata/candidates`, shared with Needs a match; and matching a work
+//! by hand, `/works/{id}/match`, takes a work waiting in Needs a match as
+//! well as one matched already.
+
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use catalog::{CatalogError, Edit, FieldValue};
+use jobs::Class;
+use metadata::fix::{FixError, Fixed};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::artwork::serve_blob;
+use crate::error::{ApiError, ErrorCode};
+use crate::libraries::{admin, invalid, sentence};
+
+/// The kinds of picture a work's page offers to choose.
+const CHOOSABLE: &[&str] = &["poster", "backdrop"];
+
+fn internal(err: &dyn std::fmt::Display) -> Response {
+    tracing::error!("a work can't be changed: {err}");
+    ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+}
+
+// ---- Fix the match --------------------------------------------------------
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CandidatesQuery {
+    /// The title to search for.
+    title: String,
+    /// Only works of about this year, when given.
+    year: Option<i32>,
+    /// The library whose language and country the provider is asked in;
+    /// the server's when not given.
+    library: Option<Uuid>,
+}
+
+/// Works a provider has that may be the one searched for.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CandidateList {
+    /// Best first.
+    items: Vec<CandidateInfo>,
+}
+
+/// A work a provider has, and how well it matches the search.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CandidateInfo {
+    /// `tmdb`.
+    provider: String,
+    /// The provider's id for it: what `/works/{id}/match` takes.
+    id: String,
+    /// `movie`.
+    kind: String,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i32>,
+    /// 0 to 100.
+    score: u8,
+    /// Its title, or original title, is the one searched for, folded for
+    /// case, accents, punctuation and articles.
+    same_title: bool,
+    /// How many years off the year searched for it is, when both are known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    years_off: Option<u32>,
+}
+
+/// Searches the movie libraries' provider (TMDB) for movies that may be
+/// the one titled so, scored as matching scores them. For Fix the match on
+/// a work's page and Needs a match alike.
+#[utoipa::path(
+    get,
+    path = "/metadata/candidates",
+    operation_id = "search_candidates",
+    tag = "libraries",
+    params(CandidatesQuery),
+    responses(
+        (status = 200, description = "The candidates", body = CandidateList),
+        (status = 400, description = "The search can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn candidates(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<CandidatesQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "The search needs a title, and a year if any.").into_response();
+    };
+    let title = query.title.trim();
+    if title.is_empty() || title.chars().count() > 500 {
+        return invalid("title", "Give a title to search for.");
+    }
+    let (language, country) = match language_of(&state, query.library).await {
+        Ok(found) => found,
+        Err(err) => return internal(&err),
+    };
+    let language = metadata::provider_language(&language, &country);
+    match metadata::fix::candidates(&state.connections, title, query.year, &language).await {
+        Ok(found) => Json(CandidateList {
+            items: found
+                .into_iter()
+                .map(|c| CandidateInfo {
+                    provider: c.provider.to_owned(),
+                    id: c.id,
+                    kind: "movie".into(),
+                    title: c.title,
+                    original_title: c.original_title,
+                    year: c.year,
+                    score: c.score,
+                    same_title: c.same_title,
+                    years_off: c.years_off,
+                })
+                .collect(),
+        })
+        .into_response(),
+        Err(err) => fix_failed(&err),
+    }
+}
+
+/// The language and country a library fetches in, or the server's.
+async fn language_of(state: &AppState, library: Option<Uuid>) -> Result<(String, String), CatalogError> {
+    if let Some(library) = library
+        && let Some(detail) = state.catalog.library(library).await?
+    {
+        return Ok((detail.language, detail.country));
+    }
+    let defaults = state.catalog.defaults().await?;
+    Ok((defaults.language, defaults.country))
+}
+
+fn fix_failed(err: &FixError) -> Response {
+    match err {
+        FixError::NoProvider => {
+            ApiError::new(ErrorCode::Unavailable, "There's no TMDB connection to ask. Add one in Connections.")
+                .into_response()
+        }
+        FixError::Provider(err) => {
+            tracing::info!("the provider can't be asked: {err}");
+            ApiError::new(ErrorCode::Unavailable, "TMDB can't be reached now. Try again in a moment.").into_response()
+        }
+        err => internal(err),
+    }
+}
+
+/// Which work a work is, by a provider's id.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct MatchRequest {
+    /// `tmdb`, or `imdb` (looked up on TMDB).
+    provider: String,
+    /// The provider's id: `949`, or `tt0113277`.
+    id: String,
+}
+
+/// What a match made by hand did.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MatchResult {
+    /// The work it is now: the same one, or the work it was merged into,
+    /// which already was the one chosen.
+    work: Uuid,
+    /// The work went into another.
+    merged: bool,
+}
+
+/// Makes a work the one a provider's id names: its details, artwork and
+/// credits replaced by that work's, what was edited by hand kept. A work
+/// waiting in Needs a match is matched the same way. Another work that's
+/// already the one named takes this one's copies.
+#[utoipa::path(
+    post,
+    path = "/works/{id}/match",
+    operation_id = "match_work",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    request_body = MatchRequest,
+    responses(
+        (status = 200, description = "Matched", body = MatchResult),
+        (status = 400, description = "The body isn't a match", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+        (status = 409, description = "The work changed meanwhile, or is kept apart from the one named", body = ApiError),
+        (status = 422, description = "The provider has no work with that id; `details.fields` says so", body = ApiError),
+        (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn match_work(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<MatchRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a match.").into_response();
+    };
+    if !matches!(request.provider.as_str(), "tmdb" | "imdb") {
+        return invalid("provider", "Use TMDB or IMDb.");
+    }
+    let given = request.id.trim();
+    let shaped = match request.provider.as_str() {
+        "tmdb" => !given.is_empty() && given.len() <= 12 && given.bytes().all(|b| b.is_ascii_digit()),
+        _ => given
+            .strip_prefix("tt")
+            .is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())),
+    };
+    if !shaped {
+        return invalid("id", "That isn't an id the provider gives: TMDB's are digits, IMDb's start tt.");
+    }
+    match state.catalog.work_revision(work).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let fixed = match metadata::fix::rematch(&state.catalog, &state.connections, work, &request.provider, given).await {
+        Ok(fixed) => fixed,
+        Err(err) => return fix_failed(&err),
+    };
+    let result = match fixed {
+        Fixed::Matched => MatchResult { work, merged: false },
+        Fixed::Merged { into } => MatchResult { work: into, merged: true },
+        Fixed::NotFound => return invalid("id", "The provider has nothing with that id."),
+        Fixed::KeptApart => {
+            return ApiError::new(ErrorCode::Conflict, "That work is kept apart from this one.").into_response();
+        }
+        Fixed::Stale => {
+            return ApiError::new(ErrorCode::Conflict, "The work changed meanwhile. Try again.").into_response();
+        }
+    };
+    // Its new pictures and people's photos.
+    if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+        tracing::warn!("fetching pictures can't be queued: {err}");
+    }
+    state.search.refresh();
+    Json(result).into_response()
+}
+
+// ---- Edit details ---------------------------------------------------------
+
+/// A work's details that can be edited, with where each came from.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WorkFields {
+    /// The provider it's matched to (`tmdb`), whose values a field that
+    /// isn't edited takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
+    /// In the order a form shows them.
+    fields: Vec<FieldInfo>,
+}
+
+/// One field of a work's details.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FieldInfo {
+    /// `title`, `sort_title`, `original_title`, `date`, `content_rating`,
+    /// `genres`, `tagline` or `summary`.
+    field: String,
+    /// Text, a list of text for `genres`, or null.
+    #[schema(value_type = Object)]
+    value: serde_json::Value,
+    /// `owner` for an edit, else where the value came from: `local`,
+    /// `embedded`, `provider` or `generated`.
+    source: String,
+    /// For an edit, the value it replaced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaced: Option<ReplacedInfo>,
+}
+
+/// The value an edit replaced: where a field goes back to.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ReplacedInfo {
+    #[schema(value_type = Object)]
+    value: serde_json::Value,
+    source: String,
+    /// When the edit was made, in milliseconds since 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on: Option<i64>,
+}
+
+fn work_fields(fields: Vec<FieldValue>, provider: Option<String>) -> WorkFields {
+    WorkFields {
+        provider,
+        fields: fields
+            .into_iter()
+            .map(|f| FieldInfo {
+                field: f.field.to_owned(),
+                value: f.value,
+                source: f.source,
+                replaced: f.replaced.map(|r| ReplacedInfo { value: r.value, source: r.source, on: r.on }),
+            })
+            .collect(),
+    }
+}
+
+async fn provider_of(state: &AppState, work: Uuid) -> Result<Option<String>, CatalogError> {
+    let facts = state.catalog.work_facts(&[work]).await?.remove(&work);
+    Ok(facts.and_then(|f| f.ids.into_iter().map(|(p, _)| p).find(|p| p == "tmdb")))
+}
+
+/// A work's details that can be edited, with where each value came from.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/fields",
+    operation_id = "get_work_fields",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its details", body = WorkFields),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_fields(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let fields = match state.catalog.work_fields(work).await {
+        Ok(Some(fields)) => fields,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match provider_of(&state, work).await {
+        Ok(provider) => Json(work_fields(fields, provider)).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Changes to a work's details.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct FieldsChange {
+    /// Fields to set, each becoming the owner's: text, a list of text for
+    /// `genres`, or null for none.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    set: BTreeMap<String, serde_json::Value>,
+    /// Fields to take back to the value their edit replaced.
+    #[serde(default)]
+    revert: Vec<String>,
+}
+
+/// Edits a work's details: each field set becomes the owner's and stays
+/// through refreshes; one reverted takes back the value it replaced.
+#[utoipa::path(
+    patch,
+    path = "/works/{id}/fields",
+    operation_id = "change_work_fields",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    request_body = FieldsChange,
+    responses(
+        (status = 200, description = "Changed", body = WorkFields),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+        (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_fields(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<FieldsChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a work's details.").into_response();
+    };
+    let mut edits: Vec<(String, Edit)> = request.set.into_iter().map(|(f, v)| (f, Edit::Set(v))).collect();
+    edits.extend(request.revert.into_iter().map(|f| (f, Edit::Revert)));
+    let fields = match state.catalog.edit_work(work, &edits).await {
+        Ok(Some(fields)) => fields,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
+        Err(err) => return internal(&err),
+    };
+    state.search.refresh();
+    match provider_of(&state, work).await {
+        Ok(provider) => Json(work_fields(fields, provider)).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+// ---- Choose artwork -------------------------------------------------------
+
+/// A work's pictures to choose from, by kind.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ArtworkChoices {
+    /// Posters, then backdrops.
+    kinds: Vec<ArtworkKind>,
+}
+
+/// The pictures of one kind.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ArtworkKind {
+    /// `poster` or `backdrop`.
+    kind: String,
+    /// Chosen by an administrator, rather than as the server chooses.
+    by_owner: bool,
+    /// In the order the server would choose them: local first, then the
+    /// provider's best.
+    options: Vec<ArtworkOptionInfo>,
+}
+
+/// A picture to choose.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ArtworkOptionInfo {
+    /// What a choice names.
+    id: Uuid,
+    /// `local` (beside the file), `embedded`, `provider` or `generated`.
+    source: String,
+    /// The language of its text; none without any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
+    /// Where to see it: fetched as it's asked for, the first time.
+    address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    /// Shown now.
+    chosen: bool,
+}
+
+/// A work's posters and backdrops to choose from.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/artwork",
+    operation_id = "list_work_artwork",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its pictures", body = ArtworkChoices),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn artwork(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.work_revision(work).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let options = match state.catalog.artwork_options(work, CHOOSABLE).await {
+        Ok(options) => options,
+        Err(err) => return internal(&err),
+    };
+    let kinds = CHOOSABLE
+        .iter()
+        .map(|kind| {
+            let of_kind: Vec<_> = options.iter().filter(|o| o.kind == *kind).collect();
+            ArtworkKind {
+                kind: (*kind).to_owned(),
+                by_owner: of_kind.iter().any(|o| o.by_owner),
+                options: of_kind
+                    .into_iter()
+                    .map(|o| ArtworkOptionInfo {
+                        id: o.id,
+                        source: o.source.clone(),
+                        language: o.language.clone(),
+                        address: match &o.hash {
+                            Some(hash) => format!("/api/v1/works/{work}/artwork/options/{}?v={hash}", o.id),
+                            None => format!("/api/v1/works/{work}/artwork/options/{}", o.id),
+                        },
+                        width: o.width,
+                        height: o.height,
+                        chosen: o.chosen,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    Json(ArtworkChoices { kinds }).into_response()
+}
+
+/// One of a work's pictures to choose from, fetched from the provider the
+/// first time it's asked for.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/artwork/options/{option}",
+    operation_id = "get_work_artwork_option",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The work's id"),
+        ("option" = Uuid, Path, description = "The picture's id, as the work's pictures list it"),
+        crate::artwork::PictureQuery,
+    ),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/*", body = crate::artwork::PictureBytes),
+        (status = 304, description = "The picture is the one the client has"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such picture, or it can't be fetched now", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn artwork_option(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+    query: Result<Query<crate::artwork::PictureQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((work, option))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    let asked = query.ok().and_then(|Query(q)| q.v);
+    let option = match state.catalog.artwork_option(work, option).await {
+        Ok(Some(option)) => option,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    if let Some(hash) = &option.hash {
+        return serve_blob(&state, &headers, hash, asked).await;
+    }
+    let (Some(url), Some(fetcher)) = (&option.url, state.fetcher.get()) else {
+        return ApiError::not_found().into_response();
+    };
+    match fetcher.fetch_now(url).await {
+        Ok((hash, width, height)) => {
+            if let Err(err) = state.catalog.option_fetched(work, url, &hash, width, height).await {
+                tracing::warn!(%work, "a picture fetched to choose from can't be kept: {err}");
+            }
+            serve_blob(&state, &headers, &hash, None).await
+        }
+        Err(why) => {
+            tracing::info!(%work, "a picture to choose from can't be fetched: {why}");
+            ApiError::not_found().into_response()
+        }
+    }
+}
+
+/// A choice of picture.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ArtworkChoice {
+    /// The picture's id, as the work's pictures list it; null to let the
+    /// server choose again (local artwork, then the file's own, then the
+    /// provider's best in the library's language).
+    option: Option<Uuid>,
+}
+
+/// Chooses a work's picture of a kind, or lets the server choose again. It
+/// stays chosen through refreshes.
+#[utoipa::path(
+    put,
+    path = "/works/{id}/artwork/{kind}",
+    operation_id = "choose_work_artwork",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The work's id"),
+        ("kind" = String, Path, description = "`poster` or `backdrop`"),
+    ),
+    request_body = ArtworkChoice,
+    responses(
+        (status = 204, description = "Chosen"),
+        (status = 400, description = "The body isn't a choice", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work, kind or picture", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn choose_artwork(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, String)>, PathRejection>,
+    request: Result<Json<ArtworkChoice>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((work, kind))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    if !CHOOSABLE.contains(&kind.as_str()) {
+        return ApiError::not_found().into_response();
+    }
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a choice of picture.").into_response();
+    };
+    match state.catalog.choose_artwork(work, &kind, request.option).await {
+        Ok(true) => {
+            // The picture chosen may not be fetched yet.
+            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+                tracing::warn!("fetching pictures can't be queued: {err}");
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+// ---- Scan its folder ------------------------------------------------------
+
+/// Scans the folders a work's files are in now, for changed or new files.
+#[utoipa::path(
+    post,
+    path = "/works/{id}/scan",
+    operation_id = "scan_work",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 202, description = "The scan is queued"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work, or it has no files", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn scan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let locations = match state.catalog.work_locations(work).await {
+        Ok(locations) if !locations.is_empty() => locations,
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    if let Err(err) = state.catalog.retry_failed_probes(&locations).await {
+        tracing::error!(%work, "files that couldn't be probed can't be tried again: {err}");
+    }
+    if let Err(err) = playback::probe::queue(&state.jobs, &locations, Class::Waiting).await {
+        tracing::error!(%work, "probes can't be queued: {err}");
+    }
+    match scan::queue(&state.jobs, &locations, Class::Waiting).await {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(err) => internal(&err),
+    }
+}

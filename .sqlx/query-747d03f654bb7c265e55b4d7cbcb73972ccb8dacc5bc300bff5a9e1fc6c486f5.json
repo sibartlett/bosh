@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO person_ids (provider, value, person_id) VALUES (?1, ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "747d03f654bb7c265e55b4d7cbcb73972ccb8dacc5bc300bff5a9e1fc6c486f5"
+}

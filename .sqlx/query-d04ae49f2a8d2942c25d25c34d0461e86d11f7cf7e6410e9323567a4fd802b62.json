@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO people (id, name, sort_name, language, seq) VALUES (?1, ?2, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "d04ae49f2a8d2942c25d25c34d0461e86d11f7cf7e6410e9323567a4fd802b62"
+}

@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::people::{NewCredit, write_credits};
 use crate::scanned::{availability, sort_title};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
 
@@ -57,6 +58,13 @@ pub struct Metadata {
     pub rating: Option<f64>,
     pub votes: Option<i64>,
     pub artwork: Vec<NewArtwork>,
+    /// Its age rating in the library's country: (`US`, `R`).
+    pub content_rating: Option<(String, String)>,
+    /// Its age ratings in every country the provider has, kept for
+    /// profiles that use another system.
+    pub content_ratings: Vec<(String, String)>,
+    /// Who's in it and who made it.
+    pub credits: Vec<NewCredit>,
 }
 
 /// A provider's picture, not yet fetched.
@@ -101,6 +109,13 @@ pub struct WorkFacts {
     pub summary: Option<String>,
     /// Its provider ids, by provider.
     pub ids: Vec<(String, String)>,
+    /// Its genres, in the provider's order.
+    pub genres: Vec<String>,
+    /// Its age rating, and the country it's for.
+    pub content_rating: Option<String>,
+    pub rating_country: Option<String>,
+    /// Its release, `YYYY-MM-DD`.
+    pub date: Option<String>,
 }
 
 impl Catalog {
@@ -200,18 +215,100 @@ impl Catalog {
                 let origin =
                     sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", into).fetch_one(&mut *tx).await?;
                 if origin == "unidentified" {
-                    apply(&mut tx, &self.context, into, &work.kind, found, seq, now).await?;
+                    apply(&mut tx, &self.context, into, &work.kind, provider, found, false, seq, now).await?;
                 }
                 Written::Merged { into }
             }
             None => {
                 let seq = next_seq(&mut tx).await?;
-                apply(&mut tx, &self.context, work.id, &work.kind, found, seq, now).await?;
+                apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
                 Written::Matched
             }
         };
         tx.commit().await?;
         Ok(written)
+    }
+
+    /// Writes what `provider` says the work `work` is, if it's still at
+    /// `revision`: a refresh of the work it's matched to, or, with
+    /// `rematch`, another match, chosen by an administrator (Fix the
+    /// match, or a choice in Needs a match). Another match replaces the
+    /// ids the work had, and the provider's fields even where the new one
+    /// has nothing; what the owner set stays. A work another already has
+    /// one of the ids of is merged into it, unless they're kept apart.
+    pub async fn write_metadata(
+        &self,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        rematch: bool,
+    ) -> Result<Written, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let Some(row) =
+            sqlx::query!(r#"SELECT kind, origin FROM works WHERE id = ?1 AND revision = ?2"#, work, revision)
+                .fetch_optional(&mut *tx)
+                .await?
+        else {
+            return Ok(Written::Stale);
+        };
+        // A refresh is of a work matched already.
+        if !rematch && row.origin != "provider" {
+            return Ok(Written::Stale);
+        }
+        if rematch {
+            sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut *tx).await?;
+        }
+        let mut other = None;
+        for (id_provider, value) in &found.ids {
+            other = sqlx::query_scalar!(
+                r#"SELECT work_id AS "w!: Uuid" FROM work_ids
+                   WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,
+                id_provider,
+                row.kind,
+                value,
+                work
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if other.is_some() {
+                break;
+            }
+        }
+        let written = match other {
+            Some(_) if !rematch => {
+                // Another work took one of its ids meanwhile: matching
+                // merges them, not a refresh.
+                return Ok(Written::Stale);
+            }
+            Some(into) if kept_apart(&mut tx, work, into).await? => return Ok(Written::KeptApart),
+            Some(into) => {
+                let seq = next_seq(&mut tx).await?;
+                merge(&mut tx, work, into, seq, now).await?;
+                crate::local::local_artwork(&mut tx, &self.context, into).await?;
+                Written::Merged { into }
+            }
+            None => {
+                let seq = next_seq(&mut tx).await?;
+                apply(&mut tx, &self.context, work, &row.kind, provider, found, rematch, seq, now).await?;
+                if rematch {
+                    // The owner's choice is never second-guessed by matching
+                    // (scanning.md#identifying).
+                    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+                Written::Matched
+            }
+        };
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// `work`'s revision: what a write of its metadata checks.
+    pub async fn work_revision(&self, work: Uuid) -> Result<Option<i64>, CatalogError> {
+        Ok(sqlx::query_scalar!("SELECT revision FROM works WHERE id = ?1", work).fetch_optional(self.db.read()).await?)
     }
 
     /// `work` couldn't be matched on its own: it waits in Needs a match,
@@ -242,7 +339,7 @@ impl Catalog {
         let wanted = Value::Array(works.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         let mut read = self.db.read().begin().await?;
         let mut facts: HashMap<Uuid, WorkFacts> = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", origin, original_title, summary FROM works
+            r#"SELECT id AS "id!: Uuid", origin, original_title, summary, content_rating, rating_country, date FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
             wanted
         )
@@ -255,6 +352,10 @@ impl Catalog {
                 original_title: row.original_title,
                 summary: row.summary,
                 ids: Vec::new(),
+                genres: Vec::new(),
+                content_rating: row.content_rating,
+                rating_country: row.rating_country,
+                date: row.date,
             };
             (row.id, facts)
         })
@@ -269,6 +370,19 @@ impl Catalog {
         for row in ids {
             if let Some(work) = facts.get_mut(&row.work) {
                 work.ids.push((row.provider, row.value));
+            }
+        }
+        let genres = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", value FROM work_tags
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'genre'
+               ORDER BY work_id, position, value"#,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in genres {
+            if let Some(work) = facts.get_mut(&row.work) {
+                work.genres.push(row.value);
             }
         }
         Ok(facts)
@@ -289,7 +403,10 @@ async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Res
     Ok(still && ids_of(tx, work.id).await? == work.ids)
 }
 
-async fn ids_of(read: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Vec<(String, String)>, CatalogError> {
+pub(crate) async fn ids_of(
+    read: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+) -> Result<Vec<(String, String)>, CatalogError> {
     Ok(sqlx::query!("SELECT provider, value FROM work_ids WHERE work_id = ?1 ORDER BY provider, value", work)
         .fetch_all(&mut **read)
         .await?
@@ -438,19 +555,24 @@ pub(crate) fn rank(source: &str) -> u8 {
 }
 
 /// Writes the provider's ids and metadata on `work`, which becomes the
-/// provider's.
+/// provider's. With `replace` (another match), the provider's fields take
+/// the new values even where it has none.
+#[allow(clippy::too_many_arguments, reason = "one transaction's parts")]
 async fn apply(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,
     kind: &str,
+    provider: &str,
     found: &Metadata,
+    replace: bool,
     seq: i64,
     now: i64,
 ) -> Result<(), CatalogError> {
     let current = sqlx::query!(
         r#"SELECT origin, title, original_title, summary, tagline, date, year, runtime, audience_rating, audience_votes,
-                  field_sources, refresh_locked AS "locked!: bool"
+                  content_rating, rating_country, field_sources, details, language,
+                  refresh_locked AS "locked!: bool"
            FROM works WHERE id = ?1"#,
         work
     )
@@ -460,12 +582,30 @@ async fn apply(
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     };
+    let mut details = match serde_json::from_str::<Value>(&current.details) {
+        Ok(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
     let locked = current.locked;
+    // What the provider has for a field the owner set: kept beside the
+    // owner's value, as the way back to the provider's.
+    let mut replaced = match details.remove("replaced") {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    let mut keep_for_owner = |field: &str, value: Value, sources: &Map<String, Value>| {
+        if sources.get(field).and_then(Value::as_str) == Some("owner")
+            && let Some(Value::Object(entry)) = replaced.get_mut(field)
+        {
+            entry.insert("value".into(), value);
+            entry.insert("source".into(), "provider".into());
+        }
+    };
     // Whether the provider may write `field`, and if so, it becomes the
     // provider's (a field not named in `field_sources` is). A title and
     // year read from a file's name are `generated`, which a provider
     // outranks; an NFO's are `local`, which it doesn't.
-    let mut may = |field: &str| -> bool {
+    let may = |field: &str, sources: &mut Map<String, Value>| -> bool {
         if locked {
             return false;
         }
@@ -476,30 +616,78 @@ async fn apply(
         }
         ok
     };
-    let pick = |ok: bool, new: Option<String>, old: Option<String>| if ok { new.or(old) } else { old };
-    let title = if may("title") { found.title.clone() } else { current.title };
-    let original_title = pick(may("original_title"), found.original_title.clone(), current.original_title);
-    let summary = pick(may("summary"), found.summary.clone(), current.summary);
-    let tagline = pick(may("tagline"), found.tagline.clone(), current.tagline);
-    let date = pick(may("date"), found.date.clone(), current.date);
-    let year = if may("year") { found.year.or(current.year) } else { current.year };
-    let runtime = if may("runtime") { found.runtime.or(current.runtime) } else { current.runtime };
-    let (rating, votes) = if may("audience_rating") {
-        (found.rating.or(current.audience_rating), found.votes.or(current.audience_votes))
+    let mut text = |field: &str, new: &Option<String>, old: Option<String>, sources: &mut Map<String, Value>| {
+        if may(field, sources) {
+            if replace { new.clone() } else { new.clone().or(old) }
+        } else {
+            keep_for_owner(field, new.clone().map_or(Value::Null, Value::String), sources);
+            old
+        }
+    };
+    let title =
+        text("title", &Some(found.title.clone()), Some(current.title.clone()), &mut sources).unwrap_or(current.title);
+    let original_title = text("original_title", &found.original_title, current.original_title, &mut sources);
+    let summary = text("summary", &found.summary, current.summary, &mut sources);
+    let tagline = text("tagline", &found.tagline, current.tagline, &mut sources);
+    let date = text("date", &found.date, current.date, &mut sources);
+    // A date the owner set gives the year too.
+    let date_by_owner = sources.get("date").and_then(Value::as_str) == Some("owner");
+    let year = if !date_by_owner && may("year", &mut sources) {
+        if replace { found.year } else { found.year.or(current.year) }
+    } else {
+        current.year
+    };
+    let runtime = if may("runtime", &mut sources) {
+        if replace { found.runtime } else { found.runtime.or(current.runtime) }
+    } else {
+        current.runtime
+    };
+    let (rating, votes) = if may("audience_rating", &mut sources) {
+        if replace {
+            (found.rating, found.votes)
+        } else {
+            (found.rating.or(current.audience_rating), found.votes.or(current.audience_votes))
+        }
     } else {
         (current.audience_rating, current.audience_votes)
     };
+    let new_rating = found.content_rating.as_ref().map(|(_, rating)| rating.clone());
+    let (content_rating, rating_country) = if may("content_rating", &mut sources) {
+        if replace || new_rating.is_some() {
+            (new_rating, found.content_rating.as_ref().map(|(country, _)| country.clone()))
+        } else {
+            (current.content_rating, current.rating_country)
+        }
+    } else {
+        keep_for_owner("content_rating", new_rating.map_or(Value::Null, Value::String), &sources);
+        (current.content_rating, current.rating_country)
+    };
+    let genres_ok = may("genres", &mut sources);
+    if !genres_ok {
+        keep_for_owner("genres", Value::Array(found.genres.iter().cloned().map(Value::String).collect()), &sources);
+    }
     let tags = [
-        ("genre", may("genres"), &found.genres),
-        ("studio", may("studios"), &found.studios),
-        ("country", may("countries"), &found.countries),
+        ("genre", genres_ok, &found.genres),
+        ("studio", may("studios", &mut sources), &found.studios),
+        ("country", may("countries", &mut sources), &found.countries),
     ];
+    if !found.content_ratings.is_empty() || replace {
+        let ratings: Map<String, Value> =
+            found.content_ratings.iter().map(|(country, rating)| (country.clone(), rating.clone().into())).collect();
+        details.insert("content_ratings".into(), Value::Object(ratings));
+    }
+    if !replaced.is_empty() {
+        details.insert("replaced".into(), Value::Object(replaced));
+    }
     let field_sources = Value::Object(sources).to_string();
+    let details = Value::Object(details).to_string();
     let sort = sort_title(&title);
     sqlx::query!(
-        "UPDATE works SET title = ?2, sort_title = ?3, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
+        "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'
+                 THEN sort_title ELSE ?3 END, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
              year = ?8, runtime = ?9, audience_rating = ?10, audience_votes = ?11, field_sources = ?12,
-             origin = 'provider', refreshed = ?13, revision = revision + 1, seq = ?14
+             origin = 'provider', refreshed = ?13, revision = revision + 1, seq = ?14, content_rating = ?15,
+             rating_country = ?16, details = ?17
          WHERE id = ?1",
         work,
         title,
@@ -514,7 +702,10 @@ async fn apply(
         votes,
         field_sources,
         now,
-        seq
+        seq,
+        content_rating,
+        rating_country,
+        details
     )
     .execute(&mut **tx)
     .await?;
@@ -530,7 +721,7 @@ async fn apply(
         .await?;
     }
     for (tag, ok, values) in tags {
-        if !ok || values.is_empty() {
+        if !ok || (values.is_empty() && !replace) {
             continue;
         }
         sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = ?2", work, tag).execute(&mut **tx).await?;
@@ -547,7 +738,7 @@ async fn apply(
             .await?;
         }
     }
-    if !found.artwork.is_empty() {
+    if !found.artwork.is_empty() || replace {
         sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'", work).execute(&mut **tx).await?;
         for (rank, picture) in found.artwork.iter().enumerate() {
             let id = context.new_id();
@@ -566,6 +757,13 @@ async fn apply(
             .execute(&mut **tx)
             .await?;
         }
+    }
+    if !locked && (!found.credits.is_empty() || replace) {
+        write_credits(tx, context, work, provider, &current.language, &found.credits, seq, now).await?;
+    } else {
+        // Asked for: a provider without credits for it isn't asked again
+        // until it's refreshed.
+        sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut **tx).await?;
     }
     sqlx::query!("DELETE FROM match_attempts WHERE work_id = ?1", work).execute(&mut **tx).await?;
     Ok(())

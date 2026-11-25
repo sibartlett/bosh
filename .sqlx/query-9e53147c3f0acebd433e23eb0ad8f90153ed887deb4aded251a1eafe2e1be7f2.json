@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", photo_url AS \"url!\" FROM people\n               WHERE photo IS NULL AND photo_url IS NOT NULL\n                 AND (photo_retry_at IS NULL OR photo_retry_at <= ?1 OR photo_retry_at > ?1 + ?4)\n                 AND (?2 IS NULL OR id > ?2)\n               ORDER BY id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "url!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "photo_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "9e53147c3f0acebd433e23eb0ad8f90153ed887deb4aded251a1eafe2e1be7f2"
+}
