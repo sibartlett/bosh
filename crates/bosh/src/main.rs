@@ -168,7 +168,14 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
-        let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+        // A scan that finds new or changed files has them probed and its
+        // library's works matched.
+        let scanner = scan::Scanner::with_follow_ups(
+            context.clone(),
+            catalog.clone(),
+            connections.clone(),
+            vec![scan::FollowUp::Location(playback::probe::PROBE), scan::FollowUp::Library(metadata::MATCH)],
+        );
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());

@@ -285,12 +285,12 @@ async fn tmdb_down_leaves_works_to_try_again() {
 }
 
 #[tokio::test]
-async fn the_owners_values_are_kept() {
+async fn the_owners_and_local_values_are_kept() {
     let s = setup().await;
     let work = s.add("Heat", Some(1995), &[]).await;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
-        r#"UPDATE works SET summary = 'Mine', field_sources = '{"title":"local","year":"local","summary":"owner"}'
+        r#"UPDATE works SET summary = 'Mine', field_sources = '{"title":"local","year":"generated","summary":"owner"}'
            WHERE id = ?"#,
     )
     .bind(work)
@@ -305,7 +305,8 @@ async fn the_owners_values_are_kept() {
         .await
         .unwrap();
     assert_eq!(summary, "Mine");
-    assert_eq!(sources, r#"{"summary":"owner"}"#);
+    // An NFO's title is kept; the year read from the file's name isn't.
+    assert_eq!(sources, r#"{"summary":"owner","title":"local"}"#);
 }
 
 #[tokio::test]

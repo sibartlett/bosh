@@ -370,7 +370,11 @@ pub fn probe_again_after(tries: u32) -> std::time::Duration {
 /// Each copy `file` is a part of takes its duration from its parts: the
 /// sum of each from its start to its end (the file's when not set);
 /// unknown while any part's is.
-async fn copy_durations_of(tx: &mut Transaction<'static, Sqlite>, file: Uuid, seq: i64) -> Result<(), CatalogError> {
+pub(crate) async fn copy_durations_of(
+    tx: &mut Transaction<'static, Sqlite>,
+    file: Uuid,
+    seq: i64,
+) -> Result<(), CatalogError> {
     sqlx::query!(
         "UPDATE copies SET seq = ?2, duration = (
              SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))

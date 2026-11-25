@@ -293,6 +293,21 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        if !same {
+            // Other content: what its probe said, or why it failed, and
+            // its wait to be probed again are no longer the file's.
+            sqlx::query!(
+                "UPDATE files SET probe_error = NULL, container = NULL, video_codec = NULL, width = NULL,
+                     height = NULL, dynamic_range = NULL, dovi_profile = NULL, bitrate = NULL, probe_tries = 0,
+                     probe_retry_at = NULL, probe_retry_seq = NULL
+                 WHERE id = ?1",
+                id
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!("DELETE FROM file_tracks WHERE file_id = ?1", id).execute(&mut *tx).await?;
+            crate::probed::copy_durations_of(&mut tx, id, seq).await?;
+        }
         for work in works_of_file(&mut tx, id).await? {
             availability(&mut tx, work, now).await?;
         }
@@ -644,7 +659,7 @@ impl Catalog {
         let sort = sort_title(&guess.title);
         sqlx::query!(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)
-             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, 'unidentified', '{\"title\":\"local\",\"year\":\"local\"}', ?7, ?8)",
+             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?7, ?8)",
             id,
             guess.kind,
             library.language,

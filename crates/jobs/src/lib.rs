@@ -186,6 +186,7 @@ pub struct JobCx {
     db: Db,
     cpu: CpuPool,
     context: Context,
+    jobs: Jobs,
 }
 
 impl JobCx {
@@ -209,6 +210,12 @@ impl JobCx {
 
     pub fn context(&self) -> &Context {
         &self.context
+    }
+
+    /// Queues a job of `kind` for `subject`, as [`Jobs::queue`] does: work
+    /// this one leaves to another kind (a scan's files to probe).
+    pub async fn queue(&self, kind: &str, subject: &str, class: Class) -> Result<(), DbError> {
+        self.jobs.queue(kind, subject, class, class == Class::Waiting).await
     }
 }
 
@@ -629,6 +636,7 @@ impl Jobs {
                 db: self.inner.db.clone(),
                 cpu: self.inner.cpu.clone(),
                 context: self.inner.context.clone(),
+                jobs: Jobs { inner: self.inner.clone() },
             };
             let span = tracing::info_span!(
                 "job",

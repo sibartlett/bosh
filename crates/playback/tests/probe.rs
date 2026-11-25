@@ -168,6 +168,41 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
 }
 
 #[tokio::test]
+async fn a_file_with_other_content_loses_what_was_probed_of_it() {
+    let s = setup().await;
+    s.movie("Alien (1979).mkv").await;
+    s.movie("broken (1999).mkv").await;
+    let (transcoders, _) = transcoder(Fake::new(TOKEN)).await;
+    let run = s.prober(transcoders).probe(None, || false).await.unwrap();
+    assert_eq!((run.probed, run.failed), (1, 1));
+    let tracks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_tracks").fetch_one(s.db.read()).await.unwrap();
+    assert!(tracks > 0);
+
+    // Both replaced: another size, another time, another fingerprint.
+    for path in ["Alien (1979).mkv", "broken (1999).mkv"] {
+        let full = s.media.path().join(path);
+        std::fs::write(&full, vec![9; 300_000]).unwrap();
+        let file = std::fs::File::options().write(true).open(&full).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_710_000_000)).unwrap();
+    }
+    s.scanner.scan(s.location, || false).await.unwrap();
+
+    type Row = (Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT probe_version, probe_error, video_codec, duration, probe_retry_at FROM files ORDER BY path",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![(None, None, None, None, None); 2]);
+    let tracks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_tracks").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tracks, 0);
+    let durations: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT duration FROM copies").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(durations, vec![None, None]);
+}
+
+#[tokio::test]
 async fn a_copy_moved_after_its_probe_gets_its_duration_back() {
     let s = setup().await;
     s.movie("Heat (1995).mkv").await;
