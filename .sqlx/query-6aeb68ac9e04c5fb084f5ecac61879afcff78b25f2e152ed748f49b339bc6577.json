@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "WITH per_copy AS (\n               SELECT c.id, c.added, l.library_id,\n                      CASE WHEN MAX(p.position) > 0 AND COUNT(*) <> MAX(p.position) THEN 0\n                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)\n           SELECT library_id AS \"library!: Uuid\", COUNT(*) AS \"copies!: i64\", SUM(ok) AS \"reachable!: i64\",\n                  MIN(added) AS \"added!: i64\"\n           FROM per_copy GROUP BY library_id",
+  "query": "WITH per_copy AS (\n               SELECT c.id, c.added, l.library_id,\n                      MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) AS ok\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)\n           SELECT library_id AS \"library!: Uuid\", COUNT(*) AS \"copies!: i64\", SUM(ok) AS \"reachable!: i64\",\n                  MIN(added) AS \"added!: i64\"\n           FROM per_copy GROUP BY library_id",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       true
     ]
   },
-  "hash": "8597d2c36d1e831f1912725b19767a73d04c23dfa8ea2f00cd879d8a88572e74"
+  "hash": "6aeb68ac9e04c5fb084f5ecac61879afcff78b25f2e152ed748f49b339bc6577"
 }

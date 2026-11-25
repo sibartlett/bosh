@@ -83,7 +83,10 @@ Each location finds changes by what its backend can do
   in progress (`.part`, `.!qB`, `.crdownload`, `.tmp`, `_UNPACK_` folders)
   are skipped until renamed.
 - **Moves and renames** keep the file's id, by matching a file that went
-  with one that came, with the same fingerprint and size, in one scan.
+  with one that came, with the same fingerprint and size, in one scan. A
+  copy of several parts moves whole when all of them moved to one stack
+  (its folder renamed); a disc renamed alone leaves it, as a copy of its
+  own.
 - **Gone files** get `missing_since`; their copies go when the file has
   been missing for a day, so a file replaced in two steps (deleted, then
   copied in) doesn't lose its people's data in between. A stack's missing
@@ -147,7 +150,12 @@ Plex and Jellyfin, as Pley's parser does:
   [catalog.md](catalog.md#grouping-files-into-copies) says; parts as
   `CD1`, `part2`, `disc 1`. A `part` or `pt` is a disc's only when the
   name or its folder gives a year: `Harry Potter and the Deathly Hallows
-  - Part 1` and `- Part 2` are two films.
+  - Part 1` and `- Part 2` are two films. Each part keeps its disc's
+  number, so discs that come in any order play in order; a file alone
+  plays whole, whatever its number. A disc that comes later joins its
+  stack's copy, and one written again under another name takes the
+  missing one's place: files gone in a scan are taken for missing before
+  its new files are added.
 - **Shows**: `Show (Year)/Season 01/Show - S01E02 - Title`; ids in the
   show folder's name as for movies (`{tvdb-…}`, `[tvdbid-…]`); several
   episodes in one file as `S01E01-E02` or `S01E01E02`; specials in

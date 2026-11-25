@@ -36,7 +36,11 @@ pub struct KnownFile {
     pub size: i64,
     pub version: Option<String>,
     pub fingerprint: Option<Vec<u8>>,
+    pub modified: Option<i64>,
     pub missing: bool,
+    /// The copy it's a part of, and its place there (0 for a whole file).
+    pub copy: Option<Uuid>,
+    pub position: Option<i64>,
 }
 
 /// What the source and a read of a file said of it.
@@ -114,8 +118,10 @@ impl Catalog {
     /// Every file the catalog has in a location.
     pub async fn location_files(&self, location: Uuid) -> Result<Vec<KnownFile>, CatalogError> {
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", path, size, version, fingerprint, missing_since IS NOT NULL AS "missing!: bool"
-               FROM files WHERE location_id = ?1"#,
+            r#"SELECT f.id AS "id!: Uuid", f.path, f.size, f.version, f.fingerprint, f.modified,
+                      f.missing_since IS NOT NULL AS "missing!: bool",
+                      p.copy_id AS "copy?: Uuid", p.position AS "position?: i64"
+               FROM files f LEFT JOIN copy_parts p ON p.file_id = f.id WHERE f.location_id = ?1"#,
             location
         )
         .fetch_all(self.db.read())
@@ -128,7 +134,10 @@ impl Catalog {
                 size: r.size,
                 version: r.version,
                 fingerprint: r.fingerprint,
+                modified: r.modified,
                 missing: r.missing,
+                copy: r.copy,
+                position: r.position,
             })
             .collect())
     }
@@ -192,24 +201,20 @@ impl Catalog {
         Ok(work)
     }
 
-    /// Adds a new file to the copy the file `beside` is a part of, at
-    /// `position`: the second file of a stack that came later. `false` if
-    /// `beside` is in no copy any more, or the place is taken.
-    pub async fn add_part(&self, location: Uuid, beside: Uuid, part: NewPart) -> Result<bool, CatalogError> {
+    /// Adds a new file to `copy` at its `position`: a disc of a stack that
+    /// came later, or one written again under another name, which takes
+    /// the place of the missing file there. `false` if the copy is gone,
+    /// or the place is a file's that's there.
+    pub async fn add_part(&self, location: Uuid, copy: Uuid, part: NewPart) -> Result<bool, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let Some(copy) = sqlx::query!(
-            r#"SELECT c.id AS "id!: Uuid", c.work_id AS "work!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
-               WHERE p.file_id = ?1 LIMIT 1"#,
-            beside
-        )
-        .fetch_optional(&mut *tx)
-        .await?
+        let Some(copy) =
+            sqlx::query!(r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid" FROM copies WHERE id = ?1"#, copy)
+                .fetch_optional(&mut *tx)
+                .await?
         else {
             return Ok(false);
         };
-        // A disc that went and came back under another name (another
-        // extension) takes its own place.
         sqlx::query!(
             "DELETE FROM files WHERE missing_since IS NOT NULL
                  AND id = (SELECT file_id FROM copy_parts WHERE copy_id = ?1 AND position = ?2)",
@@ -280,7 +285,15 @@ impl Catalog {
     /// its id. It stays in its copy while its new name says the same work
     /// and edition; else it moves to a copy of its own of the work it now
     /// names.
-    pub async fn file_moved(&self, id: Uuid, facts: &FileFacts, guess: &Guess) -> Result<(), CatalogError> {
+    /// `whole` when every part of its copy moved together (a stack's folder
+    /// renamed): the copy goes with it, its parts in their places.
+    pub async fn file_moved(
+        &self,
+        id: Uuid,
+        facts: &FileFacts,
+        guess: &Guess,
+        whole: bool,
+    ) -> Result<(), CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -318,7 +331,7 @@ impl Catalog {
             }
             // A stack renamed: the whole copy goes, its parts together;
             // its other parts find it there when they're matched.
-            Some(c) if c.parts > 1 => {
+            Some(c) if whole && c.parts > 1 => {
                 sqlx::query!(
                     "UPDATE copies SET work_id = ?2, edition = ?3, edition_key = ?4, seq = ?5 WHERE id = ?1",
                     c.copy,
@@ -679,8 +692,8 @@ pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, w
 
 /// Brings `work`'s rows in `library_works` up to date with its copies: in
 /// each library, how many it has and how many play now (every part's file
-/// there, in a reachable location, and none of a stack's missing); and when
-/// it first had one. A work with
+/// there, in a reachable location: a stack's missing disc is kept while
+/// the others are there, so it counts); and when it first had one. A work with
 /// no copies left is marked so, for removing it later
 /// (catalog.md#when-works-go).
 pub(crate) async fn availability(
@@ -691,8 +704,7 @@ pub(crate) async fn availability(
     let rows = sqlx::query!(
         r#"WITH per_copy AS (
                SELECT c.id, c.added, l.library_id,
-                      CASE WHEN MAX(p.position) > 0 AND COUNT(*) <> MAX(p.position) THEN 0
-                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok
+                      MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) AS ok
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)
