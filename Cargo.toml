@@ -53,6 +53,8 @@ notify = "9.0.0"
 rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
 # Reading release names (scan).
 regex = "1.13.2"
+# Reading NFO files (scan): no DTDs, no entities but XML's own.
+quick-xml = "0.42.0"
 # Comparing names as one form, as a Mac gives "é" as two characters (scan).
 unicode-normalization = "0.1.26"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

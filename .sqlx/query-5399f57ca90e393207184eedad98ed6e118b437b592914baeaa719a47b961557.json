@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n                       JOIN files f ON f.id = p.file_id\n                       WHERE c.work_id = ?1 AND f.id != ?2 AND f.missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "sidecars",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "sidecars"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5399f57ca90e393207184eedad98ed6e118b437b592914baeaa719a47b961557"
+}

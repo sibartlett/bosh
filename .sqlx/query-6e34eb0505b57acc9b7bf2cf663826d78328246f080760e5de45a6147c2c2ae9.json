@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title, original_title, summary, tagline, date, year, content_rating, rating_country,\n                  audience_rating, field_sources\n           FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "original_title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "original_title"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "tagline",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "tagline"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "content_rating",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "content_rating"
+          }
+        }
+      },
+      {
+        "name": "rating_country",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "rating_country"
+          }
+        }
+      },
+      {
+        "name": "audience_rating",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "audience_rating"
+          }
+        }
+      },
+      {
+        "name": "field_sources",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "field_sources"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "6e34eb0505b57acc9b7bf2cf663826d78328246f080760e5de45a6147c2c2ae9"
+}

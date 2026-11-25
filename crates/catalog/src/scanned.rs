@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::local::{NfoSidecar, nfo_of};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
@@ -55,6 +56,8 @@ pub struct KnownFile {
     /// place there: its disc's number in a stack, else 0.
     pub copy: Option<Uuid>,
     pub position: Option<i64>,
+    /// The NFO it took when last scanned.
+    pub nfo: Option<NfoSidecar>,
 }
 
 /// A file of a [`Group`], as the scanner found it.
@@ -177,7 +180,7 @@ impl Catalog {
     pub async fn location_files(&self, location: Uuid) -> Result<Vec<KnownFile>, CatalogError> {
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", f.path, f.size, f.version, f.fingerprint, f.modified,
-                      f.missing_since IS NOT NULL AS "missing!: bool",
+                      f.missing_since IS NOT NULL AS "missing!: bool", f.sidecars,
                       p.copy_id AS "copy?: Uuid", p.position AS "position?: i64"
                FROM files f LEFT JOIN copy_parts p ON p.copy_id = (
                    SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id
@@ -198,6 +201,7 @@ impl Catalog {
                 missing: r.missing,
                 copy: r.copy,
                 position: r.position,
+                nfo: nfo_of(&r.sidecars),
             })
             .collect())
     }
@@ -741,7 +745,7 @@ impl Catalog {
     /// (one without ids, when the name gives some, which it then has too);
     /// else a new one.
     #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
-    async fn work_for(
+    pub(crate) async fn work_for(
         &self,
         tx: &mut Transaction<'static, Sqlite>,
         library: &Library,
@@ -837,7 +841,7 @@ async fn add_ids(tx: &mut Transaction<'static, Sqlite>, work: Uuid, guess: &Gues
 }
 
 /// What a write needs of a location's library.
-struct Library {
+pub(crate) struct Library {
     id: Uuid,
     language: String,
 }
@@ -850,6 +854,17 @@ async fn library_of(tx: &mut Transaction<'static, Sqlite>, location: Uuid) -> Re
     .fetch_one(&mut **tx)
     .await?;
     Ok(Library { id: row.id, language: row.language })
+}
+
+/// The library of the location `file` is in.
+pub(crate) async fn library_of_file(
+    tx: &mut Transaction<'static, Sqlite>,
+    file: Uuid,
+) -> Result<Library, CatalogError> {
+    let location = sqlx::query_scalar!(r#"SELECT location_id AS "l!: Uuid" FROM files WHERE id = ?1"#, file)
+        .fetch_one(&mut **tx)
+        .await?;
+    library_of(tx, location).await
 }
 
 async fn insert_file(

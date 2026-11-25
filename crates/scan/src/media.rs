@@ -78,6 +78,17 @@ pub fn ignored_change(path: &SourcePath, kind: EntryKind) -> bool {
     }
 }
 
+/// Whether the file at `path` is an NFO a scan reads: not hidden, and not
+/// under a folder a walk or an `.ignore` file leaves out.
+pub fn nfo_file(path: &SourcePath, ignored: &[SourcePath]) -> bool {
+    let names: Vec<&str> = path.names().collect();
+    let Some((name, folders)) = names.split_last() else { return false };
+    !name.starts_with('.')
+        && extension(name).as_deref() == Some("nfo")
+        && !folders.iter().any(|folder| left_out_folder(folder))
+        && !ignored.iter().any(|folder| path.is_within(folder))
+}
+
 fn extension(name: &str) -> Option<String> {
     name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, ext)| ext.to_ascii_lowercase())
 }

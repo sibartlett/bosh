@@ -297,7 +297,7 @@ async fn ids_of(read: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<V
         .collect())
 }
 
-async fn kept_apart(tx: &mut Transaction<'static, Sqlite>, a: Uuid, b: Uuid) -> Result<bool, CatalogError> {
+pub(crate) async fn kept_apart(tx: &mut Transaction<'static, Sqlite>, a: Uuid, b: Uuid) -> Result<bool, CatalogError> {
     let (low, high) = if a < b { (a, b) } else { (b, a) };
     Ok(sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works_apart WHERE work_a = ?1 AND work_b = ?2"#, low, high)
         .fetch_optional(&mut **tx)
@@ -347,7 +347,7 @@ async fn record_attempt(
 /// already has for the same thing (a rating, progress in an edition) stays
 /// as it is. Movies have no children; a kind with them merges them when
 /// it's matched.
-async fn merge(
+pub(crate) async fn merge(
     tx: &mut Transaction<'static, Sqlite>,
     from: Uuid,
     into: Uuid,
@@ -426,7 +426,7 @@ async fn merge(
 
 /// Where a field's value came from, by rank: `owner` first
 /// (catalog.md#where-values-come-from).
-fn rank(source: &str) -> u8 {
+pub(crate) fn rank(source: &str) -> u8 {
     match source {
         "owner" => 0,
         "local" => 1,
