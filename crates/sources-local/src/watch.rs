@@ -52,17 +52,17 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
         // none for other locations. Other programs' watches aren't known:
         // some are left for them. The folders are counted, and their
         // watches set aside, before any is taken, so two locations
-        // starting at once can't both take the same room.
-        let folders = watching.count_under(&root);
+        // starting at once don't both count on the same room; folders made
+        // while it starts are counted after, without a check.
         let limit = watch_limit();
-        let room = limit.map_or(usize::MAX, |limit| limit / 10 * 9);
-        let set_aside = HELD.try_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
-            held.checked_add(folders).filter(|&total| total <= room)
-        });
-        if let Err(held) = set_aside {
+        let room = limit.map_or(usize::MAX, |limit| limit - limit / 10);
+        // Past the room left, the count is too many however many more.
+        let folders = watching.count_under(&root, room.saturating_sub(HELD.load(Ordering::Relaxed)));
+        if let Err(held) = set_aside(&HELD, folders, room) {
             return Err(SourceError::Io(std::io::Error::other(format!(
-                "it has {folders} folders, and other locations hold {held} watches, of the {} inotify allows \
-                 (fs.inotify.max_user_watches)",
+                "it has {}{folders} folders, and other locations hold {held} watches, of the {} inotify \
+                 allows (fs.inotify.max_user_watches)",
+                if folders > room.saturating_sub(held) { "over " } else { "" },
                 limit.unwrap_or_default()
             ))));
         }
@@ -83,6 +83,15 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
 
 fn failed(err: notify::Error) -> SourceError {
     SourceError::Io(std::io::Error::other(err))
+}
+
+/// Adds `folders` to `held`, unless that would take it past `room`; else
+/// says how many are held.
+fn set_aside(held: &AtomicUsize, folders: usize, room: usize) -> Result<(), usize> {
+    held.try_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
+        held.checked_add(folders).filter(|&total| total <= room)
+    })
+    .map(drop)
 }
 
 /// The folders watched one by one, by all locations: inotify's limit is
@@ -167,7 +176,9 @@ impl Watching {
     /// whole tree is looked at again.
     fn follow(&mut self, watcher: &mut impl WatchFolder, event: &Event, lost: bool) -> Result<(), SourceError> {
         let paths = if lost {
-            self.watched.retain(|folder| std::fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_dir()));
+            // Counted again from what's watched now: those gone, and those
+            // that can't be watched again, aren't.
+            self.watched.clear();
             vec![self.real.clone()]
         } else if matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))) {
             // A folder's watch goes with it: removed or unmounted, the
@@ -258,6 +269,7 @@ impl Watching {
                 Err(err) => {
                     tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
                     folders.extend(subfolders(&folder));
+                    self.watched.remove(&folder);
                 }
             }
         }
@@ -265,11 +277,14 @@ impl Watching {
     }
 
     /// How many folders [`watch_under`](Self::watch_under) would watch
-    /// under `path`, `path` too.
-    fn count_under(&self, path: &Path) -> usize {
+    /// under `path`, `path` too, counting no further than one past `most`.
+    fn count_under(&self, path: &Path, most: usize) -> usize {
         let mut count = 0usize;
         let mut folders = vec![path.to_path_buf()];
         while let Some(folder) = folders.pop() {
+            if count > most {
+                break;
+            }
             if self.watchable(&folder) {
                 folders.extend(subfolders(&folder));
                 count = count.saturating_add(1);
@@ -463,7 +478,8 @@ mod tests {
         std::fs::create_dir_all(new.join("Extras")).unwrap();
         std::fs::create_dir_all(root.join("New (2002) Extras")).unwrap();
         let mut watcher = recording();
-        assert_eq!(watching.count_under(&root), 4);
+        assert_eq!(watching.count_under(&root, usize::MAX), 4);
+        assert_eq!(watching.count_under(&root, 1), 2, "it stops past the most");
         watching.watch_under(&mut watcher, &root).unwrap();
         assert_eq!(watching.watched.len(), 4);
         // Its event came after its parent's listing found it.
@@ -502,6 +518,17 @@ mod tests {
         watching.watch_under(&mut watcher, &root).unwrap();
         watcher.watched.sort();
         assert_eq!(watcher.watched, [root.clone(), root.join("Old (2001)/Extras")]);
+
+        // Watched, then refused when watched again after events were lost,
+        // it's no longer counted.
+        let mut watcher = recording();
+        watching.watch_under(&mut watcher, &root).unwrap();
+        watching.recount();
+        assert_eq!(watching.counted, 3);
+        watcher.refused = Some("Old (2001)");
+        let lost = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        watching.follow(&mut watcher, &lost, true).unwrap();
+        assert_eq!(watching.counted, 2);
     }
 
     #[test]
@@ -516,6 +543,16 @@ mod tests {
         watching.watch_under(&mut watcher, &root).unwrap();
         watcher.watched.sort();
         assert_eq!(watcher.watched, [root.clone(), root.join("Old (2001)")]);
-        assert_eq!(watching.count_under(&root), 2);
+        assert_eq!(watching.count_under(&root, usize::MAX), 2);
+    }
+
+    #[test]
+    fn watches_are_set_aside_only_while_there_is_room() {
+        let held = AtomicUsize::new(5);
+        assert_eq!(set_aside(&held, 6, 10), Err(5));
+        assert_eq!(held.load(Ordering::Relaxed), 5, "a refusal sets nothing aside");
+        assert_eq!(set_aside(&held, 5, 10), Ok(()));
+        assert_eq!(held.load(Ordering::Relaxed), 10);
+        assert_eq!(set_aside(&held, usize::MAX, usize::MAX), Err(10));
     }
 }
