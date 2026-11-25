@@ -199,10 +199,10 @@ and balance; numbers that change in place (times, counts) are tabular.
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
 - **Who's watching?** is the warmest screen: the title at `title` size,
-  the server's name beneath, the faces (112px) centred under a soft
+  the server's name beneath, the faces (112px) centered under a soft
   `profile-sand` light, rising in one after another (none with reduced
   motion) and lifting under the pointer or focus.
-- **The end of setup** (`signin.html#ready`): centred under a `tint`
+- **The end of setup** (`signin.html#ready`): centered under a `tint`
   light, the app icon stamped in, "Simon's server is ready" at `title`
   size, a line on what's happening now ("It's reading your 2 libraries
   now, about 9 minutes for a first look"), and Go to Home; Home doesn't
@@ -211,7 +211,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sign-in** (`signin.html#signin`): the form on a `paper` card, centered
   on the whole window, over one of the server's backdrops run full-bleed
   behind the logo. The backdrop is blurred heavily (36px) so it reads as
-  colour and light, not as a face or a scene, under a light `night` tint
+  color and light, not as a face or a scene, under a light `night` tint
   that deepens toward the edges; the logo turns white over it. Without a
   backdrop, or with the owner's switch off, plain `night`. No Appearance
   here: the page follows the system.
@@ -263,7 +263,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   carries Bosh's ticket mark instead, drawn as a line and tilted as in the
   logo, as if it had just been let in (`?state=filling`).
 - Badges in the top corners: watched, episodes left, a new episode; and the
-  state badges **Unavailable** (picture greyed; such works come last in a
+  state badges **Unavailable** (picture grayed; such works come last in a
   grid) and **Not matched**, which only administrators see: to others a
   work waiting for a match is one whose details are on the way
   (`index.html#library`, `?state=filling`).
@@ -448,7 +448,7 @@ air date, two lines of summary. A round button in the still's corner is
 the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
 title"; each change is announced): filled `primary` with a tick when
 watched, an empty ring (`on-night`) when not, so the two differ by shape
-as well as colour. It shows on hover or focus, and always on touch
+as well as color. It shows on hover or focus, and always on touch
 screens, where its target is 44px. Beside a season's summary, **Mark
 season as watched** (or unwatched, once it all is) marks its aired
 episodes at once, with Undo beside it. Episodes to come are
@@ -479,7 +479,7 @@ listed with when they arrive and can't be played; seasons are tabs
      second row.
   2. Settings (on phones), and Appearance on one line: its label, and the
      three choices as icons, each named for screen readers and in a
-     tooltip. The setup pages keep the labelled choices.
+     tooltip. The setup pages keep the labeled choices.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -511,7 +511,7 @@ listed with when they arrive and can't be played; seasons are tabs
 - Segmented choices (radios in a `fieldset` with a visible `legend`) for
   two to four short options: a `well` track sized to its options, equal
   widths, the chosen one `raised` with `shadow-xs` and a 1px `line-control`
-  edge, so it shows at 3:1 in both themes and not by colour alone.
+  edge, so it shows at 3:1 in both themes and not by color alone.
 
 ### The player's controls
 
@@ -523,7 +523,7 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   text, chapter ticks, and a preview picture over the pointer or the
   thumb, with the intro marked on it as a range of fine
   vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
-  as a stretch without a second colour; then play, ±10 s, volume, the
+  as a stretch without a second color; then play, ±10 s, volume, the
   time; at the right, audio and
   subtitles, settings (quality, speed, how it plays), picture in picture,
   full screen. Previous and next where there's a show or playlist.
