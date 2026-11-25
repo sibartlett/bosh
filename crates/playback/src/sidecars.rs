@@ -1,7 +1,8 @@
 //! Subtitle files beside a copy's file (scanning.md#sidecars) as tracks of
-//! its own: each a stream numbered from [`FIRST_INDEX`] by its path, so a
-//! file keeps its number as others come and go, after the file's embedded
-//! ones. The rest of playback chooses among them as it does among embedded
+//! its own: each a stream numbered from [`FIRST_INDEX`] by its path's hash,
+//! so a file keeps its number as others come and go (unless one comes
+//! whose hash is the same, a chance of one in a billion), after the file's
+//! embedded ones. The rest of playback chooses among them as it does among embedded
 //! tracks; only reading one out or drawing it in needs its path.
 
 use catalog::SubtitleSidecar;

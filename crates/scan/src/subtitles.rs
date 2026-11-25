@@ -62,10 +62,8 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let ext = ext.to_ascii_lowercase();
     let codec = EXTENSIONS.iter().find(|(e, _)| *e == ext)?.1;
     // What's between the video's name and the extension, as written: past
-    // as many characters as the video's name has, as they're alike but
-    // for case.
-    let skip = rest.char_indices().nth(video.chars().count()).map_or(rest.len(), |(at, _)| at);
-    let middle = rest.get(skip..).unwrap_or_default().trim_start_matches('.');
+    // the characters that are the video's name in lower case.
+    let middle = rest.get(past(rest, video)..).unwrap_or_default().trim_start_matches('.');
     let mut sidecar = SubtitleSidecar {
         path: entry.path.as_str().to_owned(),
         size: i64::try_from(entry.size).unwrap_or(i64::MAX),
@@ -74,20 +72,63 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
         codec: codec.to_owned(),
         ..SubtitleSidecar::default()
     };
+    // A language is the first word, or the last before the flags when it's
+    // written as codes are (`Heat.2.en.srt`): a title's words aren't
+    // (`Heat.Extended.Cut.srt`, `Commentary.by.Mann`).
+    let tokens: Vec<&str> = middle.split('.').filter(|t| !t.is_empty()).collect();
+    let flag = |token: &str, language: bool| {
+        matches!(token.to_ascii_lowercase().as_str(), "forced" | "foreign" | "sdh" | "cc" | "default")
+            || (language && token.eq_ignore_ascii_case("hi"))
+    };
+    let first_is = tokens.first().is_some_and(|t| is_language(t) && !flag(t, false));
+    let last_word = tokens.iter().rposition(|t| !flag(t, true));
+    let at = if first_is {
+        Some(0)
+    } else {
+        last_word.filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at]))
+    };
     let mut title: Vec<&str> = Vec::new();
-    for token in middle.split('.').filter(|t| !t.is_empty()) {
+    for (n, token) in tokens.iter().enumerate() {
+        if Some(n) == at {
+            sidecar.language = Some((*token).to_owned());
+            continue;
+        }
         match token.to_ascii_lowercase().as_str() {
             "forced" | "foreign" => sidecar.forced = true,
             "sdh" | "cc" => sidecar.hearing_impaired = true,
             // Hindi's code, unless a language came before it.
-            "hi" if sidecar.language.is_some() => sidecar.hearing_impaired = true,
+            "hi" if at.is_some_and(|at| at < n) => sidecar.hearing_impaired = true,
             "default" => sidecar.default = true,
-            _ if sidecar.language.is_none() && is_language(token) => sidecar.language = Some(token.to_owned()),
             _ => title.push(token),
         }
     }
     sidecar.title = Some(title.join(" ")).filter(|t| !t.is_empty());
     Some(sidecar)
+}
+
+/// How far into `name` its first characters are `prefix`, alike but for
+/// case; all of it when they're not.
+fn past(name: &str, prefix: &str) -> usize {
+    let wanted = prefix.to_lowercase();
+    let mut read = String::new();
+    for (at, c) in name.char_indices() {
+        if read == wanted {
+            return at;
+        }
+        if !wanted.starts_with(read.as_str()) {
+            break;
+        }
+        read.extend(c.to_lowercase());
+    }
+    name.len()
+}
+
+/// Whether `token` is written as codes are: in lower case, its region in
+/// upper case or its script capitalized (`en`, `pt-BR`, `zh-Hant`).
+fn is_written_as_code(token: &str) -> bool {
+    let mut parts = token.split('-');
+    parts.next().is_some_and(|l| l.bytes().all(|b| b.is_ascii_lowercase()))
+        && parts.all(|p| p.bytes().skip(1).all(|b| !b.is_ascii_lowercase()) || p.len() == 4)
 }
 
 /// Whether `token` reads as a language's code: two or three letters, and
@@ -125,6 +166,17 @@ mod tests {
         assert_eq!((hindi.language.as_deref(), hindi.hearing_impaired), (Some("hi"), false), "Hindi");
         let sdh = named("Heat (1995).en.hi.default.srt");
         assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.default), (Some("en"), true, true));
+        let cut = named("Heat (1995).Extended.Cut.srt");
+        assert_eq!((cut.language, cut.title.as_deref()), (None, Some("Extended Cut")));
+        let by = named("Heat (1995).Commentary.by.Mann.srt");
+        assert_eq!((by.language, by.title.as_deref()), (None, Some("Commentary by Mann")));
+        let after = named("Heat (1995).Commentary.en.forced.srt");
+        assert_eq!(
+            (after.language.as_deref(), after.title.as_deref(), after.forced),
+            (Some("en"), Some("Commentary"), true)
+        );
+        let turkish = read_name(&entry("Heat/i\u{307}stanbul.en.srt"), "İstanbul").unwrap();
+        assert_eq!((turkish.language.as_deref(), turkish.title), (Some("en"), None));
         let numbered = named("Heat (1995).2.en.srt");
         assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
         let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();

@@ -1199,8 +1199,14 @@ async fn subtitle_files_beside_the_movie_play_as_its_tracks() {
     assert!(burned.external_path.unwrap().ends_with("Heat (1995).fr.forced.sup"));
     assert!(job.media.unwrap().streams.iter().all(|s| !s.external), "the file's own streams only");
 
-    // Gone since the scan: the video plays without it.
+    // Gone since the scan: the video plays without it, as it is where
+    // only the subtitles converted it, else converted all the same.
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).fr.forced.sup")).unwrap();
+    let jobs = fake.jobs.lock().unwrap().len();
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(sup), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!((played.method, played.subtitles), (Method::Direct, None));
+    assert_eq!(fake.jobs.lock().unwrap().len(), jobs, "no conversion started");
     let request = PlayRequest { subtitles: SubtitlesAsked::Track(sup), ..s.request(browser()) };
     let played = s.playback.play(sam_on(TV), request).await.unwrap();
     assert_eq!(played.subtitles, None);

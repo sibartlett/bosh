@@ -260,13 +260,17 @@ Read beside the file, and in its folder for the folder's work:
   file there has one), chosen unless the owner chose another; when it
   goes, the provider's is chosen again. A picture whose blob is lost is
   read again by a scan of its location.
-- **Subtitles**: `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
-  WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are those
-  named after its file beside it (`Heat (1995).en.srt`), each the
-  longest-named video's of its folder; `cc` and `hi` say SDH as `sdh`
-  does, and words after the language are its title. What a name says is
-  kept in the file's `sidecars`, and one still being written waits; the
-  file itself is read only when it plays.
+- **Subtitles**: `<name>.<language>[.forced][.sdh][.default].<ext>`, in
+  SubRip, WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are
+  those named after its file beside it (`Heat (1995).en.srt`, in any case),
+  each the longest-named video's of its folder. The language is the first
+  word after the movie's name, or else the last word that is a language
+  code (`Commentary.en.srt`), so a title such as `Extended.Cut` gives none.
+  `forced` or `foreign` says forced; `sdh` and `cc` say SDH, and so does
+  `hi` after a language (alone, `hi` is Hindi); `default` says default;
+  the other words are its title. What a name says is kept in the file's
+  `sidecars`, and one still being written waits; the file itself is read
+  only when it plays.
 - Sidecars are read, never written: the server keeps what it makes in its
   own data folder.
 

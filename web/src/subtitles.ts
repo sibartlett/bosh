@@ -22,7 +22,8 @@ export function languageName(code: string): string {
 export function subtitleLabel(track: SubtitleTrack): string {
   const language = track.language ? languageName(track.language) : null;
   const parts: string[] = [];
-  parts.push(language ?? track.title ?? `Track ${track.id}`);
+  // A file's number is no name: it's "Subtitles", said to be a file below.
+  parts.push(language ?? track.title ?? (track.external ? "Subtitles" : `Track ${track.id}`));
   if (track.title && language && track.title.toLowerCase() !== language.toLowerCase()) parts.push(track.title);
   if (track.forced && !/forced/i.test(track.title ?? "")) parts.push("Forced");
   if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? "")) parts.push("SDH");

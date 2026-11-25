@@ -895,13 +895,20 @@ impl Playback {
                 let Some(input) = input.clone() else {
                     return Err(NotStarted::NextCopy("the transcoder can't read its file"));
                 };
-                // A subtitle file drawn in is read from its own path; one
-                // that can't be is left out, and the video plays.
+                // A subtitle file drawn in is read from its own path. One
+                // that can't be is left out: the copy plays without it as
+                // it is, where that's tried after, else converted anyway.
                 let subtitle = match (&plan.subtitle, sidecar) {
-                    (Some(_), Some(_)) => subtitle_file.as_ref().map(|file| transcoder_api::SubtitleBurnRequest {
-                        stream_index: None,
-                        external_path: Some(file.clone()),
-                    }),
+                    (Some(_), Some(_)) => match &subtitle_file {
+                        Some(file) => Some(transcoder_api::SubtitleBurnRequest {
+                            stream_index: None,
+                            external_path: Some(file.clone()),
+                        }),
+                        None if candidate.unburned_follows => {
+                            return Err(NotStarted::NextCopy("its subtitle file can't be read"));
+                        }
+                        None => None,
+                    },
                     (subtitle, _) => subtitle.clone(),
                 };
                 let request = JobRequest {
@@ -1587,6 +1594,9 @@ struct Candidate<'a> {
     original_kbps: Option<u32>,
     /// The subtitles asked for by name on the copy (`Session::subtitles_asked`).
     asked: Option<Option<i64>>,
+    /// Its subtitles drawn in are all that converts its video: it's tried
+    /// again without them, after every other copy.
+    unburned_follows: bool,
 }
 
 /// The copies to try, in order (playback.md#choosing-a-copy): the one
@@ -1684,6 +1694,7 @@ fn candidates<'a>(
         // the copy is tried again without them, after every other, should
         // the conversion not start (a limit, the transcoder).
         let burned = decision.stream.as_ref().is_some_and(|s| s.subtitle.is_some());
+        let mut unburned_follows = false;
         if burned
             && let Ok(mut without) = decide(&Input { quality, subtitles: &Wanted::Off, ..input })
             && !without.method.converts_video()
@@ -1701,9 +1712,12 @@ fn candidates<'a>(
                 original_at: None,
                 original_kbps: size.kbps(),
                 asked,
+                unburned_follows: false,
             });
+            unburned_follows = true;
         }
-        let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps, asked };
+        let candidate =
+            Candidate { copy, media, decision, offered, quality, original_at, original_kbps, asked, unburned_follows };
         // Its shorter side, as the screen's: a portrait copy's width. Its
         // size is known only by both sides, as it's named (`CopySize::lines`):
         // one alone ranks it as a copy of unknown size.
