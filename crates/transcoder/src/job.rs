@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/job.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 58a033afd), Copyright (c) 2026 the Pley authors.
 //! HLS transcode jobs.
 //!
 //! A job owns a fixed segment layout (its VOD playlist never changes) and at
@@ -3334,10 +3334,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn starting_jobs_hold_background_work() {
         use transcoder_api::{VideoMode, VideoRequest};
-        let ok =
-            |tool: &str| std::process::Command::new(tool).arg("-version").output().is_ok_and(|o| o.status.success());
-        if !(ok("ffmpeg") && ok("ffprobe")) {
-            eprintln!("ffmpeg not found: skipped");
+        if !crate::testing::has_encoder("libx264") {
             return;
         }
         let dir = crate::testing::tempdir();
@@ -3402,10 +3399,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_hardware_encoder_that_fails_hands_the_job_to_software() {
         use transcoder_api::{EncoderInfo, HwAccel, VideoRequest};
-        let ok =
-            |tool: &str| std::process::Command::new(tool).arg("-version").output().is_ok_and(|o| o.status.success());
-        if !(ok("ffmpeg") && ok("ffprobe")) {
-            eprintln!("ffmpeg not found: skipped");
+        if !crate::testing::has_encoder("libx264") {
             return;
         }
         let dir = crate::testing::tempdir();
@@ -3498,10 +3492,7 @@ mod tests {
     /// (`None` without FFmpeg).
     fn with_ffmpeg(dir: &Path, size: &str) -> Option<(PathBuf, Arc<JobManager>)> {
         use transcoder_api::{EncoderInfo, HwAccel};
-        let ok =
-            |tool: &str| std::process::Command::new(tool).arg("-version").output().is_ok_and(|o| o.status.success());
-        if !(ok("ffmpeg") && ok("ffprobe")) {
-            eprintln!("ffmpeg not found: skipped");
+        if !crate::testing::has_encoder("libx264") {
             return None;
         }
         let input = dir.join("clip.mkv");

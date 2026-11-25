@@ -155,6 +155,11 @@ name:
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested) | By hand: critical ones for every phase and release, secondary ones before a release |
 
+- The transcoder's readers of what comes from outside (Matroska, MP4 and
+  fragmented MP4, Dolby Vision and HDR10+ metadata, MPEG-TS edits) are
+  fuzzed in their unit tests, from a fixed seed: `BOSH_FUZZ_CASES=<n>` runs
+  more cases and `BOSH_FUZZ_SEED=<n>` another seed. Its tests that run
+  FFmpeg are skipped where it isn't installed, unless `BOSH_TEST_FFMPEG=1`.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test
