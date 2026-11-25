@@ -635,7 +635,7 @@ async fn a_retry_that_fails_doesnt_close_what_opened_meanwhile() {
 }
 
 #[tokio::test]
-async fn an_open_let_go_for_a_later_one_still_says_it_opened() {
+async fn an_open_let_go_for_a_later_one_that_opened_says_it_opened() {
     let s = setup().await;
     let id = create(&s, "eu").await;
     *s.seen.slow.lock().unwrap() = vec!["eu".into()];
@@ -646,11 +646,10 @@ async fn an_open_let_go_for_a_later_one_still_says_it_opened() {
     until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
     set_region(&s, id, "us").await;
     s.connections.open(id).await.unwrap();
-    set_region(&s, id, "nowhere").await;
-    assert!(s.connections.open(id).await.is_err());
+    let open = s.connections.get(id).unwrap();
     s.seen.gate.add_permits(1);
-    assert!(first.await.unwrap().is_ok(), "the connection is still there");
-    assert!(s.connections.get(id).is_none(), "and the latest open decided it");
+    assert!(first.await.unwrap().is_ok(), "it's open");
+    assert!(Arc::ptr_eq(&s.connections.get(id).unwrap(), &open), "with what the latest open opened");
 }
 
 #[tokio::test]
@@ -670,7 +669,7 @@ async fn a_change_that_cant_be_put_back_is_closed_and_offline() {
     assert!(s.connections.change(id, None, json!({ "region": "nowhere" })).await.is_err());
     assert_eq!(region(&s, id).await, "nowhere", "saved with what doesn't open");
     assert!(s.connections.get(id).is_none(), "so not left open as it was");
-    assert!(matches!(s.connections.health().get(id), Some(Health::Offline { .. })));
+    assert_eq!(offline_why(&s, id).as_deref(), Some("no_such_region"), "with why");
 }
 
 #[tokio::test]
@@ -714,4 +713,84 @@ async fn a_connection_closed_while_it_opens_again_stays_closed() {
     until(|| s.seen.closed.load(Ordering::SeqCst) > closed).await;
     assert!(s.connections.get(id).is_none());
     assert!(s.connections.health().get(id).is_none());
+}
+
+fn offline_why(s: &Setup, id: Uuid) -> Option<String> {
+    match s.connections.health().get(id) {
+        Some(Health::Offline { reason, .. }) => Some(reason.key),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_retry_that_fails_late_doesnt_cover_why_a_later_open_failed() {
+    let s = setup().await;
+    let id = create(&s, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    set_region(&s, id, "nowhere-slow").await;
+    *s.seen.slow.lock().unwrap() = vec!["nowhere-slow".into()];
+    let check = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.check_health().await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    // A later open fails for another reason, and says so.
+    set_region(&s, id, "eu").await;
+    s.seen.fails.store(s.seen.calls.load(Ordering::SeqCst) + 1, Ordering::SeqCst);
+    assert!(s.connections.open(id).await.is_err());
+    assert_eq!(offline_why(&s, id).as_deref(), Some("not_now"));
+    s.seen.gate.add_permits(1);
+    check.await.unwrap();
+    assert_eq!(offline_why(&s, id).as_deref(), Some("not_now"), "the retry's older reason doesn't cover it");
+}
+
+#[tokio::test]
+async fn an_open_let_go_for_a_later_failure_says_why_it_isnt_open() {
+    let s = setup().await;
+    let id = create(&s, "eu").await;
+    *s.seen.slow.lock().unwrap() = vec!["eu".into()];
+    let first = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.open(id).await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    set_region(&s, id, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    s.seen.gate.add_permits(1);
+    match first.await.unwrap() {
+        Err(OpenFailed::Open(err)) => assert_eq!(err.reason.key, "no_such_region"),
+        other => panic!("{other:?}"),
+    }
+    assert!(s.connections.get(id).is_none());
+}
+
+#[tokio::test]
+async fn a_change_that_cant_be_put_back_leaves_open_what_opened_with_it() {
+    let s = setup().await;
+    let id = create(&s, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON connections WHEN json_extract(NEW.config, '$.region') = 'nowhere'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.seen.held.lock().unwrap() = Some((2, gate.clone()));
+    s.seen.fails.store(2, Ordering::SeqCst);
+    let change = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.change(id, None, json!({ "region": "us" })).await }
+    });
+    until(|| s.seen.calls.load(Ordering::SeqCst) == 2).await;
+    // The retry opens with what the change saved, which stays saved.
+    s.connections.check_health().await;
+    let open = s.connections.get(id).unwrap();
+    gate.add_permits(1);
+    assert!(change.await.unwrap().is_err());
+    assert_eq!(region(&s, id).await, "us");
+    assert!(Arc::ptr_eq(&s.connections.get(id).unwrap(), &open), "open with what's saved, it stays");
 }

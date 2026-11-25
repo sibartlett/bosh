@@ -198,8 +198,19 @@ impl Connections {
         saved: Option<Saved>,
         on_failure: OnFailure,
     ) -> Result<Summary, OpenFailed> {
+        self.open_inner(id, turn, saved, on_failure).await.map_err(|failed| failed.0)
+    }
+
+    /// [`Connections::open_as`], with the reason a failure shows.
+    async fn open_inner(
+        &self,
+        id: Uuid,
+        turn: u64,
+        saved: Option<Saved>,
+        on_failure: OnFailure,
+    ) -> Result<Summary, Failure> {
         if self.state().closing {
-            return Err(OpenFailed::Stopping);
+            return Err(failure(OpenFailed::Stopping, Reason::new("stopping")));
         }
         let connected = match saved {
             Some(saved) => self.connect_with(id, saved).await,
@@ -229,14 +240,19 @@ impl Connections {
                     }
                     Err(live) => {
                         live.connection.close().await;
-                        if self.state().closing {
-                            return Err(OpenFailed::Stopping);
+                        // Let go for a later one: what that decided.
+                        let state = self.state();
+                        if state.closing {
+                            return Err(failure(OpenFailed::Stopping, Reason::new("stopping")));
                         }
-                        // Let go for a later one: it opened as it says,
-                        // unless it's been removed meanwhile.
-                        match self.inner.store.get(id).await {
-                            Ok(None) => Err(OpenFailed::NotFound),
-                            _ => Ok(summary),
+                        if state.open.contains_key(&id) {
+                            return Ok(summary);
+                        }
+                        match self.inner.board.get(id) {
+                            Some(Health::Offline { reason, .. }) => {
+                                Err(failure(OpenError { reason: reason.clone() }.into(), reason))
+                            }
+                            _ => Err(failure(OpenFailed::NotFound, Reason::new("not_found"))),
                         }
                     }
                 }
@@ -245,36 +261,38 @@ impl Connections {
                 let (err, reason) = *failed;
                 let gone = matches!(err, OpenFailed::NotFound);
                 if on_failure == OnFailure::Keep && !gone {
-                    return Err(err);
+                    return Err(failure(err, reason));
                 }
                 if on_failure == OnFailure::Retry && !gone {
+                    // Why it still isn't open, unless a later open said.
                     let state = self.state();
-                    if !state.closing && !state.open.contains_key(&id) && state.failed.contains(&id) {
-                        self.inner.board.set(id, Health::offline(reason), self.now_ms());
+                    let latest = state.decided.get(&id).is_none_or(|decided| *decided <= turn);
+                    if latest && !state.closing && !state.open.contains_key(&id) && state.failed.contains(&id) {
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
                     }
-                    return Err(err);
+                    return Err(failure(err, reason));
                 }
                 // What was open had the settings before; it's closed, not
                 // left working behind an offline board.
                 let previous = {
                     let mut state = self.state();
                     if !state.decide(id, turn) {
-                        return Err(err);
+                        return Err(failure(err, reason));
                     }
                     let previous = state.open.remove(&id);
-                    if matches!(err, OpenFailed::NotFound) {
+                    if gone {
                         state.failed.remove(&id);
                         self.inner.board.remove(id);
                     } else {
                         state.failed.insert(id);
-                        self.inner.board.set(id, Health::offline(reason), self.now_ms());
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
                     }
                     previous
                 };
                 if let Some(previous) = previous {
                     previous.connection.close().await;
                 }
-                Err(err)
+                Err(failure(err, reason))
             }
         }
     }
@@ -334,21 +352,26 @@ impl Connections {
             Err(err) => return Err(err.into()),
         };
         let turn = self.state().start();
-        match self.open_as(id, turn, None, OnFailure::Keep).await {
+        match self.open_inner(id, turn, None, OnFailure::Keep).await {
             Ok(summary) => Ok((info, summary)),
-            Err(err) => {
+            Err(failed) => {
+                let (err, reason) = *failed;
                 let mut old = config;
                 for secret in secret_names {
                     let value = secrets.get(&secret).map_or(serde_json::Value::Null, |s| s.expose().into());
                     old.insert(secret, value);
                 }
                 let store = &self.inner.store;
+                // Whether what's open, if anything, is what was open before.
+                let as_before = |now: Option<Arc<dyn Connection>>| match (now, &was_open) {
+                    (Some(now), Some(was)) => Arc::ptr_eq(&now, was),
+                    (now, was) => now.is_none() && was.is_none(),
+                };
                 match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
                     // Gone, or what was open with them still is: nothing to
                     // open again.
-                    Ok(_)
-                        if matches!(err, OpenFailed::NotFound)
-                            || self.get(id).zip(was_open).is_some_and(|(now, was)| Arc::ptr_eq(&now, &was)) => {}
+                    Ok(_) if matches!(err, OpenFailed::NotFound) || (was_open.is_some() && as_before(self.get(id))) => {
+                    }
                     Ok(_) => {
                         // Numbered and read while this change holds the
                         // others back, so it opens what was put back, and
@@ -373,14 +396,14 @@ impl Connections {
                     }
                     Err(StoreError::NotFound) => {}
                     Err(failed) => {
-                        // Saved with what doesn't open: it's closed and
-                        // offline, as at a start, not left open as it was.
+                        // Saved, it may be, with what doesn't open: what was
+                        // open before is closed and offline, as at a start,
+                        // not left open as it was. One opened meanwhile
+                        // opened with what's saved, and stays.
                         tracing::error!(connection = %id, "a connection can't be put back as it was: {failed}");
-                        let reason = match &err {
-                            OpenFailed::Open(open) => open.reason.clone(),
-                            _ => Reason::new("cant_connect"),
-                        };
-                        self.fail(id, reason).await;
+                        if as_before(self.get(id)) {
+                            self.fail(id, reason).await;
+                        }
                     }
                 }
                 Err(err)
@@ -393,6 +416,9 @@ impl Connections {
     async fn fail(&self, id: Uuid, reason: Reason) {
         let previous = {
             let mut state = self.state();
+            if state.closing {
+                return;
+            }
             let turn = state.start();
             state.decide(id, turn);
             state.failed.insert(id);

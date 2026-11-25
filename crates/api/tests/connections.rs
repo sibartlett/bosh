@@ -320,3 +320,25 @@ async fn a_connection_that_cant_be_removed_stays_open() {
     assert_eq!(refused.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert!(s.connections.get(id).is_some(), "still saved, so still open");
 }
+
+#[tokio::test]
+async fn a_new_connection_that_cant_be_removed_stays_offline() {
+    let s = server(Some(OWNER)).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql("CREATE TRIGGER refuse BEFORE DELETE ON connections BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let refused = s
+        .send(
+            Method::POST,
+            "/api/v1/connections",
+            Some(json!({ "integration": "tmdb", "settings": { "api_key": "ffffffffffffffffffffffffffffffff" } })),
+        )
+        .await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let listed = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    let kept = listed["items"].as_array().unwrap().iter().find(|c| c["integration"] == "tmdb").unwrap().clone();
+    assert_eq!(kept["health"]["state"], "offline", "still saved, so offline and tried again: {kept}");
+}

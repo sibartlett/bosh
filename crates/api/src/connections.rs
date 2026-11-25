@@ -235,10 +235,13 @@ async fn add_and_open(
             tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
             // Gone from the store first, so no open that starts after can
             // find it; closing then lets go of any still opening.
-            if let Err(err) = connections.store().delete(info.id).await {
-                tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+            // One that can't be deleted stays saved, offline and retried.
+            match connections.store().delete(info.id).await {
+                Ok(_) => connections.close(info.id).await,
+                Err(err) => {
+                    tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+                }
             }
-            connections.close(info.id).await;
             Err(Box::new(
                 ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
                     .with_details(serde_json::json!({ "reason": reason }))
