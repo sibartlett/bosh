@@ -206,8 +206,7 @@ impl Watcher {
         if source.capabilities().changes != ChangeSupport::Push {
             return None;
         }
-        let ignore: Ignore = Arc::new(|path: &SourcePath, kind| crate::media::ignored_change(path, kind));
-        let nudges = source.watch(ignore)?;
+        let nudges = source.watch(ignore())?;
         let watcher = Arc::clone(self);
         let (location, jobs) = (target.location, jobs.clone());
         Some(tokio::spawn(async move {
@@ -222,7 +221,7 @@ impl Watcher {
         while nudges.next().await.is_some() {
             began.store(true, Ordering::Relaxed);
             self.set_watched(location, true);
-            let ended = self.settle(&mut nudges).await;
+            let ended = settle(&mut nudges, self.quiet).await;
             if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
                 tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
             }
@@ -231,23 +230,6 @@ impl Watcher {
             }
         }
         tracing::debug!(%location, "the location's watch ended; it's walked until it's watched again");
-    }
-
-    /// Waits for the nudges to stop for [`QUIET`], or for [`LONGEST`].
-    /// Returns whether they ended.
-    async fn settle(&self, nudges: &mut BoxStream<'static, Nudge>) -> bool {
-        let longest = tokio::time::sleep(LONGEST);
-        tokio::pin!(longest);
-        loop {
-            tokio::select! {
-                () = &mut longest => return false,
-                next = tokio::time::timeout(self.quiet, nudges.next()) => match next {
-                    Err(_) => return false,
-                    Ok(Some(Nudge)) => {}
-                    Ok(None) => return true,
-                },
-            }
-        }
     }
 
     /// The locations whose walk is due: those never walked, those watched
@@ -273,6 +255,28 @@ impl Watcher {
 
     fn now_ms(&self) -> i64 {
         ms(self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default())
+    }
+}
+
+/// What a watch doesn't nudge for: changes no scan reads.
+fn ignore() -> Ignore {
+    Arc::new(|path: &SourcePath, kind| crate::media::ignored_change(path, kind))
+}
+
+/// Waits for the nudges to stop for `quiet` ([`QUIET`]), or for
+/// [`LONGEST`]. Returns whether they ended.
+async fn settle(nudges: &mut BoxStream<'static, Nudge>, quiet: Duration) -> bool {
+    let longest = tokio::time::sleep(LONGEST);
+    tokio::pin!(longest);
+    loop {
+        tokio::select! {
+            () = &mut longest => return false,
+            next = tokio::time::timeout(quiet, nudges.next()) => match next {
+                Err(_) => return false,
+                Ok(Some(Nudge)) => {}
+                Ok(None) => return true,
+            },
+        }
     }
 }
 
@@ -313,7 +317,84 @@ pub fn walks_schedule() -> jobs::Schedule {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use sources_api::EntryKind;
+
     use super::*;
+
+    /// Nudges after each of `gaps`, counting them in `sent`, then holds
+    /// the stream open.
+    fn nudging(gaps: Vec<Duration>, sent: Arc<AtomicUsize>) -> BoxStream<'static, Nudge> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            for gap in gaps {
+                tokio::time::sleep(gap).await;
+                sent.fetch_add(1, Ordering::Relaxed);
+                if tx.send(Nudge).is_err() {
+                    return;
+                }
+            }
+            std::future::pending::<()>().await;
+        });
+        futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|n| (n, rx)) }).boxed()
+    }
+
+    fn millis(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changes_closer_than_quiet_settle_once_after_the_last() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let mut nudges = nudging(vec![millis(0), millis(50), millis(250), millis(50), millis(290)], Arc::clone(&sent));
+        assert!(nudges.next().await.is_some());
+        assert!(!settle(&mut nudges, millis(300)).await);
+        assert_eq!(sent.load(Ordering::Relaxed), 5, "settled before the burst ended");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_as_long_as_quiet_settles() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let mut nudges = nudging(vec![millis(0), millis(50), millis(400), millis(0)], Arc::clone(&sent));
+        assert!(nudges.next().await.is_some());
+        assert!(!settle(&mut nudges, millis(300)).await);
+        assert_eq!(sent.load(Ordering::Relaxed), 2);
+        // The next burst settles by itself.
+        assert!(nudges.next().await.is_some());
+        assert!(!settle(&mut nudges, millis(300)).await);
+        assert_eq!(sent.load(Ordering::Relaxed), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changes_that_never_stop_settle_at_the_longest() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let every = millis(100);
+        let mut nudges = nudging(vec![every; 10_000], Arc::clone(&sent));
+        assert!(nudges.next().await.is_some());
+        assert!(!settle(&mut nudges, millis(300)).await);
+        let sent = sent.load(Ordering::Relaxed);
+        let expected = usize::try_from(LONGEST.as_millis() / every.as_millis()).unwrap();
+        assert!((expected..=expected + 2).contains(&sent), "{sent} nudges before settling");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nudges_that_end_settle_as_ended() {
+        let mut nudges = futures_util::stream::iter([Nudge, Nudge]).boxed();
+        assert!(settle(&mut nudges, millis(300)).await);
+    }
+
+    #[test]
+    fn a_watch_ignores_changes_no_scan_reads() {
+        let ignore = ignore();
+        let path = |p: &str| SourcePath::new(p).unwrap();
+        assert!(ignore(&path("Heat (1995)/.DS_Store"), EntryKind::File));
+        assert!(ignore(&path("Heat (1995)/Heat (1995).mkv.part"), EntryKind::File));
+        assert!(ignore(&path("@eaDir"), EntryKind::Folder));
+        assert!(!ignore(&path("Heat (1995)/.ignore"), EntryKind::File));
+        assert!(!ignore(&path("Heat (1995)/Heat (1995).mkv"), EntryKind::File));
+        assert!(!ignore(&path("Heat (1995)"), EntryKind::Folder));
+    }
 
     #[test]
     fn a_watch_that_keeps_failing_is_tried_less_and_less_often() {

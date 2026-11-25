@@ -328,22 +328,82 @@ async fn this_computer_is_saved_once() {
     assert_eq!(saved[0].name, sources_local::THIS_COMPUTER);
 }
 
-/// The next nudge within `wait`, if one comes; `None` inside means the
-/// watch ended.
-async fn nudge_within(
-    nudges: &mut futures_util::stream::BoxStream<'static, sources_api::Nudge>,
-    wait: std::time::Duration,
-) -> Option<Option<sources_api::Nudge>> {
-    use futures_util::StreamExt;
-    tokio::time::timeout(wait, nudges.next()).await.ok()
+/// The longest a change's nudge, or a watch catching up, may take. Only
+/// a failing test waits this long, so it allows for a loaded machine, whose
+/// file system events (macOS's come through a daemon) can lag by seconds.
+const EVENT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The name of the files [`Watched::catch_up`] makes.
+const MARK: &str = ".caught-up-";
+
+/// A watch under test, which can be asked to catch up with the disk.
+struct Watched {
+    nudges: futures_util::stream::BoxStream<'static, sources_api::Nudge>,
+    /// The marks the watch has seen.
+    marks: Arc<std::sync::Mutex<Vec<String>>>,
+    made: usize,
 }
 
-/// Drains nudges until none has come for `quiet`.
-async fn drain(nudges: &mut futures_util::stream::BoxStream<'static, sources_api::Nudge>, quiet: std::time::Duration) {
-    while let Some(Some(_)) = nudge_within(nudges, quiet).await {}
-}
+impl Watched {
+    /// Watches `folder`, ignoring what `ignore` does. The watch's first
+    /// nudge, that it's watching, has come.
+    async fn start(folder: &Folder, ignore: sources_api::Ignore) -> Self {
+        let marks = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&marks);
+        // The watch asks of every change it hears of whether it's ignored:
+        // a mark it's asked of was heard after every change before it.
+        let probe: sources_api::Ignore = Arc::new(move |path: &SourcePath, kind| {
+            if path.as_str().starts_with(MARK) {
+                seen.lock().unwrap().push(path.to_string());
+                return true;
+            }
+            ignore(path, kind)
+        });
+        let nudges = folder.source().watch(probe).unwrap();
+        let mut watched = Self { nudges, marks, made: 0 };
+        assert!(matches!(watched.nudge_within(EVENT_WAIT).await, Some(Some(_))), "the watch began");
+        watched
+    }
 
-const EVENT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+    /// The next nudge within `wait`, if one comes; `None` inside means the
+    /// watch ended.
+    async fn nudge_within(&mut self, wait: std::time::Duration) -> Option<Option<sources_api::Nudge>> {
+        use futures_util::StreamExt;
+        tokio::time::timeout(wait, self.nudges.next()).await.ok()
+    }
+
+    /// Asserts a nudge comes.
+    async fn nudged(&mut self) {
+        assert!(matches!(self.nudge_within(EVENT_WAIT).await, Some(Some(_))), "no nudge came");
+    }
+
+    /// Waits until the watch has handled every change made so far, by
+    /// making a file it's sure to hear of last, then takes the nudges
+    /// they made and says how many are taken: the nudges come from a
+    /// channel of one, so that's 0 or 1.
+    async fn catch_up(&mut self, folder: &Folder) -> usize {
+        use futures_util::FutureExt;
+        use futures_util::StreamExt;
+
+        self.made += 1;
+        let mark = format!("{MARK}{}", self.made);
+        std::fs::write(folder.root().join(&mark), b"").unwrap();
+        let caught_up = tokio::time::timeout(EVENT_WAIT, async {
+            while !self.marks.lock().unwrap().contains(&mark) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(caught_up.is_ok(), "the watch didn't catch up");
+        // The watch nudged for what came before the mark before hearing
+        // of it: those nudges are waiting.
+        let mut taken = 0;
+        while let Some(Some(_)) = self.nudges.next().now_or_never() {
+            taken += 1;
+        }
+        taken
+    }
+}
 
 fn nothing_ignored() -> sources_api::Ignore {
     Arc::new(|_: &SourcePath, _| false)
@@ -352,29 +412,55 @@ fn nothing_ignored() -> sources_api::Ignore {
 #[tokio::test]
 async fn a_folder_made_after_the_watch_began_is_watched() {
     let folder = Folder::new();
-    let source = folder.source();
-    let mut nudges = source.watch(nothing_ignored()).unwrap();
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
-    std::fs::create_dir_all(folder.root().join("New (2002)/Extras")).unwrap();
-    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+    let mut watched = Watched::start(&folder, nothing_ignored()).await;
+    watched.catch_up(&folder).await;
+
+    // Both at once, as a copy makes them: on Linux, Extras is watched
+    // whether New's event comes before or after it's made.
+    std::fs::create_dir_all(folder.root().join("New (2002)/Extras/Behind the Scenes")).unwrap();
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
 
     folder.put("New (2002)/Extras/Trailer.mkv", b"new").await;
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
+    folder.put("New (2002)/Extras/Behind the Scenes/Interview.mkv", b"new").await;
+    watched.nudged().await;
+}
+
+#[tokio::test]
+async fn a_folder_removed_and_made_again_is_watched() {
+    let folder = Folder::new();
+    folder.put("Old (2001)/Extras/Trailer.mkv", b"old").await;
+    let mut watched = Watched::start(&folder, nothing_ignored()).await;
+    watched.catch_up(&folder).await;
+
+    std::fs::remove_dir_all(folder.root().join("Old (2001)")).unwrap();
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
+    std::fs::create_dir_all(folder.root().join("Old (2001)/Extras")).unwrap();
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
+
+    folder.put("Old (2001)/Extras/Trailer.mkv", b"new").await;
+    watched.nudged().await;
 }
 
 #[tokio::test]
 async fn changes_the_caller_ignores_are_no_nudge() {
     let folder = Folder::new();
     folder.put("@eaDir/Old (2001).mkv/THUMB.jpg", b"old").await;
-    let source = folder.source();
     let ignore: sources_api::Ignore = Arc::new(|path: &SourcePath, _| path.names().any(|name| name == "@eaDir"));
-    let mut nudges = source.watch(ignore).unwrap();
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
-    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+    let mut watched = Watched::start(&folder, ignore).await;
+    // What was put before the watch began may be heard of after.
+    watched.catch_up(&folder).await;
 
     folder.put("@eaDir/Old (2001).mkv/THUMB_2.jpg", b"new").await;
     folder.put("@eaDir/New (2002).mkv/THUMB.jpg", b"new").await;
-    assert!(nudge_within(&mut nudges, std::time::Duration::from_secs(3)).await.is_none());
+    assert_eq!(watched.catch_up(&folder).await, 0);
+    // A change it reads is.
+    folder.put("Old (2001).mkv", b"old").await;
+    watched.nudged().await;
 }
 
 #[tokio::test]
@@ -383,17 +469,16 @@ async fn a_watch_nudges_once_it_is_watching_and_on_each_change() {
     folder.put("Old (2001)/Old (2001).mkv", b"old").await;
     let source = folder.source();
     assert_eq!(source.capabilities().changes, sources_api::ChangeSupport::Push);
-    let mut nudges = source.watch(nothing_ignored()).unwrap();
-    // What changed before it began isn't known.
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
-    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+    // What changed before it began isn't known: it nudges once it begins.
+    let mut watched = Watched::start(&folder, nothing_ignored()).await;
+    watched.catch_up(&folder).await;
 
     folder.put("New (2002)/New (2002).mkv", b"new").await;
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
-    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
 
     folder.remove("Old (2001)/Old (2001).mkv").await;
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
+    watched.nudged().await;
 }
 
 #[tokio::test]
@@ -401,15 +486,14 @@ async fn reading_a_file_is_not_a_change() {
     let folder = Folder::new();
     folder.put("Old (2001)/Old (2001).mkv", b"old").await;
     let source = folder.source();
-    let mut nudges = source.watch(nothing_ignored()).unwrap();
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
-    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+    let mut watched = Watched::start(&folder, nothing_ignored()).await;
+    watched.catch_up(&folder).await;
 
     let read: Vec<_> =
         source.read(&path("Old (2001)/Old (2001).mkv"), None).await.unwrap().try_collect().await.unwrap();
     assert_eq!(read.concat(), b"old");
     assert!(source.stat(&path("Old (2001)/Old (2001).mkv")).await.unwrap().is_some());
-    assert!(nudge_within(&mut nudges, std::time::Duration::from_secs(2)).await.is_none());
+    assert_eq!(watched.catch_up(&folder).await, 0);
 }
 
 #[tokio::test]
@@ -417,5 +501,6 @@ async fn a_root_that_is_not_there_is_not_watched() {
     let folder = Folder::new();
     let gone = LocalBackend.at(folder.root().join("gone").to_str().unwrap()).unwrap();
     let mut nudges = gone.watch(nothing_ignored()).unwrap();
-    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(None)));
+    let next = tokio::time::timeout(EVENT_WAIT, futures_util::StreamExt::next(&mut nudges)).await;
+    assert!(matches!(next, Ok(None)));
 }
