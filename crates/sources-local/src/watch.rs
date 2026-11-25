@@ -47,20 +47,26 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
     let mut watcher = RecommendedWatcher::new(events, config).map_err(failed)?;
     let mut watching = Watching { real, ignore, nudges, watched: BTreeSet::new() };
     if PER_FOLDER {
-        let folders = watching.folders_under(&watching.real);
         // Taking every watch there is, to fail at the last, would leave
         // none for other locations. Other programs' watches aren't known:
-        // some are left for them.
+        // some are left for them. Those taken before it's found too many
+        // are given back when the watcher is dropped.
         let held = HELD.load(Ordering::Relaxed);
-        if let Some(limit) = watch_limit().filter(|limit| folders.len().saturating_add(held) > limit * 9 / 10) {
-            return Err(SourceError::Io(std::io::Error::other(format!(
-                "it has {} folders, and other locations hold {held} watches, of the {limit} inotify allows \
-                 (fs.inotify.max_user_watches)",
-                folders.len()
-            ))));
-        }
+        let limit = watch_limit();
+        let room = limit.map(|limit| (limit * 9 / 10).saturating_sub(held));
         let root = watching.real.clone();
-        watching.watch_under(&mut watcher, &root)?;
+        match watching.watch_under(&mut watcher, &root, room) {
+            Ok(()) => {}
+            Err(Unwatched::TooMany) => {
+                return Err(SourceError::Io(std::io::Error::other(format!(
+                    "it has more than {} folders, and other locations hold {held} watches, of the {} inotify \
+                     allows (fs.inotify.max_user_watches)",
+                    room.unwrap_or_default(),
+                    limit.unwrap_or_default(),
+                ))));
+            }
+            Err(Unwatched::Failed(err)) => return Err(err),
+        }
     } else {
         watcher.watch(&watching.real, RecursiveMode::Recursive).map_err(failed)?;
     }
@@ -93,6 +99,23 @@ struct Watching {
 impl Drop for Watching {
     fn drop(&mut self) {
         HELD.fetch_sub(self.watched.len(), Ordering::Relaxed);
+    }
+}
+
+/// Why folders weren't all watched.
+#[derive(Debug)]
+enum Unwatched {
+    /// The watch would hold more than it was given room for.
+    TooMany,
+    Failed(SourceError),
+}
+
+impl std::fmt::Display for Unwatched {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooMany => f.write_str("it has too many folders"),
+            Self::Failed(err) => err.fmt(f),
+        }
     }
 }
 
@@ -138,15 +161,27 @@ impl Watching {
                 self.nudge();
                 return;
             }
-            if PER_FOLDER && matches!(event.kind, EventKind::Remove(_)) {
-                // The system drops a folder's watch when the folder goes.
+            if PER_FOLDER && matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))) {
+                // A folder's watches go when it goes: removed by the
+                // system, renamed away by notify.
                 for path in &event.paths {
                     self.forget(path);
                 }
             }
-            if PER_FOLDER && matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))) {
-                for path in &event.paths {
-                    if let Err(err) = self.watch_under(&mut watcher, path) {
+            if PER_FOLDER {
+                // Folders made while events were lost sent none: the whole
+                // tree is watched again, each folder counted once.
+                let lost = event.need_rescan() || event.paths.is_empty();
+                let made = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
+                let under = if lost {
+                    vec![self.real.clone()]
+                } else if made {
+                    event.paths.clone()
+                } else {
+                    Vec::new()
+                };
+                for path in under {
+                    if let Err(err) = self.watch_under(&mut watcher, &path, None) {
                         tracing::warn!(root = %self.real.display(), "the location can't be watched: {err}");
                         self.nudge();
                         return;
@@ -154,7 +189,8 @@ impl Watching {
                 }
             }
             // An event with no paths is events lost.
-            if event.paths.is_empty() || event.paths.iter().any(|path| self.tells(&event, path)) {
+            if event.need_rescan() || event.paths.is_empty() || event.paths.iter().any(|path| self.tells(&event, path))
+            {
                 self.nudge();
             }
         }
@@ -207,55 +243,58 @@ impl Watching {
         meta.is_dir() && depth <= MAX_DEPTH && (depth == 0 || !self.ignored(folder, Some(EntryKind::Folder)))
     }
 
-    /// The folder at `path` and every folder under it, leaving out those
-    /// ignored and links: a link to a folder is watched where it really
-    /// is, if that's inside the root.
-    fn folders_under(&self, path: &Path) -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        let mut folders = vec![path.to_path_buf()];
-        while let Some(folder) = folders.pop() {
-            if self.watchable(&folder) {
-                folders.extend(subfolders(&folder));
-                found.push(folder);
-            }
-        }
-        found
-    }
-
     /// Watches the folder at `path` and every folder under it, each by
-    /// itself, leaving out what [`folders_under`](Self::folders_under)
-    /// does. Each is watched before it's listed: a folder made in it
-    /// meanwhile is then listed, or its event comes. A folder gone
-    /// meanwhile is no failure; reaching the system's limit is.
-    fn watch_under(&mut self, watcher: &mut impl WatchFolder, path: &Path) -> Result<(), SourceError> {
+    /// itself, leaving out those ignored and links: a link to a folder is
+    /// watched where it really is, if that's inside the root. Each is
+    /// watched before it's listed: a folder made in it meanwhile is then
+    /// listed, or its event comes. A folder that can't be watched (gone
+    /// meanwhile) is no failure, and those under it are still watched;
+    /// reaching the system's limit is, as is this watch holding more than
+    /// `room`.
+    fn watch_under(
+        &mut self,
+        watcher: &mut impl WatchFolder,
+        path: &Path,
+        room: Option<usize>,
+    ) -> Result<(), Unwatched> {
         let mut folders = vec![path.to_path_buf()];
         while let Some(folder) = folders.pop() {
             if !self.watchable(&folder) {
                 continue;
             }
+            if room.is_some_and(|room| self.watched.len() >= room) && !self.watched.contains(&folder) {
+                return Err(Unwatched::TooMany);
+            }
             match watcher.watch_folder(&folder) {
                 Ok(()) => {
                     folders.extend(subfolders(&folder));
-                    // Watched again (its event came after it was listed),
-                    // it's counted once. One renamed is counted again under
-                    // its new name, erring on the side of leaving watches
-                    // free.
+                    // Watched again (its event came after its parent's
+                    // listing found it), it's counted once.
                     if self.watched.insert(folder) {
                         HELD.fetch_add(1, Ordering::Relaxed);
                     }
                 }
-                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(failed(err)),
-                Err(err) => tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}"),
+                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(Unwatched::Failed(failed(err))),
+                Err(err) => {
+                    tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
+                    folders.extend(subfolders(&folder));
+                }
             }
         }
         Ok(())
     }
 
-    /// Stops counting the watches of the folder at `path`, gone, and of
-    /// those under it.
+    /// Stops counting the watches of the folder at `path` and of those
+    /// under it, those gone from there. One there again (made again, or
+    /// another folder renamed over it) is watched, and still counted.
     fn forget(&mut self, path: &Path) {
-        let gone: Vec<PathBuf> =
-            self.watched.range(path.to_path_buf()..).take_while(|p| p.starts_with(path)).cloned().collect();
+        let gone: Vec<PathBuf> = self
+            .watched
+            .range(path.to_path_buf()..)
+            .take_while(|p| p.starts_with(path))
+            .filter(|p| std::fs::symlink_metadata(p).is_err())
+            .cloned()
+            .collect();
         for folder in &gone {
             self.watched.remove(folder);
         }
@@ -360,14 +399,23 @@ mod tests {
     use super::*;
 
     /// Records the folders it's asked to watch, and runs `then` after
-    /// watching each, as another program might change the disk meanwhile.
+    /// watching each, as another program might change the disk meanwhile;
+    /// one whose name is `refused` it can't watch.
     struct Recording<F: FnMut(&Path)> {
         watched: Vec<PathBuf>,
         then: F,
+        refused: Option<&'static str>,
+    }
+
+    fn recording() -> Recording<impl FnMut(&Path)> {
+        Recording { watched: Vec::new(), then: |_: &Path| {}, refused: None }
     }
 
     impl<F: FnMut(&Path)> WatchFolder for Recording<F> {
         fn watch_folder(&mut self, folder: &Path) -> notify::Result<()> {
+            if self.refused.is_some_and(|name| folder.ends_with(name)) {
+                return Err(notify::Error::generic("refused"));
+            }
             self.watched.push(folder.to_path_buf());
             (self.then)(folder);
             Ok(())
@@ -401,8 +449,9 @@ mod tests {
                     std::fs::create_dir(&made).unwrap();
                 }
             },
+            refused: None,
         };
-        watching.watch_under(&mut watcher, &new).unwrap();
+        watching.watch_under(&mut watcher, &new, None).unwrap();
         assert_eq!(watcher.watched, [new, extras]);
     }
 
@@ -413,16 +462,44 @@ mod tests {
         let root = watching.real.clone();
         std::fs::create_dir_all(root.join("New (2002)/Extras")).unwrap();
         std::fs::create_dir_all(root.join("New (2002) Extras")).unwrap();
-        let mut watcher = Recording { watched: Vec::new(), then: |_: &Path| {} };
-        watching.watch_under(&mut watcher, &root).unwrap();
+        let mut watcher = recording();
+        watching.watch_under(&mut watcher, &root, None).unwrap();
         assert_eq!(watching.watched.len(), 4);
         // Its event came after its parent's listing found it.
-        watching.watch_under(&mut watcher, &root.join("New (2002)/Extras")).unwrap();
+        watching.watch_under(&mut watcher, &root.join("New (2002)/Extras"), None).unwrap();
         assert_eq!(watching.watched.len(), 4);
 
+        // Still there (another folder renamed over it), it's still counted.
+        watching.forget(&root.join("New (2002)"));
+        assert_eq!(watching.watched.len(), 4);
+        std::fs::remove_dir_all(root.join("New (2002)")).unwrap();
         watching.forget(&root.join("New (2002)"));
         let left: Vec<_> = watching.watched.iter().cloned().collect();
         assert_eq!(left, [root.clone(), root.join("New (2002) Extras")]);
+    }
+
+    #[test]
+    fn the_folders_under_one_that_cant_be_watched_are_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut watching = watching(dir.path(), nothing_ignored());
+        let root = watching.real.clone();
+        std::fs::create_dir_all(root.join("Old (2001)/Extras")).unwrap();
+        let mut watcher = recording();
+        watcher.refused = Some("Old (2001)");
+        watching.watch_under(&mut watcher, &root, None).unwrap();
+        watcher.watched.sort();
+        assert_eq!(watcher.watched, [root.clone(), root.join("Old (2001)/Extras")]);
+    }
+
+    #[test]
+    fn a_watch_with_more_folders_than_its_room_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut watching = watching(dir.path(), nothing_ignored());
+        let root = watching.real.clone();
+        std::fs::create_dir_all(root.join("Old (2001)/Extras")).unwrap();
+        assert!(matches!(watching.watch_under(&mut recording(), &root, Some(2)), Err(Unwatched::TooMany)));
+        let mut watching = self::watching(dir.path(), nothing_ignored());
+        assert!(watching.watch_under(&mut recording(), &root, Some(3)).is_ok());
     }
 
     #[test]
@@ -433,8 +510,8 @@ mod tests {
         let root = watching.real.clone();
         std::fs::create_dir_all(root.join("@eaDir/Old (2001).mkv")).unwrap();
         std::fs::create_dir_all(root.join("Old (2001)")).unwrap();
-        let mut watcher = Recording { watched: Vec::new(), then: |_: &Path| {} };
-        watching.watch_under(&mut watcher, &root).unwrap();
+        let mut watcher = recording();
+        watching.watch_under(&mut watcher, &root, None).unwrap();
         watcher.watched.sort();
         assert_eq!(watcher.watched, [root.clone(), root.join("Old (2001)")]);
     }

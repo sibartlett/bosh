@@ -109,8 +109,9 @@ Each location finds changes by what its backend can do
   files other than `.ignore`, and to downloads still being written nudge
   nothing. A folder made while the location is watched is watched before
   it's listed, so the folders made in it at once (a copy, `mkdir -p`) are
-  watched too; each counts once against the limit until it's removed. A
-  location whose folders, with the watches other locations hold, would
+  watched too, and when events were lost the whole tree is watched again;
+  each folder counts once against the limit until it's removed or renamed
+  away. A location whose folders, with the watches other locations hold, would
   pass nine tenths of that limit isn't watched at all, rather than taking
   every watch there is. A watch that fails or stops (its root unmounted or renamed) leaves the location walked every
   6 hours, and is tried again after 10 minutes, waiting twice as long

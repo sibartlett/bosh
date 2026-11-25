@@ -128,9 +128,10 @@ async fn a_change_in_a_watched_location_queues_a_scan() {
 #[tokio::test]
 async fn an_ignore_file_queues_a_scan() {
     let s = setup().await;
-    s.file("Heat (1995)/Heat (1995).mkv");
     let _stop = s.watch();
     s.wait_until_watched().await;
+    s.wait_for_scan().await;
+    s.file("Heat (1995)/Heat (1995).mkv");
     s.wait_for_scan().await;
 
     s.file("Heat (1995)/.ignore");

@@ -464,6 +464,30 @@ async fn changes_the_caller_ignores_are_no_nudge() {
 }
 
 #[tokio::test]
+async fn what_the_caller_ignores_as_a_file_but_not_as_a_folder() {
+    let folder = Folder::new();
+    // As downloads still being written are: what's at a path is looked at
+    // when the event doesn't say, and a path gone is taken as a file's.
+    let ignore: sources_api::Ignore =
+        Arc::new(|path: &SourcePath, kind| kind == sources_api::EntryKind::File && path.as_str().ends_with(".part"));
+    let mut watched = Watched::start(&folder, ignore).await;
+    watched.catch_up(&folder).await;
+
+    folder.put("New (2002).mkv.part", b"new").await;
+    folder.remove("New (2002).mkv.part").await;
+    assert_eq!(watched.catch_up(&folder).await, 0);
+
+    folder.put("New (2002).mkv.part", b"new").await;
+    assert_eq!(watched.catch_up(&folder).await, 0);
+    folder.rename("New (2002).mkv.part", "New (2002).mkv").await;
+    watched.nudged().await;
+    watched.catch_up(&folder).await;
+
+    std::fs::create_dir(folder.root().join("Extras.part")).unwrap();
+    watched.nudged().await;
+}
+
+#[tokio::test]
 async fn a_watch_nudges_once_it_is_watching_and_on_each_change() {
     let folder = Folder::new();
     folder.put("Old (2001)/Old (2001).mkv", b"old").await;
