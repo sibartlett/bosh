@@ -132,6 +132,10 @@ fn clash(a: &[(String, String)], b: &[(String, String)]) -> bool {
     a.iter().any(|(p, v)| b.iter().any(|(q, w)| p == q && v != w))
 }
 
+/// What gives a file's name's title and year, by its path: the scan's
+/// reading of names, which the catalog doesn't do.
+pub type NameOf<'a> = &'a (dyn Fn(&str) -> Named + Sync);
+
 impl Catalog {
     /// Records the NFO `file` takes now, or that it has none, and writes
     /// what it says on the work of the file's copy: its ids, which move the
@@ -142,22 +146,23 @@ impl Catalog {
     /// NFO that's gone, says nothing (`fields` `None`), or is another work's
     /// leaves the fields an NFO gave to providers, unless another of the
     /// work's files has one that said something; a work not yet identified
-    /// takes `named` again. A file the catalog doesn't have is skipped.
+    /// takes its files' names' title and year again ([`NameOf`]), and loses
+    /// the rest. A file the catalog doesn't have is skipped.
     pub async fn set_nfo(
         &self,
         file: Uuid,
         nfo: Option<&NfoSidecar>,
         fields: Option<&LocalFields>,
-        named: &Named,
+        name_of: NameOf<'_>,
     ) -> Result<(), CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let Some(sidecars) =
-            sqlx::query_scalar!("SELECT sidecars FROM files WHERE id = ?1", file).fetch_optional(&mut *tx).await?
+        let Some(row) =
+            sqlx::query!("SELECT path, sidecars FROM files WHERE id = ?1", file).fetch_optional(&mut *tx).await?
         else {
             return Ok(());
         };
-        let written = with_nfo(&sidecars, nfo);
+        let written = with_nfo(&row.sidecars, nfo);
         sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
         let copy = sqlx::query!(
             r#"SELECT c.id AS "id!: Uuid", c.work_id AS "work!: Uuid", c.work_by_owner AS "by_owner!: bool", w.kind
@@ -175,10 +180,14 @@ impl Catalog {
         let mut work = Some(copy.work);
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty()) {
             work = if copy.by_owner {
+                // The owner's choice stands; an NFO of another work says
+                // nothing of it.
                 let has = ids_of(&mut tx, copy.work).await?;
-                (!clash(&nfo.ids, &has)).then_some(copy.work)
+                let elsewhere = held_elsewhere(&mut tx, nfo, &copy.kind, copy.work).await?;
+                (!clash(&nfo.ids, &has) && elsewhere.is_none()).then_some(copy.work)
             } else {
-                self.take_ids(&mut tx, file, copy.id, copy.work, &copy.kind, nfo, named, seq, now).await?
+                let at = Moving { file, path: &row.path, copy: copy.id, work: copy.work, kind: &copy.kind };
+                self.take_ids(&mut tx, &at, nfo, name_of, seq, now).await?
             };
         }
         // The work the copy is in now, which its NFO's fields are of, or
@@ -194,68 +203,55 @@ impl Catalog {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                write_local(&mut tx, work, fields, &country, others.locked, named, seq).await?;
+                write_local(&mut tx, work, fields, &country, &others, name_of, seq).await?;
             }
-            _ if !others.said => drop_local(&mut tx, now_in, Some(named), seq).await?,
+            _ if !others.said => forget(&mut tx, now_in, &|_| false, true, name_of, seq).await?,
             _ => {}
         }
         tx.commit().await?;
         Ok(())
     }
 
-    /// Gives `work` the ids `nfo` names, or moves `copy` to the work that
-    /// has them: the work they name is found, or made when `work` has
-    /// another id of the same provider. The work `copy` is in after;
-    /// `None` when the NFO names another work it can't go to, the owner
-    /// keeping the two apart.
-    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    /// Gives `at.work` the ids `nfo` names, or moves `at.copy` to the work
+    /// that has them: the work they name is found, or made when `at.work`
+    /// has another id of the same provider. The work the copy is in after;
+    /// `None` when the NFO names another work it can't go to: the owner
+    /// keeps the two apart, or that work's ids disagree with the NFO's.
     async fn take_ids(
         &self,
         tx: &mut Transaction<'static, Sqlite>,
-        file: Uuid,
-        copy: Uuid,
-        work: Uuid,
-        kind: &str,
+        at: &Moving<'_>,
         nfo: &NfoSidecar,
-        named: &Named,
+        name_of: NameOf<'_>,
         seq: i64,
         now: i64,
     ) -> Result<Option<Uuid>, CatalogError> {
+        let (work, kind) = (at.work, at.kind);
         let has = ids_of(tx, work).await?;
         if nfo.ids.iter().all(|id| has.contains(id)) {
             return Ok(Some(work));
         }
-        let mut other = None;
-        for (provider, value) in &nfo.ids {
-            other = sqlx::query_scalar!(
-                r#"SELECT work_id AS "w!: Uuid" FROM work_ids
-                   WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,
-                provider,
-                kind,
-                value,
-                work
-            )
-            .fetch_optional(&mut **tx)
-            .await?;
-            if other.is_some() {
-                break;
-            }
-        }
+        let other = held_elsewhere(tx, nfo, kind, work).await?;
         // Another id of a provider the NFO names: the work is another one.
         let mut differs = clash(&nfo.ids, &has);
         let into = match other {
             Some(into) => {
+                let theirs = ids_of(tx, into).await?;
+                if clash(&nfo.ids, &theirs) {
+                    return Ok(None);
+                }
                 // Two works whose ids disagree aren't one, whatever they share.
-                differs |= clash(&has, &ids_of(tx, into).await?);
+                differs |= clash(&has, &theirs);
                 into
             }
             None if differs => {
-                let library = library_of_file(tx, file).await?;
+                let library = library_of_file(tx, at.file).await?;
+                let named = name_of(at.path);
                 let guess = Guess {
                     kind: guess_kind(kind),
                     // A link names no title: the file's name stands in until
                     // the work is matched.
-                    title: nfo.title.clone().unwrap_or_else(|| named.title.clone()),
+                    title: nfo.title.clone().unwrap_or(named.title),
                     year: if nfo.title.is_some() { nfo.year } else { named.year },
                     ids: nfo.ids.iter().filter_map(|(p, v)| Some((provider_name(p)?, v.clone()))).collect(),
                     edition: nfo.edition.clone(),
@@ -297,7 +293,7 @@ impl Catalog {
             // The same work by the ids: what people have of it goes along.
             merge(tx, work, into, seq, now).await?;
         } else {
-            sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", copy, into, seq)
+            sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", at.copy, into, seq)
                 .execute(&mut **tx)
                 .await?;
             for changed in [work, into] {
@@ -307,12 +303,21 @@ impl Catalog {
                 availability(tx, changed, now).await?;
             }
             // What the copy's NFO gave the work it left goes with it.
-            if !others_of(tx, work, file).await?.said {
-                drop_local(tx, work, None, seq).await?;
+            if !others_of(tx, work, at.file).await?.said {
+                forget(tx, work, &|_| false, true, name_of, seq).await?;
             }
         }
         Ok(Some(into))
     }
+}
+
+/// The copy an NFO may move, and where it is.
+struct Moving<'a> {
+    file: Uuid,
+    path: &'a str,
+    copy: Uuid,
+    work: Uuid,
+    kind: &'a str,
 }
 
 async fn ids_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Vec<(String, String)>, CatalogError> {
@@ -322,6 +327,31 @@ async fn ids_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Vec
         .into_iter()
         .map(|row| (row.provider, row.value))
         .collect())
+}
+
+/// A work other than `work` that has one of `nfo`'s ids.
+async fn held_elsewhere(
+    tx: &mut Transaction<'static, Sqlite>,
+    nfo: &NfoSidecar,
+    kind: &str,
+    work: Uuid,
+) -> Result<Option<Uuid>, CatalogError> {
+    for (provider, value) in &nfo.ids {
+        let other = sqlx::query_scalar!(
+            r#"SELECT work_id AS "w!: Uuid" FROM work_ids
+               WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,
+            provider,
+            kind,
+            value,
+            work
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if other.is_some() {
+            return Ok(other);
+        }
+    }
+    Ok(None)
 }
 
 /// What the NFOs of `work`'s other files there say.
@@ -374,27 +404,18 @@ fn provider_name(provider: &str) -> Option<&'static str> {
 /// Writes `fields` on `work` at `local` rank, where what's there came from
 /// a source `local` outranks or equals; the rating for `country`, else the
 /// United States', else the first. A field an NFO gave before and this one
-/// doesn't is left to providers. It's locked when this NFO or another of
-/// its files' (`locked`) says so.
-#[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+/// doesn't is forgotten ([`forget`]), unless another of the work's files
+/// has an NFO that said something, which may give it. It's locked when this
+/// NFO or another of its files' says so.
 async fn write_local(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     fields: &LocalFields,
     country: &str,
-    locked: bool,
-    named: &Named,
+    others: &Others,
+    name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let current = sqlx::query!(
-        r#"SELECT origin, title, original_title, summary, tagline, date, year, content_rating, rating_country,
-                  field_sources
-           FROM works WHERE id = ?1"#,
-        work
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    let mut sources = sources_of(&current.field_sources);
     let content = {
         let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
         of(country).or_else(|| of("US")).or(fields.content_ratings.first())
@@ -411,21 +432,18 @@ async fn write_local(
         "studios" => !fields.studios.is_empty(),
         _ => false,
     };
-    let (mut title, mut year) = (current.title, current.year);
-    for field in LOCAL_FIELDS {
-        if !given(field) && sources.get(*field).and_then(Value::as_str) == Some("local") {
-            let named_field = current.origin == "unidentified" && matches!(*field, "title" | "year");
-            if named_field {
-                sources.insert((*field).into(), "generated".into());
-                match *field {
-                    "title" => title.clone_from(&named.title),
-                    _ => year = named.year.map(i64::from),
-                }
-            } else {
-                sources.remove(*field);
-            }
-        }
+    let locked = others.locked || fields.locked;
+    if !others.said {
+        forget(tx, work, &given, !locked, name_of, seq).await?;
     }
+    let current = sqlx::query!(
+        r#"SELECT title, original_title, summary, tagline, date, year, content_rating, rating_country, field_sources
+           FROM works WHERE id = ?1"#,
+        work
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut sources = sources_of(&current.field_sources);
     let mut may = |field: &str| -> bool {
         let source = sources.get(field).and_then(Value::as_str).unwrap_or("provider");
         let ok = given(field) && rank(source) >= rank("local");
@@ -435,18 +453,15 @@ async fn write_local(
         ok
     };
     let pick = |ok: bool, new: &Option<String>, old: Option<String>| if ok { new.clone() } else { old };
-    if may("title")
-        && let Some(given) = &fields.title
-    {
-        title.clone_from(given);
-    }
+    let title = match &fields.title {
+        Some(given) if may("title") => given.clone(),
+        _ => current.title,
+    };
     let original_title = pick(may("original_title"), &fields.original_title, current.original_title);
     let summary = pick(may("summary"), &fields.summary, current.summary);
     let tagline = pick(may("tagline"), &fields.tagline, current.tagline);
     let date = pick(may("date"), &fields.date, current.date);
-    if may("year") {
-        year = fields.year;
-    }
+    let year = if may("year") { fields.year } else { current.year };
     let (content_rating, rating_country) = match content {
         Some((rating_country, rating)) if may("content_rating") => (Some(rating.clone()), rating_country.clone()),
         _ => (current.content_rating, current.rating_country),
@@ -454,7 +469,6 @@ async fn write_local(
     let tags = [("genre", may("genres"), &fields.genres), ("studio", may("studios"), &fields.studios)];
     let field_sources = Value::Object(sources).to_string();
     let sort = sort_title(&title);
-    let locked = locked || fields.locked;
     sqlx::query!(
         "UPDATE works SET title = ?2, sort_title = ?3, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
              year = ?8, content_rating = ?9, rating_country = ?10, field_sources = ?11, refresh_locked = ?12,
@@ -497,50 +511,112 @@ async fn write_local(
     Ok(())
 }
 
-/// Leaves `work`'s `local` fields to providers, which write them at their
-/// next match or refresh; a work not yet identified takes its title and
-/// year from `named` again, as names' (`generated`), or keeps them, as
-/// such, without. Its lock from an NFO goes.
-async fn drop_local(
+/// Leaves `work`'s `local` fields but those `keep` names to providers,
+/// which write them at their next match or refresh. A work no provider
+/// will write (not yet identified, or still locked: `unlock` false) loses
+/// their values, but for its title and year, which its files' names give
+/// again (`generated`). `unlock` lifts a lock an NFO set.
+async fn forget(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
-    named: Option<&Named>,
+    keep: &(dyn Fn(&str) -> bool + Sync),
+    unlock: bool,
+    name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let row = sqlx::query!("SELECT origin, title, year, field_sources FROM works WHERE id = ?1", work)
-        .fetch_one(&mut **tx)
-        .await?;
+    let row = sqlx::query!(
+        r#"SELECT origin, title, year, refresh_locked AS "locked!: bool", field_sources FROM works WHERE id = ?1"#,
+        work
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let unidentified = row.origin == "unidentified";
+    let clear = unidentified || (row.locked && !unlock);
     let mut sources = sources_of(&row.field_sources);
     let (mut title, mut year) = (row.title, row.year);
-    for field in LOCAL_FIELDS {
-        if sources.get(*field).and_then(Value::as_str) == Some("local") {
-            if row.origin == "unidentified" && matches!(*field, "title" | "year") {
-                sources.insert((*field).into(), "generated".into());
-                match (*field, named) {
-                    ("title", Some(named)) => title.clone_from(&named.title),
-                    (_, Some(named)) => year = named.year.map(i64::from),
-                    _ => {}
+    let mut cleared = Vec::new();
+    for field in LOCAL_FIELDS.iter().copied() {
+        if keep(field) || sources.get(field).and_then(Value::as_str) != Some("local") {
+            continue;
+        }
+        if unidentified && matches!(field, "title" | "year") {
+            sources.insert(field.into(), "generated".into());
+            if let Some(named) = named_of_work(tx, work, name_of).await? {
+                match field {
+                    "title" => title = named.title,
+                    _ => year = named.year.map(i64::from),
                 }
-            } else {
-                sources.remove(*field);
+            }
+        } else {
+            sources.remove(field);
+            if clear {
+                cleared.push(field);
             }
         }
     }
     let field_sources = Value::Object(sources).to_string();
     let sort = sort_title(&title);
+    let locked = row.locked && !unlock;
     sqlx::query!(
-        "UPDATE works SET title = ?2, sort_title = ?3, year = ?4, field_sources = ?5, refresh_locked = 0,
-             revision = revision + 1, seq = ?6
+        "UPDATE works SET title = ?2, sort_title = ?3, year = ?4, field_sources = ?5, refresh_locked = ?6,
+             revision = revision + 1, seq = ?7
          WHERE id = ?1",
         work,
         title,
         sort,
         year,
         field_sources,
+        locked,
         seq
     )
     .execute(&mut **tx)
     .await?;
+    for field in cleared {
+        clear_field(tx, work, field).await?;
+    }
+    Ok(())
+}
+
+/// The title and year the name of `work`'s first file there gives.
+async fn named_of_work(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    name_of: NameOf<'_>,
+) -> Result<Option<Named>, CatalogError> {
+    let path = sqlx::query_scalar!(
+        "SELECT f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+         WHERE c.work_id = ?1 AND f.missing_since IS NULL ORDER BY c.added, c.id, p.position LIMIT 1",
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(path.map(|path| name_of(&path)))
+}
+
+/// Empties one of [`LOCAL_FIELDS`] other than the title and year.
+async fn clear_field(tx: &mut Transaction<'static, Sqlite>, work: Uuid, field: &str) -> Result<(), CatalogError> {
+    match field {
+        "original_title" => {
+            sqlx::query!("UPDATE works SET original_title = NULL WHERE id = ?1", work).execute(&mut **tx).await?
+        }
+        "summary" => sqlx::query!("UPDATE works SET summary = NULL WHERE id = ?1", work).execute(&mut **tx).await?,
+        "tagline" => sqlx::query!("UPDATE works SET tagline = NULL WHERE id = ?1", work).execute(&mut **tx).await?,
+        "date" => sqlx::query!("UPDATE works SET date = NULL WHERE id = ?1", work).execute(&mut **tx).await?,
+        "content_rating" => {
+            sqlx::query!("UPDATE works SET content_rating = NULL, rating_country = NULL WHERE id = ?1", work)
+                .execute(&mut **tx)
+                .await?
+        }
+        "genres" => {
+            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'genre'", work).execute(&mut **tx).await?
+        }
+        "studios" => {
+            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'", work)
+                .execute(&mut **tx)
+                .await?
+        }
+        _ => return Ok(()),
+    };
     Ok(())
 }
 

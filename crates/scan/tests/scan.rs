@@ -1199,7 +1199,7 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).nfo")).unwrap();
     assert_eq!(s.scan().await.nfos, 1);
     let (summary, sources, ..) = s.work_fields("Heat").await;
-    assert_eq!(summary.as_deref(), Some("A group of professional bank robbers feel the heat."), "kept till a refresh");
+    assert_eq!(summary, None, "no provider would write a work not yet identified");
     let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
     assert_eq!(sources["title"], "generated", "a work not yet identified keeps its name's title");
     assert!(sources.get("summary").is_none(), "{sources}");
@@ -1308,10 +1308,21 @@ async fn a_folder_that_cant_be_read_keeps_its_nfo() {
     s.file("Alien (1979)/Alien (1979).mkv", 200_000);
     s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
     s.scan().await;
+    /// Makes a folder readable again, however the test ends.
+    struct Readable(std::path::PathBuf);
+    impl Drop for Readable {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
     let folder = s.media.path().join("Heat (1995)");
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = Readable(folder.clone());
+    if std::fs::read_dir(&folder).is_ok() {
+        return; // Run as root: nothing is unreadable.
+    }
     let scanned = s.scan().await;
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(readable);
     assert_eq!((scanned.unreadable, scanned.nfos), (1, 0), "{scanned:?}");
     let (_, sources, ..) = s.work_fields("Heat").await;
     assert!(sources.contains("\"summary\":\"local\""), "{sources}");
@@ -1392,6 +1403,7 @@ async fn a_field_an_nfo_no_longer_gives_goes_back_to_providers() {
     let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
     assert!(sources.get("genres").is_none(), "{sources}");
     assert_eq!(sources["summary"], "local");
+    assert!(s.genres("Heat").await.is_empty(), "no provider will write a work not yet identified");
 }
 
 #[tokio::test]
@@ -1425,4 +1437,52 @@ async fn works_whose_ids_disagree_arent_merged_by_an_nfo() {
     s.scan().await;
     let ids: Vec<(String, String)> = s.ids("Heat").await;
     assert_eq!(ids.iter().filter(|(p, _)| p == "tmdb").count(), 1, "{ids:?}");
+}
+
+#[tokio::test]
+async fn one_nfo_doesnt_take_what_anothers_gives() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) 2160p.mkv", 200_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.scan().await;
+    s.text("Heat (1995)/Heat (1995) 2160p.nfo", "<movie><plot>Only a plot.</plot></movie>", OLD);
+    s.scan().await;
+    let (_, sources, ..) = s.work_fields("Heat").await;
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert_eq!((sources["genres"].as_str(), sources["title"].as_str()), (Some("local"), Some("local")));
+    assert_eq!(s.genres("Heat").await, ["Crime", "Drama"]);
+}
+
+#[tokio::test]
+async fn an_nfo_of_a_movie_another_work_has_writes_nothing_on_the_owners_choice() {
+    let s = setup().await;
+    s.file("Heat (1995) {tmdb-949}/Heat.mkv", 300_000);
+    s.file("Thief (1981) {imdb-tt0083190}/Thief.mkv", 200_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET work_by_owner = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.text("Heat (1995) {tmdb-949}/Heat.nfo", "<movie><plot>Thief's.</plot><imdbid>tt0083190</imdbid></movie>", OLD);
+    s.scan().await;
+    assert_eq!(s.work_fields("Heat").await.0, None);
+}
+
+#[tokio::test]
+async fn a_work_a_copy_leaves_takes_its_names_title_again() {
+    let s = setup().await;
+    s.file("Odd (2001) {tmdb-949}/Odd (2001).mkv", 300_000);
+    s.file("Odd (2001) {tmdb-949}/Odd (2001) 2160p.mkv", 200_000);
+    s.text("Odd (2001) {tmdb-949}/Odd (2001) 2160p.nfo", "<movie><title>Heat</title><year>1995</year></movie>", OLD);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+    s.text(
+        "Odd (2001) {tmdb-949}/Odd (2001) 2160p.nfo",
+        "<movie><title>Heat</title><year>1986</year><uniqueid type=\"tmdb\">31672</uniqueid></movie>",
+        OLD + 100,
+    );
+    s.scan().await;
+    let mut works = s.works().await;
+    works.sort();
+    assert_eq!(works, ["Heat (1986): 1/1", "Odd (2001): 1/1"]);
 }

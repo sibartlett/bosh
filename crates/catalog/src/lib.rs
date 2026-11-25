@@ -18,7 +18,7 @@ pub use artwork::{
     FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
-pub use local::{LocalFields, Named, NfoSidecar};
+pub use local::{LocalFields, NameOf, Named, NfoSidecar};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,

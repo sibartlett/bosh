@@ -1,22 +1,11 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT origin, title, original_title, summary, tagline, date, year, content_rating, rating_country,\n                  field_sources\n           FROM works WHERE id = ?1",
+  "query": "SELECT title, original_title, summary, tagline, date, year, content_rating, rating_country, field_sources\n           FROM works WHERE id = ?1",
   "describe": {
     "columns": [
       {
-        "name": "origin",
-        "ordinal": 0,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "works",
-            "name": "origin"
-          }
-        }
-      },
-      {
         "name": "title",
-        "ordinal": 1,
+        "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +16,7 @@
       },
       {
         "name": "original_title",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +27,7 @@
       },
       {
         "name": "summary",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +38,7 @@
       },
       {
         "name": "tagline",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "date",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "year",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +71,7 @@
       },
       {
         "name": "content_rating",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +82,7 @@
       },
       {
         "name": "rating_country",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +93,7 @@
       },
       {
         "name": "field_sources",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -119,7 +108,6 @@
     },
     "nullable": [
       false,
-      false,
       true,
       true,
       true,
@@ -130,5 +118,5 @@
       false
     ]
   },
-  "hash": "55ce99a7cee50865201285585a646fa27f8723ddbad114412edc949284feb963"
+  "hash": "6278a6e62256751fbd4000bd782a94a003633c30aade5bd8d2b374d1e91d3213"
 }

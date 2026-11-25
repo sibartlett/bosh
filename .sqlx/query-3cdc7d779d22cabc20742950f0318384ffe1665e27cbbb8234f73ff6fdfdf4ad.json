@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT origin, title, year, field_sources FROM works WHERE id = ?1",
+  "query": "SELECT origin, title, year, refresh_locked AS \"locked!: bool\", field_sources FROM works WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "field_sources",
+        "name": "locked!: bool",
         "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "refresh_locked"
+          }
+        }
+      },
+      {
+        "name": "field_sources",
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -55,8 +66,9 @@
       false,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "bcb5f574735c44bb41dedef4061ba46ed0afbd037f2673855b4ce4aa0eaef451"
+  "hash": "3cdc7d779d22cabc20742950f0318384ffe1665e27cbbb8234f73ff6fdfdf4ad"
 }

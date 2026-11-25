@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"w!: Uuid\" FROM work_ids\n               WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "49565e0b9606033b22e421987623f5a82d8e8763ed119d18644e445554693721"
+}

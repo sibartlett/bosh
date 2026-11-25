@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'genre'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "774deb5836a747baf29899caf7551decafa0e66ea14ebc51c8b53cab2fd849a7"
+}

@@ -418,15 +418,17 @@ impl Scanner {
             } else {
                 HashMap::new()
             };
+            let name_of = |path: &str| {
+                let name = names::parse_movie(path, max_year);
+                Named { title: name.title, year: name.year }
+            };
             for (path, change) in &nfos.changed {
                 let Some(file) = change.file.or_else(|| ids.get(path).copied()) else { continue };
                 let (nfo, fields) = match &change.now {
                     Some(read) => (Some(&read.sidecar), read.fields.as_ref()),
                     None => (None, None),
                 };
-                let name = names::parse_movie(path, max_year);
-                let named = Named { title: name.title, year: name.year };
-                self.catalog.set_nfo(file, nfo, fields, &named).await?;
+                self.catalog.set_nfo(file, nfo, fields, &name_of).await?;
                 scanned.nfos += 1;
             }
         }
@@ -833,17 +835,17 @@ struct ListedNfos<'a> {
 #[derive(Default)]
 struct Nfos {
     read: HashMap<String, Option<ReadNfo>>,
-    /// By the path of the file that takes it.
-    changed: HashMap<String, NfoChange>,
-    /// NFOs still being written, or that couldn't be read: looked at again
-    /// soon.
+    /// By the path of the file that takes it, in order: which of two works
+    /// an id goes to first is the same each time.
+    changed: BTreeMap<String, NfoChange>,
+    /// NFOs still being written: looked at again once they've settled.
     settling: usize,
 }
 
 impl Nfos {
     /// Looks at the NFO of the file at `path` against the one `known` took,
     /// and reads it if it came or changed. One that can't be read is left
-    /// for the next scan.
+    /// for the next scan: an error isn't a file being written.
     async fn look(
         &mut self,
         source: &dyn Source,
@@ -875,10 +877,8 @@ impl Nfos {
                 }
                 match self.read.get(&key).cloned().flatten() {
                     Some(read) => Some(read),
-                    None => {
-                        self.settling += 1;
-                        return;
-                    }
+                    // Read again at the next scan.
+                    None => return,
                 }
             }
         };
@@ -969,7 +969,7 @@ async fn read_nfo(source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceE
             }
         }
     }
-    if bytes.len() as u64 > nfo::MAX_BYTES {
+    if entry.size > nfo::MAX_BYTES || bytes.len() as u64 > nfo::MAX_BYTES {
         tracing::debug!(path = %entry.path, size = entry.size, "an NFO is too big to read");
         return Ok(ReadNfo { sidecar, fields: None });
     }
