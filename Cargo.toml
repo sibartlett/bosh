@@ -36,6 +36,9 @@ url = "2.5.9"
 zeroize = "1.9.2"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "matched-path"] }
 bytes = "1.12.2"
+# Opening files beneath a location's root without leaving it
+# (sources-local).
+cap-std = "4.0.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 utoipa = { version = "6.0.0", features = ["uuid"] }

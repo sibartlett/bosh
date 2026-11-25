@@ -455,6 +455,10 @@ Other scanner targets:
 
 - The scanner reads only inside a library's locations; a symbolic link or
   a path in an NFO pointing outside is ignored.
+- The `local` backend opens every file and folder beneath an open handle
+  on the location's root (`openat2` with `RESOLVE_BENEATH` on Linux, one
+  name at a time without following links elsewhere), so a folder swapped
+  for a link while it's read can't lead outside.
 - Sidecars and tags are untrusted input: parsed with bounded parsers,
   never run, never shown as HTML.
 - Provider keys are connection secrets
