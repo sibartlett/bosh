@@ -18,7 +18,7 @@ metadata-api.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "rt"] }
+tokio = { workspace = true, features = ["fs", "rt", "time"] }
 tracing.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true

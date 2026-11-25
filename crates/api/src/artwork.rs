@@ -120,7 +120,9 @@ pub(crate) async fn get(
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
-        .any(|tag| tag.trim() == etag || tag.trim() == "*");
+        // Compared weakly, as `If-None-Match` is.
+        .map(|tag| tag.trim())
+        .any(|tag| tag.strip_prefix("W/").unwrap_or(tag) == etag || tag == "*");
     if unchanged {
         return answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty());
     }
@@ -135,9 +137,11 @@ pub(crate) async fn get(
             return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
         }
     };
-    // Only what its own bytes say it is: never what a server once said.
+    // Only what its own bytes say it is: never what a server once said. One
+    // that isn't a picture was damaged in the data folder.
     let Some(format) = Format::of(&bytes) else {
-        tracing::error!(%work, hash = picture.hash, "a blob isn't a picture");
+        tracing::error!(%work, hash = picture.hash, "a blob isn't a picture: it's fetched again");
+        missing(&state, &picture.hash).await;
         return ApiError::not_found().into_response();
     };
     answer(StatusCode::OK, &etag, cache, Some(format), Body::from(bytes))
@@ -158,8 +162,10 @@ fn answer(status: StatusCode, etag: &str, cache: &'static str, format: Option<Fo
     response
 }
 
-/// A blob gone from the data folder (ops.md#restoring): the pictures that
-/// refer to it are fetched again.
+/// A blob gone from the data folder, or damaged there (ops.md#restoring):
+/// the pictures that refer to it are fetched again. A repair of the
+/// server's own state, not a change anyone asked for, so a `GET` may make
+/// it.
 async fn missing(state: &AppState, hash: &str) {
     match state.catalog.blob_missing(hash).await {
         Ok(0) => {}

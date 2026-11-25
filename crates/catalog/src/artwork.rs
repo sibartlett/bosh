@@ -66,19 +66,22 @@ fn hash_of(blob: &str) -> Option<&str> {
 impl Catalog {
     /// Chosen pictures with an address and nothing fetched, in the order
     /// of their ids, after `after`. None waiting to be tried again
-    /// ([`Catalog::fetch_later`]).
+    /// ([`Catalog::fetch_later`]); a wait longer than any it could be was
+    /// set by a clock since put back, and is over.
     pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
+        let longest = i64::try_from(FETCH_AGAIN_FOR_GOOD.as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind, url AS "url!" FROM artwork
                WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
-                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1)
+                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                  AND (?2 IS NULL OR id > ?2)
                ORDER BY id LIMIT ?3"#,
             now,
             after,
-            limit
+            limit,
+            longest
         )
         .fetch_all(self.db.read())
         .await?;
@@ -184,23 +187,30 @@ impl Catalog {
         Ok(self.chosen_pictures(&[work], kind).await?.remove(&work))
     }
 
-    /// The blob `hash` isn't in the blob store (the data folder restored
-    /// without it, ops.md#restoring): every picture that refers to it and
-    /// has an address is fetched again. Returns how many.
+    /// The blob `hash` isn't in the blob store, or isn't whole (the data
+    /// folder restored without it, ops.md#restoring): every picture that
+    /// refers to it and has an address is fetched again. Returns how many.
     pub async fn blob_missing(&self, hash: &str) -> Result<u64, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
-        let cleared = sqlx::query!(
-            "UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,
-                 fetch_error = NULL
-             WHERE blob = ?1 AND url IS NOT NULL",
+        let works = sqlx::query_scalar!(
+            r#"UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,
+                   fetch_error = NULL
+               WHERE blob = ?1 AND url IS NOT NULL RETURNING work_id AS "work!: Uuid""#,
             blob
         )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        .fetch_all(&mut *tx)
+        .await?;
+        if works.is_empty() {
+            return Ok(0);
+        }
+        // Their listings show no picture until it's fetched again.
+        let seq = next_seq(&mut tx).await?;
+        for work in &works {
+            sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
-        Ok(cleared)
+        Ok(u64::try_from(works.len()).unwrap_or(u64::MAX))
     }
 }
 

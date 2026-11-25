@@ -5,7 +5,8 @@
 //!
 //! A blob is written to a temporary file beside the others and renamed into
 //! place, so a reader never sees half of one, and two writers of the same
-//! picture leave the same file.
+//! picture leave the same file. One found damaged (cut short by a copy) is
+//! written again when the picture is next stored.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -60,8 +61,13 @@ fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
 fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
     let hash: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
     let path = path_of(root, &hash).ok_or_else(|| io::Error::other("a hash that isn't one"))?;
-    if path.exists() {
-        return Ok(hash);
+    // One already there is kept only if it's whole: a copy cut short is
+    // written again.
+    match std::fs::read(&path) {
+        Ok(there) if there == bytes => return Ok(hash),
+        Ok(_) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
     }
     let folder = path.parent().ok_or_else(|| io::Error::other("a blob's path has no folder"))?;
     std::fs::create_dir_all(folder)?;
@@ -86,6 +92,17 @@ mod tests {
         assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
         assert_eq!(std::fs::read_dir(dir.path().join("blobs/ba")).unwrap().count(), 1, "no temporary file is left");
         assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_damaged_blob_is_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        let path = dir.path().join("blobs/ba").join(&hash);
+        std::fs::write(&path, b"ab").unwrap();
+        assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
     }
 
     #[tokio::test]

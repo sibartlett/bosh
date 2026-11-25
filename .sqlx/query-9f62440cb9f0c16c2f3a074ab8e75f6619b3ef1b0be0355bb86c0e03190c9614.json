@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", work_id AS \"work!: Uuid\", kind, url AS \"url!\" FROM artwork\n               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL\n                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1)\n                 AND (?2 IS NULL OR id > ?2)\n               ORDER BY id LIMIT ?3",
+  "query": "SELECT id AS \"id!: Uuid\", work_id AS \"work!: Uuid\", kind, url AS \"url!\" FROM artwork\n               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL\n                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)\n                 AND (?2 IS NULL OR id > ?2)\n               ORDER BY id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 4
     },
     "nullable": [
       true,
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "efe49fb3a57fe21ed1baceeb3462872326f2100cd92177c6cd38c1bab407551c"
+  "hash": "9f62440cb9f0c16c2f3a074ab8e75f6619b3ef1b0be0355bb86c0e03190c9614"
 }

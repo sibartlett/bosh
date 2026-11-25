@@ -164,6 +164,8 @@ async fn a_listing_gives_the_poster_and_it_is_served_with_its_hash() {
     let unchanged = s.get(address, Some(&format!("W/\"x\", \"{hash}\""))).await;
     assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
     assert!(bytes(unchanged).await.is_empty());
+    let weak = s.get(address, Some(&format!("W/\"{hash}\""))).await;
+    assert_eq!(weak.status(), StatusCode::NOT_MODIFIED, "compared weakly");
     let changed = s.get(address, Some("\"other\"")).await;
     assert_eq!(changed.status(), StatusCode::OK);
 }
@@ -213,4 +215,5 @@ async fn a_blob_that_isnt_a_picture_is_never_served() {
     let work = s.movie("Heat", Some(b"<svg onload=alert(1)>".to_vec())).await;
     let response = s.get(&format!("/api/v1/works/{work}/artwork/poster"), None).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.catalog.chosen_picture(work, "poster").await.unwrap(), None, "it's fetched again");
 }

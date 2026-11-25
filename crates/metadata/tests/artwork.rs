@@ -279,9 +279,11 @@ async fn addresses_outside_the_public_internet_are_never_asked() {
     let work = s.matched("Heat", &[("poster", &local), ("backdrop", "file:///etc/passwd")]).await;
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (0, 2), "{fetched:?}");
+    // A local address may be what a name gives while the internet is
+    // down: it's tried again, never asked.
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.run().await.failed, 1, "the local one is tried again; the file one waits a week");
     assert!(s.pictures.asked().is_empty(), "{:?}", s.pictures.asked());
-    s.clock.advance(FETCH_AGAIN_FIRST * 100);
-    assert_eq!(s.run().await, Fetched::default(), "they wait a week");
     assert!(s.artwork(work).await.iter().all(|a| a.1.is_none()));
 }
 
@@ -333,9 +335,56 @@ async fn a_blob_missing_from_the_data_folder_is_fetched_again() {
     s.run().await;
     let poster = s.catalog.chosen_picture(work, "poster").await.unwrap().unwrap();
     std::fs::remove_dir_all(s.dir.path().join("blobs")).unwrap();
+    let seq = || async {
+        sqlx::query_scalar::<_, i64>("SELECT seq FROM works WHERE id = ?")
+            .bind(work)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    let before = seq().await;
     assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap(), 1);
+    assert!(seq().await > before, "its listings change");
+    assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap(), 0);
     assert_eq!(s.catalog.chosen_picture(work, "poster").await.unwrap(), None);
     assert_eq!(s.run().await.fetched, 1);
     let blobs = Blobs::new(s.dir.path().join("blobs"));
     assert_eq!(blobs.read(&poster.hash).await.unwrap(), Some(png(10, 10)));
+}
+
+#[tokio::test]
+async fn a_wait_set_by_a_clock_since_put_back_is_over() {
+    let s = setup().await;
+    s.pictures.set("/poster.png", StatusCode::OK, b"not a picture".to_vec());
+    s.matched("Heat", &[("poster", "http://pictures.test/poster.png")]).await;
+    assert_eq!(s.run().await.failed, 1);
+    s.clock.set(std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000) - FETCH_AGAIN_FOR_GOOD * 2);
+    s.pictures.set("/poster.png", StatusCode::OK, png(10, 10));
+    assert_eq!(s.run().await.fetched, 1);
+}
+
+#[tokio::test]
+async fn a_picture_the_blob_store_cant_take_waits_and_the_rest_go_on() {
+    let s = setup().await;
+    let elsewhere = tempfile::tempdir().unwrap();
+    let hash = Blobs::new(elsewhere.path()).put(png(10, 10)).await.unwrap();
+    let mut other = png(20, 20);
+    let mut n = 20;
+    while Blobs::new(elsewhere.path()).put(other.clone()).await.unwrap()[..2] == hash[..2] {
+        n += 1;
+        other = png(n, n);
+    }
+    // A file where the picture's folder should be.
+    std::fs::create_dir_all(s.dir.path().join("blobs")).unwrap();
+    std::fs::write(s.dir.path().join("blobs").join(&hash[..2]), b"in the way").unwrap();
+    s.pictures.set("/a.png", StatusCode::OK, png(10, 10));
+    s.pictures.set("/b.png", StatusCode::OK, other);
+    let a = s.matched("One", &[("poster", "http://pictures.test/a.png")]).await;
+    s.matched("Two", &[("poster", "http://pictures.test/b.png")]).await;
+    let fetched = s.run().await;
+    assert_eq!((fetched.fetched, fetched.failed), (1, 1), "{fetched:?}");
+    assert!(s.artwork(a).await[0].4.as_deref().unwrap().contains("blob store"));
+    std::fs::remove_file(s.dir.path().join("blobs").join(&hash[..2])).unwrap();
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.run().await.fetched, 1, "tried again after the first wait");
 }
