@@ -175,8 +175,14 @@ impl Prober {
         version: u32,
         pass: &mut Pass,
     ) -> Result<(), ProbeError> {
-        let Some(input) = self.input(file).await else {
-            return self.later(file, "it can't be located for the transcoder now", pass).await;
+        let input = match self.input(file).await {
+            Input::At(input) => input,
+            Input::NotNow => return self.later(file, "it can't be located for the transcoder now", pass).await,
+            // Nothing to wait for: it's probed once the proxy comes.
+            Input::ProxyOnly => {
+                pass.run.skipped += 1;
+                return Ok(());
+            }
         };
         match transcoder.probe(&input).await {
             Ok((info, body)) => {
@@ -216,8 +222,11 @@ impl Prober {
             Err(err) => {
                 pass.trouble += 1;
                 // Put off first, so a file that brings the transcoder down
-                // isn't the first asked about when it's back.
-                self.later(file, &err.to_string(), pass).await?;
+                // isn't the first asked about when it's back; the
+                // transcoder's trouble is what's reported, not this.
+                if let Err(put_off) = self.later(file, &err.to_string(), pass).await {
+                    tracing::warn!(file = %file.id, "a file can't be put off: {put_off}");
+                }
                 if pass.trouble >= TROUBLE_IN_A_ROW || self.transcoders.current().is_none() {
                     return Err(err.into());
                 }
@@ -241,6 +250,7 @@ impl Prober {
     async fn later(&self, file: &ToProbe, why: &str, pass: &mut Pass) -> Result<(), ProbeError> {
         pass.run.skipped += 1;
         match self.catalog.probe_later(file).await? {
+            0 => tracing::debug!(file = %file.id, "a file changed as it was probed: it's probed again next pass"),
             1 => tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed now: {why}"),
             tries => tracing::debug!(file = %file.id, tries, "a file still can't be probed: {why}"),
         }
@@ -248,32 +258,42 @@ impl Prober {
     }
 
     /// What the transcoder is given to read the file: its path where its
-    /// source has one, or an `http://` address. `None` when the file can't
-    /// be located now (its connection closed, the file gone), or only
-    /// through the read proxy, which comes with the first backend that
-    /// needs it (integrations.md#locators-and-the-read-proxy).
-    async fn input(&self, file: &ToProbe) -> Option<String> {
-        let open = self.connections.get(file.connection)?;
-        let backend = sources_api::source_of(open.as_ref())?;
-        let source = backend.at(&file.root).ok()?;
-        let path = SourcePath::new(&file.path).ok()?;
+    /// source has one, or an `http://` address. Not now when the file
+    /// can't be located (its connection closed, the file gone); never yet
+    /// when only through the read proxy, which comes with the first backend
+    /// that needs it (integrations.md#locators-and-the-read-proxy).
+    async fn input(&self, file: &ToProbe) -> Input {
+        let Some(open) = self.connections.get(file.connection) else { return Input::NotNow };
+        let Some(backend) = sources_api::source_of(open.as_ref()) else { return Input::NotNow };
+        let (Ok(source), Ok(path)) = (backend.at(&file.root), SourcePath::new(&file.path)) else {
+            return Input::NotNow;
+        };
         let locator = match source.locate(&path, Reader::Transcoder).await {
             Ok(locator) => locator,
-            Err(SourceError::NotFound | SourceError::Offline(_)) => return None,
+            Err(SourceError::NotFound | SourceError::Offline(_)) => return Input::NotNow,
             Err(err) => {
                 tracing::warn!(file = %file.id, "a file can't be located for the transcoder: {err}");
-                return None;
+                return Input::NotNow;
             }
         };
         match locator {
-            Locator::Path(path) => path.into_os_string().into_string().ok(),
-            Locator::Url { url, .. } if url.scheme() == "http" => Some(url.to_string()),
+            Locator::Path(path) => path.into_os_string().into_string().map_or(Input::NotNow, Input::At),
+            Locator::Url { url, .. } if url.scheme() == "http" => Input::At(url.to_string()),
             Locator::Url { .. } | Locator::Proxy => {
                 tracing::debug!(file = %file.id, "a file can be read by the transcoder only through the read proxy");
-                None
+                Input::ProxyOnly
             }
         }
     }
+}
+
+/// Where the transcoder reads a file from.
+enum Input {
+    At(String),
+    /// Not now: tried again later.
+    NotNow,
+    /// Only through the read proxy, which isn't built yet.
+    ProxyOnly,
 }
 
 /// Whether the transcoder said the file can't be read, for good.

@@ -308,7 +308,7 @@ async fn a_file_that_cant_be_probed_now_waits_longer_each_time_until_it_changes(
     let again = s.to_probe(1).await;
     assert_eq!(again.len(), 1);
     assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 0, "not as it was read");
-    assert_eq!(s.catalog.probe_later(&again[0]).await.unwrap(), 3);
+    assert_eq!(s.catalog.probe_later(&again[0]).await.unwrap(), 1, "counted afresh once it changed");
     assert!(s.to_probe(1).await.is_empty());
     s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
     assert_eq!(s.to_probe(1).await.len(), 1);
@@ -316,4 +316,20 @@ async fn a_file_that_cant_be_probed_now_waits_longer_each_time_until_it_changes(
     s.catalog.probed(&again[0], &probed(Some(5), 1)).await.unwrap();
     let tries: i64 = sqlx::query_scalar("SELECT probe_tries FROM files").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(tries, 0);
+}
+
+#[tokio::test]
+async fn a_wait_longer_than_a_day_from_now_is_over() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probe_later(&files[0]).await.unwrap();
+    assert!(s.to_probe(1).await.is_empty(), "it waits");
+    // The clock goes back two days (a Pi without its clock's battery).
+    let now = context::Clock::now(s.clock.as_ref());
+    s.clock.set(now - std::time::Duration::from_secs(2 * 24 * 60 * 60));
+    assert_eq!(s.to_probe(1).await.len(), 1, "not held past the longest wait");
 }

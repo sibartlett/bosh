@@ -282,7 +282,7 @@ async fn relay_log(output: impl AsyncRead + Unpin, log: LogSink) {
         let (used, ended) = match reader.fill_buf().await {
             Ok([]) | Err(_) => {
                 if !line.is_empty() {
-                    log(String::from_utf8_lossy(&line).trim_end());
+                    log(text(&line).trim_end());
                 }
                 return;
             }
@@ -299,9 +299,20 @@ async fn relay_log(output: impl AsyncRead + Unpin, log: LogSink) {
         };
         reader.consume(used);
         if ended {
-            log(String::from_utf8_lossy(&line).trim_end());
+            log(text(&line).trim_end());
             line.clear();
         }
+    }
+}
+
+/// A line as text, less a character cut short at its end (the cut fell
+/// in it across two reads).
+fn text(line: &[u8]) -> std::borrow::Cow<'_, str> {
+    match std::str::from_utf8(line) {
+        Err(err) if err.error_len().is_none() => {
+            String::from_utf8_lossy(line.get(..err.valid_up_to()).unwrap_or_default())
+        }
+        _ => String::from_utf8_lossy(line),
     }
 }
 
@@ -351,6 +362,13 @@ mod tests {
         assert!(lines[1].len() <= LOG_LINE_AT_MOST && lines[1].len() > LOG_LINE_AT_MOST - 4);
         assert!(lines[1].chars().all(|c| c == 'é'), "no character is cut in two");
         assert_eq!(lines[2], "last without an end");
+    }
+
+    #[test]
+    fn a_character_cut_short_at_a_lines_end_is_dropped() {
+        let bytes = "abé".as_bytes();
+        assert_eq!(text(&bytes[..bytes.len() - 1]), "ab");
+        assert_eq!(text(bytes), "abé");
     }
 
     #[test]

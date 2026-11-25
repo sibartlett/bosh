@@ -110,7 +110,8 @@ impl Catalog {
     /// Up to `limit` of a location's files to probe by a prober of
     /// `version`, in the order of their ids, after `after`. None while the
     /// location is offline, none of the files that are missing, and none
-    /// waiting to be tried again ([`Catalog::probe_later`]).
+    /// waiting to be tried again ([`Catalog::probe_later`]); a wait longer
+    /// than a day from now (the clock went back) is over.
     pub async fn files_to_probe(
         &self,
         location: Uuid,
@@ -128,7 +129,8 @@ impl Catalog {
                WHERE f.location_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL
                  AND (f.probe_version IS NULL OR f.probe_version < ?2)
                  AND (?3 IS NULL OR f.id > ?3)
-                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq)
+                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq
+                      OR f.probe_retry_at > ?5 + 86400000)
                ORDER BY f.id LIMIT ?4"#,
             location,
             version,
@@ -258,7 +260,9 @@ impl Catalog {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let Some(tries) = sqlx::query_scalar!(
-            r#"SELECT probe_tries AS "tries!: i64" FROM files WHERE id = ?1 AND size = ?2 AND version IS ?3"#,
+            // Counted afresh once the file has changed since it last failed.
+            r#"SELECT CASE WHEN probe_retry_seq IS change_seq THEN probe_tries ELSE 0 END AS "tries!: i64"
+               FROM files WHERE id = ?1 AND size = ?2 AND version IS ?3"#,
             file.id,
             file.size,
             file.version

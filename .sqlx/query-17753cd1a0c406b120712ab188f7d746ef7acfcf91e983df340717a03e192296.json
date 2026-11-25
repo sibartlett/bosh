@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", l.id AS \"location!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      f.path, f.size, f.version\n               FROM files f JOIN locations l ON l.id = f.location_id\n               WHERE f.location_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL\n                 AND (f.probe_version IS NULL OR f.probe_version < ?2)\n                 AND (?3 IS NULL OR f.id > ?3)\n                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq)\n               ORDER BY f.id LIMIT ?4",
+  "query": "SELECT f.id AS \"id!: Uuid\", l.id AS \"location!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      f.path, f.size, f.version\n               FROM files f JOIN locations l ON l.id = f.location_id\n               WHERE f.location_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL\n                 AND (f.probe_version IS NULL OR f.probe_version < ?2)\n                 AND (?3 IS NULL OR f.id > ?3)\n                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq\n                      OR f.probe_retry_at > ?5 + 86400000)\n               ORDER BY f.id LIMIT ?4",
   "describe": {
     "columns": [
       {
@@ -94,5 +94,5 @@
       true
     ]
   },
-  "hash": "5542cb3e02ee3ec68e19966a2694701f1457b28215098222f70e8464a0515c96"
+  "hash": "17753cd1a0c406b120712ab188f7d746ef7acfcf91e983df340717a03e192296"
 }
