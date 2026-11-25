@@ -1004,6 +1004,5 @@ async fn read_nfo(source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceE
         studios: fields.studio.into_iter().collect(),
         locked: movie.locked,
     };
-    sidecar.said = true;
     Ok(ReadNfo { sidecar, fields: Some(local) })
 }
