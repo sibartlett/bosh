@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "fb9b35cf38213abb0d73b74f3fb0535c149451ea6c26b2fbbc2bf2e94eec01ef"
+}

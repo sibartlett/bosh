@@ -124,6 +124,9 @@ pub enum Done {
     /// It stopped at a checkpoint (saved with [`JobCx::checkpoint`]), as
     /// asked, to go on later.
     Stopped,
+    /// It did what it could for now, and runs again after this long: a
+    /// scan that found files still being written.
+    After(Duration),
 }
 
 /// A job failed.
@@ -668,6 +671,7 @@ impl Jobs {
         let written = match &ended.result {
             Ok(Done::Finished) => store::finished(db, ended.id, now).await,
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
+            Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if err.retry && attempts < ATTEMPTS {

@@ -513,6 +513,147 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/{id}/scan": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Scans a library's locations now, ahead of other work: what changed in\nits folders comes in over the next moments.",
+        "operationId": "scan_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The scan is queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/works": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A library's works, by title. Until scanning identifies them (phase 1a),\neach is titled as its files' names say.",
+        "operationId": "list_library_works",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 if not sent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of its works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -1030,6 +1171,74 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "WorkInfo": {
+        "type": "object",
+        "description": "A work, as a list shows it.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "copies",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of them plays now: its files are there, and can be read."
+          },
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many copies it has in the library."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "WorkList": {
+        "type": "object",
+        "description": "A page of a library's works.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every work in the library."
           }
         }
       }

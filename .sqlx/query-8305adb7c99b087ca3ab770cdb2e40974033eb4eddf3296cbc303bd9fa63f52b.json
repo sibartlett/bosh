@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"copy!: Uuid\", c.work_id AS \"work!: Uuid\", c.edition_key, c.work_by_owner AS \"by_owner!: bool\"\n               FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "edition_key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "edition_key"
+          }
+        }
+      },
+      {
+        "name": "by_owner!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_by_owner"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8305adb7c99b087ca3ab770cdb2e40974033eb4eddf3296cbc303bd9fa63f52b"
+}

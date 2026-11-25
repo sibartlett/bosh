@@ -158,14 +158,26 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             secret_key,
             folder.path().join("cache").join("connections"),
         );
-        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), catalog, connections.clone(), auth);
-        let mut serving = tokio::spawn(api.serve(listener));
-        tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
-        let jobs =
-            jobs::Jobs::builder(context.clone(), db.clone()).handler(health_check).schedule(health_schedule).build();
+        let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+        let jobs = jobs::Jobs::builder(context.clone(), db.clone())
+            .handler(health_check)
+            .schedule(health_schedule)
+            .handler(scanner)
+            .build();
+        let api = api::Api::new(
+            context.clone(),
+            db.clone(),
+            accounts.clone(),
+            catalog,
+            connections.clone(),
+            jobs.clone(),
+            auth,
+        );
+        let mut serving = tokio::spawn(api.serve(listener));
+        tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {

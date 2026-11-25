@@ -1,0 +1,341 @@
+//! Scanning a movie library in a folder on this computer, against a real
+//! catalog.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, NewLibrary, NewLocation};
+use context::{Context, ManualClock, SeededRandom};
+use scan::{Scanned, Scanner};
+use uuid::Uuid;
+
+/// The clock's time; files are older unless a test says otherwise.
+const NOW: u64 = 1_795_000_000;
+const OLD: u64 = 1_700_000_000;
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    media: tempfile::TempDir,
+    db: db::Db,
+    clock: Arc<ManualClock>,
+    catalog: Catalog,
+    scanner: Arc<Scanner>,
+    library: Uuid,
+    location: Uuid,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(NOW));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let root = media.path().to_str().unwrap().to_owned();
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root }],
+        })
+        .await
+        .unwrap();
+    let scanner = Scanner::new(context, catalog.clone(), connections);
+    Setup { _dir: dir, library: added.library.id, location: added.locations[0].id, media, db, clock, catalog, scanner }
+}
+
+impl Setup {
+    /// Writes a file of `size` bytes (each its offset's low byte), made at
+    /// `OLD`.
+    fn file(&self, path: &str, size: usize) {
+        self.file_at(path, size, OLD);
+    }
+
+    fn file_at(&self, path: &str, size: usize, made: u64) {
+        let full = self.media.path().join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        // Different files differ in their first bytes too.
+        let mut bytes: Vec<u8> = (0..size).map(|n| n as u8).collect();
+        for (byte, name) in bytes.iter_mut().zip(path.bytes()) {
+            *byte = name;
+        }
+        std::fs::write(&full, bytes).unwrap();
+        set_made(&full, made);
+    }
+
+    async fn scan(&self) -> Scanned {
+        self.scanner.scan(self.location, || false).await.unwrap()
+    }
+
+    /// The library's works, as "Title (Year): copies/reachable".
+    async fn works(&self) -> Vec<String> {
+        let page = self.catalog.library_works(self.library, None, 100).await.unwrap();
+        page.items
+            .iter()
+            .map(|w| match w.year {
+                Some(year) => format!("{} ({year}): {}/{}", w.title, w.copies, w.reachable),
+                None => format!("{}: {}/{}", w.title, w.copies, w.reachable),
+            })
+            .collect()
+    }
+
+    /// Each copy of the work titled `title`, as its edition and its parts'
+    /// paths in order.
+    async fn copies(&self, title: &str) -> Vec<(Option<String>, Vec<String>)> {
+        let rows: Vec<(Vec<u8>, Option<String>, String)> = sqlx::query_as(
+            "SELECT c.id, c.edition, f.path FROM works w JOIN copies c ON c.work_id = w.id
+             JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+             WHERE w.title = ?1 ORDER BY c.added, c.id, p.position",
+        )
+        .bind(title)
+        .fetch_all(self.db.read())
+        .await
+        .unwrap();
+        let mut copies: Vec<(Vec<u8>, Option<String>, Vec<String>)> = Vec::new();
+        for (id, edition, path) in rows {
+            match copies.last_mut() {
+                Some(last) if last.0 == id => last.2.push(path),
+                _ => copies.push((id, edition, vec![path])),
+            }
+        }
+        copies.into_iter().map(|(_, edition, paths)| (edition, paths)).collect()
+    }
+
+    async fn file_id(&self, path: &str) -> Option<Vec<u8>> {
+        sqlx::query_scalar("SELECT id FROM files WHERE path = ?1")
+            .bind(path)
+            .fetch_optional(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    async fn ids(&self, title: &str) -> Vec<(String, String)> {
+        sqlx::query_as(
+            "SELECT i.provider, i.value FROM work_ids i JOIN works w ON w.id = i.work_id WHERE w.title = ?1 ORDER BY 1",
+        )
+        .bind(title)
+        .fetch_all(self.db.read())
+        .await
+        .unwrap()
+    }
+}
+
+fn set_made(path: &Path, secs: u64) {
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+}
+
+#[tokio::test]
+async fn a_first_scan_groups_files_into_copies_of_movies() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
+    s.file("Inception (2010) {tmdb-27205}/Inception.mkv", 100_000);
+    s.file("Inception.2010.1080p.mkv", 90_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    // Left out.
+    s.file("Heat (1995)/Trailers/Teaser.mkv", 10_000);
+    s.file("Heat (1995)/heat-sample.mkv", 10_000);
+    s.file("Heat (1995)/Heat (1995).nfo", 100);
+    s.file("Heat (1995)/.hidden.mkv", 10_000);
+    s.file("@eaDir/Heat (1995).mkv", 10_000);
+    s.file("Private/Secret (2001).mkv", 10_000);
+    s.file("Private/.ignore", 0);
+
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.missing, scanned.settling), (6, 0, 0), "{scanned:?}");
+    assert_eq!(s.works().await, ["Heat (1995): 2/2", "Inception (2010): 2/2", "Kill Bill (2003): 1/1"]);
+    assert_eq!(s.copies("Heat").await.len(), 2, "two copies of one movie");
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(
+            None,
+            vec![
+                "Kill Bill (2003)/Kill Bill (2003) - cd1.avi".to_owned(),
+                "Kill Bill (2003)/Kill Bill (2003) - cd2.avi".to_owned()
+            ]
+        )],
+        "one copy, its parts in order"
+    );
+    // The id in a folder's name is the work's; the file without one joins
+    // it by its title and year.
+    assert_eq!(s.ids("Inception").await, [("tmdb".to_owned(), "27205".to_owned())]);
+
+    let again = s.scan().await;
+    assert_eq!(again, Scanned::default(), "nothing changed");
+}
+
+#[tokio::test]
+async fn editions_are_copies_of_one_movie() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
+    s.scan().await;
+    let mut copies = s.copies("Heat").await;
+    copies.sort();
+    assert_eq!(
+        copies,
+        [
+            (None, vec!["Heat (1995)/Heat (1995).mkv".to_owned()]),
+            (Some("Director's Cut".to_owned()), vec!["Heat (1995)/Heat (1995) - Director's Cut.mkv".to_owned()]),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_file_moved_keeps_its_id_and_a_renamed_one_its_work() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let before = s.file_id("Heat (1995)/Heat (1995).mkv").await.unwrap();
+
+    std::fs::rename(
+        s.media.path().join("Heat (1995)/Heat (1995).mkv"),
+        s.media.path().join("Heat (1995)/Heat.1995.1080p.mkv"),
+    )
+    .unwrap();
+    let scanned = s.scan().await;
+    assert_eq!((scanned.moved, scanned.added, scanned.missing), (1, 0, 0), "{scanned:?}");
+    assert_eq!(s.file_id("Heat (1995)/Heat.1995.1080p.mkv").await, Some(before.clone()));
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+
+    // Moved to another film's name: the same file, in that film's work.
+    std::fs::create_dir_all(s.media.path().join("Ronin (1998)")).unwrap();
+    std::fs::rename(
+        s.media.path().join("Heat (1995)/Heat.1995.1080p.mkv"),
+        s.media.path().join("Ronin (1998)/Ronin (1998).mkv"),
+    )
+    .unwrap();
+    s.scan().await;
+    assert_eq!(s.file_id("Ronin (1998)/Ronin (1998).mkv").await, Some(before));
+    assert_eq!(s.works().await, ["Ronin (1998): 1/1"], "Heat has no copy left here");
+}
+
+#[tokio::test]
+async fn a_gone_file_is_missing_for_a_day_then_its_copy_goes() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
+    s.scan().await;
+
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - Director's Cut.mkv")).unwrap();
+    let scanned = s.scan().await;
+    assert_eq!(scanned.missing, 1);
+    assert_eq!(s.works().await, ["Heat (1995): 2/1"], "kept, but it doesn't play");
+
+    // Back within the day: as it was. Written again, it's a change too.
+    s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.returned + scanned.changed, scanned.added), (1, 0), "{scanned:?}");
+    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - Director's Cut.mkv")).unwrap();
+    s.scan().await;
+    s.clock.advance(Duration::from_secs(23 * 60 * 60));
+    assert_eq!(s.scan().await.removed, 0, "not yet a day");
+    s.clock.advance(Duration::from_secs(60 * 60));
+    assert_eq!(s.scan().await.removed, 1);
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+    assert_eq!(s.copies("Heat").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_file_stays_in_its_copy() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let before = s.file_id("Heat (1995)/Heat (1995).mkv").await;
+    s.file("Heat (1995)/Heat (1995).mkv", 310_000);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.changed, scanned.added), (1, 0), "{scanned:?}");
+    assert_eq!(s.file_id("Heat (1995)/Heat (1995).mkv").await, before);
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+}
+
+#[tokio::test]
+async fn a_file_still_being_written_waits_until_it_settles() {
+    let s = setup().await;
+    s.file_at("Heat (1995)/Heat (1995).mkv", 300_000, NOW - 10);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.settling), (0, 1));
+    assert!(s.works().await.is_empty());
+
+    s.clock.advance(scan::SETTLE);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.settling), (1, 0));
+}
+
+#[tokio::test]
+async fn a_part_that_comes_later_joins_its_stack() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.scan().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(
+            None,
+            vec![
+                "Kill Bill (2003)/Kill Bill (2003) - cd1.avi".to_owned(),
+                "Kill Bill (2003)/Kill Bill (2003) - cd2.avi".to_owned()
+            ]
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_location_that_cant_be_read_is_offline_not_empty() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let root = s.media.path().to_owned();
+    let aside = root.with_extension("aside");
+    std::fs::rename(&root, &aside).unwrap();
+    let scanned = s.scan().await;
+    std::fs::rename(&aside, &root).unwrap();
+    assert!(scanned.offline);
+    assert_eq!(scanned.missing, 0);
+    assert_eq!(s.works().await, ["Heat (1995): 1/0"], "unavailable, not gone");
+
+    let scanned = s.scan().await;
+    assert!(!scanned.offline);
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+}
+
+#[tokio::test]
+async fn the_same_file_elsewhere_joins_its_work() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    // The same bytes under a name that says nothing.
+    std::fs::copy(s.media.path().join("Heat (1995)/Heat (1995).mkv"), s.media.path().join("video.mkv")).unwrap();
+    set_made(&s.media.path().join("video.mkv"), OLD);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+}
+
+#[tokio::test]
+async fn a_location_of_a_library_that_went_scans_as_nothing() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    assert!(s.catalog.remove_library(s.library).await.unwrap());
+    assert_eq!(s.scan().await, Scanned::default());
+}

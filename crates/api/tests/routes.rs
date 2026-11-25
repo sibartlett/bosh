@@ -33,7 +33,9 @@ async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let connections = connections(&context, &db, &dir);
-    (dir, Api::new(context.clone(), db.clone(), accounts, catalog::Catalog::new(context, db), connections, auth))
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    (dir, Api::new(context, db, accounts, catalog, connections, jobs, auth))
 }
 
 /// The server's connections, with this computer's integration.

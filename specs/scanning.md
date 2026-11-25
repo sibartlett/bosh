@@ -1,6 +1,12 @@
 # Scanning and metadata
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/scan`: a scan
+of a movie library's locations, run as a job when a library is added or
+asked for: which files are kept, reading a movie's name (from Pley's
+`parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
+fingerprint, settling, moves, missing files, and offline locations. Not
+yet: the probe, NFO and sidecars, extras as works, `.plexignore`, watching
+for changes, and shows and music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from
 Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its

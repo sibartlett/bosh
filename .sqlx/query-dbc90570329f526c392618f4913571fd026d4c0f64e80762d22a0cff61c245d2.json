@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"w!: Uuid\" FROM works w JOIN library_works lw ON lw.work_id = w.id\n               WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'\n                 AND w.title = ?3 COLLATE NOCASE AND w.year IS ?4\n                 AND NOT (?5 AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id))\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "dbc90570329f526c392618f4913571fd026d4c0f64e80762d22a0cff61c245d2"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (\n             SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ada1c2e494d9e052c3c43470b98144d85cd2ef823db96cc29dcb646842185bf0"
+}

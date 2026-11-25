@@ -94,6 +94,7 @@ pub(crate) struct Inner {
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
     pub(crate) connections: Connections,
+    pub(crate) jobs: jobs::Jobs,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -113,6 +114,7 @@ impl Api {
         accounts: Accounts,
         catalog: Catalog,
         connections: Connections,
+        jobs: jobs::Jobs,
         auth: Arc<dyn Auth>,
     ) -> Self {
         let hub = Hub::new(context.clone());
@@ -124,6 +126,7 @@ impl Api {
             accounts,
             catalog,
             connections,
+            jobs,
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -198,6 +201,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::list, libraries::add))
         .routes(routes!(libraries::get, libraries::remove))
         .routes(routes!(libraries::folders))
+        .routes(routes!(libraries::scan))
+        .routes(routes!(libraries::works))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream));

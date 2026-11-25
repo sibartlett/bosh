@@ -1,0 +1,383 @@
+//! Scanning ([scanning.md](../../../specs/scanning.md)): bringing a
+//! location's files up to date in the catalog. A scan lists the location,
+//! compares what it finds with what the catalog has, reads new and changed
+//! files once they've settled, tells what their names say, and hands them
+//! to the catalog to group into copies (steps 1 to 5 of
+//! scanning.md#a-files-way-in).
+//!
+//! So far: movie libraries, by a full listing, with files' names and
+//! fingerprints. The transcoder's probe, sidecars (NFOs, artwork,
+//! subtitles), extras, watching for changes and the rule that a location
+//! that disappears is offline rather than empty follow.
+
+mod fingerprint;
+pub mod media;
+pub mod names;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, CatalogError, FileFacts, Guess, KnownFile, NewPart};
+use context::Context;
+use futures_util::StreamExt;
+use integrations::Connections;
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
+use sources_api::{Entry, EntryKind, MAX_LISTING, Source, SourceError, SourcePath};
+use uuid::Uuid;
+
+use crate::media::Found;
+
+/// The job that scans one location; its subject is the location's id.
+pub const SCAN_LOCATION: &str = "scan.location";
+
+/// How long a new or changed file's size and time must stay the same before
+/// it's read: one still being copied or downloaded waits
+/// (scanning.md#finding-changes).
+pub const SETTLE: Duration = Duration::from_secs(60);
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScanError {
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error("the location's connection isn't open")]
+    NotOpen,
+    #[error("the location's connection has no files to read")]
+    NotASource,
+    #[error("the location can't be listed: {0}")]
+    Source(#[from] SourceError),
+}
+
+/// What a scan did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scanned {
+    /// Files added, as new copies or parts of one.
+    pub added: usize,
+    pub changed: usize,
+    /// Files that went from one path and came at another.
+    pub moved: usize,
+    /// Files the source no longer has, and ones it has again.
+    pub missing: usize,
+    pub returned: usize,
+    /// Files missing long enough to be removed.
+    pub removed: u64,
+    /// New or changed files left for later: still being written.
+    pub settling: usize,
+    /// Folders that couldn't be read: their files weren't taken for gone.
+    pub unreadable: usize,
+    /// The location's root couldn't be read: nothing was changed.
+    pub offline: bool,
+    /// It stopped early, as asked.
+    pub stopped: bool,
+}
+
+/// Scans locations, and runs [`SCAN_LOCATION`] jobs.
+pub struct Scanner {
+    context: Context,
+    catalog: Catalog,
+    connections: Connections,
+}
+
+impl Scanner {
+    pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
+        Arc::new(Self { context, catalog, connections })
+    }
+
+    /// Scans `location`; `stop` says when to stop early. A location that's
+    /// gone, or whose library isn't of a kind scanned yet, scans as
+    /// nothing.
+    pub async fn scan(&self, location: Uuid, stop: impl Fn() -> bool) -> Result<Scanned, ScanError> {
+        let mut scanned = Scanned::default();
+        let Some(target) = self.catalog.scan_target(location).await? else {
+            return Ok(scanned);
+        };
+        if target.kind != "movies" {
+            return Ok(scanned);
+        }
+        let open = self.connections.get(target.connection).ok_or(ScanError::NotOpen)?;
+        let backend = sources_api::source_of(open.as_ref()).ok_or(ScanError::NotASource)?;
+        let source = backend.at(&target.root)?;
+
+        let Some(listing) = list(source.as_ref()).await? else {
+            self.catalog.set_reachable(location, false).await?;
+            scanned.offline = true;
+            return Ok(scanned);
+        };
+        self.catalog.set_reachable(location, true).await?;
+        scanned.unreadable = listing.unreadable.len();
+
+        let now = self.now_ms();
+        let settled_before = now.saturating_sub(i64::try_from(SETTLE.as_millis()).unwrap_or(i64::MAX));
+        let unsettled = |entry: &Entry| entry.modified.is_some_and(|modified| modified > settled_before);
+        let known = self.catalog.location_files(location).await?;
+        let mut by_path: HashMap<&str, &KnownFile> = known.iter().map(|k| (k.path.as_str(), k)).collect();
+        let mut new = Vec::new();
+        let mut returned = Vec::new();
+        for entry in &listing.movies {
+            if stop() {
+                scanned.stopped = true;
+                return Ok(scanned);
+            }
+            match by_path.remove(entry.path.as_str()) {
+                Some(k) if k.size == size_of(entry) && k.version == entry.version => {
+                    if k.missing {
+                        returned.push(k.id);
+                    }
+                }
+                Some(k) => {
+                    if unsettled(entry) {
+                        scanned.settling += 1;
+                        continue;
+                    }
+                    let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
+                    self.catalog.file_changed(k.id, &facts(entry, Some(fingerprint))).await?;
+                    scanned.changed += 1;
+                }
+                None if unsettled(entry) => scanned.settling += 1,
+                None => new.push(entry),
+            }
+        }
+        // What's left wasn't found: gone, unless it's under what couldn't
+        // be read this time, or already missing.
+        let gone: Vec<&KnownFile> = by_path
+            .into_values()
+            .filter(|k| !k.missing)
+            .filter(|k| !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)))
+            .collect();
+        let mut gone_by_print: HashMap<(Vec<u8>, i64), Uuid> =
+            gone.iter().filter_map(|k| Some(((k.fingerprint.clone()?, k.size), k.id))).collect();
+
+        let max_year = self.max_year();
+        let mut moved: HashSet<Uuid> = HashSet::new();
+        let mut stacks: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
+        for entry in new {
+            if stop() {
+                scanned.stopped = true;
+                break;
+            }
+            let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
+            let name = names::parse_movie(entry.path.as_str(), max_year);
+            if let Some(id) = gone_by_print.remove(&(fingerprint.clone(), size_of(entry))) {
+                self.catalog.file_moved(id, &facts(entry, Some(fingerprint)), &guess(&name)).await?;
+                moved.insert(id);
+                continue;
+            }
+            stacks.entry(names::stack_key(entry.path.as_str())).or_default().push(ReadFile {
+                entry,
+                name,
+                fingerprint,
+            });
+        }
+        scanned.moved = moved.len();
+        // Files already known in each stack, for a part that came later.
+        let mut known_stacks: HashMap<String, Uuid> = HashMap::new();
+        for k in &known {
+            if !moved.contains(&k.id) {
+                known_stacks.entry(names::stack_key(&k.path)).or_insert(k.id);
+            }
+        }
+        for (key, mut files) in stacks {
+            files.sort_by_key(|file| file.name.part);
+            let beside = files.iter().all(|file| file.name.part.is_some()).then(|| known_stacks.get(&key)).flatten();
+            if let Some(beside) = beside {
+                for file in files {
+                    let guess = guess(&file.name);
+                    let part = file.part();
+                    if !self.catalog.add_part(location, *beside, part.clone()).await? {
+                        self.catalog.add_copy(location, vec![part], &guess).await?;
+                    }
+                    scanned.added += 1;
+                }
+                continue;
+            }
+            // Stacked only when every file is a part, each a different
+            // one; else each is a copy of its own.
+            let parts: HashSet<Option<u32>> = files.iter().map(|file| file.name.part).collect();
+            if files.len() > 1 && (parts.len() != files.len() || parts.contains(&None)) {
+                for file in files {
+                    let guess = guess(&file.name);
+                    let part = NewPart { position: 0, ..file.part() };
+                    self.catalog.add_copy(location, vec![part], &guess).await?;
+                    scanned.added += 1;
+                }
+                continue;
+            }
+            let Some(first) = files.first().map(|file| guess(&file.name)) else { continue };
+            scanned.added += files.len();
+            let parts = files.into_iter().map(ReadFile::part).collect();
+            self.catalog.add_copy(location, parts, &first).await?;
+        }
+
+        let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
+        scanned.missing = missing.len();
+        scanned.returned = returned.len();
+        self.catalog.files_missing(&missing).await?;
+        self.catalog.files_returned(&returned).await?;
+        scanned.removed = self.catalog.remove_missing(location).await?;
+        Ok(scanned)
+    }
+
+    fn now_ms(&self) -> i64 {
+        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    /// The latest year a name's year may be; one later is a title's
+    /// (`Blade Runner 2049`). Next year, as films are named a year ahead.
+    fn max_year(&self) -> i32 {
+        let secs = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let years = i32::try_from(secs / 31_556_952).unwrap_or(0);
+        1970_i32.saturating_add(years).saturating_add(1)
+    }
+}
+
+impl Handler for Scanner {
+    fn kind(&self) -> &'static str {
+        SCAN_LOCATION
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let Ok(location) = job.subject.parse::<Uuid>() else {
+                return Err(JobError::give_up("the subject isn't a location's id"));
+            };
+            let scanned = match self.scan(location, || job.should_stop()).await {
+                Ok(scanned) => scanned,
+                Err(ScanError::Catalog(err)) => return Err(JobError::retry(format!("the catalog failed: {err}"))),
+                Err(err) => return Err(JobError::retry(err.to_string())),
+            };
+            tracing::info!(
+                %location,
+                added = scanned.added,
+                changed = scanned.changed,
+                moved = scanned.moved,
+                missing = scanned.missing,
+                returned = scanned.returned,
+                removed = scanned.removed,
+                settling = scanned.settling,
+                unreadable = scanned.unreadable,
+                offline = scanned.offline,
+                "a location was scanned"
+            );
+            if scanned.stopped {
+                // Nothing to go on from: the next run compares again, and
+                // what this one wrote is known by then.
+                job.checkpoint(b"").await?;
+                return Ok(Done::Stopped);
+            }
+            if scanned.settling > 0 {
+                return Ok(Done::After(SETTLE));
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+/// Queues scans of `locations`: `Waiting` when someone asked, `Upkeep` for
+/// a library's first.
+pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Result<(), db::DbError> {
+    for location in locations {
+        jobs.queue(SCAN_LOCATION, &location.to_string(), class, class == Class::Waiting).await?;
+    }
+    Ok(())
+}
+
+/// A location's media files, and the folders under it that couldn't be
+/// read.
+struct Listing {
+    movies: Vec<Entry>,
+    unreadable: Vec<SourcePath>,
+}
+
+/// Lists a location; `None` when its root can't be read.
+async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
+    let root = SourcePath::root();
+    let mut walk = source.walk(&root);
+    let mut files = Vec::new();
+    let mut ignored = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut seen = 0_usize;
+    while let Some(found) = walk.next().await {
+        seen += 1;
+        if seen > MAX_LISTING {
+            return Err(SourceError::TooMany.into());
+        }
+        match found {
+            Ok(entry) if entry.kind == EntryKind::File => {
+                if entry.path.name() == Some(media::IGNORE_FILE) {
+                    ignored.push(entry.path.parent().unwrap_or_else(SourcePath::root));
+                } else {
+                    files.push(entry);
+                }
+            }
+            Ok(_) => {}
+            Err(SourceError::Offline(_)) => return Ok(None),
+            Err(SourceError::Unreadable { path, err }) => {
+                tracing::warn!(%path, "a folder in a location can't be read: {err}");
+                unreadable.push(path);
+            }
+            // Anything else leaves the listing in doubt: nothing is taken
+            // for gone from it.
+            Err(err) => return Err(err.into()),
+        }
+    }
+    let movies = files
+        .into_iter()
+        .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
+        .collect();
+    Ok(Some(Listing { movies, unreadable }))
+}
+
+async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>> {
+    match fingerprint::fingerprint(source, &entry.path, entry.size).await {
+        Ok(fingerprint) => Some(fingerprint),
+        Err(err) => {
+            // Gone since the listing, or unreadable: the next scan sees.
+            tracing::warn!(path = %entry.path, "a file can't be read: {err}");
+            None
+        }
+    }
+}
+
+fn path_within(path: &str, folder: &SourcePath) -> bool {
+    SourcePath::new(path).is_ok_and(|path| path.is_within(folder))
+}
+
+fn size_of(entry: &Entry) -> i64 {
+    i64::try_from(entry.size).unwrap_or(i64::MAX)
+}
+
+fn facts(entry: &Entry, fingerprint: Option<Vec<u8>>) -> FileFacts {
+    FileFacts {
+        path: entry.path.as_str().to_owned(),
+        size: size_of(entry),
+        modified: entry.modified,
+        version: entry.version.clone(),
+        fingerprint,
+    }
+}
+
+/// A new file, read: what its name says, and its fingerprint.
+struct ReadFile<'a> {
+    entry: &'a Entry,
+    name: names::MovieName,
+    fingerprint: Vec<u8>,
+}
+
+impl ReadFile<'_> {
+    /// It as a part of a new copy, at its place in its stack.
+    fn part(self) -> NewPart {
+        NewPart { position: self.name.part.map_or(0, i64::from), file: facts(self.entry, Some(self.fingerprint)) }
+    }
+}
+
+fn guess(name: &names::MovieName) -> Guess {
+    let mut ids = Vec::new();
+    if let Some(tmdb) = name.tmdb_id {
+        ids.push(("tmdb", tmdb.to_string()));
+    }
+    if let Some(imdb) = &name.imdb_id {
+        ids.push(("imdb", imdb.clone()));
+    }
+    Guess { kind: "movie", title: name.title.clone(), year: name.year, ids, edition: name.edition.clone() }
+}

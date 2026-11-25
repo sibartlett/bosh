@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"w!: Uuid\" FROM files f\n                   JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id\n                   WHERE f.fingerprint = ?1 AND f.size = ?2 AND w.kind = ?3 AND f.id IS NOT ?4 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fad7505eee6cbcc67c6beeff39120635791c7e76497a9706e513c4c215d940e8"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM copies WHERE work_id = ?1 AND NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = copies.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9b6443f683aa572e5299d84a170e80e8116fb4b64cd77b05579d7dc2cd610c72"
+}

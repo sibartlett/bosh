@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT c.work_id AS \"w!: Uuid\" FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1182c189e973fc2da12b8305a8f1c61181bb4b804e8e0bd69d42b5110ff319ed"
+}

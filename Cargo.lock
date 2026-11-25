@@ -167,7 +167,9 @@ dependencies = [
  "futures-util",
  "http-body-util",
  "integrations",
+ "jobs",
  "rust-embed",
+ "scan",
  "serde",
  "serde_json",
  "sources-api",
@@ -436,6 +438,7 @@ dependencies = [
  "db",
  "integrations",
  "jobs",
+ "scan",
  "serde",
  "serde_json",
  "sources-local",
@@ -3070,6 +3073,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "regex-automata"
 version = "0.4.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3314,6 +3329,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "scan"
+version = "0.0.0"
+dependencies = [
+ "catalog",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "jobs",
+ "regex",
+ "sources-api",
+ "sources-local",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]

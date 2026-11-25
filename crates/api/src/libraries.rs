@@ -189,6 +189,11 @@ pub(crate) async fn add(
     match state.catalog.add_library(new).await {
         Ok(detail) => {
             publish(&state, detail.library.id);
+            // Its first scan, as upkeep: it fills in over the minutes after.
+            let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
+            if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
+                tracing::error!(library = %detail.library.id, "a new library's first scan can't be queued: {err}");
+            }
             (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
         }
         Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
@@ -297,6 +302,195 @@ pub(crate) async fn remove(
         }
         Ok(false) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
+    }
+}
+
+/// Scans a library's locations now, ahead of other work: what changed in
+/// its folders comes in over the next moments.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/scan",
+    operation_id = "scan_library",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 202, description = "The scan is queued"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn scan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let detail = match state.catalog.library(id).await {
+        Ok(Some(detail)) => detail,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
+    match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(err) => {
+            tracing::error!(library = %id, "a scan can't be queued: {err}");
+            ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()
+        }
+    }
+}
+
+/// How many works a page has unless `limit` says.
+const WORKS_PAGE: u32 = 50;
+/// The most a page has.
+const WORKS_PAGE_AT_MOST: u32 = 200;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct WorksQuery {
+    /// 1 to 200; 50 if not sent.
+    limit: Option<u32>,
+    /// The `next` of the page before.
+    after: Option<String>,
+}
+
+/// A page of a library's works.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WorkList {
+    items: Vec<WorkInfo>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every work in the library.
+    total: i64,
+}
+
+/// A work, as a list shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WorkInfo {
+    id: Uuid,
+    /// `movie`, `show`, `artist`, `book`, `podcast` or `video_group`.
+    kind: String,
+    title: String,
+    year: Option<i64>,
+    /// How many copies it has in the library.
+    copies: i64,
+    /// Whether one of them plays now: its files are there, and can be read.
+    available: bool,
+}
+
+/// A library's works, by title. Until scanning identifies them (phase 1a),
+/// each is titled as its files' names say.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/works",
+    operation_id = "list_library_works",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id"), WorksQuery),
+    responses(
+        (status = 200, description = "A page of its works", body = WorkList),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn works(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<WorksQuery>, QueryRejection>,
+) -> Response {
+    if state.auth.viewer(&headers).await.is_none() {
+        return ApiError::unauthorized().into_response();
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let bad =
+        || ApiError::new(ErrorCode::BadRequest, "`limit` is 1 to 200, and `after` a page's `next`.").into_response();
+    let Ok(Query(query)) = query else {
+        return bad();
+    };
+    let limit = query.limit.unwrap_or(WORKS_PAGE);
+    if !(1..=WORKS_PAGE_AT_MOST).contains(&limit) {
+        return bad();
+    }
+    let after = match query.after.as_deref().map(cursor::read) {
+        Some(Some(after)) => Some(after),
+        Some(None) => return bad(),
+        None => None,
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    match state.catalog.library_works(id, after, limit).await {
+        Ok(page) => Json(WorkList {
+            items: page
+                .items
+                .into_iter()
+                .map(|w| WorkInfo {
+                    id: w.id,
+                    kind: w.kind,
+                    title: w.title,
+                    year: w.year,
+                    copies: w.copies,
+                    available: w.reachable > 0,
+                })
+                .collect(),
+            next: page.next.map(|(title, id)| cursor::write(&title, id)),
+            total: page.total,
+        })
+        .into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Where a page of works starts, as an opaque `next` (api.md#listings): the
+/// last work's sort title and id, as hex.
+mod cursor {
+    use uuid::Uuid;
+
+    pub(super) fn write(title: &str, id: Uuid) -> String {
+        let mut bytes = id.as_bytes().to_vec();
+        bytes.extend_from_slice(title.as_bytes());
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub(super) fn read(text: &str) -> Option<(String, Uuid)> {
+        if !text.len().is_multiple_of(2) || text.len() > 8192 {
+            return None;
+        }
+        let bytes: Vec<u8> = (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+            .collect::<Option<_>>()?;
+        let (id, title) = bytes.split_at_checked(16)?;
+        Some((String::from_utf8(title.to_vec()).ok()?, Uuid::from_slice(id).ok()?))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_cursor_reads_as_it_was_written() {
+            let id = Uuid::from_u128(7);
+            assert_eq!(read(&write("matrix", id)), Some(("matrix".to_owned(), id)));
+            assert_eq!(read(&write("", id)), Some((String::new(), id)));
+            for bad in ["", "0", "zz", "00", &"0".repeat(31)] {
+                assert_eq!(read(bad), None, "{bad}");
+            }
+        }
     }
 }
 

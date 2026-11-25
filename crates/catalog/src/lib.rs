@@ -6,6 +6,12 @@ use context::Context;
 use db::Db;
 use uuid::Uuid;
 
+mod scanned;
+
+pub use scanned::{
+    FileFacts, Guess, KnownFile, MISSING_FOR, NewPart, ScanTarget, WorkSummary, WorksPage, edition_key, sort_title,
+};
+
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
 /// A library's name, in characters.
@@ -119,8 +125,8 @@ fn invalid(field: &'static str, why: &'static str) -> CatalogError {
 /// The catalog's interface. Cheap to clone.
 #[derive(Clone)]
 pub struct Catalog {
-    context: Context,
-    db: Db,
+    pub(crate) context: Context,
+    pub(crate) db: Db,
 }
 
 impl Catalog {

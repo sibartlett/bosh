@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)\n             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2\n             ON CONFLICT (library_id, work_id) DO UPDATE SET\n                 copies = excluded.copies, reachable = excluded.reachable, added = min(coalesce(added, excluded.added), excluded.added)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "70c25bc2e41ef58fd1791bd8da4e91ba44753bd7996e379ee61766fab73cbd56"
+}

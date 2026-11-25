@@ -180,6 +180,24 @@ pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError>
     Ok(())
 }
 
+/// A job finished for now, to run again at `not_before`; at once if it was
+/// queued again while it ran.
+pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 THEN 0 ELSE ?2 END, again = 0, attempts = 0,
+             last_error = NULL, checkpoint = NULL, queued = ?3, class_since = ?3
+         WHERE id = ?1",
+        id,
+        not_before,
+        now,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// A job stopped at a checkpoint (already saved), to go on later.
 pub(crate) async fn stopped(db: &Db, id: Uuid) -> Result<(), DbError> {
     let mut tx = db.write().await?;

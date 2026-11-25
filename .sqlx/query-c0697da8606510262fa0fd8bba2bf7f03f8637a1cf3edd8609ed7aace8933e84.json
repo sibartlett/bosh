@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c0697da8606510262fa0fd8bba2bf7f03f8637a1cf3edd8609ed7aace8933e84"
+}

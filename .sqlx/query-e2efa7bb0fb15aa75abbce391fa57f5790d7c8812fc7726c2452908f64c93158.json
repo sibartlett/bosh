@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO files (id, location_id, path, size, modified, version, fingerprint, change_seq, added)\n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "e2efa7bb0fb15aa75abbce391fa57f5790d7c8812fc7726c2452908f64c93158"
+}

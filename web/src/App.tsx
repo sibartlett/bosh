@@ -1,5 +1,5 @@
 // A thin web client: first-start setup, signing in and out, and the
-// libraries, which administrators can add. Just enough to prove the path from the generated client to a
+// libraries with their works, which administrators can add and scan. Just enough to prove the path from the generated client to a
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -213,14 +213,64 @@ function LibrariesPage({ me }: { me: Me }) {
         ) : (
           <ul>
             {libraries.data.items.map((library) => (
-              <li key={library.id}>
-                {library.name} ({library.kind})
-              </li>
+              <Library key={library.id} library={library} admin={me.profile.role !== "member"} />
             ))}
           </ul>
         ))}
       {me.profile.role !== "member" && <AddLibrary />}
     </>
+  );
+}
+
+/** A library, opened to show its works, which a scan fills in as it goes. */
+function Library({ library, admin }: { library: { id: string; name: string; kind: string }; admin: boolean }) {
+  const [open, setOpen] = useState(false);
+  const works = useQuery({
+    queryKey: ["works", library.id],
+    queryFn: () =>
+      call(api.GET("/api/v1/libraries/{id}/works", { params: { path: { id: library.id }, query: { limit: 200 } } })),
+    enabled: open,
+    refetchInterval: 5000,
+  });
+  const scan = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
+  });
+  return (
+    <li>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {library.name} ({library.kind})
+      </button>
+      {open && (
+        <>
+          {admin && (
+            <button type="button" onClick={() => scan.mutate()} disabled={scan.isPending}>
+              Scan now
+            </button>
+          )}
+          {scan.isSuccess && <span> Scanning…</span>}
+          {scan.error && <Problem error={scan.error} />}
+          {works.error && <Problem error={works.error} />}
+          {works.data &&
+            (works.data.items.length === 0 ? (
+              <p>Nothing here yet.</p>
+            ) : (
+              <>
+                <p>
+                  {works.data.total} {works.data.total === 1 ? "title" : "titles"}
+                </p>
+                <ul>
+                  {works.data.items.map((work) => (
+                    <li key={work.id}>
+                      {work.year == null ? work.title : `${work.title} (${work.year})`}
+                      {!work.available && " — unavailable"}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ))}
+        </>
+      )}
+    </li>
   );
 }
 
