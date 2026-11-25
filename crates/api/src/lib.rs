@@ -209,10 +209,15 @@ impl Api {
     }
 }
 
-/// Builds search's index of slips now, then looks every
-/// [`catalog::BUILD_EVERY`] for changes to build it from, until the stop.
+/// How often search is asked whether its index of slips is due: it builds
+/// at most every [`catalog::BUILD_EVERY`] itself, so this only has to be
+/// often enough that a due build isn't a tick late.
+const SEARCH_ASKED_EVERY: Duration = Duration::from_secs(1);
+
+/// Builds search's index of slips now, then again from the catalog's
+/// changes, at most every [`catalog::BUILD_EVERY`], until the stop.
 async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool>) {
-    let mut every = tokio::time::interval(catalog::BUILD_EVERY);
+    let mut every = tokio::time::interval(SEARCH_ASKED_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {

@@ -115,23 +115,24 @@ impl Search {
             // Let go of however the build ends, a panic included.
             let _building = Building(&search.inner.building);
             if let Err(err) = search.build().await {
-                // Tried again after the same wait as a build, not at once.
-                search.set_checked();
                 tracing::warn!("the index of slips couldn't be built: {err}");
             }
         });
     }
 
     /// Builds the index of slips now, if the catalog changed since it was
-    /// last built. Whether it was built.
+    /// last built. Whether the index is new.
     pub async fn build(&self) -> Result<bool, CatalogError> {
+        // From its start, so the next is due [`BUILD_EVERY`] after this one
+        // started, and a build that fails or panics isn't tried again at
+        // once.
+        self.set_checked();
         let catalog = &self.inner.catalog;
         let mut read = catalog.db.read().begin().await?;
         let seq = sqlx::query_scalar!(r#"SELECT value AS "v!: i64" FROM catalog_seq WHERE id = 1"#)
             .fetch_one(&mut *read)
             .await?;
         if self.words().is_some_and(|words| words.seq == seq) {
-            self.set_checked();
             return Ok(false);
         }
         let names: Vec<(Uuid, String)> =
@@ -143,15 +144,13 @@ impl Search {
                 .collect();
         drop(read);
         let words = self.inner.cpu.run(move || Words::build(seq, &names)).await?;
-        {
-            let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
-            // A build that read the catalog earlier never replaces a later
-            // one's.
-            if kept.as_ref().is_none_or(|kept| kept.seq <= seq) {
-                *kept = Some(Arc::new(words));
-            }
+        let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
+        // A build that read the catalog earlier never replaces a later
+        // one's.
+        if kept.as_ref().is_some_and(|kept| kept.seq >= seq) {
+            return Ok(false);
         }
-        self.set_checked();
+        *kept = Some(Arc::new(words));
         Ok(true)
     }
 
@@ -163,28 +162,31 @@ impl Search {
         let words = fold(query);
         // A year at the end keeps titles of that year or one either side,
         // unless none of those has the other words, as typed or through
-        // slips: then it's a word of the title.
+        // slips: then it's a word of the title. Names alike enough are
+        // looked for last, without the year, as its digits aren't letters
+        // of a name alike.
         if let [rest @ .., last] = words.as_slice()
             && !rest.is_empty()
             && let Some(year) = year(last)
         {
-            let found = self.find(rest, Some(year), profile, limit, false).await?;
+            let found = self.find(rest, Some(year), profile, limit, None).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
+            return self.find(&words, None, profile, limit, Some(rest)).await;
         }
-        self.find(&words, None, profile, limit, true).await
+        self.find(&words, None, profile, limit, Some(&words)).await
     }
 
-    /// What `words` find, of `year` or one either side if given; names
-    /// alike enough only if `alike`.
+    /// What `words` find, of `year` or one either side if given; when
+    /// nothing else is, names alike enough to `alike`, if given.
     async fn find(
         &self,
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
         limit: usize,
-        alike: bool,
+        alike: Option<&[String]>,
     ) -> Result<Vec<Found>, CatalogError> {
         if words.is_empty() {
             return Ok(Vec::new());
@@ -209,8 +211,8 @@ impl Search {
                 found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
             }
             // When that finds nothing, names alike enough.
-            if found.is_empty() && alike {
-                let (asked, index_) = (words.concat(), index.clone());
+            if let Some(alike) = alike.filter(|_| found.is_empty()) {
+                let (asked, index_) = (alike.concat(), index.clone());
                 let alike = self.inner.cpu.run(move || index_.alike(&asked)).await?;
                 let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
                 let mut rows = catalog.works_by_id(&ids, year, profile).await?;
@@ -295,9 +297,11 @@ impl Catalog {
             (Some(words), chars) => {
                 let mut names =
                     self.names_matching_with(&words, chars.as_deref(), scan.as_deref(), year, profile).await?;
-                // The names read are the shortest: those that begin with the
-                // query are read apart, so a long one isn't left out.
-                if chars.is_none() && scan.is_none() {
+                // The names read are the shortest: when there are more, those
+                // that begin with the query are read apart, so a long one
+                // isn't left out.
+                let cut = i64::try_from(names.len()).unwrap_or(i64::MAX) >= NAMES_AT_MOST;
+                if cut && chars.is_none() && scan.is_none() {
                     let phrase = latin.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
                     names.extend(self.names_matching(&format!("^\"{phrase}\"*"), year, profile).await?);
                 }
@@ -761,10 +765,10 @@ impl Words {
 
 /// A text's words as compared: lower case, without apostrophes, and
 /// without accents on Latin letters, split at what isn't a letter or a
-/// digit. As FTS5's tokenizer (`unicode61 remove_diacritics 2`) folds
-/// names, no more: other scripts' letters are kept as they are (й isn't
-/// и, Hangul isn't split), as are compatibility forms (fullwidth letters,
-/// ligatures).
+/// digit; fullwidth Latin letters and digits as their usual forms. Close
+/// to how FTS5's tokenizer (`unicode61 remove_diacritics 2`) folds names,
+/// and never further for what people type: other scripts' letters are kept
+/// as they are (й isn't и, Hangul isn't split).
 pub fn fold(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -779,6 +783,16 @@ pub fn fold(text: &str) -> Vec<String> {
         if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
             continue;
         }
+        let c = match c {
+            // Fullwidth forms, as Japanese and Chinese input methods type
+            // Latin letters and digits.
+            '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+            '\u{3000}' => ' ',
+            // As the tokenizer folds them.
+            'ς' => 'σ',
+            'ſ' => 's',
+            _ => c,
+        };
         // An accent written apart, after its letter.
         if ('\u{300}'..='\u{36f}').contains(&c) {
             continue;
@@ -831,8 +845,9 @@ mod tests {
         assert_eq!(fold("ぎ"), ["ぎ"]);
         assert_eq!(fold("Мой друг"), ["мой", "друг"]);
         assert_eq!(fold("기생충"), ["기생충"]);
-        assert_eq!(fold("Ἀλέξανδρος"), ["ἀλέξανδρος"]);
-        assert_eq!(fold("Ｈｅａｔ"), ["ｈｅａｔ"]);
+        assert_eq!(fold("Ἀλέξανδρος"), ["ἀλέξανδροσ"]);
+        // Fullwidth, as input methods type it.
+        assert_eq!(fold("ＨＥＡＴ　１９９５"), ["heat", "1995"]);
         assert_eq!(fold("Łódź"), ["łodz"]);
         assert_eq!(fold("Ame\u{301}lie"), ["amelie"]);
         assert_eq!(fold("千と千尋の神隠し"), ["千と千尋の神隠し"]);

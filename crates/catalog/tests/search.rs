@@ -180,6 +180,13 @@ async fn a_year_keeps_only_what_has_the_words_not_names_merely_alike() {
     f.search.build().await.unwrap();
     assert_eq!(f.titles("wonder woman 1984").await, ["Wonder Woman 1984"]);
     assert_eq!(f.titles("wondre womna").await, ["Wonder Woman 1984"], "through slips");
+    // A name alike enough is looked for without the year.
+    f.movie("Blade Runner", None, 1982).await;
+    f.search.build().await.unwrap();
+    assert_eq!(f.titles("bladrunnr").await, ["Blade Runner"]);
+    assert_eq!(f.titles("bladrunnr 1982").await, ["Blade Runner"]);
+    // Typed in fullwidth, as input methods do.
+    assert_eq!(f.titles("ｂｌａｄｅ　ｒｕｎｎｅｒ　１９８２").await, ["Blade Runner"]);
 }
 
 #[tokio::test]
