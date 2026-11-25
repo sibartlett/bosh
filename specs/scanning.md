@@ -100,9 +100,16 @@ Each location finds changes by what its backend can do
   isn't watched: it's walked every 6 hours, like a list-only backend. A
   FUSE mount (mergerfs, Unraid's user shares) is watched, as writes through
   it send events; what's written beneath it elsewhere is found by the
-  daily walk. A watch that fails (Linux's limit on watches reached) leaves
-  the location walked every 6 hours, and is tried again every 10 minutes;
-  an offline location isn't watched until a scan finds it back.
+  daily walk. On Linux each folder is watched by itself, leaving out those
+  no scan reads (`@eaDir`, `#snapshot`, hidden folders), as inotify's
+  limit on watches is low (8,192 on a Synology); changes there, to hidden
+  files, and to downloads still being written nudge nothing. A watch that
+  fails (that limit reached) or stops (its root unmounted or renamed)
+  leaves the location walked every 6 hours, and is tried again every 10
+  minutes; an offline location isn't watched until a scan finds it back.
+  FreeBSD's kqueue would hold a file open for each file, so there nothing
+  is watched. A walk's schedule counts from when its scan began, whatever
+  it found.
 
 - **A scan when asked**: administrators scan a library or a folder now;
   a work's page scans its folder.

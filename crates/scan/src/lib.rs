@@ -153,6 +153,8 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
+        // The next walk counts from this one's start, whatever it finds.
+        self.catalog.set_walked(location, self.now_ms()).await?;
         let Some(open) = self.connections.get(target.connection) else {
             // Its works can't be played meanwhile; a retry finds it open.
             self.catalog.set_reachable(location, false).await?;
@@ -384,8 +386,6 @@ impl Scanner {
         } else {
             scanned.removed = self.catalog.remove_missing(location).await?;
         }
-        // All of it was listed: the next walk is from now.
-        self.catalog.set_walked(location, now).await?;
         Ok(scanned)
     }
 

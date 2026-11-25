@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use catalog::{Catalog, NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
@@ -192,14 +192,25 @@ async fn a_watched_location_is_walked_a_day_after_its_last_walk() {
 }
 
 #[tokio::test]
-async fn a_scan_that_finds_the_location_offline_is_no_walk() {
+async fn a_walk_counts_from_when_its_scan_began_whatever_it_found() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv");
     s.scanner.scan(s.location, || false).await.unwrap();
     s.clock.advance(WALK_UNWATCHED);
-    // Emptied, as an unmounted share's mount point is.
+    // Emptied, as an unmounted share's mount point is: its scan looks
+    // again on its own.
     std::fs::remove_dir_all(s.media.path().join("Heat (1995)")).unwrap();
     assert!(s.scanner.scan(s.location, || false).await.unwrap().offline);
-    assert_eq!(s.walks_due().await, vec![s.location]);
+    assert!(s.walks_due().await.is_empty());
     assert!(!s.catalog.locations_of_kind("movies").await.unwrap()[0].reachable);
+}
+
+#[tokio::test]
+async fn a_walk_from_the_future_is_due() {
+    let s = setup().await;
+    s.clock.advance(Duration::from_secs(30 * 24 * 60 * 60));
+    s.scanner.scan(s.location, || false).await.unwrap();
+    // The clock put right.
+    s.clock.set(UNIX_EPOCH + Duration::from_secs(NOW));
+    assert_eq!(s.walks_due().await, vec![s.location]);
 }

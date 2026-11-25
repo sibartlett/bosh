@@ -37,7 +37,7 @@ pub struct WatchTarget {
     pub connection: Uuid,
     pub root: String,
     pub reachable: bool,
-    /// When a scan last listed all of it, in milliseconds since 1970.
+    /// When a scan of all of it last began, in milliseconds since 1970.
     pub walked_at: Option<i64>,
 }
 
@@ -224,7 +224,7 @@ impl Catalog {
             .collect())
     }
 
-    /// A scan listed all of `location` at `at` (milliseconds since 1970).
+    /// A scan of all of `location` began at `at` (milliseconds since 1970).
     pub async fn set_walked(&self, location: Uuid, at: i64) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         sqlx::query!("UPDATE locations SET walked_at = ?2 WHERE id = ?1", location, at).execute(&mut *tx).await?;

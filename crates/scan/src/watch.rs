@@ -19,7 +19,7 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Jobs};
-use sources_api::{ChangeSupport, Nudge};
+use sources_api::{ChangeSupport, Ignore, Nudge};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -152,34 +152,30 @@ impl Watcher {
                     continue;
                 }
             }
-            match self.start(jobs, target) {
-                Some(task) => {
-                    watching.insert(
-                        location,
-                        Watching { connection: target.connection, root: target.root.clone(), task, ended: None },
-                    );
-                }
-                // Not watchable now: walked on its schedule; tried again
-                // later, as its connection may open.
-                None => {
-                    watching.insert(
-                        location,
-                        Watching {
-                            connection: target.connection,
-                            root: target.root.clone(),
-                            task: tokio::spawn(async {}),
-                            ended: Some(now),
-                        },
-                    );
-                }
-            }
+            // Its connection not open yet (at start, before connections
+            // open): tried again at the next look.
+            let Some(open) = self.connections.get(target.connection) else {
+                watching.remove(&location);
+                continue;
+            };
+            let task = self.start(jobs, target, open.as_ref());
+            // One that can't be watched has a task that's done: tried
+            // again after a while, walked meanwhile.
+            let ended = task.is_none().then_some(now);
+            let task = task.unwrap_or_else(|| tokio::spawn(async {}));
+            watching
+                .insert(location, Watching { connection: target.connection, root: target.root.clone(), task, ended });
         }
     }
 
     /// Starts watching `target`, if its backend can push.
-    fn start(self: &Arc<Self>, jobs: &Jobs, target: &WatchTarget) -> Option<JoinHandle<()>> {
-        let open = self.connections.get(target.connection)?;
-        let backend = sources_api::source_of(open.as_ref())?;
+    fn start(
+        self: &Arc<Self>,
+        jobs: &Jobs,
+        target: &WatchTarget,
+        open: &dyn integrations::Connection,
+    ) -> Option<JoinHandle<()>> {
+        let backend = sources_api::source_of(open)?;
         let source = match backend.at(&target.root) {
             Ok(source) => source,
             Err(err) => {
@@ -190,20 +186,21 @@ impl Watcher {
         if source.capabilities().changes != ChangeSupport::Push {
             return None;
         }
-        let nudges = source.watch()?;
+        let ignore: Ignore = Arc::new(crate::media::ignored_change);
+        let nudges = source.watch(ignore)?;
         let watcher = Arc::clone(self);
         let (location, jobs) = (target.location, jobs.clone());
         Some(tokio::spawn(async move {
-            watcher.set_watched(location, true);
             watcher.follow(location, nudges, &jobs).await;
             watcher.set_watched(location, false);
         }))
     }
 
     /// Scans `location` once each burst of nudges has stopped, until they
-    /// end.
+    /// end. The first nudge says the watch has begun.
     async fn follow(&self, location: Uuid, mut nudges: BoxStream<'static, Nudge>, jobs: &Jobs) {
         while nudges.next().await.is_some() {
+            self.set_watched(location, true);
             let ended = self.settle(&mut nudges).await;
             if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
                 tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
@@ -234,7 +231,9 @@ impl Watcher {
 
     /// The locations whose walk is due: those never walked, those watched
     /// and walked [`WALK_WATCHED`] ago, and the rest walked
-    /// [`WALK_UNWATCHED`] ago.
+    /// [`WALK_UNWATCHED`] ago. A walk counts from when its scan began,
+    /// whether it finished or not: one running isn't due again, and one
+    /// that fails for good isn't tried more often than its schedule.
     pub async fn walks_due(&self) -> Result<Vec<Uuid>, catalog::CatalogError> {
         let now = self.now_ms();
         Ok(self
@@ -243,7 +242,9 @@ impl Watcher {
             .into_iter()
             .filter(|t| {
                 let every = if self.is_watched(t.location) { WALK_WATCHED } else { WALK_UNWATCHED };
-                t.walked_at.is_none_or(|at| now.saturating_sub(at) >= ms(every))
+                // One from the future (a clock put back) is due: it would
+                // otherwise wait as long as the clock was wrong.
+                t.walked_at.is_none_or(|at| at > now || now.saturating_sub(at) >= ms(every))
             })
             .map(|t| t.location)
             .collect())

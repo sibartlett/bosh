@@ -1,0 +1,228 @@
+//! Watching a location for changes ([`Source::watch`](sources_api::Source::watch)).
+//!
+//! A thread holds the watch and turns its events into nudges, until the
+//! stream of nudges is dropped or the watch stops working: the root gone,
+//! unmounted or renamed, or a folder that can't be watched. Then the stream
+//! ends, and the scanner walks the location until it watches it again.
+//!
+//! inotify (Linux) watches one folder per watch, with a limit on how many
+//! (8,192 on a Synology): each folder is watched by itself, as it comes,
+//! leaving out those the caller doesn't read (`@eaDir`, which has a folder
+//! for each file, `#snapshot`, hidden folders). FSEvents (macOS) and
+//! Windows watch a whole tree with one. kqueue (FreeBSD) holds a file open
+//! for each file it watches, so there nothing is watched.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
+use std::time::Duration;
+
+use notify::event::{ModifyKind, RemoveKind};
+use notify::{Config, ErrorKind, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
+use sources_api::{Ignore, Nudge, SourceError, SourcePath};
+use tokio::sync::mpsc;
+
+use crate::MAX_DEPTH;
+
+/// How often the watching thread looks whether its stream was dropped.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+
+/// Whether each folder is watched by itself.
+const PER_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+
+/// Starts watching `root`: nudges once now, then on each change, until
+/// `nudges` closes or the watch stops working.
+pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) -> Result<(), SourceError> {
+    let real = std::fs::canonicalize(root).map_err(SourceError::Offline)?;
+    if let Some(why) = unwatchable(&real) {
+        return Err(SourceError::Unsupported(why));
+    }
+    let (events, received) = std_mpsc::channel();
+    // Reads aren't asked for, so the scanner's own walk, and a player,
+    // cause no events; a link out of the root isn't followed.
+    let config = Config::default().with_follow_symlinks(false).with_event_kinds(EventKindMask::CORE);
+    let mut watcher = RecommendedWatcher::new(events, config).map_err(failed)?;
+    let watching = Watching { real, ignore, nudges };
+    if PER_FOLDER {
+        watching.add_tree(&mut watcher, &watching.real)?;
+    } else {
+        watcher.watch(&watching.real, RecursiveMode::Recursive).map_err(failed)?;
+    }
+    // What changed before the watch began isn't known: a walk finds it.
+    watching.nudge();
+    std::thread::Builder::new()
+        .name("bosh-watch".into())
+        .spawn(move || watching.run(watcher, &received))
+        .map_err(SourceError::Io)?;
+    Ok(())
+}
+
+fn failed(err: notify::Error) -> SourceError {
+    SourceError::Io(std::io::Error::other(err))
+}
+
+struct Watching {
+    /// The root, where it really is.
+    real: PathBuf,
+    ignore: Ignore,
+    nudges: mpsc::Sender<Nudge>,
+}
+
+impl Watching {
+    /// Nudges, unless a nudge is already waiting.
+    fn nudge(&self) {
+        let _ = self.nudges.try_send(Nudge);
+    }
+
+    /// Turns events into nudges until the stream is dropped or the watch
+    /// stops working. Returning drops the sender, which ends the stream.
+    fn run(self, mut watcher: RecommendedWatcher, events: &std_mpsc::Receiver<notify::Result<Event>>) {
+        while !self.nudges.is_closed() {
+            let event = match events.recv_timeout(LOOK_EVERY) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            let event = match event {
+                Ok(event) => event,
+                Err(err) => {
+                    // Events may have been lost: a walk finds what they were.
+                    self.nudge();
+                    if matches!(err.kind, ErrorKind::MaxFilesWatch) {
+                        tracing::warn!(root = %self.real.display(), "the location can't be watched: {err}");
+                        return;
+                    }
+                    continue;
+                }
+            };
+            if self.root_gone(&event) {
+                self.nudge();
+                return;
+            }
+            if PER_FOLDER && matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))) {
+                for path in &event.paths {
+                    if let Err(err) = self.add_tree(&mut watcher, path) {
+                        tracing::warn!(root = %self.real.display(), "the location can't be watched: {err}");
+                        self.nudge();
+                        return;
+                    }
+                }
+            }
+            // An event with no paths is events lost.
+            if event.paths.is_empty() || event.paths.iter().any(|path| !self.ignored(path)) {
+                self.nudge();
+            }
+        }
+    }
+
+    /// Whether the event says the root itself went: removed, renamed, or
+    /// its file system unmounted.
+    fn root_gone(&self, event: &Event) -> bool {
+        match event.kind {
+            EventKind::Remove(RemoveKind::Other) if event.info() == Some("unmount") => true,
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => event.paths.contains(&self.real),
+            _ => false,
+        }
+    }
+
+    /// Whether the caller doesn't read `path`: changes there aren't
+    /// nudges, and a folder there isn't watched.
+    fn ignored(&self, path: &Path) -> bool {
+        relative(&self.real, path).is_some_and(|path| (self.ignore)(&path))
+    }
+
+    /// Watches the folder at `path` and every folder under it, one by one,
+    /// leaving out those ignored and links. A folder gone meanwhile is no
+    /// failure; reaching the system's limit is.
+    fn add_tree(&self, watcher: &mut RecommendedWatcher, path: &Path) -> Result<(), SourceError> {
+        let mut folders = vec![path.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            let Ok(meta) = std::fs::symlink_metadata(&folder) else { continue };
+            let depth = folder.strip_prefix(&self.real).map_or(usize::MAX, |rel| rel.components().count());
+            if !meta.is_dir() || depth > MAX_DEPTH || (depth > 0 && self.ignored(&folder)) {
+                continue;
+            }
+            match watcher.watch(&folder, RecursiveMode::NonRecursive) {
+                Ok(()) => {}
+                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(failed(err)),
+                Err(err) => {
+                    tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
+                    continue;
+                }
+            }
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            for entry in entries.flatten() {
+                // Not following links: a link to a folder is watched where
+                // it really is, if that's inside the root.
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    folders.push(entry.path());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `path` relative to `root`, as a source path; `None` for the root itself,
+/// a path outside it, or a name that isn't UTF-8.
+fn relative(root: &Path, path: &Path) -> Option<SourcePath> {
+    let rel = path.strip_prefix(root).ok()?;
+    let names: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
+    let names = names?;
+    if names.is_empty() {
+        return None;
+    }
+    SourcePath::new(names.join("/")).ok()
+}
+
+/// Why `path` isn't watched, if it isn't: it's on a share whose events
+/// don't tell of changes made elsewhere, or watching would hold a file open
+/// for each file.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(clippy::unnecessary_cast, clippy::cast_lossless, clippy::cast_possible_wrap)]
+fn unwatchable(path: &Path) -> Option<&'static str> {
+    const NFS: i64 = 0x6969;
+    const SMB: i64 = 0x517b;
+    const CIFS: i64 = 0xff53_4d42;
+    const SMB2: i64 = 0xfe53_4d42;
+    const AFS: i64 = 0x5346_414f;
+    const KAFS: i64 = 0x6b41_4653;
+    const CEPH: i64 = 0x00c3_6400;
+    const CODA: i64 = 0x7375_7245;
+    const NCP: i64 = 0x564c;
+    const LUSTRE: i64 = 0x0bd0_0bd0;
+    const V9P: i64 = 0x0102_1997;
+    // A 32-bit system's is signed: its low 32 bits are the magic number.
+    let kind = (rustix::fs::statfs(path).ok()?.f_type as i64) & 0xffff_ffff;
+    match kind {
+        NFS => Some("watch an NFS share"),
+        SMB | CIFS | SMB2 => Some("watch an SMB share"),
+        AFS | KAFS | CEPH | CODA | NCP | LUSTRE | V9P => Some("watch a network file system"),
+        _ => None,
+    }
+}
+
+/// Why `path` isn't watched, if it isn't: it's on a share whose events
+/// don't tell of changes made elsewhere.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn unwatchable(path: &Path) -> Option<&'static str> {
+    let stat = rustix::fs::statfs(path).ok()?;
+    let name: Vec<u8> = stat.f_fstypename.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    match name.as_slice() {
+        b"nfs" => Some("watch an NFS share"),
+        b"smbfs" | b"cifs" => Some("watch an SMB share"),
+        b"afpfs" | b"webdav" | b"ftp" => Some("watch a network file system"),
+        _ => None,
+    }
+}
+
+/// Windows' shares send their own changes' events.
+#[cfg(windows)]
+fn unwatchable(_: &Path) -> Option<&'static str> {
+    None
+}
+
+/// kqueue would hold a file open for every file watched.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios", windows)))]
+fn unwatchable(_: &Path) -> Option<&'static str> {
+    Some("watch with kqueue")
+}

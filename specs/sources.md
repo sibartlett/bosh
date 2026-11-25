@@ -76,9 +76,10 @@ pub trait Source: Send + Sync {
     /// What changed since `cursor` ([Finding changes](#finding-changes)).
     fn changes(&self, cursor: Option<Cursor>) -> BoxFuture<'_, Result<Changes>>;
     /// Wakes the caller when changes are waiting, for backends that can push:
-    /// once as soon as it's watching, then on each change; it ends when no
-    /// more will come, and the location is walked instead.
-    fn watch(&self) -> Option<BoxStream<'static, Nudge>> { None }
+    /// once as soon as it's watching, then on each change but to what
+    /// `ignore` names; it ends when no more will come, and the location is
+    /// walked instead.
+    fn watch(&self, ignore: Ignore) -> Option<BoxStream<'static, Nudge>> { None }
 
     /// Reads bytes: the whole file or a range.
     fn read<'a>(&'a self, path: &'a SourcePath, range: Option<Range<u64>>) -> BoxFuture<'a, Result<ByteStream>>;

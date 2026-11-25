@@ -223,7 +223,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let mut playing = tokio::spawn(playback.run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
-        let watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
+        let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
@@ -277,8 +277,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
             opening.abort();
-            let _ = stop_watching.send(true);
-            watching.abort();
+            stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
             stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;
@@ -316,7 +315,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         opening.abort();
-        watching.abort();
+        stop_watching_locations(&stop_watching, &mut watching).await;
         // Before the transcoder, whose jobs the sessions end.
         stop_playback_sessions(&stop_playback, &mut playing).await;
         // After the jobs, which may be waiting on a probe.
@@ -334,6 +333,16 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Stops watching locations, its watches with it; past a short wait, it's
+/// left to end with the process.
+async fn stop_watching_locations(stop: &tokio::sync::watch::Sender<bool>, watching: &mut tokio::task::JoinHandle<()>) {
+    let _ = stop.send(true);
+    if tokio::time::timeout(Duration::from_secs(5), &mut *watching).await.is_err() {
+        tracing::warn!("watching locations didn't stop within 5 s");
+        watching.abort();
+    }
 }
 
 /// The managed transcoder, as the configuration says: working in

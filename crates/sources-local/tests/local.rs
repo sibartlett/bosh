@@ -345,13 +345,45 @@ async fn drain(nudges: &mut futures_util::stream::BoxStream<'static, sources_api
 
 const EVENT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+fn nothing_ignored() -> sources_api::Ignore {
+    Arc::new(|_: &SourcePath| false)
+}
+
+#[tokio::test]
+async fn a_folder_made_after_the_watch_began_is_watched() {
+    let folder = Folder::new();
+    let source = folder.source();
+    let mut nudges = source.watch(nothing_ignored()).unwrap();
+    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
+    std::fs::create_dir_all(folder.root().join("New (2002)/Extras")).unwrap();
+    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+
+    folder.put("New (2002)/Extras/Trailer.mkv", b"new").await;
+    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
+}
+
+#[tokio::test]
+async fn changes_the_caller_ignores_are_no_nudge() {
+    let folder = Folder::new();
+    folder.put("@eaDir/Old (2001).mkv/THUMB.jpg", b"old").await;
+    let source = folder.source();
+    let ignore: sources_api::Ignore = Arc::new(|path: &SourcePath| path.names().any(|name| name == "@eaDir"));
+    let mut nudges = source.watch(ignore).unwrap();
+    assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
+    drain(&mut nudges, std::time::Duration::from_secs(1)).await;
+
+    folder.put("@eaDir/Old (2001).mkv/THUMB_2.jpg", b"new").await;
+    folder.put("@eaDir/New (2002).mkv/THUMB.jpg", b"new").await;
+    assert!(nudge_within(&mut nudges, std::time::Duration::from_secs(3)).await.is_none());
+}
+
 #[tokio::test]
 async fn a_watch_nudges_once_it_is_watching_and_on_each_change() {
     let folder = Folder::new();
     folder.put("Old (2001)/Old (2001).mkv", b"old").await;
     let source = folder.source();
     assert_eq!(source.capabilities().changes, sources_api::ChangeSupport::Push);
-    let mut nudges = source.watch().unwrap();
+    let mut nudges = source.watch(nothing_ignored()).unwrap();
     // What changed before it began isn't known.
     assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
     drain(&mut nudges, std::time::Duration::from_secs(1)).await;
@@ -369,7 +401,7 @@ async fn reading_a_file_is_not_a_change() {
     let folder = Folder::new();
     folder.put("Old (2001)/Old (2001).mkv", b"old").await;
     let source = folder.source();
-    let mut nudges = source.watch().unwrap();
+    let mut nudges = source.watch(nothing_ignored()).unwrap();
     assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
     drain(&mut nudges, std::time::Duration::from_secs(1)).await;
 
@@ -384,6 +416,6 @@ async fn reading_a_file_is_not_a_change() {
 async fn a_root_that_is_not_there_is_not_watched() {
     let folder = Folder::new();
     let gone = LocalBackend.at(folder.root().join("gone").to_str().unwrap()).unwrap();
-    let mut nudges = gone.watch().unwrap();
+    let mut nudges = gone.watch(nothing_ignored()).unwrap();
     assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(None)));
 }
