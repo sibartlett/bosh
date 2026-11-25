@@ -35,8 +35,9 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
       };
       document.addEventListener("click", swallow, { capture: true, once: true });
       const stop = () => document.removeEventListener("click", swallow, { capture: true });
-      // After the press's own click, or if it never comes (a touch moved away).
-      document.addEventListener("pointerup", () => setTimeout(stop), { once: true });
+      // The click goes with it (`once`); if none comes, a touch that turned
+      // into a scroll ends it, or else a second.
+      document.addEventListener("pointercancel", stop, { once: true });
       setTimeout(stop, 1000);
     };
     document.addEventListener("keydown", key);
@@ -55,7 +56,7 @@ function drawn(element: HTMLElement): boolean {
 }
 
 /** Where focus starts in a menu: the chosen choice, else the first thing to press. */
-const starts = ["input:checked", "[aria-checked=true]", "[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+const starts = ["input:checked", "[aria-checked=true]", "a[aria-current=page], button[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
 
 export function Menu(props: {
   label: string;
@@ -77,10 +78,8 @@ export function Menu(props: {
     if (!props.open || !panel.current) return;
     for (const selector of starts) {
       const found = [...panel.current.querySelectorAll<HTMLElement>(selector)].find(drawn);
-      if (found) {
-        found.focus();
-        return;
-      }
+      found?.focus();
+      if (found && document.activeElement === found) return;
     }
   }, [props.open]);
   if (!props.open) return null;

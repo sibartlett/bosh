@@ -330,6 +330,8 @@ test("a work plays from its library, and its player reports where it is", async 
 
   // Leaving reports a stop, at where it started, as it never played.
   await user.click(screen.getByRole("link", { name: "Back to libraries" }));
+  // Back in the shell, the page takes focus.
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("content"));
   await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(true));
   const stop = sent.find((s) => s.route === "POST /api/v1/playback/s1/report");
   expect(stop?.body).toEqual({ position_ms: 125_000, state: "stopped" });

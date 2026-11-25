@@ -35,18 +35,19 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     [client],
   );
   const main = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   // After a route change, the new page starts at its top, and focus goes
   // to it (DESIGN.md#focus-and-keyboard); the first page keeps the
   // browser's.
-  const shown = useRef(pathname);
+  // The page the browser opened is the router's first entry, "default"
+  // (also in StrictMode, and when the shell comes back from the player).
   useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
+    if (key === "default") return;
     window.scrollTo(0, 0);
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
+    // Only when the page changes: typing a search changes the address, not the page.
   }, [pathname]);
   // `/` goes to search from anywhere but a field.
   useEffect(() => {
@@ -148,7 +149,7 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
   return (
     <nav
       aria-label="Main navigation on phones"
-      className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-line bg-paper px-gutter pt-2 pb-[max(8px,env(safe-area-inset-bottom))] wide:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 has-[[role=dialog]]:z-40 flex items-center gap-2 border-t border-line bg-paper px-gutter pt-2 pb-[max(8px,env(safe-area-inset-bottom))] wide:hidden"
     >
       <NavLink to="/" end className={navItem}>
         <img src={iconUrl} width={24} height={24} alt="" className="rounded-xs" />

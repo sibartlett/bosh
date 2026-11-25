@@ -3,6 +3,13 @@ import { IconButton } from "./Button";
 import { controlClass } from "./Field";
 import { cx } from "./cx";
 
+/** The step nearest `n`, counted from `min`, without the float's noise. */
+function nearestStep(n: number, min: number, step: number): number {
+  if (!(step > 0)) return n;
+  const places = (String(step).split(".")[1] ?? "").length;
+  return Number((min + Math.round((n - min) / step) * step).toFixed(places));
+}
+
 /**
  * A number with − and + (DESIGN.md#form-fields-and-errors), for limits,
  * the same in setup and Settings. Typing works too; what's typed is kept
@@ -56,7 +63,7 @@ export function NumberStepper(props: {
           onBlur={() => {
             const n = Number(typed);
             if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
-            else set(min + Math.round((n - min) / step) * step);
+            else set(nearestStep(n, min, step));
           }}
           className={cx(controlClass, "w-20 text-center tabular-nums")}
         />

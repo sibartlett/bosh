@@ -66,8 +66,8 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
 function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
-  // Only when nothing is known yet: a failure later leaves the page, and
-  // the server bar says the server is out of reach.
+  // Only when nothing is known yet: a failure later leaves the page as it
+  // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data) return <Outside><Problem error={setup.error} retry={() => void setup.refetch()} /></Outside>;
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
   if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;

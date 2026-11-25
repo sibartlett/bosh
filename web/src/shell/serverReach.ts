@@ -17,16 +17,13 @@ export const backFor = 4_000;
 /** How often the server is asked whether it's been updated. */
 const checkEvery = 5 * 60_000;
 
-/**
- * Whether a status means the server didn't answer: no answer at all, or a
- * proxy in front of it saying it couldn't reach it.
- */
-export function unreachable(status: number): boolean {
-  return status === 0 || status === 502 || status === 503 || status === 504;
-}
-
 /** The version the page was loaded with: kept for the page's life, not the shell's. */
 let pageVersion: string | null = null;
+
+/** Forgets the page's version, as a new page would: for tests. */
+export function forgetPageVersion() {
+  pageVersion = null;
+}
 
 export function useServerReach() {
   const client = useQueryClient();
@@ -50,7 +47,7 @@ export function useServerReach() {
       client.getQueryCache().subscribe((event) => {
         if (event.type !== "updated" || event.action.type !== "error") return;
         const error = event.action.error;
-        if (error instanceof Failure && unreachable(error.status)) lose();
+        if (error instanceof Failure && error.status === 0) lose();
       }),
     [client, lose],
   );

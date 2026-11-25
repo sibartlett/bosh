@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
 import { at, me, serve, start, type Handler } from "../testing";
+import { forgetPageVersion } from "./serverReach";
 
 const library = { id: "l1", name: "Movies", kind: "movies" };
 
@@ -26,6 +27,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
+  forgetPageVersion();
   delete document.documentElement.dataset.theme;
 });
 
@@ -169,7 +172,6 @@ test("a server behind a proxy that can't reach it is out of reach too, and the p
   expect(await screen.findByText(/Can't reach the server\./)).toBeTruthy();
   expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
   expect(screen.getByText("Nothing here yet.")).toBeTruthy();
-  focusManager.setFocused(undefined);
 });
 
 test("Settings opens in the shell", async () => {
@@ -199,4 +201,21 @@ test("a scan's word stays with its library", async () => {
   await user.click(within(nav).getByRole("link", { name: "Films" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
   expect(screen.queryByText("Scan queued.")).toBeNull();
+});
+
+test("the server's own 503 is its word, not out of reach; a proxy's is", async () => {
+  let proxy = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () =>
+      proxy ? { status: 503, raw: "Service Unavailable" } : { status: 503, body: { code: "unavailable", message: "The library is being moved." } },
+  });
+  start("/libraries/l1");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^The library is being moved\./);
+  expect(screen.queryByText(/Can't reach the server\./, { selector: "strong" })).toBeNull();
+});
+
+test("a proxy's 502 is out of reach", async () => {
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 502, raw: "Bad Gateway" }) });
+  start("/libraries/l1");
+  expect(await screen.findByText("Can't reach the server.", { selector: "strong" })).toBeTruthy();
 });

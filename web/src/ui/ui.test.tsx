@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -329,4 +329,66 @@ test("the server bar offers what helps for each state", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Later" }));
   expect(reload).toHaveBeenCalled();
   expect(later).toHaveBeenCalled();
+});
+
+test("a touch outside a menu that turns into a scroll lets the next tap through", async () => {
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  fireEvent.pointerDown(elsewhere);
+  fireEvent.pointerCancel(elsewhere);
+  expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+  fireEvent.click(elsewhere);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a menu whose current place can't take focus starts on its first link", async () => {
+  function Places() {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+          Places
+        </button>
+        <Menu label="Places" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          <span aria-current="page">Here</span>
+          <a href="/there">There</a>
+        </Menu>
+      </>
+    );
+  }
+  render(<Places />);
+  await userEvent.click(screen.getByRole("button", { name: "Places" }));
+  expect(document.activeElement?.textContent).toBe("There");
+});
+
+test("a dialog closed and opened again by the page stays open", () => {
+  const closed = vi.fn();
+  const { rerender } = render(<Dialog open onClose={closed} title="Edit" />);
+  rerender(<Dialog open={false} onClose={closed} title="Edit" />);
+  rerender(<Dialog open onClose={closed} title="Edit" />);
+  const dialog = screen.getByRole("dialog", { name: "Edit" });
+  // The close event of the page's own close, heard late.
+  dialog.dispatchEvent(new Event("close"));
+  expect(closed).not.toHaveBeenCalled();
+  expect(dialog.hasAttribute("open")).toBe(true);
+});
+
+test("a stepper with a fractional step keeps to its steps exactly", async () => {
+  const changed = vi.fn();
+  render(<NumberStepper label="Speed" value={1} min={0} max={2} step={0.1} onChange={changed} />);
+  const field = screen.getByLabelText("Speed");
+  await userEvent.clear(field);
+  await userEvent.type(field, "0.3");
+  await userEvent.tab();
+  expect(changed).toHaveBeenCalledWith(0.3);
 });
