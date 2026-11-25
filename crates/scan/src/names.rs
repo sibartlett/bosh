@@ -352,7 +352,8 @@ fn is_generic_word(stem: &str) -> bool {
         || lower.starts_with("title_t")
 }
 
-/// A stem's part number (`Heat - cd2` → 2), and the stem without it. A
+/// A stem's part number (`Heat - cd2` → 2), and the stem without it
+/// (`DVD5` and `DVD9` aren't numbers). A
 /// "part" or "pt" is a disc's only when the name or its `folder` gives a
 /// year: `… Deathly Hallows - Part 1` and `- Part 2` are two films.
 fn part_of<'a>(stem: &'a str, folder: Option<&str>) -> (Option<u32>, &'a str) {
@@ -361,6 +362,10 @@ fn part_of<'a>(stem: &'a str, folder: Option<&str>) -> (Option<u32>, &'a str) {
     let rest = &stem[..start];
     let word = caps[1].to_ascii_lowercase();
     if (word == "part" || word == "pt") && !YEAR.is_match(rest) && !folder.is_some_and(|f| YEAR.is_match(f)) {
+        return (None, stem);
+    }
+    // DVD5 and DVD9 are a release's discs' sizes, not its numbers.
+    if word == "dvd" && matches!(&caps[2], "5" | "9") {
         return (None, stem);
     }
     (caps[2].parse().ok().filter(|n| *n > 0), rest)
@@ -567,6 +572,7 @@ mod tests {
         assert_eq!((m.title.as_str(), m.year, m.part), ("Heat", Some(1995), Some(1)));
         let m = movie("Heat (1995)/Heat (1995) part2.avi");
         assert_eq!((m.title.as_str(), m.part), ("Heat", Some(2)));
+        assert_eq!(movie("Movie (2010)/Movie (2010) DVD9.mkv").part, None, "a size, not a number");
         let m = movie("Kill Bill (2003)/Kill Bill - pt1.mkv");
         assert_eq!((m.title.as_str(), m.part), ("Kill Bill", Some(1)), "the folder's year");
         let m = movie("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv");

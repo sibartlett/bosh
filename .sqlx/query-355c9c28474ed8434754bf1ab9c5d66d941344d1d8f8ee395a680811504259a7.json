@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"copy!: Uuid\", c.work_id AS \"work!: Uuid\", c.edition_key, c.work_by_owner AS \"by_owner!: bool\",\n                      (SELECT COUNT(*) FROM copy_parts q WHERE q.copy_id = c.id) AS \"parts!: i64\"\n               FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 LIMIT 1",
+  "query": "SELECT c.id AS \"copy!: Uuid\", c.work_id AS \"work!: Uuid\", c.edition_key, c.work_by_owner AS \"by_owner!: bool\",\n                      p.position AS \"position!: i64\",\n                      (SELECT COUNT(*) FROM copy_parts q WHERE q.copy_id = c.id) AS \"parts!: i64\"\n               FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 ORDER BY c.id LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "parts!: i64",
+        "name": "position!: i64",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "parts!: i64",
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -62,8 +73,9 @@
       false,
       false,
       false,
+      null,
       false
     ]
   },
-  "hash": "0c3f5c70f82a6973204bc4dcb74dd1aa78e9eea4b2c179191bddbe87ebb656e8"
+  "hash": "355c9c28474ed8434754bf1ab9c5d66d941344d1d8f8ee395a680811504259a7"
 }

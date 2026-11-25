@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use catalog::{Catalog, CatalogError, FileFacts, Guess, KnownFile, NewPart};
+use catalog::{Catalog, CatalogError, FileFacts, Guess, KnownFile, Move, NewPart, Placed};
 use context::Context;
 use futures_util::StreamExt;
 use integrations::Connections;
@@ -148,7 +148,7 @@ impl Scanner {
                 return Ok(scanned);
             }
             match by_path.remove(entry.path.as_str()) {
-                Some(k) if k.size == size_of(entry) && k.version == entry.version => {
+                Some(k) if k.size == size_of(entry) && k.version == entry.version && k.modified == entry.modified => {
                     if k.missing {
                         returned.push(k.id);
                     }
@@ -208,11 +208,39 @@ impl Scanner {
             }
         }
 
-        // A copy of several parts moves whole when all of them moved, to
-        // one stack: its folder renamed. One disc renamed alone leaves it.
+        let moved: HashSet<Uuid> = moves.iter().map(|(k, _)| k.id).collect();
+        // What went and didn't move is missing, before anything's placed:
+        // a disc written again under another name takes its place.
+        let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
+        self.catalog.set_reachable(location, true).await?;
+        self.catalog.files_missing(&missing).await?;
+        self.catalog.files_returned(&returned).await?;
+        let mut replaced: HashSet<Uuid> = HashSet::new();
+
+        // The copies of each stack already known, for a disc that comes
+        // later or is renamed into it.
+        let mut known_stacks: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for k in &known {
+            if let Some(copy) = k.copy
+                && k.position.is_some_and(|position| position > 0)
+                && !moved.contains(&k.id)
+            {
+                let copies = known_stacks.entry(names::stack_key(&k.path)).or_default();
+                if !copies.contains(&copy) {
+                    copies.push(copy);
+                }
+            }
+        }
+
+        // A copy of several parts moves whole when all those that were
+        // there moved, to one stack: its folder renamed. One disc renamed
+        // alone leaves it, for the stack its new name is in.
+        let missing_now: HashSet<Uuid> = missing.iter().copied().collect();
         let mut parts_of: HashMap<Uuid, usize> = HashMap::new();
-        for copy in known.iter().filter_map(|k| k.copy) {
-            *parts_of.entry(copy).or_default() += 1;
+        for k in known.iter().filter(|k| !k.missing && !missing_now.contains(&k.id)) {
+            if let Some(copy) = k.copy {
+                *parts_of.entry(copy).or_default() += 1;
+            }
         }
         let mut moved_of: HashMap<Uuid, (usize, HashSet<String>)> = HashMap::new();
         for (k, file) in &moves {
@@ -222,45 +250,57 @@ impl Scanner {
                 entry.1.insert(names::stack_key(file.entry.path.as_str()));
             }
         }
-        let moved: HashSet<Uuid> = moves.iter().map(|(k, _)| k.id).collect();
         for (k, file) in moves {
             let whole = k.copy.is_some_and(|copy| {
                 let parts = parts_of.get(&copy).copied().unwrap_or(0);
                 moved_of.get(&copy).is_some_and(|(count, keys)| parts > 1 && *count == parts && keys.len() == 1)
             });
+            let key = names::stack_key(file.entry.path.as_str());
+            let how = Move {
+                whole,
+                position: file.name.part.map_or(0, i64::from),
+                into: if file.name.part.is_some() {
+                    known_stacks.get(&key).cloned().unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+            };
             let guess = guess(&file.name);
-            self.catalog.file_moved(k.id, &facts(file.entry, Some(file.fingerprint)), &guess, whole).await?;
+            let went = self.catalog.file_moved(k.id, &facts(file.entry, Some(file.fingerprint)), &guess, &how).await?;
+            replaced.extend(went.replaced);
+            if how.position > 0 {
+                let copies = known_stacks.entry(key).or_default();
+                if !copies.contains(&went.copy) {
+                    copies.push(went.copy);
+                }
+            }
         }
         scanned.moved = moved.len();
 
-        // What went and didn't move is missing, before new files are
-        // added: a disc written again under another name takes its place.
-        let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
-        self.catalog.set_reachable(location, true).await?;
-        scanned.missing = missing.len();
-        scanned.returned = returned.len();
-        self.catalog.files_missing(&missing).await?;
-        self.catalog.files_returned(&returned).await?;
-
-        // The copy of each stack already known, for a disc that comes
-        // later.
-        let mut known_stacks: HashMap<String, Uuid> = HashMap::new();
-        for k in &known {
-            if let Some(copy) = k.copy
-                && k.position.is_some_and(|position| position > 0)
-                && !moved.contains(&k.id)
-            {
-                known_stacks.entry(names::stack_key(&k.path)).or_insert(copy);
-            }
-        }
         for (key, mut files) in stacks {
             files.sort_by_key(|file| file.name.part);
-            let into = files.iter().all(|file| file.name.part.is_some()).then(|| known_stacks.get(&key)).flatten();
-            if let Some(copy) = into {
+            let into = if files.iter().all(|file| file.name.part.is_some()) {
+                known_stacks.get(&key).cloned().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            if !into.is_empty() {
                 for file in files {
                     let guess = guess(&file.name);
                     let part = file.part();
-                    if !self.catalog.add_part(location, *copy, part.clone()).await? {
+                    let mut placed = false;
+                    for copy in &into {
+                        match self.catalog.add_part(location, *copy, part.clone()).await? {
+                            Placed::Taken => continue,
+                            Placed::Added => {}
+                            Placed::Replaced(id) => {
+                                replaced.insert(id);
+                            }
+                        }
+                        placed = true;
+                        break;
+                    }
+                    if !placed {
                         self.catalog.add_copy(location, vec![part], &guess).await?;
                     }
                     scanned.added += 1;
@@ -284,8 +324,12 @@ impl Scanner {
             self.catalog.add_copy(location, parts, &first).await?;
         }
 
-        let still_missing = known.iter().filter(|k| k.missing && !returned.contains(&k.id)).count();
-        let absent = missing.len() + still_missing;
+        // Replaced files went: no longer missing.
+        scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
+        scanned.returned = returned.len();
+        let still_missing =
+            known.iter().filter(|k| k.missing && !returned.contains(&k.id) && !replaced.contains(&k.id)).count();
+        let absent = scanned.missing + still_missing;
         if absent > MANY_MISSING && absent * 5 > known.len() {
             // A share half mounted, a disk going: what's there plays, what
             // isn't shows so, and none is removed until it's back (or,

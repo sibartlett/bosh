@@ -9,7 +9,8 @@ use uuid::Uuid;
 mod scanned;
 
 pub use scanned::{
-    FileFacts, Guess, KnownFile, MISSING_FOR, NewPart, ScanTarget, WorkSummary, WorksPage, edition_key, sort_title,
+    FileFacts, Guess, KnownFile, MISSING_FOR, Move, Moved, NewPart, Placed, ScanTarget, WorkSummary, WorksPage,
+    edition_key, sort_title,
 };
 
 /// The kinds a library can be (catalog.md#libraries).

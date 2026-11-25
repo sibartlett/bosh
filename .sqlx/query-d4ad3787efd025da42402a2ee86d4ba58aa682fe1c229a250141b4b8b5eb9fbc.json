@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", f.path, f.size, f.version, f.fingerprint, f.modified,\n                      f.missing_since IS NOT NULL AS \"missing!: bool\",\n                      p.copy_id AS \"copy?: Uuid\", p.position AS \"position?: i64\"\n               FROM files f LEFT JOIN copy_parts p ON p.file_id = f.id WHERE f.location_id = ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.path, f.size, f.version, f.fingerprint, f.modified,\n                      f.missing_since IS NOT NULL AS \"missing!: bool\",\n                      p.copy_id AS \"copy?: Uuid\", p.position AS \"position?: i64\"\n               FROM files f LEFT JOIN copy_parts p ON p.copy_id = (\n                   SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id\n               WHERE f.location_id = ?1",
   "describe": {
     "columns": [
       {
@@ -113,5 +113,5 @@
       null
     ]
   },
-  "hash": "87a27633240a764d92d889ab204d4ecb66fa37aec3e875fa93249bb2997e7f84"
+  "hash": "d4ad3787efd025da42402a2ee86d4ba58aa682fe1c229a250141b4b8b5eb9fbc"
 }
