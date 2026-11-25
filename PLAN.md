@@ -67,13 +67,12 @@ languages come with the version 1 release.
 | 8. Requests | Requests in the server (AUTO-5): Discover (TMDB's trending, popular and upcoming), asking for a movie or a show's seasons, approval by administrators or by rules, limits per profile, the requests page and its notifications; an approved request becomes a want sent to Radarr or Sonarr through phase 7; Seerr's requests, who asked and their states, moved in (AUTO-8's Seerr half). Needs only phase 7 ([automation.md](specs/automation.md#phase-8-requests)) | A member asks for a show in the web client, an administrator approves it, Sonarr gets it and the member is told it's ready; and a household's open requests in Seerr come across with who asked |
 | 9. More backends | The `object` backend (S3-compatible buckets, Google Cloud, Azure, WebDAV), debrid services as sources, the read cache, then native SMB | A library on a bucket plays without the server reading files in full, and a file in a debrid account plays without being copied |
 
-**Where phase 0 stands** (2026-11-24): its done-when is met but for the
-design pass. The image built in CI from `main` at 38fc6c5 ran on the
+**Where phase 0 stands** (2026-11-24): its done-when is met. The image built in CI from `main` at 38fc6c5 ran on the
 Synology, set up its first account with the setup code, and showed the
 empty library in the web client. iroh's measurement is written up
 ([pairing.md](specs/pairing.md#measuring-the-transport)), Tailscale
 included, with real NATs between homes still open (under Risks). The design
-pass is written up in [DESIGN.md](DESIGN.md), from the mockup in
+pass is done, written up in [DESIGN.md](DESIGN.md) from the mockup in
 `mockups/web/`, and phase 1a starts from it. This note goes when phase 0 closes.
 
 ## Under consideration
