@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a349a9cdc039bc6230a41898fb329f974a2bbf35612e510cbd693f43c4233355"
+}

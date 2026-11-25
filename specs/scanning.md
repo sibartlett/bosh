@@ -6,7 +6,8 @@ asked for, when a watched location changes, and on each location's walk's
 schedule (every 6 hours, or daily for a watched one, not yet set by the
 owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
-fingerprint, settling, moves, missing files, and offline locations. In
+fingerprint, settling, moves, missing files, offline locations, and
+movies' NFOs (from Pley's `nfo.rs`). In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
@@ -21,7 +22,8 @@ probes files with none (or an older prober's) one at a time,
 queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Not yet: probing as a step of the scan
-itself, the list of files with problems, NFO and sidecars, extras as
+itself, the list of files with problems, NFOs of other kinds than
+movies, artwork and subtitles beside files, extras as
 works, `.plexignore`, scanning only the folders that changed, an
 administrator confirming an
 offline location's files gone, the Needs a match screen, choosing
@@ -231,7 +233,18 @@ Read beside the file, and in its folder for the folder's work:
 
 - **NFO** (Kodi's and Jellyfin's format, as Pley reads them): ids, which
   are taken as certain, and the fields it holds, at `local` rank
-  ([catalog.md](catalog.md#where-values-come-from)).
+  ([catalog.md](catalog.md#where-values-come-from)). A movie's is
+  `<name>.nfo` beside it, else its stack's (`Heat.nfo` for
+  `Heat - cd1.mkv`), else `movie.nfo` in its folder; one that only links
+  to the movie's TMDB or IMDb page gives its ids. Its ids, title, year and
+  `<edition>` count as the name's do when files are grouped, ahead of
+  them. Ids that name another work move the copy there (merging the two
+  when it's its work's only copy), unless the owner chose the copy's work
+  or keeps the two apart. Jellyfin's `<lockdata>` stops refreshes from
+  providers. What was read is kept in the file's `sidecars`, so an NFO
+  is read again only when its size or time changes, and one still being
+  written waits as files do. When it goes, its fields are left to
+  providers, unless another copy of the work has one.
 - **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
   `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
   `<name>-thumb`, in JPEG, PNG or WebP; season artwork as

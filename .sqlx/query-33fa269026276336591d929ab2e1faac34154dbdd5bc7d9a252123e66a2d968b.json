@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET title = ?2, sort_title = ?3, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,\n             year = ?8, content_rating = ?9, rating_country = ?10, field_sources = ?11, refresh_locked = ?12,\n             revision = revision + 1, seq = ?13\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "33fa269026276336591d929ab2e1faac34154dbdd5bc7d9a252123e66a2d968b"
+}

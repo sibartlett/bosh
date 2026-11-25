@@ -14,6 +14,7 @@ db.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+quick-xml.workspace = true
 regex.workspace = true
 sources-api.workspace = true
 thiserror.workspace = true
@@ -24,6 +25,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+serde_json.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true

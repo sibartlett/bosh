@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT b.country FROM files f JOIN locations l ON l.id = f.location_id\n                     JOIN libraries b ON b.id = l.library_id WHERE f.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "country",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "country"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1a545d2342c6ffe7ae7425f2d7957b64767137ebc1fd4eb259cc1efaf94a0361"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET content_rating = NULL, rating_country = NULL WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d7c85fc568bce6647299ee1d77fa8dec030a53cda8d412bd6da1993490c9ab77"
+}
