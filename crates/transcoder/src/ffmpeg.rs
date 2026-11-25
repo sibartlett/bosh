@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/ffmpeg.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 58a033afd), Copyright (c) 2026 the Pley authors.
 //! Discovery of the local FFmpeg installation: version, working encoders
 //! (test-encodes, not just "compiled in"), tone mappers, throttling support and
 //! segment muxer semantics. Results are cached on disk keyed by the binaries'
@@ -22,7 +22,7 @@ use transcoder_api::{
 };
 
 use crate::devices;
-use crate::util::{configure_child, resolve_executable};
+use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
 const DETECTION_REVISION: u32 = 28;
@@ -83,15 +83,13 @@ impl Ffmpeg {
 
     /// An ffmpeg command with the common flags applied.
     pub fn command(&self) -> Command {
-        let mut cmd = Command::new(&self.ffmpeg);
-        configure_child(&mut cmd);
+        let mut cmd = util::command(&self.ffmpeg);
         cmd.arg("-hide_banner").arg("-nostdin");
         cmd
     }
 
     pub fn probe_command(&self) -> Command {
-        let mut cmd = Command::new(&self.ffprobe);
-        configure_child(&mut cmd);
+        let mut cmd = util::command(&self.ffprobe);
         cmd.arg("-hide_banner");
         cmd
     }
@@ -254,8 +252,7 @@ struct Output {
 }
 
 async fn run(program: &Path, args: &[&str], timeout: Duration) -> Option<Output> {
-    let mut cmd = Command::new(program);
-    configure_child(&mut cmd);
+    let mut cmd = util::command(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = cmd.spawn().ok()?;
     let output = tokio::time::timeout(timeout, child.wait_with_output()).await.ok()?.ok()?;
