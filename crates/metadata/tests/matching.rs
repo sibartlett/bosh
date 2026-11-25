@@ -329,3 +329,19 @@ async fn a_stale_result_is_dropped() {
     assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Matched);
     assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Stale, "matched already");
 }
+
+#[tokio::test]
+async fn answers_that_cant_be_read_hold_up_only_their_works() {
+    let s = setup().await;
+    s.add("Bogus One", None, &[("tmdb", "424242")]).await;
+    s.add("Bogus Two", None, &[("tmdb", "434343")]).await;
+    s.fake.garble("424242");
+    s.fake.garble("434343");
+    // Every answer in the run unreadable: each work waits, and the run
+    // doesn't fail on them, to fail again on every retry.
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (0, 2), "{matched:?}");
+    s.add("Heat", Some(1995), &[]).await;
+    let next = s.run().await;
+    assert_eq!(next.matched, 1, "the next work isn't held up: {next:?}");
+}

@@ -84,8 +84,8 @@ pub struct Matcher {
 enum Outcome {
     Found(Box<Movie>),
     Waiting(Vec<MatchCandidate>),
-    /// Its answer couldn't be read: why.
-    Unreadable(String),
+    /// Its answer couldn't be read (logged with why).
+    Unreadable,
 }
 
 impl Matcher {
@@ -192,22 +192,6 @@ impl Matcher {
                 .buffer_unordered(AT_ONCE)
                 .collect()
                 .await;
-            // Every answer unreadable is the provider's failing (a change in
-            // its answers), not each work's: nothing is recorded, and the
-            // run fails, to be tried again.
-            let unreadable: Vec<&str> = outcomes
-                .iter()
-                .filter_map(|(_, o)| match o {
-                    Ok(Outcome::Unreadable(why)) => Some(why.as_str()),
-                    _ => None,
-                })
-                .collect();
-            if works.len() > 1
-                && unreadable.len() == works.len()
-                && let Some(why) = unreadable.first()
-            {
-                return Err(ProviderError::Malformed(format!("no answer could be read: {why}")).into());
-            }
             // What was found is written before a failure ends the run, so
             // a retry doesn't ask again.
             let mut failed = None;
@@ -223,7 +207,7 @@ impl Matcher {
                             Written::Stale => matched.stale += 1,
                         }
                     }
-                    Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable(_))) => {
+                    Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable)) => {
                         // An answer that couldn't be read keeps the
                         // candidates an earlier try found.
                         let candidates = match &outcome {
@@ -274,7 +258,7 @@ async fn identify(provider: &dyn MetadataProvider, work: &Unmatched, language: &
     match find(provider, work, language).await {
         Err(ProviderError::Malformed(why)) => {
             tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
-            Ok(Outcome::Unreadable(why))
+            Ok(Outcome::Unreadable)
         }
         outcome => outcome,
     }

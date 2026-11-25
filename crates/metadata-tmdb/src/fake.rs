@@ -52,6 +52,8 @@ struct State {
     requests: AtomicUsize,
     down: AtomicBool,
     paths: Mutex<Vec<String>>,
+    /// Ids whose `movie/{id}` answers can't be read.
+    garbled: Mutex<Vec<String>>,
 }
 
 /// The running fake. It stops when the test's runtime does.
@@ -72,6 +74,7 @@ impl FakeTmdb {
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
             paths: Mutex::new(Vec::new()),
+            garbled: Mutex::new(Vec::new()),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -125,6 +128,12 @@ impl FakeTmdb {
         self.state.paths.lock().unwrap().clone()
     }
 
+    /// From now on, `movie/{id}` answers for `id` in a shape that can't
+    /// be read.
+    pub fn garble(&self, id: &str) {
+        self.state.garbled.lock().unwrap().push(id.to_owned());
+    }
+
     /// While down, every request fails with a 500.
     pub fn set_down(&self, down: bool) {
         self.state.down.store(down, Ordering::SeqCst);
@@ -150,6 +159,9 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     let segments: Vec<&str> = url.path_segments().map(Iterator::collect).unwrap_or_default();
     match segments.as_slice() {
         ["3", "configuration"] => (200, json!({"images": {"secure_base_url": "https://image.tmdb.org/t/p/"}})),
+        ["3", "movie", id] if state.garbled.lock().unwrap().iter().any(|g| g == id) => {
+            (200, json!({"id": "not a number", "title": 7}))
+        }
         ["3", "movie", id] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
             Some(movie) => (200, details(movie)),
             None => not_found(),
