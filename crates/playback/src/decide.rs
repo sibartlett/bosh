@@ -402,7 +402,17 @@ fn transcode_video(
         _ => OutputRange::Sdr,
     };
     let decoder = match dynamic_range {
-        OutputRange::Sdr => profile.video.iter().find(|d| d.codec == name),
+        // For 8-bit HEVC, a decoder that takes Main.
+        OutputRange::Sdr => profile
+            .video
+            .iter()
+            .find(|d| {
+                d.codec == name
+                    && (name != "hevc"
+                        || d.profiles.is_empty()
+                        || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main")))
+            })
+            .or_else(|| profile.video.iter().find(|d| d.codec == name)),
         _ => main10,
     };
     let segments = match codec {
@@ -766,6 +776,35 @@ mod tests {
         assert_eq!(decided(&p, hardware), (VideoCodec::Hevc, OutputRange::Hdr10, SegmentFormat::Fmp4));
         let eight_bit = Converter { hdr_hevc: false, ..hardware };
         assert_eq!(decided(&p, eight_bit).1, OutputRange::Sdr, "the encoder doesn't make Main 10");
+    }
+
+    #[test]
+    fn sdr_hevc_takes_the_limits_of_a_decoder_of_main() {
+        let mut p = browser();
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main 10".into()],
+            max_width: Some(3840),
+            ..VideoDecoder::default()
+        });
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main".into()],
+            max_width: Some(1280),
+            ..VideoDecoder::default()
+        });
+        let m = media(vec![video("mpeg4", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("avi"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+        })
+        .unwrap();
+        let video = d.stream.unwrap().video.unwrap();
+        assert_eq!((video.codec, video.max_width), (VideoCodec::Hevc, Some(1280)));
     }
 
     #[test]

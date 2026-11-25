@@ -338,3 +338,20 @@ test("the player says why a work plays as it does, or doesn't", async () => {
     "No copy of this plays on this device. It can't play in this browser.",
   );
 });
+
+test("a work played to its end reports a stop and offers to play again", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  start("/play/w1");
+  expect(await screen.findByText("Plays as it is.")).toBeTruthy();
+  const video = screen.getByLabelText("Player") as HTMLVideoElement;
+  video.dispatchEvent(new Event("ended"));
+  expect(await screen.findByRole("button", { name: "Play again" })).toBeTruthy();
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
+  );
+});

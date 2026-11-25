@@ -514,3 +514,31 @@ async fn a_retry_of_a_session_past_ninety_percent_not_yet_written_isnt_watching_
     s.report(sam_on(TV), &again, HOUR * 96 / 100, PlayState::Stopped).await.unwrap();
     assert_eq!(s.times_watched().await, 1);
 }
+
+#[tokio::test]
+async fn another_devices_session_past_ninety_percent_doesnt_stop_this_one_counting() {
+    let s = setup(None).await;
+    let late = |at| PlayRequest { start_ms: Some(at), ..s.request(plays_it_all()) };
+    let tv = s.playback.play(sam_on(TV), late(HOUR * 95 / 100)).await.unwrap();
+    // Within the second: held, not written.
+    s.report(sam_on(TV), &tv, HOUR * 95 / 100, PlayState::Playing).await.unwrap();
+    let phone = s.playback.play(sam_on(PHONE), late(HOUR * 92 / 100)).await.unwrap();
+    s.later(2);
+    s.report(sam_on(PHONE), &phone, HOUR * 93 / 100, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.times_watched().await, 1, "the phone's viewing counts");
+}
+
+#[tokio::test]
+async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent() {
+    let s = setup(None).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &played, HOUR * 95 / 100, PlayState::Playing).await.unwrap();
+    assert_eq!(s.times_watched().await, 1);
+    s.later(2);
+    s.report(sam_on(TV), &played, 1_800_000, PlayState::Paused).await.unwrap();
+    assert_eq!(s.resume_point(SAM).await, Some(1_800_000), "seeked back, the position is kept");
+    s.later(2);
+    s.report(sam_on(TV), &played, HOUR * 97 / 100, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.times_watched().await, 1, "and past 90 % again isn't watched twice");
+}

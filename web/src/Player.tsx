@@ -17,6 +17,8 @@ const REPORT_EVERY_MS = 10_000;
 const PAUSED_REPORT_EVERY_MS = 30_000;
 /** A stream that fails is asked for again this many times, then the failure shown. */
 const RETRIES = 2;
+/** Played this far past where it started, a stream's earlier failures are forgotten. */
+const RECOVERED_AFTER_MS = 30_000;
 
 /** The server's reasons, in words. */
 const reasons: Record<string, string> = {
@@ -47,6 +49,11 @@ const methods: Record<Decision["method"], string> = {
 
 export function PlayerPage() {
   const { work } = useParams();
+  // Another work starts afresh: none of this one's position or failures.
+  return work ? <PlayerFor key={work} work={work} /> : null;
+}
+
+function PlayerFor({ work }: { work: string }) {
   const title = (useLocation().state as { title?: string } | null)?.title;
   const [decision, setDecision] = useState<Decision | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -57,13 +64,7 @@ export function PlayerPage() {
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
 
-  // Another work: its failures start again.
   useEffect(() => {
-    failures.current = 0;
-  }, [work]);
-
-  useEffect(() => {
-    if (!work) return;
     let cancelled = false;
     setDecision(null);
     setError(null);
@@ -112,7 +113,7 @@ export function PlayerPage() {
           key={decision.session}
           decision={decision}
           onEnded={setEnded}
-          onPlaying={() => (failures.current = 0)}
+          onRecovered={() => (failures.current = 0)}
           onFailed={(position) => failed(position, decision.session)}
         />
       )}
@@ -156,7 +157,8 @@ function Playing(props: {
   decision: Decision;
   onEnded: (position: number) => void;
   onFailed: (position: number) => void;
-  onPlaying: () => void;
+  /** It has played on long enough that earlier failures don't count. */
+  onRecovered: () => void;
 }) {
   const { decision } = props;
   const ref = useRef<HTMLVideoElement>(null);
@@ -218,19 +220,37 @@ function Playing(props: {
 
     const playing = () => {
       started = true;
-      on.current.onPlaying();
       report("playing");
+    };
+    let recovered = false;
+    const timeupdate = () => {
+      if (!recovered && started && position() - decision.start_ms >= RECOVERED_AFTER_MS) {
+        recovered = true;
+        on.current.onRecovered();
+      }
+    };
+    // A browser playing HLS itself says a stream failed here.
+    const failed = () => {
+      if (gone) return;
+      gone = true;
+      on.current.onFailed(position());
     };
     const paused = () => !video.ended && report("paused");
     const seeked = () => report(video.paused ? "paused" : "playing");
     const waiting = () => report("buffering");
-    const ended = () => report("stopped");
+    const ended = () => {
+      report("stopped");
+      gone = true;
+      on.current.onEnded(position());
+    };
     const leaving = () => report("stopped", true);
     video.addEventListener("playing", playing);
     video.addEventListener("pause", paused);
     video.addEventListener("seeked", seeked);
     video.addEventListener("waiting", waiting);
     video.addEventListener("ended", ended);
+    video.addEventListener("timeupdate", timeupdate);
+    if (native) video.addEventListener("error", failed);
     globalThis.addEventListener("pagehide", leaving);
     let pausedFor = 0;
     const every = setInterval(() => {
@@ -254,6 +274,8 @@ function Playing(props: {
       video.removeEventListener("seeked", seeked);
       video.removeEventListener("waiting", waiting);
       video.removeEventListener("ended", ended);
+      video.removeEventListener("timeupdate", timeupdate);
+      video.removeEventListener("error", failed);
       globalThis.removeEventListener("pagehide", leaving);
       leaving();
       gone = true;

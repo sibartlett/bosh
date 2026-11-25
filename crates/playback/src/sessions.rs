@@ -289,7 +289,14 @@ impl Playback {
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
         let mut no_stream = None;
+        // Once the transcoder can't start a stream, no other copy's stream
+        // is asked of it: each may wait a minute. Copies played as they
+        // are still are.
+        let mut transcoder_failed = false;
         for candidate in candidates {
+            if candidate.decision.method.is_stream() && transcoder_failed {
+                continue;
+            }
             if candidate.decision.method.is_stream()
                 && let Err(err) = self.check_conversions(who, request.replaces, candidate.decision.method)
             {
@@ -307,7 +314,10 @@ impl Playback {
                     tracing::debug!(copy = %candidate.copy.id, "a copy didn't start: {reason}");
                     why = reason;
                 }
-                Err(NotStarted::NoStream(err)) => keep_first_limit(&mut no_stream, err),
+                Err(NotStarted::NoStream(err)) => {
+                    transcoder_failed = true;
+                    keep_first_limit(&mut no_stream, err);
+                }
                 Err(NotStarted::Fail(err)) => return Err(err),
             }
         }
@@ -400,10 +410,6 @@ impl Playback {
         };
         let duration = copy.duration.or(candidate.media.as_ref().and_then(|m| m.duration_ms)).filter(|d| *d > 0);
         let start = self.start_at(who, work, copy, duration, start_ms).await.map_err(NotStarted::Fail)?;
-        // Taken up again past 90 % (a retry, another track, played again
-        // from there) of a work already watched: not watched twice.
-        let watched = past_watched(start, duration)
-            && self.inner.catalog.watched(who.profile, work.id).await.map_err(|err| NotStarted::Fail(err.into()))?;
         let decision = &candidate.decision;
         let (stream, duration) = match &decision.stream {
             None => {
@@ -488,7 +494,7 @@ impl Playback {
             position: start,
             state: PlayState::Buffering,
             dirty: false,
-            watched,
+            watched: false,
             last_report: now,
             ended: None,
         })
@@ -563,11 +569,12 @@ impl Playback {
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
-                    // As in `start`, for a session not yet written that
-                    // is, or will be, marked watched: one this replaces.
+                    // Taking up past 90 % a session this replaces (a retry,
+                    // another track, played again from there) that is, or
+                    // will be, marked watched: not watched twice.
                     if past_watched(session.position, session.duration) {
-                        session.watched |= state.sessions.values().any(|s| {
-                            s.profile == who.profile
+                        session.watched = state.sessions.values().any(|s| {
+                            is_replaced(s, who, replaces)
                                 && s.work == session.work
                                 && (s.watched || past_watched(s.position, s.duration))
                         });
@@ -825,7 +832,9 @@ impl Playback {
         let played = {
             let mut state = self.state();
             let Some(session) = state.sessions.get_mut(&id) else { return };
-            if !session.dirty || session.watched {
+            // Marked watched, nothing more is written past 90 %; back
+            // before it (a seek), the position is.
+            if !session.dirty || (session.watched && past_watched(session.position, session.duration)) {
                 return;
             }
             session.dirty = false;
