@@ -26,7 +26,9 @@ pub enum SubtitleChoice {
 /// What a chosen track was like, to find one like it in another file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrackLike {
-    /// Its language as the file names it; `None` when undetermined.
+    /// Its language as one code whichever the file gives (`fra` for `fre`
+    /// or `fr`), with any region or script (`por-br`); `None` when
+    /// undetermined.
     pub language: Option<String>,
     pub title: Option<String>,
     pub forced: bool,

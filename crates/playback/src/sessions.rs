@@ -255,7 +255,7 @@ pub struct SubtitleTrack {
     pub index: i64,
     /// FFprobe's name: `subrip`, `ass`, `hdmv_pgs_subtitle`…
     pub codec: String,
-    /// `None` when undetermined.
+    /// As the file names it (`fre`, `pt-BR`); `None` when undetermined.
     pub language: Option<String>,
     pub title: Option<String>,
     pub forced: bool,
@@ -270,7 +270,7 @@ impl SubtitleTrack {
         Self {
             index: stream.index,
             codec: stream.codec.clone(),
-            language: subtitles::language(stream),
+            language: stream.language.clone().filter(|_| subtitles::language(stream).is_some()),
             title: stream.title.clone().filter(|t| !t.is_empty()),
             forced: stream.forced,
             default: stream.default,
@@ -1558,15 +1558,17 @@ fn candidates<'a>(
             && !without.method.converts_video()
         {
             without.reasons.push(Reason::SubtitlesLeftOut);
+            // It plays the file as it is: at no quality of the server's, at
+            // the file's own bitrate.
             let media = media.clone();
             unburned.push(Candidate {
                 copy,
                 media,
                 decision: without,
                 offered: offered.clone(),
-                quality,
-                original_at,
-                original_kbps,
+                quality: None,
+                original_at: None,
+                original_kbps: size.kbps(),
             });
         }
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };

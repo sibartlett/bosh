@@ -578,3 +578,28 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   vi.unstubAllGlobals();
   delete (HTMLMediaElement.prototype as { addTextTrack?: unknown }).addTextTrack;
 });
+
+test("subtitles the server refused aren't asked for again", async () => {
+  const tracks = [{ id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: false }];
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      if (plays === 2) return { status: 429, body: { code: "too_many", message: "The transcoder is busy." } };
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [], subtitle_tracks: tracks } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  const menu = (await screen.findByLabelText("Subtitles")) as HTMLSelectElement;
+  await user.selectOptions(menu, "2");
+  await screen.findByText(/That can't change now/);
+  expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("off");
+
+  await user.selectOptions(screen.getByLabelText("Quality"), "4m");
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[2]?.body).not.toHaveProperty("subtitles");
+});

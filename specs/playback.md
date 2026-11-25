@@ -302,8 +302,12 @@ Without a track asked for, the server chooses, as Pley does:
   when the conversion can't start (a limit, the transcoder).
 - A track is named by its stream index, which is its copy's: a request
   naming one names the copy too, or the track isn't kept as the choice.
+  A player asking again after a stream failed names neither, so another
+  copy may play, with the track most like the choice kept.
 - Languages are compared as one code, whichever the file gives
-  (`fre`, `fra`, `fr`).
+  (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant`) is kept
+  with the choice: a track of the same one comes first, else one of the
+  language. The menu lists each language as the file names it.
 - **Added subtitles**: profiles with the Subtitles limit may upload a subtitle file
   (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
   blob store, not written next to the file. Subtitle files that tools such

@@ -57,16 +57,35 @@ pub fn language(track: &MediaStream) -> Option<String> {
     normalized(track.language.as_deref()?)
 }
 
-/// A language code as [`language`] gives it.
+/// A language code as [`language`] gives it: the language alone, any
+/// region or script after it left off.
 pub fn normalized(code: &str) -> Option<String> {
-    let code = code.trim().to_ascii_lowercase();
-    // A region or script after it says nothing more of the language.
-    let code = code.split(['-', '_']).next().unwrap_or_default();
+    tagged(code).map(|(language, _)| language)
+}
+
+/// A track's language with any region or script after it (`por-br`,
+/// `zho-hant`), `None` when undetermined: what a choice keeps, so Brazilian
+/// Portuguese is chosen over European where a file has both.
+pub fn tag(track: &MediaStream) -> Option<String> {
+    whole(track.language.as_deref()?)
+}
+
+/// A language code as [`tag`] gives it.
+fn whole(code: &str) -> Option<String> {
+    let (language, rest) = tagged(code)?;
+    Some(if rest.is_empty() { language } else { format!("{language}-{rest}") })
+}
+
+/// A code's language, as [`language`] gives it, and the rest of it in
+/// lower case.
+fn tagged(code: &str) -> Option<(String, String)> {
+    let code = code.trim().to_ascii_lowercase().replace('_', "-");
+    let (code, rest) = code.split_once('-').unwrap_or((&code, ""));
     if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
         return None;
     }
     let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
-    Some(same.map_or(code, |(_, _, terminology)| terminology).to_owned())
+    Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -134,7 +153,7 @@ pub fn is_hearing_impaired(track: &MediaStream) -> bool {
 /// What a track is like, to be kept as the profile's choice.
 pub fn like(track: &MediaStream) -> TrackLike {
     TrackLike {
-        language: language(track),
+        language: tag(track),
         title: track.title.clone().filter(|t| !t.is_empty()),
         forced: track.forced,
         hearing_impaired: is_hearing_impaired(track),
@@ -155,13 +174,15 @@ pub fn choose<'a>(media: &'a MediaInfo, wanted: &Wanted, audio_language: Option<
 
 /// The track most like the one chosen before: of its language (an
 /// undetermined one only for an undetermined one) and as forced; then of
-/// its title, for the hearing impaired or not, in its codec; then text
+/// its region or script too (`pt-BR`), of its title, for the hearing impaired or not, in its codec; then text
 /// over pictures, which needn't be drawn into the video; then the file's
 /// default, then the first.
 fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStream> {
     let wanted = like.language.as_deref().and_then(normalized);
+    let wanted_tag = like.language.as_deref().and_then(whole);
     tracks(media).filter(|t| language(t) == wanted && t.forced == like.forced).max_by_key(|t| {
         (
+            tag(t) == wanted_tag,
             t.title.is_some() && t.title == like.title,
             is_hearing_impaired(t) == like.hearing_impaired,
             like.codec.as_deref() == Some(t.codec.as_str()),
@@ -278,5 +299,20 @@ mod tests {
         let mut french = subtitle(2, "subrip", "fre");
         french.default = true;
         assert_eq!(chosen(&media(vec![french]), &Wanted::Unchosen, Some("fra")), None, "the audio's own language");
+    }
+
+    #[test]
+    fn a_region_or_script_is_kept_and_preferred() {
+        let brazil = subtitle(2, "subrip", "pt-BR");
+        let portugal = subtitle(3, "subrip", "pt-PT");
+        assert_eq!(like(&brazil).language.as_deref(), Some("por-br"));
+        let m = media(vec![portugal.clone(), brazil.clone()]);
+        assert_eq!(chosen(&m, &Wanted::Like(like(&brazil)), None), Some(2));
+        assert_eq!(chosen(&m, &Wanted::Like(like(&portugal)), None), Some(3));
+        let plain = media(vec![subtitle(4, "subrip", "por")]);
+        assert_eq!(chosen(&plain, &Wanted::Like(like(&brazil)), None), Some(4), "one Portuguese is still Portuguese");
+        let mut forced = subtitle(5, "subrip", "zh-Hant");
+        forced.forced = true;
+        assert_eq!(chosen(&media(vec![forced]), &Wanted::Unchosen, Some("zho")), Some(5));
     }
 }

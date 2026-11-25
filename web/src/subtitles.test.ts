@@ -31,3 +31,10 @@ test("cues are read from WebVTT, with or without hours, and what isn't a cue is 
     { start: 60, end: 61, text: "Three" },
   ]);
 });
+
+test("of WebVTT still being read, a last cue that may be cut short waits for the next fetch", () => {
+  const vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\nWhole\n\n01:00.000 --> 01:02.000\nI'm go";
+  expect(parseCues(vtt, true)).toEqual([{ start: 1, end: 2, text: "Whole" }]);
+  expect(parseCues(`${vtt}ing home\n\n`, true).map((c) => c.text)).toEqual(["Whole", "I'm going home"]);
+  expect(parseCues(vtt).map((c) => c.text)).toEqual(["Whole", "I'm go"]);
+});

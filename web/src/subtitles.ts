@@ -57,10 +57,17 @@ function seconds(time: string): number | null {
   return Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(secs) + Number(ms) / 1000;
 }
 
-/** The cues of a WebVTT file, as the transcoder writes them; blocks that aren't cues (the header, notes, styles) left out. */
-export function parseCues(vtt: string): Cue[] {
+/**
+ * The cues of a WebVTT file, as the transcoder writes them; blocks that
+ * aren't cues (the header, notes, styles) left out. Of one still being
+ * read (`partial`), a last block with no blank line after it is left out
+ * too: its text may be cut short, and comes whole next time.
+ */
+export function parseCues(vtt: string, partial = false): Cue[] {
+  let text = vtt.replace(/\r\n?/g, "\n");
+  if (partial && !/\n\n$/.test(text)) text = text.slice(0, Math.max(0, text.lastIndexOf("\n\n")));
   const cues: Cue[] = [];
-  for (const block of vtt.replace(/\r\n?/g, "\n").trim().split(/\n{2,}/)) {
+  for (const block of text.trim().split(/\n{2,}/)) {
     const lines = block.split("\n");
     const at = lines.findIndex((line) => line.includes("-->"));
     if (at < 0) continue;

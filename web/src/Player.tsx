@@ -108,9 +108,11 @@ function PlayerFor({ work }: { work: string }) {
   const [replaced, setReplaced] = useState(false);
   // A change of stream under way: others wait for it.
   const changing = useRef(false);
-  // The subtitles the person picked here (null: Off), asked for again with
-  // each new stream, so the same track plays rather than one like it.
-  const picked = useRef<number | null | undefined>(undefined);
+  // The subtitles the person picked here (track null: Off) and the copy
+  // they're of, once the server took them: asked for again when the same
+  // copy plays at another quality, so the same track plays rather than one
+  // like it. A track is a copy's own: another copy gets the choice kept.
+  const picked = useRef<{ track: number | null; copy: string } | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,6 +141,7 @@ function PlayerFor({ work }: { work: string }) {
     ).then(
       (decided) => {
         if (cancelled) return;
+        if (ask.subtitles !== undefined) picked.current = { track: ask.subtitles, copy: decided.copy };
         if (ask.beside) setNext(decided);
         else {
           changing.current = false;
@@ -159,8 +162,9 @@ function PlayerFor({ work }: { work: string }) {
     };
   }, [work, ask]);
 
-  const again = (position: number, replaces?: string) =>
-    setAsk({ start_ms: position, replaces, subtitles: picked.current, copy: picked.current === undefined ? undefined : decision?.copy });
+  // Any copy may play: the one that failed may be the trouble. The
+  // subtitles kept as chosen are found on whichever plays.
+  const again = (position: number, replaces?: string) => setAsk({ start_ms: position, replaces });
   const failed = (position: number, session: string) => {
     failures.current += 1;
     if (failures.current > RETRIES) {
@@ -179,13 +183,11 @@ function PlayerFor({ work }: { work: string }) {
     changing.current = true;
     setNotice(null);
     // The same copy: a quality or subtitles change the stream, not what's played.
-    setAsk({ start_ms: position.current(), replaces: decision.session, subtitles: picked.current, ...to, copy: decision.copy, beside: true });
+    const kept = picked.current?.copy === decision.copy ? { subtitles: picked.current.track } : {};
+    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...to, copy: decision.copy, beside: true });
   };
   const changeTo = (quality: QualityName) => change({ quality });
-  const changeSubtitles = (subtitles: number | null) => {
-    picked.current = subtitles;
-    change({ subtitles });
-  };
+  const changeSubtitles = (subtitles: number | null) => change({ subtitles });
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
   const stepped = (change: Change) => {
@@ -343,7 +345,7 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
         ({ text, complete }) => {
           if (abort.signal.aborted) return;
           failures = 0;
-          for (const cue of parseCues(text)) {
+          for (const cue of parseCues(text, !complete)) {
             const key = `${cue.start} ${cue.end} ${cue.text}`;
             if (added.has(key)) continue;
             added.add(key);

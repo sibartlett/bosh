@@ -917,6 +917,8 @@ async fn a_copy_plays_without_subtitles_drawn_in_when_their_conversion_cant_star
     let played = s.playback.play(sam_on(TV), request).await.unwrap();
     assert_eq!((played.method, played.subtitles), (Method::Direct, None));
     assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
+    // The file as it is, not the conversion it would have been.
+    assert_eq!((played.quality.playing, played.quality.server_choice), (None, None));
 }
 
 #[tokio::test]
