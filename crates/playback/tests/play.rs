@@ -1788,6 +1788,15 @@ async fn a_transcoder_that_ignores_the_rate_doesnt_join_a_part_whose_rate_isnt_k
 }
 
 #[tokio::test]
+async fn a_transcoder_that_ignores_the_rate_joins_one_part_with_sound_to_a_silent_one() {
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, None));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "none".into(), 0, None));
+    let s = two_parts(&fake).await;
+    assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "nothing to join it to");
+}
+
+#[tokio::test]
 async fn parts_at_two_rates_without_a_transcoder_wait_for_it() {
     let fake = Fake::new(TOKEN);
     fake.audios.lock().unwrap().push(("cd1.mkv".into(), "aac".into(), 2, Some(44_100)));

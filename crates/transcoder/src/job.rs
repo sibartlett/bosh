@@ -238,6 +238,10 @@ pub struct Job {
     /// asked anything of it yet: kept only if it's still the one a process
     /// would make then (see [`JobManager::settle_ahead`]).
     ahead: AtomicBool,
+    /// Its player has asked something of one of its renditions: inits are
+    /// no longer made ahead (see [`JobManager::stop_ahead`]). The job's
+    /// own, not its variants'.
+    came: AtomicBool,
     /// Where each segment made is: `None` until it is.
     ready: Mutex<Vec<Option<Place>>>,
     ready_count: AtomicU32,
@@ -884,10 +888,10 @@ impl JobManager {
                         tokio::time::sleep(Duration::from_millis(250)).await;
                     }
                     // Its player came meanwhile: the transcoder is its.
-                    if job.closed.load(Relaxed) || job.renditions().iter().any(|r| r.asked.load(Relaxed)) {
+                    if job.closed.load(Relaxed) || job.came.load(Relaxed) {
                         break;
                     }
-                    this.init_ahead(&rendition).await;
+                    this.init_ahead(&job, &rendition).await;
                 }
             });
         }
@@ -956,6 +960,7 @@ impl JobManager {
         k: usize,
         n: u32,
     ) -> ApiResult<(Arc<Job>, PathBuf)> {
+        job.rendition(k)?;
         self.stop_ahead(job, k).await;
         let (rendition, _) = job.activate(k)?;
         let path = self.segment(&rendition, n).await?;
@@ -1028,11 +1033,17 @@ impl JobManager {
     /// make then ([`JobManager::settle_ahead`]). Run [`INIT_AHEAD_AFTER`]
     /// after the job is made, leaving the transcoder to the stream starting
     /// meanwhile.
-    async fn init_ahead(self: &Arc<Self>, job: &Arc<Job>) {
+    async fn init_ahead(self: &Arc<Self>, parent: &Job, job: &Arc<Job>) {
         if job.asked.load(Relaxed) || job.closed.load(Relaxed) || job.has_init() {
             return;
         }
         job.ahead.store(true, Relaxed);
+        // The player came meanwhile ([`JobManager::stop_ahead`] checked
+        // before this was marked).
+        if parent.came.load(Relaxed) {
+            job.ahead.store(false, Relaxed);
+            return;
+        }
         if let Err(err) = self.ensure_producing(job, 0).await {
             tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
             return;
@@ -1042,7 +1053,7 @@ impl JobManager {
             let notified = job.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if job.has_init() || job.closed.load(Relaxed) || job.asked.load(Relaxed) {
+            if job.has_init() || job.closed.load(Relaxed) || job.asked.load(Relaxed) || parent.came.load(Relaxed) {
                 break;
             }
             let now = Instant::now();
@@ -1066,8 +1077,14 @@ impl JobManager {
     }
 
     /// Stops the processes making `job`'s other renditions' inits ahead
-    /// ([`JobManager::init_ahead`]): its player has come, on rendition `k`.
+    /// ([`JobManager::init_ahead`]), the first time its player comes, on
+    /// rendition `k`: they'd hold slots, and count in what its process
+    /// gets. One whose init wasn't made yet isn't made ahead after all;
+    /// one made stays, to be settled if its player moves to it.
     async fn stop_ahead(&self, job: &Arc<Job>, k: usize) {
+        if job.came.swap(true, Relaxed) {
+            return;
+        }
         for (i, rendition) in job.renditions().iter().enumerate() {
             if i == k || !rendition.ahead.load(Relaxed) {
                 continue;
@@ -1079,6 +1096,12 @@ impl JobManager {
             {
                 process.stop().await;
             }
+            if !rendition.has_init() {
+                rendition.ahead.store(false, Relaxed);
+            }
+            drop(guard);
+            // Its `init_ahead` stops waiting.
+            rendition.notify.notify_waiters();
         }
     }
 
@@ -1101,8 +1124,10 @@ impl JobManager {
             return;
         }
         let made = job.init_encoder.lock().clone();
-        // Not made yet: the process making it carries on for the player.
+        // Not made yet, or copied video: the process making it carries on
+        // for the player.
         if made.is_some()
+            && job.plan.encoder().is_some()
             && let Some(process) = guard.take()
         {
             process.stop().await;
@@ -2059,6 +2084,7 @@ impl Job {
             last_requested: AtomicU32::new(start_segment),
             asked: AtomicBool::new(false),
             ahead: AtomicBool::new(false),
+            came: AtomicBool::new(false),
             ready: Mutex::new(vec![None; count]),
             ready_count: AtomicU32::new(0),
             waiting: Mutex::default(),
@@ -3898,8 +3924,13 @@ mod tests {
         })
         .await
         .unwrap();
+        // A rendition that doesn't exist isn't the player coming.
+        assert!(jobs.rendition_segment(&job, 9, 0).await.is_err());
+        assert!(!job.came.load(Relaxed));
         jobs.rendition_init(&job, 0).await.unwrap();
         assert!(lower.process.lock().await.is_none(), "stopped");
+        // And it gives up at once: the next part's job can make its inits.
+        drop(tokio::time::timeout(Duration::from_secs(5), jobs.ahead.lock()).await.expect("not held"));
         jobs.remove(&job.id).await;
     }
 

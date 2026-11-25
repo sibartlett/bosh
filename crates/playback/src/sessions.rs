@@ -2467,7 +2467,7 @@ fn plan_parts(
                         }))
                     })
                     .collect();
-                if rates.iter().any(|rate| rate.is_none() || *rate != rates[0]) {
+                if rates.len() > 1 && rates.iter().any(|rate| rate.is_none() || *rate != rates[0]) {
                     tracing::warn!(
                         "a copy's parts can't be joined at one sample rate: the transcoder doesn't take \
                          `sample_rate` (no `audio_sample_rate`); updating it lets them play"
