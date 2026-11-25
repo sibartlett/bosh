@@ -294,8 +294,9 @@ mod tests {
             assert!(close.is_none_or(|n| n <= subtags), "{wanted:?}, {found:?}: {close:?}");
             closeness(None, Some(&found));
         }
-        // A few seconds for the cases asked for, at a thousand a second.
-        let most = std::time::Duration::from_secs(5 + cases / 1000);
+        // Five seconds for the cases run by default, and a second a thousand
+        // for those asked for besides.
+        let most = std::time::Duration::from_secs(5 + cases.saturating_sub(3000) / 1000);
         assert!(started.elapsed() < most, "{:?}", started.elapsed());
     }
 

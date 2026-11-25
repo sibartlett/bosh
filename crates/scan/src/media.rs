@@ -164,13 +164,38 @@ mod tests {
     fn as_a_source_names(rng: &mut fuzz::Rng) -> String {
         let path = arbitrary_path(rng).replace('\0', "_");
         let names = path.split('/').map(|name| if matches!(name, "" | "." | "..") { "_" } else { name });
-        let mut path = names.collect::<Vec<_>>().join("/");
-        let end = (0..=sources_api::MAX_PATH).rev().find(|&i| path.is_char_boundary(i)).unwrap_or(0);
-        path.truncate(end);
-        while path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..") {
-            path.pop();
+        let path = names.collect::<Vec<_>>().join("/");
+        // Cut in its folders or its name's stem, so the longest keeps its
+        // extension.
+        let (body, ext) = match path.rsplit_once('.') {
+            Some((body, ext)) if !ext.contains('/') && ext.len() <= 8 => (body, &path[body.len()..]),
+            _ => (path.as_str(), ""),
+        };
+        let room = sources_api::MAX_PATH - ext.len();
+        let end = (0..=room.min(body.len())).rev().find(|&i| body.is_char_boundary(i)).unwrap_or(0);
+        let mut body = body[..end].to_owned();
+        while body.ends_with('/') || body.ends_with("/.") || body.ends_with("/..") {
+            body.pop();
         }
+        let path = format!("{body}{ext}");
         if matches!(path.as_str(), "." | "..") { "_".to_owned() } else { path }
+    }
+
+    /// The paths the walk's check is given are a source's, and keep their
+    /// extension however long they are.
+    #[test]
+    fn the_walks_paths_are_a_sources() {
+        let mut long = 0;
+        for case in 0..2000 {
+            let made = arbitrary_path(&mut fuzz::Rng::new(case));
+            let path = as_a_source_names(&mut fuzz::Rng::new(case));
+            assert!(SourcePath::new(path.as_str()).is_ok(), "{path:?}");
+            if made.ends_with(".mkv") && !made.contains('\0') {
+                assert!(path.ends_with(".mkv"), "{made:?}");
+                long += usize::from(made.len() > 4000);
+            }
+        }
+        assert!(long > 0, "some as long as a path may be");
     }
 
     /// Any path a source gives is told what it is, quickly; and one under a

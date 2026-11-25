@@ -182,14 +182,16 @@ pub fn check<T: fmt::Debug + 'static>(
     let number = |var: &str| std::env::var(var).ok().and_then(|v| v.trim().parse::<u64>().ok());
     let cases = number("BOSH_FUZZ_CASES").map_or(cases, |n| n as usize);
     let seed = number("BOSH_FUZZ_SEED").unwrap_or(SEED);
-    check_with(name, cases, seed, input, limit, test);
+    check_with(name, cases, seed, CASE_TIME, input, limit, test);
 }
 
-/// [`check`], of `cases` cases from `seed`, whatever the environment says.
+/// [`check`], of `cases` cases from `seed`, each in `time`, whatever the
+/// environment says.
 fn check_with<T: fmt::Debug + 'static>(
     name: &str,
     cases: usize,
     seed: u64,
+    time: Duration,
     input: impl Fn(&mut Rng) -> T + Send + 'static,
     limit: impl Fn(&T) -> usize + Send + 'static,
     test: impl Fn(&T) + Send + 'static,
@@ -214,15 +216,18 @@ fn check_with<T: fmt::Debug + 'static>(
                 let held = Held::most();
                 assert!(held <= limit, "it held {held} bytes at once, more than the {limit} it may");
                 let took = began.elapsed();
-                assert!(took <= CASE_TIME, "it took {took:?}, more than {CASE_TIME:?}");
+                assert!(took <= time, "it took {took:?}, more than {time:?}");
             }
         })
         .expect("a thread for the cases");
-    let (mut case, mut input) = (0, None);
+    // A case's time runs from its start, through making its input and its
+    // test both.
+    let (mut case, mut input, mut ends) = (0, None, Instant::now() + time);
     let (failure, stuck) = loop {
-        match cases_started.recv_timeout(CASE_TIME) {
-            Ok((next, made)) => (case, input) = (next, made),
-            Err(mpsc::RecvTimeoutError::Timeout) => break (format!("it was still running after {CASE_TIME:?}"), true),
+        match cases_started.recv_timeout(ends.saturating_duration_since(Instant::now())) {
+            Ok((next, None)) => (case, input, ends) = (next, None, Instant::now() + time),
+            Ok((_, made)) => input = made,
+            Err(mpsc::RecvTimeoutError::Timeout) => break (format!("it was still running after {time:?}"), true),
             Err(mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
                 Ok(()) => return,
                 Err(panic) => {
@@ -233,7 +238,9 @@ fn check_with<T: fmt::Debug + 'static>(
             },
         }
     };
-    let input = input.unwrap_or_else(|| "none: making it failed".to_owned());
+    let input = input.unwrap_or_else(|| {
+        if stuck { "none yet: it was still being made" } else { "none: making it failed" }.to_owned()
+    });
     let report = format!(
         "{name}, case {case} of {cases} (BOSH_FUZZ_SEED={seed}): {failure}\ninput: {input}\n\
          Fix the code it found, then add the input to the module's tests."
@@ -255,6 +262,10 @@ fn shown(input: &impl fmt::Debug) -> String {
     struct Upto(String);
     impl fmt::Write for Upto {
         fn write_str(&mut self, text: &str) -> fmt::Result {
+            if self.0.len() > SHOWN {
+                // Cut already: a Debug that writes on is told so again.
+                return Err(fmt::Error);
+            }
             let room = SHOWN - self.0.len();
             if text.len() <= room {
                 self.0.push_str(text);
@@ -412,13 +423,13 @@ mod tests {
     #[test]
     #[should_panic(expected = "panics, case 0 of")]
     fn a_panic_names_its_case() {
-        check_with("panics", 3, SEED, |rng| rng.next(), |_| usize::MAX, |_| panic!("found"));
+        check_with("panics", 3, SEED, CASE_TIME, |rng| rng.next(), |_| usize::MAX, |_| panic!("found"));
     }
 
     #[test]
     #[should_panic(expected = "more than the 1000 it may")]
     fn holding_too_much_fails() {
-        check_with("holds", 3, SEED, |_| (), |_| 1000, |_| drop(std::hint::black_box(vec![0u8; 4000])));
+        check_with("holds", 3, SEED, CASE_TIME, |_| (), |_| 1000, |_| drop(std::hint::black_box(vec![0u8; 4000])));
     }
 
     /// A generator that fails is told as the case it failed at, without
@@ -429,10 +440,38 @@ mod tests {
         let input = move |_: &mut Rng| {
             assert_ne!(made.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 1, "made badly");
         };
-        let failed = std::panic::catch_unwind(|| check_with("made", 3, SEED, input, |_| usize::MAX, |_| ()));
+        let failed = std::panic::catch_unwind(|| check_with("made", 3, SEED, CASE_TIME, input, |_| usize::MAX, |_| ()));
         let report = failed.unwrap_err().downcast::<String>().unwrap();
         assert!(report.starts_with("made, case 1 of 3 (BOSH_FUZZ_SEED=1347175769): "), "{report}");
         assert!(report.contains("made badly") && report.contains("\ninput: none: making it failed\n"), "{report}");
+    }
+
+    /// A case's time counts its input's making and its test together.
+    #[test]
+    fn a_case_is_timed_whole() {
+        let time = Duration::from_millis(300);
+        let failed = std::panic::catch_unwind(|| {
+            let slow = move |_: &mut Rng| std::thread::sleep(time * 6 / 10);
+            check_with("slow", 1, SEED, time, slow, |_| usize::MAX, move |_| std::thread::sleep(time * 6 / 10));
+        });
+        let report = failed.unwrap_err().downcast::<String>().unwrap();
+        assert!(report.contains("still running after 300ms"), "{report}");
+    }
+
+    /// A Debug that writes on after it's cut is cut still.
+    #[test]
+    fn writing_on_after_the_cut_stays_cut() {
+        struct OnAndOn;
+        impl fmt::Debug for OnAndOn {
+            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                for _ in 0..3 {
+                    let _ = f.write_str(&"x".repeat(SHOWN));
+                }
+                Ok(())
+            }
+        }
+        let shown = shown(&OnAndOn);
+        assert_eq!(shown.len(), SHOWN + '…'.len_utf8());
     }
 
     #[test]

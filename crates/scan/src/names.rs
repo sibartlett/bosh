@@ -21,6 +21,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 /// What a movie file's path says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,7 +288,7 @@ fn edition_after_folder(stem: &str, folder: &str, max_year: i32) -> Option<Strin
     }
     let (folder, _) = title_and_year(folder, max_year);
     // Both as one character an accent, as a Mac writes "é" as two in its
-    // names: a combining mark keys as a word's end.
+    // names: "e" and its accent key as "e" and an accent, not "é".
     let (title, folder): (String, String) = (title.nfc().collect(), folder.nfc().collect());
     edition_alone(&title[prefix_end(&title, &folder)?..])
 }
@@ -309,7 +310,8 @@ fn prefix_end(text: &str, name: &str) -> Option<usize> {
         key.push(c);
         if key.out == wanted {
             let end = i + c.len_utf8();
-            return (!text[end..].starts_with(char::is_alphanumeric)).then_some(end);
+            let more = |c: char| c.is_alphanumeric() || is_combining_mark(c);
+            return (!text[end..].starts_with(more)).then_some(end);
         }
         if !wanted.starts_with(key.out.as_str()) {
             return None;
@@ -319,7 +321,8 @@ fn prefix_end(text: &str, name: &str) -> Option<usize> {
 }
 
 /// Lower-case letters and digits, words apart by one space: `"The.Office
-/// (US)!"` → `"the office us"`. Apostrophes go, so "Gray's" is "grays".
+/// (US)!"` → `"the office us"`. Apostrophes go, so "Gray's" is "grays";
+/// a combining mark stays with the letter before it (`"m\u{301}"`).
 pub fn normalize_key(value: &str) -> String {
     let mut key = Key { out: String::with_capacity(value.len()), pending_space: false };
     value.chars().for_each(|c| key.push(c));
@@ -341,6 +344,12 @@ impl Key {
             }
             self.pending_space = false;
             self.out.extend(ch.to_lowercase());
+        } else if is_combining_mark(ch) {
+            // Part of the letter it follows, which no other letter is: a
+            // word's end only where it follows none.
+            if !self.pending_space && !self.out.is_empty() {
+                self.out.push(ch);
+            }
         } else if ch == '\'' || ch == '\u{2019}' {
             // "Gray's" and "Greys" match.
         } else {
@@ -446,7 +455,7 @@ pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
         year,
         tmdb_id,
         imdb_id,
-        edition: edition(stem, folder, max_year),
+        edition: edition(stem, folder, max_year).map(|edition| edition.nfc().collect()),
         part,
     }
 }
@@ -574,6 +583,7 @@ pub(crate) mod tests {
         "e\u{301}",
         "İ",
         "ß",
+        "\u{958}",
         "日本",
         "/",
     ];
@@ -646,6 +656,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// A mark that combines with the letter before it, with no character
+    /// of the two in one, is part of that letter: `Film\u{301}` is no
+    /// film's title followed by more.
+    #[test]
+    fn a_mark_is_its_letters() {
+        assert_eq!(movie("Film/Film\u{301} Uncut.mkv").edition, None);
+        assert_eq!(movie("Film/Film Uncut.mkv").edition.as_deref(), Some("Uncut"));
+        assert_eq!(normalize_key("Am\u{301}lie m\u{301}"), "am\u{301}lie m\u{301}");
+        assert_eq!(normalize_key("\u{301}a - \u{301}b"), "a b", "after no letter, nothing");
+        assert_eq!(prefix_end("Film\u{308}", "Film"), None);
+        let (nfd, nfc) = ("Film (2010) {edition-Cafe\u{301} Cut}.mkv", "Film (2010) {edition-Caf\u{e9} Cut}.mkv");
+        assert_eq!(movie(nfd).edition, movie(nfc).edition, "an edition is composed as a title is");
+    }
+
     /// Any name, made of what names are made of, reads within its time
     /// and memory, without a panic, and gives no more than it has.
     #[test]
@@ -653,7 +677,8 @@ pub(crate) mod tests {
         fuzz::check("movie names", 2000, arbitrary_path, path_limit, |path| {
             let name = parse_movie(path, MAX_YEAR);
             // As one character an accent (NFC), which may take more bytes.
-            assert!(name.title.len() <= 3 * path.len() + 16, "{name:?}");
+            let composed = path.nfc().map(char::len_utf8).sum::<usize>();
+            assert!(name.title.len() <= composed + 16, "{name:?}");
             assert!(name.tmdb_id.is_none_or(|id| id > 0), "{name:?}");
             assert!(name.part.is_none_or(|part| (1..100).contains(&part)), "{name:?}");
             extra_of(path);
