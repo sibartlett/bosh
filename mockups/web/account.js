@@ -81,7 +81,7 @@
       </section>
       <section class="pb-section" aria-labelledby="ap-pin-h">
         <div class="pb-head"><h2 id="ap-pin-h">PIN</h2>${saved('pin')}</div>
-        <p class="area-sub">${p.pin ? `Asked when someone on this account switches to ${esc(p.name)}.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`}</p>
+        <p class="area-sub">${p.main ? (p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`) : (p.pin ? `Asked when someone else on this account switches to ${esc(p.name)}, unless it's ${esc(possessive(mainOf(myAccount()).name))} profile.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`)}</p>
         <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set>Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove>Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set>Set a PIN…</button>`}</div>
       </section>
       <section class="pb-section" aria-labelledby="ap-libs-h">

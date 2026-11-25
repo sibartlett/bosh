@@ -112,7 +112,9 @@
   // the main profile narrows the others at once; widening it gives back only
   // what each profile's own limits allow.
   function effective(id) {
-    const l = profiles[id]?.limits || limits({}), T = ceilingOf(id); // administrators have no limits
+    const p = profiles[id];
+    if (!p?.limits || ['owner', 'admin'].includes(p.role)) return limits({}); // administrators have no limits
+    const l = p.limits, T = ceilingOf(id);
     if (!T) return l;
     const own = ageOf(l), top = ageOf(T);
     const age = top === null ? l.age : own === null || top < own ? { how: 'age', age: top } : l.age;
@@ -120,7 +122,9 @@
       libraries: T.libraries === 'all' ? l.libraries : (l.libraries === 'all' ? T.libraries : l.libraries.filter(x => T.libraries.includes(x))),
       age, unrated: l.unrated && (top === null || T.unrated),
       hide: [...new Set([...T.hide, ...l.hide])],
-      streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles };
+      streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles,
+      // What the main profile's limits add, for the summary to say.
+      within: mainOf(accountOf(p.account)).name, onlyShown: T.showOnly && T.show.length ? T.show : null };
   }
 
   // Works the checker knows (the server would search the whole catalog).
@@ -180,7 +184,9 @@
 
   // Whether a profile sees a work: its own limits, then its main profile's.
   function verdictFor(id, w) {
-    const p = profiles[id], v = verdict(p.limits, w, p.name), T = ceilingOf(id);
+    const p = profiles[id], T = ceilingOf(id);
+    // The library reason from what the profile reaches, so it never names a library past the main profile's.
+    const v = verdict(T ? { ...p.limits, libraries: effective(id).libraries } : p.limits, w, p.name);
     if (!T || !v.sees) return v;
     const owner = mainOf(accountOf(p.account)), t = verdict(T, w, owner.name);
     if (t.sees) return v;
@@ -190,7 +196,7 @@
   function summary(id) {
     const p = profiles[id], l = effective(id), name = p.name, age = ageOf(l);
     const lines = [];
-    lines.push(['library', l.libraries === 'all' ? 'Every library, and new ones as they\'re added.' : `${l.libraries.map(libName).join(' and ')} only.`]);
+    lines.push(['library', l.libraries === 'all' ? 'Every library, and new ones as they\'re added.' : l.libraries.length ? `${l.libraries.map(libName).join(' and ')} only.` : `No library: none of ${possessive(name)} is one of ${possessive(l.within)}.`]);
     if (age === null) lines.push(['age', 'Every age rating.']);
     else {
       const how = l.age.how === 'birthday' ? ` Goes up with ${possessive(name)} birthday: ${birthdayNext(l)}` : l.age.how === 'rating' ? ` That's ${l.age.rating} in ${systems[l.age.country].short}.` : '';
@@ -198,14 +204,15 @@
       lines.push(['unrated', l.unrated ? 'Unrated works too.' : `No unrated works${l.show.length ? ', unless a label below shows them' : ''}.`]);
     }
     if (l.hide.length) lines.push(['hide', `Never anything labeled ${l.hide.join(' or ')}.`]);
-    if (l.show.length) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
+    if (l.show.length) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
+    if (l.onlyShown) lines.push(['show', `Only works labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
     return lines;
   }
   // A line for lists: libraries and the age limit, in a few words.
   function short(id) {
     const l = effective(id), age = ageOf(l);
-    const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ');
+    const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ') || 'No library';
     return `${libs} · ${age === null ? 'Any rating' : `Up to ${l.age.how === 'rating' ? l.age.rating : age}${l.age.how === 'birthday' ? ', growing' : ''}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? 'label' : 'labels'} hidden` : ''}`;
   }
   const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'close', show: 'check', play: 'tv' };
@@ -355,7 +362,13 @@
     }
     if (t.id === 'lim-country') { const held = ageOf(l) ?? 12; l.age.country = t.value; l.age.rating = ([...systems[t.value].ratings].reverse().find(r => r[1] <= held) || systems[t.value].ratings[0])[0]; return redraw('age', '#lim-country'); }
     if (t.id === 'lim-rating') { l.age.rating = t.value; return redraw('age', '#lim-rating'); }
-    if (t.id === 'lim-month') { l.age.month = Number(t.value); return redraw('age', '#lim-month'); }
+    if (t.id === 'lim-month') {
+      l.age.month = Number(t.value);
+      // Past the main profile's age with this month? A year later keeps it within.
+      const T = ceilingOf(current), top = T ? ageOf(T) : null;
+      if (top !== null && ageOf(l) > top) { l.age.year += ageOf(l) - top; return redraw('age', '#lim-month', `Saved, with the year moved to ${l.age.year} to stay within ${possessive(mainOf(accountOf(profiles[current].account)).name)} limits.`); }
+      return redraw('age', '#lim-month');
+    }
     if (t.id === 'lim-year') { l.age.year = Number(t.value); return redraw('age', '#lim-year'); }
     if (t.id === 'lim-age') { const T = ceilingOf(current), max = T && ageOf(T) !== null ? ageOf(T) : 21; l.age.age = Math.max(0, Math.min(max, Number(t.value) || 0)); return redraw('age', '#lim-age'); }
     if (t.id === 'lim-unrated') { l.unrated = t.checked; return redraw('age', '#lim-unrated'); }

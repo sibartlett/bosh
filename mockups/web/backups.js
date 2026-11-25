@@ -98,7 +98,7 @@
       A.later(() => {
         B.running = null;
         B.backups.unshift({ id: 'b-now', at: '2026-11-24T10:12', kind: 'manual', by: mock.profile.name, size: '419 MB', keys: !!B.passphrase, fresh: true });
-        B.flashAt = location.hash; B.flash = `Backed up and checked: <span class="mono">${fileName(B.backups[0])}</span>.`;
+        B.flashAt = '#settings/backups'; B.flash = `Backed up and checked: <span class="mono">${fileName(B.backups[0])}</span>.`;
         if (location.hash.startsWith('#settings/backups')) { route(); view.querySelector('#b-now [data-restore]')?.focus(); }
         A.say('Backed up and checked.');
       }, 900);
@@ -122,7 +122,7 @@
       const bad = (i, m) => { i.setAttribute('aria-invalid', 'true'); i.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}${m}</p>`); i.focus(); };
       if (a.value.length < 12) return bad(a, 'Use at least 12 characters.');
       if (a.value !== b.value) return bad(b, "The two don't match.");
-      A.closeDialog(); B.passphrase = '2026-11-24T10:15'; B.flash = 'Passphrase set. The next backup carries the keys.'; B.flashAt = location.hash; route(); view.querySelector('h1').focus();
+      A.closeDialog(); B.passphrase = '2026-11-24T10:15'; B.flash = 'Passphrase set. The next backup carries the keys.'; B.flashAt = '#settings/backups'; route(); view.querySelector('h1').focus();
     };
   }
 
