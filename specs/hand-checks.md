@@ -51,17 +51,20 @@ it covers.
 **SYN-1 · Runs in Container Manager**
 - Set up: a Container Manager project made from
   `deploy/docker/compose.yaml` (it gives the 30 seconds to stop), with
-  the variables in `deploy/docker/README.md`: `BOSH_IMAGE` set to the
+  the variables in `deploy/docker/README.md` in a `.env` file beside it: `BOSH_IMAGE` set to the
   image under test and `BOSH_PULL_POLICY=missing`; `BOSH_UID` and
   `BOSH_GID` set to a DSM user who can read the movies;
   `BOSH_PUBLISH=0.0.0.0:2674`, so other computers reach it;
-  `BOSH_CONFIG_DIR` on `/volume1` and `BOSH_MEDIA_DIR` at a shared folder
-  of movies.
+  `BOSH_CONFIG_DIR` on `/volume1`, a folder made beforehand, owned by
+  that user, mode `700`; `BOSH_MEDIA_DIR` at a shared folder of movies.
 - Do: start it, sign in from a browser, add the library, stop the
   container, start it again.
 - Pass: it serves within 5 seconds of starting; the first scan lists the
   movies; stopping takes under 30 seconds and the log ends cleanly; after
   the restart, the library and its play state are as they were.
+- Then: run the same image from Container Manager's container wizard,
+  which starts it as root, with `PUID` and `PGID` set to that user. It
+  starts, runs as that user (`ps` on the NAS), and owns its data folder.
 - Covers: [ops.md: starting and stopping](ops.md#starting-and-stopping),
   [ops.md: the data folder](ops.md#the-data-folder).
 
@@ -71,11 +74,14 @@ it covers.
   7,000 folders (past nine tenths of the limit it isn't watched: LIN-2). Note
   `cat /proc/sys/fs/inotify/max_user_watches` (8,192 by default).
 - Do: wait for the first scan. Count the folders a scan reads, leaving out
-  those it skips (`media::left_out_folder`):
+  those it skips (`media::left_out_folder`), as the server's user
+  (`sudo -u <user>`), so folders it can't read aren't counted, and with
+  the root's absolute path:
   `find <root> -type d \( -name '.*' -o -iname '@eaDir' -o -iname '#snapshot' -o -iname '#recycle' -o -iname 'sample' -o -iname 'samples' -o -iname '_UNPACK_*' -o -iname 'lost+found' -o -iname '$recycle.bin' -o -iname 'system volume information' \) -prune -o -type d -print | wc -l`.
   Count the watches the server holds: the `inotify wd:` lines in
   `/proc/<pid>/fdinfo/*` for its inotify descriptors. To see which folder
-  a watch is, give its hex `ino:` to `find <root> -inum $((0x<ino>))`.
+  a watch is, give its hex `ino:` to `find <root> -xdev -inum $((0x<ino>))` (`-xdev`
+  keeps out Btrfs snapshots, which share the folders' numbers).
 - Pass: the watches match the folders, give or take a few folders made
   or removed meanwhile; none is under `@eaDir`,
   `#snapshot` or `#recycle`. The log has no "can't be watched".
@@ -266,12 +272,13 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   reads wait for the server instead: note whether the scan waits and
   goes on).
 - Do: start the first scan, and partway through stop the NAS's SMB or NFS
-  service. Press Scan now while it's down. Start the service again and
-  press Scan now.
+  service. Press Scan now while it's down, and leave it down for more
+  than 10 minutes. Start the service again.
 - Pass: no movie is removed or shown missing: folders the first scan
   couldn't read keep what they had. The scan while it's down marks the
   location offline, and it's scanned again by itself every 10 minutes
-  until it's back. Once back, a scan finishes the library.
+  (the log shows each). Within 10 minutes of it being back, a scan
+  finishes the library.
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes)
   (offline locations).
 
@@ -374,5 +381,5 @@ records:
 - what failed, with a link to the issue or pull request that follows it.
 
 It names kinds of machine, never a person's: no addresses, host names,
-user names or keys ([practices.md](practices.md#from-pley)). A release's notes say which
+user names or keys ([practices.md](practices.md#devices)). A release's notes say which
 checks ran and on what ([practices.md](practices.md#releases)).
