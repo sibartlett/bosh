@@ -98,7 +98,7 @@
       A.later(() => {
         B.running = null;
         B.backups.unshift({ id: 'b-now', at: '2026-11-24T10:12', kind: 'manual', by: mock.profile.name, size: '419 MB', keys: !!B.passphrase, fresh: true });
-        B.flash = `Backed up and checked: <span class="mono">${fileName(B.backups[0])}</span>.`;
+        B.flashAt = location.hash; B.flash = `Backed up and checked: <span class="mono">${fileName(B.backups[0])}</span>.`;
         if (location.hash.startsWith('#settings/backups')) { route(); view.querySelector('#b-now [data-restore]')?.focus(); }
         A.say('Backed up and checked.');
       }, 900);
@@ -122,7 +122,7 @@
       const bad = (i, m) => { i.setAttribute('aria-invalid', 'true'); i.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}${m}</p>`); i.focus(); };
       if (a.value.length < 12) return bad(a, 'Use at least 12 characters.');
       if (a.value !== b.value) return bad(b, "The two don't match.");
-      A.closeDialog(); B.passphrase = '2026-11-24T10:15'; B.flash = 'Passphrase set. The next backup carries the keys.'; route(); view.querySelector('h1').focus();
+      A.closeDialog(); B.passphrase = '2026-11-24T10:15'; B.flash = 'Passphrase set. The next backup carries the keys.'; B.flashAt = location.hash; route(); view.querySelector('h1').focus();
     };
   }
 
@@ -145,7 +145,8 @@
           <p class="rs-safe">${svg('shield')}<span>First, Bosh backs up the server as it is now, so you can come back to today. Your media isn't touched.</span></p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger-fill">Replace everything with ${fullDate.format(new Date(b.at))}'s backup</button></div></form>` : `<div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button></div>`}`, true);
     const D = A.dialogEl();
-    if (stage === 'checking') { D.querySelector('[data-close]').focus(); A.later(() => { if (D.open) restoreDialog(b, 'ready'); }, 1000); return; }
+    // The check carries on only in the dialog that started it: a cancel, or another dialog, ends it.
+    if (stage === 'checking') { const ticket = D.dataset.restoreCheck = String(Date.now()); D.querySelector('[data-close]').focus(); A.later(() => { if (D.open && D.dataset.restoreCheck === ticket && D.querySelector('.rs-checking')) restoreDialog(b, 'ready'); }, 1000); return; }
     (D.querySelector('#rs-pass') || D.querySelector('[data-close]')).focus();
     A.say(`Checked. ${b.keys ? 'Enter the backup passphrase.' : ''}`);
     D.querySelector('#rs-form').onsubmit = ev => {
@@ -229,4 +230,6 @@
     <a href="signin.html#signin/restored">Signing in after a restore</a>`);
   group.querySelector('#mock-no-pass').onchange = e => { B.passphrase = e.target.checked ? '' : '2026-11-02T14:20'; if (location.hash.startsWith('#settings/backups')) route(); };
   group.querySelector('#mock-upload').onchange = e => { B.upload = e.target.value; };
+  // A done notice is for the visit it reports on.
+  renderHooks.push(() => { if (B.flash && location.hash !== B.flashAt) B.flash = null; });
 })();

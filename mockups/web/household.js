@@ -70,6 +70,13 @@
     accounts.push({ id, sign: id, home: i % 6 === 0, twoStep: i % 3 === 0, seen: `2026-${i % 2 ? '11' : '10'}-${String(1 + (i * 7) % 27).padStart(2, '0')}T${String(9 + i % 12).padStart(2, '0')}:20`, created: '2026-10-21', disabled: i === 17 ? '2026-11-12' : undefined, profiles: [id] });
   });
   const accountOf = id => accounts.find(a => a.id === id);
+  // A new id for a profile or account, taken by nothing else.
+  function freshId(name) {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'profile';
+    let id = base, n = 2;
+    while (profiles[id] || accountOf(id)) id = `${base}-${n++}`;
+    return id;
+  }
   const mainOf = account => profiles[account.profiles[0]];
   const possessive = name => name.endsWith('s') ? `${name}'` : `${name}'s`;
 
@@ -101,10 +108,25 @@
     const main = mainOf(accountOf(p.account));
     return main.role === 'member' ? main.limits : null;
   }
+  // What applies: a profile's own limits within its main profile's. Narrowing
+  // the main profile narrows the others at once; widening it gives back only
+  // what each profile's own limits allow.
+  function effective(id) {
+    const l = profiles[id]?.limits || limits({}), T = ceilingOf(id); // administrators have no limits
+    if (!T) return l;
+    const own = ageOf(l), top = ageOf(T);
+    const age = top === null ? l.age : own === null || top < own ? { how: 'age', age: top } : l.age;
+    return { ...l,
+      libraries: T.libraries === 'all' ? l.libraries : (l.libraries === 'all' ? T.libraries : l.libraries.filter(x => T.libraries.includes(x))),
+      age, unrated: l.unrated && (top === null || T.unrated),
+      hide: [...new Set([...T.hide, ...l.hide])],
+      streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles };
+  }
 
   // Works the checker knows (the server would search the whole catalog).
   const works = [
-    { title: 'Toy Story 5', year: 2026, lib: 'kids-movies', rating: ['U', 0], labels: ['Family Night'], offline: true },
+    // Its HD copy is in Kids Movies, on the unplugged disk; its 4K copy is in Movies.
+    { title: 'Toy Story 5', year: 2026, lib: ['kids-movies', 'library'], rating: ['U', 0], labels: ['Family Night'], offline: ['kids-movies'] },
     { title: 'Home Alone', year: 1990, lib: 'kids-movies', rating: ['PG', 8], labels: ['Christmas', 'Family Night'] },
     { title: 'Shrek', year: 2001, lib: 'kids-movies', rating: ['U', 0], labels: [] },
     { title: 'The Sheep Detectives', year: 2026, lib: 'kids-movies', rating: ['PG', 8], labels: ['Scary'] },
@@ -118,12 +140,15 @@
   ];
   const libName = id => serverSample.libraries.find(l => l.id === id)?.name || id;
   const seesLib = (l, lib) => l.libraries === 'all' || l.libraries.includes(lib);
+  const libsOf = w => [].concat(w.lib);
+  const andList = a => a.map(libName).join(' and ');
 
   // Whether a profile with these limits sees a work, with the reasons in order.
   function verdict(l, w, name) {
     const why = [];
-    if (!seesLib(l, w.lib)) return { sees: false, why: [['against', `It's in ${libName(w.lib)}, which ${name} doesn't see.`]] };
-    why.push(['for', `It's in ${libName(w.lib)}.`]);
+    const reach = libsOf(w).filter(x => seesLib(l, x));
+    if (!reach.length) return { sees: false, why: [['against', `It's in ${andList(libsOf(w))}, which ${name} doesn't see.`]] };
+    why.push(['for', `It's in ${andList(reach)}.`]);
     const hidden = w.labels.filter(x => l.hide.includes(x));
     if (hidden.length) return { sees: false, why: [...why, ['against', `It's labeled ${hidden.join(' and ')}, which ${name} never sees. A hidden label wins over everything else.`]] };
     const shown = w.labels.filter(x => l.show.includes(x));
@@ -153,8 +178,17 @@
 
   /* ---------- What a profile sees, in sentences ---------- */
 
+  // Whether a profile sees a work: its own limits, then its main profile's.
+  function verdictFor(id, w) {
+    const p = profiles[id], v = verdict(p.limits, w, p.name), T = ceilingOf(id);
+    if (!T || !v.sees) return v;
+    const owner = mainOf(accountOf(p.account)), t = verdict(T, w, owner.name);
+    if (t.sees) return v;
+    return { sees: false, why: [...v.why.filter(([k]) => k === 'for'), ['against', `${possessive(owner.name)} own limits come first: ${t.why.at(-1)[1].charAt(0).toLowerCase()}${t.why.at(-1)[1].slice(1)}`]] };
+  }
+
   function summary(id) {
-    const p = profiles[id], l = p.limits, name = p.name, age = ageOf(l);
+    const p = profiles[id], l = effective(id), name = p.name, age = ageOf(l);
     const lines = [];
     lines.push(['library', l.libraries === 'all' ? 'Every library, and new ones as they\'re added.' : `${l.libraries.map(libName).join(' and ')} only.`]);
     if (age === null) lines.push(['age', 'Every age rating.']);
@@ -170,13 +204,13 @@
   }
   // A line for lists: libraries and the age limit, in a few words.
   function short(id) {
-    const l = profiles[id].limits, age = ageOf(l);
+    const l = effective(id), age = ageOf(l);
     const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ');
     return `${libs} · ${age === null ? 'Any rating' : `Up to ${l.age.how === 'rating' ? l.age.rating : age}${l.age.how === 'birthday' ? ', growing' : ''}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? 'label' : 'labels'} hidden` : ''}`;
   }
   const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'close', show: 'check', play: 'tv' };
   function seenPanel(id) {
-    const p = profiles[id], n = seenCount(p.limits);
+    const p = profiles[id], n = seenCount(effective(id));
     return `<aside class="seen-panel" aria-labelledby="seen-h">
       <h2 id="seen-h">What ${esc(p.name)} sees</h2>
       <div class="seen-count" id="seen-count"><p><strong>${A.num(n)}</strong> of ${A.num(allWorks)} works</p><span class="seen-bar" aria-hidden="true"><span style="width:${Math.max(2, n / allWorks * 100).toFixed(1)}%"></span></span></div>
@@ -228,9 +262,9 @@
         ${how === 'none' ? `<p class="hint">${name} sees every work, whatever its rating.</p>` : ''}
         ${how === 'rating' ? `<p class="hint lim-means">The rating a work was given where it was rated counts: an “A” means all ages in Denmark and adults in India.</p><div class="row lim-row"><div class="field"><label for="lim-country">Ratings of</label><div class="control"><select id="lim-country">${Object.keys(systems).map(c => `<option${c === l.age.country ? ' selected' : ''}>${c}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field grow"><label for="lim-rating">Up to</label><div class="control"><select id="lim-rating">${ratingOpts(l.age.country)}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${how === 'age' ? `<p class="hint lim-means">For anyone who doesn't think in ratings. Each country's rating is read as the age it stands for.</p><div class="field num"><label for="lim-age">Age</label><div class="stepper"><button type="button" data-lim-age="-1" aria-label="Younger">${svg('minus')}</button><input id="lim-age" type="number" inputmode="numeric" min="0" max="${T && topAge !== null ? topAge : 21}" value="${l.age.age}"><button type="button" data-lim-age="1" aria-label="Older"${T && topAge !== null && l.age.age >= topAge ? ' aria-disabled="true"' : ''}>${svg('plus')}</button></div></div>` : ''}
-        ${how === 'birthday' ? `<p class="hint lim-means">The limit grows up with ${name}: a year older on the first of the birthday's month, until 21. Only the month and year are kept, never the day.</p><div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from({ length: 22 }, (_, i) => 2026 - i).map(y => `<option${l.age.year === y ? ' selected' : ''}>${y}</option>`).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
+        ${how === 'birthday' ? `<p class="hint lim-means">The limit grows up with ${name}: a year older on the first of the birthday's month, until 21. Only the month and year are kept, never the day.</p><div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from({ length: 22 }, (_, i) => today.y - i).map(y => { const past = T && topAge !== null && ageOf({ age: { how: 'birthday', month: l.age.month, year: y } }) > topAge; return `<option${l.age.year === y ? ' selected' : ''}${past ? ' disabled' : ''}>${y}${past ? ` (above ${esc(owner.name)})` : ''}</option>`; }).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${ageNote}
-        ${how !== 'none' ? A.sw('lim-unrated', 'Show unrated works', l.unrated, l.unrated ? 'Works with no rating show, as if rated for everyone.' : 'Works with no rating stay hidden, unless a label below shows them.') : ''}
+        ${how !== 'none' ? (T && topAge !== null && !T.unrated ? lsw('lim-unrated', 'Show unrated works', false, true, '') : A.sw('lim-unrated', 'Show unrated works', l.unrated, l.unrated ? 'Works with no rating show, as if rated for everyone.' : 'Works with no rating stay hidden, unless a label below shows them.')) : ''}
       </div>
     </section>
     <section class="pb-section lim" aria-labelledby="lim-lbl-h">
@@ -246,7 +280,7 @@
           <label><input type="radio" name="lim-show-mode" value="add"${l.showOnly ? '' : ' checked'}><span>As well as everything else<small>Even above the age limit, or unrated</small></span></label>
           <label><input type="radio" name="lim-show-mode" value="only"${l.showOnly ? ' checked' : ''}><span>Instead of everything else<small>${name} sees only works with one of these labels</small></span></label></fieldset>` : ''}
       </div>
-      <p class="lbl-wins">${svg('alert')}<span><strong>Hidden wins.</strong> A work labeled both ways stays hidden.</span></p>
+      <p class="lbl-wins">${svg('alert')}<span><strong>Hidden wins.</strong> A work labeled both ways stays hidden.${T ? ` A shown label doesn't reach past ${esc(possessive(owner.name))} own limits.` : ''}</span></p>
     </section>
     <section class="pb-section lim" aria-labelledby="lim-play-h">
       <div class="pb-head"><h2 id="lim-play-h">Playing</h2>${savedNote('play')}</div>
@@ -316,10 +350,10 @@
     if (t.name === 'lim-how') {
       const T = ceilingOf(current), top = T ? ageOf(T) : null;
       const base = ageOf(l) ?? (top ?? 12);
-      l.age = t.value === 'none' ? { how: 'none' } : t.value === 'age' ? { how: 'age', age: base } : t.value === 'rating' ? { how: 'rating', country: serverCountry, rating: [...systems[serverCountry].ratings].reverse().find(r => r[1] <= base)?.[0] || 'U' } : { how: 'birthday', month: 3, year: today.y - Math.max(1, base) - 1 };
+      l.age = t.value === 'none' ? { how: 'none' } : t.value === 'age' ? { how: 'age', age: base } : t.value === 'rating' ? { how: 'rating', country: serverCountry, rating: [...systems[serverCountry].ratings].reverse().find(r => r[1] <= base)?.[0] || 'U' } : { how: 'birthday', month: 3, year: today.y - base };
       return redraw('age', `[name=lim-how][value=${t.value}]`);
     }
-    if (t.id === 'lim-country') { l.age.country = t.value; l.age.rating = systems[t.value].ratings[1][0]; return redraw('age', '#lim-country'); }
+    if (t.id === 'lim-country') { const held = ageOf(l) ?? 12; l.age.country = t.value; l.age.rating = ([...systems[t.value].ratings].reverse().find(r => r[1] <= held) || systems[t.value].ratings[0])[0]; return redraw('age', '#lim-country'); }
     if (t.id === 'lim-rating') { l.age.rating = t.value; return redraw('age', '#lim-rating'); }
     if (t.id === 'lim-month') { l.age.month = Number(t.value); return redraw('age', '#lim-month'); }
     if (t.id === 'lim-year') { l.age.year = Number(t.value); return redraw('age', '#lim-year'); }
@@ -355,9 +389,11 @@
     if (keep && document.getElementById('seen-verdict').dataset.work) showVerdict(works[Number(document.getElementById('seen-verdict').dataset.work)], true);
   }
   function showVerdict(w, quiet) {
-    const p = profiles[current], v = verdict(p.limits, w, p.name), box = document.getElementById('seen-verdict');
+    const p = profiles[current], v = verdictFor(current, w), box = document.getElementById('seen-verdict');
     box.dataset.work = works.indexOf(w);
-    const avail = v.sees && w.offline ? `<p class="seen-avail">${svg('offline')}It's unavailable right now: its only copy in ${esc(libName(w.lib))} is in a folder that's offline. ${esc(p.name)} sees it, marked Unavailable, and can't play it until the folder is back.</p>` : '';
+    const reach = libsOf(w).filter(x => seesLib(effective(current), x));
+    const offline = reach.length && reach.every(x => (w.offline || []).includes(x));
+    const avail = v.sees && offline ? `<p class="seen-avail">${svg('offline')}It's unavailable right now: the only copy ${esc(p.name)} can reach, in ${esc(andList(reach))}, is in a folder that's offline. ${esc(p.name)} sees it, marked Unavailable, and can't play it until the folder is back. Nothing tells ${esc(p.name)} other copies exist.</p>` : '';
     box.innerHTML = `<p class="seen-answer ${v.sees ? 'yes' : 'no'}">${svg(v.sees ? 'check' : 'close')}<strong>${v.sees ? `${esc(p.name)} sees ${esc(w.title)}` : `Hidden from ${esc(p.name)}`}</strong></p><ul class="why">${v.why.map(([k, t]) => `<li class="${k}">${svg(k === 'for' ? 'check' : 'minus')}${esc(t)}</li>`).join('')}</ul>${avail}`;
     if (!quiet) box.closest('.seen-check').querySelector('#seen-q').focus();
   }
@@ -365,9 +401,9 @@
   document.addEventListener('submit', e => { if (e.target.id === 'seen-check') { e.preventDefault(); e.target.querySelector('[data-seen-pick]')?.click(); } });
 
   window.boshHousehold = {
-    accounts, profiles, accountOf, mainOf, possessive, labels, systems, ageOf, ratingFor, summary, libName, limits, defaults, more: big,
+    accounts, profiles, accountOf, mainOf, freshId, possessive, labels, systems, ageOf, ratingFor, summary, libName, limits, defaults, more: big,
     // The editor and its panel, for a profile; `use(id)` before drawing.
     use: id => { current = id; },
-    editor, seenPanel, ceilingOf, short, seenCount, allWorks,
+    editor, seenPanel, ceilingOf, effective, short, seenCount, allWorks,
   };
 })();

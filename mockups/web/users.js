@@ -58,10 +58,12 @@
       ${svg('right', 'nav-go')}</a></li>`;
   }
   function accountsPage() {
-    const list = filtered();
     const count = k => accounts.filter(a => k === 'admins' ? ['owner', 'admin'].includes(mainOf(a).role) && !a.disabled : k === 'away' ? !a.home && !a.disabled : k === 'no-two-step' ? !a.twoStep && !a.disabled : k === 'disabled' ? !!a.disabled : true).length;
     const many = accounts.length > 8;
+    // An option with no one in it is left out; if it was the one chosen, back to Everyone.
     const filters = [['all', 'Everyone'], ['admins', 'Administrators'], ['no-two-step', 'No two-step'], ['away', 'Not home'], ['disabled', 'Disabled']].filter(([k]) => k === 'all' || count(k));
+    if (!filters.some(([k]) => k === U.filter)) U.filter = 'all';
+    const list = filtered();
     return `${A.areaHead('users', { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg('plus')}Invite someone</a>` })}${flash()}${tabs('')}
       <div class="acct-tools">
         ${many ? `<div class="field acct-find"><label for="acct-q" class="adm-sr">Find an account</label><div class="control">${svg('search', 'find-icon')}<input id="acct-q" type="search" placeholder="Find by name" value="${esc(U.query)}" autocomplete="off"></div></div>` : ''}
@@ -136,7 +138,7 @@
         ${p.role === 'admin' && viewerIsOwner() && p.main ? `<div class="hand-over"><p><strong>Hand ownership to ${esc(p.name)}.</strong> ${esc(p.name)} becomes the owner, and you stay an administrator. It asks for your password.</p><button type="button" class="btn secondary" data-hand-over="${pid}">Hand over ownership…</button></div>` : ''}`}
     </section>`;
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>
-      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)} ${p.main ? '' : 'from a profile that sees as much'}.`}</p>
+      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}${p.main ? '' : ' from a profile that sees as much'}.`}</p>
       ${p.pin ? `<button type="button" class="btn secondary" data-clear-pin="${pid}">Remove the PIN…</button>` : ''}</section>`;
     const back = ['#settings/users/a/' + aid, m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`];
     const head = A.areaHead('users', { title: p.name, back });
@@ -322,7 +324,7 @@
     if (d.role === 'member' && d.libraries !== 'all' && !d.libs.length) { A.say('Choose at least one library.'); return; }
     const age = d.role === 'admin' || d.ageHow === 'none' ? { how: 'none' } : d.ageHow === 'age' ? { how: 'age', age: d.age } : { how: 'rating', country: d.country, rating: d.rating };
     U.made = { id: 'inv-' + Date.now(), for: d.for.trim(), role: d.role, libraries: d.role === 'admin' ? 'all' : d.libraries, age, home: d.home, made: '2026-11-24T10:00', expires: d.expires === '1' ? '2026-11-26' : d.expires === '7' ? '2026-12-02' : '2026-12-25', state: 'waiting', by: mock.profile.name };
-    U.invites.unshift(U.made); U.draft = null;
+    U.invites.unshift(U.made); U.draft = null; U.madeAt = location.hash;
     rerender('h1'); A.say('Invitation made. Copy its link now: it is shown only once.');
   });
   document.addEventListener('click', e => {
@@ -405,7 +407,7 @@
       A.dialogEl().querySelector('#addp-name').focus();
       A.dialogEl().querySelector('#addp-form').onsubmit = ev => {
         ev.preventDefault(); const name = A.dialogEl().querySelector('#addp-name').value.trim(); if (!name) { A.dialogEl().querySelector('#addp-name').setAttribute('aria-invalid', 'true'); return; }
-        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + a.profiles.length;
+        const id = H.freshId(name);
         const top = mainOf(a).role === 'member' ? structuredClone(mainOf(a).limits) : H.limits({});
         profiles[id] = { name, role: 'member', tone: 1 + a.profiles.length % 4, account: a.id, limits: top }; a.profiles.push(id);
         A.closeDialog(); U.flash = `Added ${esc(name)}. Its limits save as you change them.`; location.hash = `#settings/users/a/${a.id}/${id}`;
@@ -423,7 +425,7 @@
         ev.preventDefault(); const D = A.dialogEl(), sign = D.querySelector('#mk-name').value.trim().toLowerCase(), name = D.querySelector('#mk-prof').value.trim() || sign;
         if (!sign) { D.querySelector('#mk-name').setAttribute('aria-invalid', 'true'); D.querySelector('#mk-name').focus(); return; }
         if (accounts.some(a => a.sign === sign)) { const f = D.querySelector('#mk-name'); f.setAttribute('aria-invalid', 'true'); f.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}That sign-in name is taken.</p>`); f.focus(); return; }
-        const id = sign.replace(/[^a-z0-9]+/g, '-');
+        const id = H.freshId(sign);
         profiles[id] = { name, role: 'member', tone: 2, main: true, account: id, limits: H.limits({}) };
         accounts.push({ id, sign, home: false, twoStep: false, seen: '2026-11-24T10:00', created: '2026-11-24', profiles: [id], fresh: true });
         A.closeDialog(); U.flash = `Made ${esc(sign)}. They choose a new password when they first sign in.`; location.hash = '#settings/users/a/' + id;
@@ -448,5 +450,7 @@
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? ' checked' : ''}> 30 accounts</label>`);
   group.querySelector('#mock-not-owner').onchange = e => { U.owner = !e.target.checked; route(); };
   group.querySelector('#mock-many-accounts').onchange = e => { try { if (e.target.checked) sessionStorage.setItem('bosh-many-accounts', '1'); else sessionStorage.removeItem('bosh-many-accounts'); } catch {} location.reload(); };
+  // An invitation's link is shown once: leaving its page forgets it.
+  renderHooks.push(() => { if (U.made && location.hash !== U.madeAt) U.made = null; });
   window.boshUsers = { U };
 })();

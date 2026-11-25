@@ -566,8 +566,9 @@ its main profile's face and the others' small beside it, the name and
 sign-in name, a role pill (Owner, Administrator; members have none), and
 quiet facts: two-step or not, away from home or home only, Disabled, last
 seen. Above 8 accounts a search field appears; a segmented filter (Everyone,
-Administrators, No two-step, Not home, Disabled) is always there, so 3
-accounts and 30 read the same way (the mock's **30 accounts** switch).
+Administrators, No two-step, Not home, Disabled, each with its count, an
+empty one left out) is there from the first account, so 3 accounts and 30
+read the same way (the mock's **30 accounts** switch).
 Tabs: Accounts, Invitations (with its count), Sign-in and home.
 
 ### The limits editor

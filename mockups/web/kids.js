@@ -10,15 +10,18 @@
   const kidsLib = accessibleLibraries.find(l => l.id === 'kids-movies');
   serverSample.libraries.find(l => l.id === 'kids-movies').locations[0].files = 82;
 
-  // Kids' limits (household.js): Kids Movies only, up to age 9, nothing
-  // labeled Scary (The Sheep Detectives), Family Night always (How to
-  // Train Your Dragon, rated 12A).
+  // Kids' limits (household.js): Kids Movies only, up to age 9, no unrated
+  // works (Rudolph), nothing labeled Scary (The Sheep Detectives), Family
+  // Night always (How to Train Your Dragon, rated 12A). Theo's: Kids Movies,
+  // up to age 6, no unrated works, no labels, so nothing rated PG or 12A.
   const limited = ['kids', 'theo'].includes(mock.profile.id);
   if (!limited) {
     kidsLib.items = kidsIds.map(id => films.find(f => f[0] === id));
     return;
   }
-  const sees = new Set(kidsIds.filter(id => id !== 'film-6800063149'));
+  const hidden = mock.profile.id === 'kids' ? ['film-6800063149', 'film-1592867461']
+    : ['film-6800063149', 'film-1592867461', 'film-344796733', 'film-581019360', 'film-1817243265', 'film-286621192'];
+  const sees = new Set(kidsIds.filter(id => !hidden.includes(id)));
   for (let i = films.length - 1; i >= 0; i--) if (!sees.has(films[i][0])) films.splice(i, 1);
   shows.length = 0;
   kidsLib.items = films;

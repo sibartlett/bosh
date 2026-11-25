@@ -41,7 +41,8 @@
     ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later']]],
     ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], ['apps', 'Apps and devices', 'Apps, Jellyfin apps and app passwords.', 'main'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.', 'later'], ['data', 'Your data', 'Download it.', 'later']]],
   ];
-  const allowed = s => s[3] !== 'main' || isMain();
+  // A profile that isn't the main one has only its own pages.
+  const allowed = s => isMain() || ['profile', 'notifications'].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections.map(([g, items], i) => {
       const shown = items.filter(allowed);
@@ -57,7 +58,9 @@
 
   function profilePage() {
     const p = me(), pr = prefsOf(mock.profile.id), order = libOrder();
-    const mine = mock.profile.id === 'kids' ? order.filter(o => o.id === 'kids-movies') : order;
+    // Only the libraries this profile sees: the others aren't there for it at all.
+    const reach = H.effective(mock.profile.id).libraries;
+    const mine = reach === 'all' ? order : order.filter(o => reach.includes(o.id));
     return `${head('Profile', 'How Bosh looks and sounds for you. Only this profile changes.')}
       <section class="pb-section" aria-labelledby="ap-who-h">
         <div class="pb-head"><h2 id="ap-who-h">Name and picture</h2>${saved('who')}</div>
@@ -78,7 +81,7 @@
       </section>
       <section class="pb-section" aria-labelledby="ap-pin-h">
         <div class="pb-head"><h2 id="ap-pin-h">PIN</h2>${saved('pin')}</div>
-        <p class="area-sub">${p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)} from a profile that sees as much or more${p.main ? ', and from any profile, since yours sees the most' : ''}.`}</p>
+        <p class="area-sub">${p.pin ? `Asked when someone on this account switches to ${esc(p.name)}.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`}</p>
         <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set>Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove>Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set>Set a PIN…</button>`}</div>
       </section>
       <section class="pb-section" aria-labelledby="ap-libs-h">
@@ -246,9 +249,11 @@
     const t = e.target; if (!t.closest('.account-page') && !t.closest('.adm-dialog')) return;
     const mv = t.closest('[data-my-move]');
     if (mv && mv.getAttribute('aria-disabled') !== 'true') {
-      const id = mv.closest('[data-my-lib]').dataset.myLib, o = libOrder(), i = o.findIndex(x => x.id === id), j = i + Number(mv.dataset.myMove);
+      // Moves among the libraries this profile sees, past any it doesn't.
+      const id = mv.closest('[data-my-lib]').dataset.myLib, o = libOrder(), ids = [...view.querySelectorAll('[data-my-lib]')].map(x => x.dataset.myLib);
+      const k = ids.indexOf(id), i = o.findIndex(x => x.id === id), j = o.findIndex(x => x.id === ids[k + Number(mv.dataset.myMove)]);
       [o[i], o[j]] = [o[j], o[i]]; rerender(`[data-my-lib="${id}"] [data-my-move="${mv.dataset.myMove}"]:not([aria-disabled=true])`) ; view.querySelector(`[data-my-lib="${id}"] .icon-btn:not([aria-disabled=true])`)?.focus?.();
-      mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === id).name} moved to ${j + 1} of ${o.length}. Saved.`); return;
+      mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === id).name} moved to ${k + Number(mv.dataset.myMove) + 1} of ${ids.length}. Saved.`); return;
     }
     if (t.closest('[data-pin-set]')) {
       A.openDialog(`<h2 id="adm-dialog-title">${me().pin ? 'Change' : 'Set'} ${esc(possessive(me().name))} PIN</h2><div class="dialog-lede"><p>4 to 6 digits. Pick one others on the account don't know.</p></div>
@@ -267,7 +272,7 @@
         <form id="own-form" class="dialog-form" novalidate><div class="field"><label for="own-name">Name</label><input id="own-name" autocomplete="off"></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`, false);
       const D = A.dialogEl(); D.querySelector('#own-name').focus();
       D.querySelector('#own-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#own-name').value.trim(); if (!n) { D.querySelector('#own-name').setAttribute('aria-invalid', 'true'); return; }
-        const a = myAccount(), id = n.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-own';
+        const a = myAccount(), id = H.freshId(n);
         profiles[id] = { name: n, role: 'member', tone: 3, account: a.id, limits: me().limits ? structuredClone(me().limits) : H.limits({}) }; a.profiles.push(id);
         A.closeDialog(); S.flash = `Added ${esc(n)}. Its limits save as you change them.`; location.hash = '#account/profiles/' + id; };
       return;
@@ -285,7 +290,7 @@
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the password</button></div></form>`, false);
       const D = A.dialogEl(); D.querySelector('#np-name').focus();
       D.querySelector('#np-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#np-name'); if (!n.value.trim()) { n.setAttribute('aria-invalid', 'true'); n.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}Name it for the app it's for.</p>`); n.focus(); return; }
-        A.closeDialog(); S.newPassword = { name: n.value.trim(), value: 'h7qk-m2xp-9wtd-r4nb-c8fz-j3vs' }; S.apps.push({ id: 'a' + Date.now(), kind: 'password', name: n.value.trim(), by: 'App password', profile: mock.profile.id, scopes: 'Signs in to Jellyfin apps', approved: me().name, first: '2026-11-24T10:00', last: '2026-11-24T10:00' }); rerender('#np-value'); view.querySelector('#np-value')?.select(); A.say('App password made. It is shown only now.'); };
+        A.closeDialog(); S.newPassword = { name: n.value.trim(), value: 'h7qk-m2xp-9wtd-r4nb-c8fz-j3vs' }; S.npAt = location.hash; S.apps.push({ id: 'a' + Date.now(), kind: 'password', name: n.value.trim(), by: 'App password', profile: mock.profile.id, scopes: 'Signs in to Jellyfin apps', approved: me().name, first: '2026-11-24T10:00', last: '2026-11-24T10:00' }); rerender('#np-value'); view.querySelector('#np-value')?.select(); A.say('App password made. It is shown only now.'); };
       return;
     }
     if (t.closest('[data-copy-np]')) { const i = document.getElementById('np-value'); i.select(); navigator.clipboard?.writeText(i.value).catch(() => {}); document.getElementById('np-said').textContent = 'Copied.'; return; }
@@ -343,4 +348,6 @@
     <a href="#account/apps">Apps and devices</a>
     <a href="#account/notifications">Notifications (later)</a>
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`);
+  // A new app password is shown once: leaving its page forgets it.
+  renderHooks.push(() => { if (S.newPassword && location.hash !== S.npAt) S.newPassword = null; });
 })();

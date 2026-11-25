@@ -517,9 +517,10 @@ Under the profile's picture → Account:
 - **Your data**: download it, as
   [accounts.md](accounts.md#disabling-and-deleting) says.
 
-A profile that isn't its account's main profile sees Profile only, with a
-line saying the main profile looks after the account; it never sees its
-own limits.
+A profile that isn't its account's main profile sees only its own pages
+(Profile, and Notifications when they come), with a line saying the main
+profile looks after the account; it never sees its own limits, nor the
+libraries they leave out.
 
 ## Administration
 

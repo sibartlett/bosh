@@ -756,7 +756,10 @@ const collections = [
  {id:'animation', name:'Animated Adventures', category:'Family', items:["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484"]},
  {id:'late-night', name:'Late Night', category:'Moods', items:["film-1538251548", "film-6807575287", "film-6817876384", "film-6808034868"]}
 ];
-const collectionUrl=c=>'#library/collections/'+c.id;
+// Collections live in the profile's first movie library: Movies, or Kids
+// Movies for a profile that doesn't see Movies.
+const movieHome=()=>accessibleLibraries.some(l=>l.id==='library')?'library':(accessibleLibraries.find(l=>l.items?.length)?.id||'library');
+const collectionUrl=c=>'#'+movieHome()+'/collections/'+c.id;
 function collectionPoster(c){
  return `<a class="entry" href="${collectionUrl(c)}"><span class="cover collection-cover"><img src="${c.items[0]}.jpg" alt=""><span class="lettering" aria-hidden="true">${c.name}</span></span><strong>${c.name}</strong><small>${c.items.length} films</small></a>`;
 }
@@ -765,7 +768,7 @@ function movieCards(c){
 }
 function collectionPage(id){
  const selected=collections.find(c=>c.id===id);
- if(selected)return `<a class="back" href="#library/collections">← Collections</a><h2 class="section-label">${selected.name}</h2><div class="grid">${movieCards(selected)}</div>`;
+ if(selected)return `<a class="back" href="#${movieHome()}/collections">← Collections</a><h2 class="section-label">${selected.name}</h2><div class="grid">${movieCards(selected)}</div>`;
  return [...new Set(collections.map(c=>c.category))].map(category=>
    `<section class="movie-shelf"><h2>${category}</h2><div class="poster-row">${collections.filter(c=>c.category===category).map(collectionPoster).join('')}</div></section>`
  ).join('');
@@ -1669,8 +1672,12 @@ function render(){
    }).join('');
    view.innerHTML=`<div class="library-head">${heading}<nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
    if(section==='recommended'){
-     if(page==='library'){
+     if(page===movieHome()){
        view.insertAdjacentHTML('beforeend',recommendedMovies());
+       view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));
+     }
+     else if(lib.items?.length&&page!=='shows'){
+       view.insertAdjacentHTML('beforeend',`<section class="movie-shelf"><div class="heading"><h2>Recently added</h2>${shelfControls('Recently added')}</div><div class="poster-row">${lib.items.map(entry).join('')}</div></section>`);
        view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));
      }
      if(page==='shows'){
@@ -1681,7 +1688,7 @@ function render(){
    }
    if(section==='collections'){
      if(page==='shows')view.insertAdjacentHTML('beforeend',emptyState('collection','No TV collections yet','Collections group related shows in this library.'));
-     else if(page!=='library')view.insertAdjacentHTML('beforeend',emptyState('collection','No collections here yet','Collections group related movies in this library.'));
+     else if(page!==movieHome())view.insertAdjacentHTML('beforeend',emptyState('collection','No collections here yet','Collections group related movies in this library.'));
      else view.insertAdjacentHTML('beforeend',collectionPage(collectionId));
      return;
    }

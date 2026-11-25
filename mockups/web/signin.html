@@ -367,6 +367,8 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
 .ts-row .field{flex:1;margin:0;min-width:0}
 .ts-row .code{font-size:var(--text-base);letter-spacing:.08em}
 .ts-row+.field{margin-top:20px}
+.recovery-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;margin:20px 0 0;padding:16px 20px;list-style:none;border-radius:var(--radius-md);background:var(--color-well);font-variant-numeric:tabular-nums}
+.recovery-codes code{font-family:var(--font-mono,ui-monospace,monospace);font-size:var(--text-base);letter-spacing:.04em}
 @media(max-width:680px){.ts-row{flex-direction:column;align-items:stretch}.facts-list div{grid-template-columns:1fr;gap:2px}}
 </style>
 </head>
@@ -629,6 +631,12 @@ const screens={
   </div>`;
  },
  'two-step'(route){
+  if(route.step==='codes') return `<div class="panel wide">
+   <h1 tabindex="-1">Keep these recovery codes</h1>
+   <p class="lede">Two-step sign-in is on. If your phone isn't to hand, each of these signs you in once. This is the only time they're shown.</p>
+   <ol class="recovery-codes">${['4F7K-Q2MD','9XHC-T6LB','2RWN-8JPA','7DVM-K3ZE','5QGT-1YHS','8LBP-6CUW','3MZE-9RFX','6TJA-4WKN','1HVQ-7DPG','0CXR-5BME'].map(c=>`<li><code>${c}</code></li>`).join('')}</ol>
+   <div class="actions"><button type="button" class="button ghost" data-copy-codes>Copy</button><button type="button" class="button ghost" onclick="print()">Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
+   <p class="sr-only" role="status" id="codes-status"></p></div>`;
   if(route.step==='setup') return `<div class="panel wide">
    <h1 tabindex="-1">Set up two-step sign-in</h1>
    <p class="lede">This server asks everyone for a code from an authenticator app as well as their password. Set it up now to go on.</p>
@@ -740,7 +748,7 @@ const screens={
    <form id="restore-keys-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label><div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="rk-code-hint"></div><p class="hint" id="rk-code-hint">From the server's log, as at first start. It proves you're the one running it.</p></div>
     ${field({id:'restore-pass',label:'Backup passphrase',type:'password',auto:'off',toggle:true})}
-    <div class="actions"><button class="button">Unlock and start</button><button type="button" class="text-button" data-go="#restore/nokeys">Start without the keys…</button></div>
+    <div class="actions"><button class="button">Unlock and start</button><button class="text-button" name="nokeys" value="1">Start without the keys…</button></div>
    </form></div>`;
   if(route.step==='nokeys') return `<div class="panel wide">
    <h1 tabindex="-1">Start without the keys?</h1>
@@ -1044,7 +1052,7 @@ screen.addEventListener('submit',e=>{
   const v=input.value.replace(/\s/g,'');
   if(input.id==='otp'&&!/^\d{6}$/.test(v)){showFieldError(input,'Enter all 6 digits of the code.');input.focus();return;}
   if(input.id==='recovery'&&!v){showFieldError(input,'Enter a recovery code.');input.focus();return;}
-  setSigning(true,'Checking…');later(()=>go('#profiles'));
+  setSigning(true,'Checking…');later(()=>go(parse().step==='setup'?'#two-step/codes':'#profiles'));
  }
  if(form.id==='pin-form'){
   const input=form.querySelector('#pin');
@@ -1057,6 +1065,12 @@ screen.addEventListener('submit',e=>{
   const raw=input.value.toUpperCase().replace(/[\s-]/g,'');
   if(raw.length!==12){showFieldError(input,'Enter all 12 characters of the code.');input.focus();return;}
   setSigning(true,'Checking the backup…');later(()=>go('#restore/check'));return;
+ }
+ if(form.id==='restore-keys-form'){
+  // The setup code first, whichever way it goes on: it proves who runs the server.
+  const code=form.querySelector('#setup-code');clearFieldError(code);
+  if(code.value.toUpperCase().replace(/[\s-]/g,'').length!==12){showFieldError(code,'Enter all 12 characters of the setup code.');code.focus();return;}
+  if(e.submitter?.name==='nokeys'){go('#restore/nokeys');return;}
  }
  if(form.id==='restore-form'||form.id==='restore-keys-form'){
   const pass=form.querySelector('#restore-pass');clearFieldError(pass);
@@ -1151,6 +1165,7 @@ screen.addEventListener('click',e=>{
   reveal.firstChild.textContent=shown?'Hide':'Show';
   return;
  }
+ if(e.target.closest('[data-copy-codes]')){navigator.clipboard?.writeText([...screen.querySelectorAll('.recovery-codes code')].map(c=>c.textContent).join('\n')).catch(()=>{});document.getElementById('codes-status').textContent='Copied the 10 codes.';return;}
  const goto=e.target.closest('[data-go]');
  if(goto){go(goto.dataset.go);return;}
  const skip=e.target.closest('[data-skip]');

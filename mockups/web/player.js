@@ -526,7 +526,10 @@ function fail(kind) {
 let startTimer = 0;
 function start(at) {
   clearTimeout(startTimer);
-  P.time = at; P.playing = false; P.upNext = null; P.stayed = false; P.state = P.item.copy.convertsVideo ? 'converting' : 'starting';
+  P.time = at; P.playing = false; P.upNext = null; P.stayed = false;
+  // A copy the server already knows it can't reach fails at once: no "Starting" or "Converting" first.
+  if (serverSample.unavailable.includes(P.item.id) && !P.hold) return fail('unavailable');
+  P.state = P.item.copy.convertsVideo ? 'converting' : 'starting';
   overlay(); sync();
   if (P.hold) return;
   startTimer = setTimeout(() => {
