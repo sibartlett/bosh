@@ -20,9 +20,17 @@ struct Seen {
     token: Mutex<Option<String>>,
     roles: Mutex<Vec<Role>>,
     closed: AtomicUsize,
-    /// A region whose opens wait for a permit from `gate`.
-    slow: Mutex<Option<String>>,
+    /// Regions whose opens wait for a permit from `gate`, in turn;
+    /// `waiting` counts those that have begun to.
+    slow: Mutex<Vec<String>>,
     gate: tokio::sync::Semaphore,
+    waiting: AtomicUsize,
+    /// Opens begun, counted from 1.
+    calls: AtomicUsize,
+    /// An open, by its count, that waits for its own gate first.
+    held: Mutex<Option<(usize, Arc<tokio::sync::Semaphore>)>>,
+    /// An open, by its count, that fails whatever its settings.
+    fails: AtomicUsize,
 }
 
 impl Default for Seen {
@@ -33,6 +41,10 @@ impl Default for Seen {
             closed: AtomicUsize::default(),
             slow: Mutex::default(),
             gate: tokio::sync::Semaphore::new(0),
+            waiting: AtomicUsize::default(),
+            calls: AtomicUsize::default(),
+            held: Mutex::default(),
+            fails: AtomicUsize::default(),
         }
     }
 }
@@ -96,11 +108,21 @@ impl Integration for Fake {
             cx.log.info(&format!("opening with {}", token.clone().unwrap_or_default()));
             *self.seen.token.lock().unwrap() = token;
             *self.seen.roles.lock().unwrap() = cx.roles.clone();
-            let slow = self.seen.slow.lock().unwrap().clone();
-            if slow.is_some_and(|slow| config.as_map()["region"] == slow.as_str()) {
+            let call = self.seen.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            let held = self.seen.held.lock().unwrap().take_if(|(n, _)| *n == call);
+            if let Some((_, gate)) = held {
+                gate.acquire().await.unwrap().forget();
+            }
+            let region = config.as_map()["region"].as_str().unwrap_or_default().to_owned();
+            let slow = self.seen.slow.lock().unwrap().contains(&region);
+            if slow {
+                self.seen.waiting.fetch_add(1, Ordering::SeqCst);
                 self.seen.gate.acquire().await.unwrap().forget();
             }
-            if config.as_map()["region"] == "nowhere" {
+            if self.seen.fails.load(Ordering::SeqCst) == call {
+                return Err(OpenError::new(Reason::new("not_now")));
+            }
+            if region.starts_with("nowhere") {
                 return Err(OpenError::new(Reason::new("no_such_region")));
             }
             Ok(Opened {
@@ -513,7 +535,7 @@ async fn a_change_that_doesnt_open_answers_before_its_put_back_opens() {
         .unwrap();
     // Saved but not open, as one that couldn't open at start; its settings
     // take as long as they like to open.
-    *s.seen.slow.lock().unwrap() = Some("eu".into());
+    *s.seen.slow.lock().unwrap() = vec!["eu".into()];
     let changed = tokio::time::timeout(
         Duration::from_secs(5),
         s.connections.change(info.id, None, json!({ "region": "nowhere" })),
@@ -538,57 +560,158 @@ async fn a_change_that_doesnt_open_answers_before_its_put_back_opens() {
     assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "us");
 }
 
-#[tokio::test]
-async fn an_open_that_failed_doesnt_hold_back_an_earlier_one_that_opened() {
-    let s = setup().await;
-    let info = s
-        .connections
+async fn create(s: &Setup, region: &str) -> Uuid {
+    let fake = fake(s);
+    s.connections
         .store()
-        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
+        .create(fake.as_ref(), "Fake", &[Role::Notifier], json!({ "region": region }))
         .await
-        .unwrap();
-    *s.seen.slow.lock().unwrap() = Some("eu".into());
-    let first = tokio::spawn({
-        let connections = s.connections.clone();
-        async move { connections.open(info.id).await }
-    });
-    // Waiting in the integration's open.
-    until(|| s.seen.roles.lock().unwrap().len() == 1).await;
-    // A later open fails meanwhile, as a retry might for a moment.
+        .unwrap()
+        .id
+}
+
+async fn set_region(s: &Setup, id: Uuid, region: &str) {
     let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE connections SET config = json_set(config, '$.region', 'nowhere') WHERE id = ?1")
-        .bind(info.id)
+    sqlx::query("UPDATE connections SET config = json_set(config, '$.region', ?2) WHERE id = ?1")
+        .bind(id)
+        .bind(region)
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    assert!(s.connections.open(info.id).await.is_err());
+}
+
+async fn region(s: &Setup, id: Uuid) -> serde_json::Value {
+    s.connections.store().get(id).await.unwrap().unwrap().config["region"].clone()
+}
+
+#[tokio::test]
+async fn a_retry_that_fails_doesnt_hold_back_an_open_still_going() {
+    let s = setup().await;
+    let id = create(&s, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    set_region(&s, id, "eu").await;
+    *s.seen.slow.lock().unwrap() = vec!["eu".into()];
+    let first = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.open(id).await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    // The health check's retry, after it, fails at once.
+    set_region(&s, id, "nowhere").await;
+    s.connections.check_health().await;
     s.seen.gate.add_permits(1);
     assert!(first.await.unwrap().is_ok());
-    assert!(s.connections.get(info.id).is_some(), "the one that opened holds");
-    assert_eq!(s.connections.health().get(info.id), Some(Health::Online));
+    assert!(s.connections.get(id).is_some(), "the one that opened holds");
+    assert_eq!(s.connections.health().get(id), Some(Health::Online));
+}
+
+#[tokio::test]
+async fn a_retry_that_fails_doesnt_close_what_opened_meanwhile() {
+    let s = setup().await;
+    let id = create(&s, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    set_region(&s, id, "eu").await;
+    *s.seen.slow.lock().unwrap() = vec!["eu".into(), "nowhere-slow".into()];
+    let first = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.open(id).await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    // The health check's retry starts after it, and fails after it opens.
+    set_region(&s, id, "nowhere-slow").await;
+    let check = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.check_health().await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 2).await;
+    s.seen.gate.add_permits(1);
+    assert!(first.await.unwrap().is_ok());
+    let open = s.connections.get(id).unwrap();
+    s.seen.gate.add_permits(1);
+    check.await.unwrap();
+    assert!(Arc::ptr_eq(&s.connections.get(id).unwrap(), &open), "what opened stays open");
+    assert_eq!(s.connections.health().get(id), Some(Health::Online));
+}
+
+#[tokio::test]
+async fn an_open_let_go_for_a_later_one_still_says_it_opened() {
+    let s = setup().await;
+    let id = create(&s, "eu").await;
+    *s.seen.slow.lock().unwrap() = vec!["eu".into()];
+    let first = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.open(id).await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    set_region(&s, id, "us").await;
+    s.connections.open(id).await.unwrap();
+    set_region(&s, id, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    s.seen.gate.add_permits(1);
+    assert!(first.await.unwrap().is_ok(), "the connection is still there");
+    assert!(s.connections.get(id).is_none(), "and the latest open decided it");
+}
+
+#[tokio::test]
+async fn a_change_that_cant_be_put_back_is_closed_and_offline() {
+    let s = setup().await;
+    let id = create(&s, "eu").await;
+    s.connections.open(id).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON connections WHEN json_extract(NEW.config, '$.region') = 'eu'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(s.connections.change(id, None, json!({ "region": "nowhere" })).await.is_err());
+    assert_eq!(region(&s, id).await, "nowhere", "saved with what doesn't open");
+    assert!(s.connections.get(id).is_none(), "so not left open as it was");
+    assert!(matches!(s.connections.health().get(id), Some(Health::Offline { .. })));
+}
+
+#[tokio::test]
+async fn a_change_put_back_opens_again_what_opened_with_it_meanwhile() {
+    let s = setup().await;
+    let id = create(&s, "nowhere").await;
+    assert!(s.connections.open(id).await.is_err());
+    // The change's open waits, then fails.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.seen.held.lock().unwrap() = Some((2, gate.clone()));
+    s.seen.fails.store(2, Ordering::SeqCst);
+    let change = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.change(id, None, json!({ "region": "us" })).await }
+    });
+    until(|| s.seen.calls.load(Ordering::SeqCst) == 2).await;
+    // Meanwhile the health check's retry opens with what the change saved.
+    s.connections.check_health().await;
+    assert!(s.connections.get(id).is_some());
+    gate.add_permits(1);
+    assert!(change.await.unwrap().is_err());
+    assert_eq!(region(&s, id).await, "nowhere", "put back");
+    // So it's opened again with what was put back, which doesn't open.
+    until(|| s.connections.get(id).is_none()).await;
+    assert!(matches!(s.connections.health().get(id), Some(Health::Offline { .. })));
 }
 
 #[tokio::test]
 async fn a_connection_closed_while_it_opens_again_stays_closed() {
     let s = setup().await;
-    let info = s
-        .connections
-        .store()
-        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
-        .await
-        .unwrap();
-    *s.seen.slow.lock().unwrap() = Some("eu".into());
+    let id = create(&s, "eu").await;
+    *s.seen.slow.lock().unwrap() = vec!["eu".into()];
     // Not open, so the change that's put back opens it again, slowly.
-    let changed = s.connections.change(info.id, None, json!({ "region": "nowhere" })).await;
-    assert!(changed.is_err());
-    until(|| s.seen.roles.lock().unwrap().len() == 1).await;
+    assert!(s.connections.change(id, None, json!({ "region": "nowhere" })).await.is_err());
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
     let closed = s.seen.closed.load(Ordering::SeqCst);
     // Removed, as the API removes it: from the store, then closed.
-    s.connections.store().delete(info.id).await.unwrap();
-    s.connections.close(info.id).await;
+    s.connections.store().delete(id).await.unwrap();
+    s.connections.close(id).await;
     s.seen.gate.add_permits(1);
     until(|| s.seen.closed.load(Ordering::SeqCst) > closed).await;
-    assert!(s.connections.get(info.id).is_none());
-    assert!(s.connections.health().get(info.id).is_none());
+    assert!(s.connections.get(id).is_none());
+    assert!(s.connections.health().get(id).is_none());
 }

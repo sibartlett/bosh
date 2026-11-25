@@ -35,6 +35,7 @@ struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
     fake: FakeTmdb,
+    db: db::Db,
     connections: integrations::Connections,
     api: Api,
     jobs: jobs::Jobs,
@@ -87,14 +88,15 @@ async fn server(viewer: Option<Viewer>) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context, db, accounts, catalog, connections.clone(), jobs.clone(), Arc::new(Signed(viewer)));
+    let api =
+        Api::new(context, db.clone(), accounts, catalog, connections.clone(), jobs.clone(), Arc::new(Signed(viewer)));
     let media = tempfile::tempdir().unwrap();
     let film = media.path().join("Heat (1995)/Heat (1995).mkv");
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, fake, connections, api, jobs }
+    Server { _dir: dir, media, fake, db, connections, api, jobs }
 }
 
 impl Server {
@@ -295,4 +297,26 @@ async fn only_administrators_see_or_change_connections() {
     let local = sources_local::this_computer(&owner.connections).await.unwrap();
     let kept = owner.send(Method::DELETE, &format!("/api/v1/connections/{local}"), None).await;
     assert_eq!(kept.status(), StatusCode::CONFLICT, "this computer's connection stays");
+}
+
+#[tokio::test]
+async fn a_connection_that_cant_be_removed_stays_open() {
+    let s = server(Some(OWNER)).await;
+    let added = s
+        .send(
+            Method::POST,
+            "/api/v1/connections",
+            Some(json!({ "integration": "tmdb", "settings": { "api_key": KEY } })),
+        )
+        .await;
+    let id: Uuid = json(added).await["connection"]["id"].as_str().unwrap().parse().unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql("CREATE TRIGGER refuse BEFORE DELETE ON connections BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let refused = s.send(Method::DELETE, &format!("/api/v1/connections/{id}"), None).await;
+    assert_eq!(refused.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(s.connections.get(id).is_some(), "still saved, so still open");
 }

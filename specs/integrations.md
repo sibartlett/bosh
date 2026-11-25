@@ -178,10 +178,12 @@ rest.
   once: what was open with the old settings stays open, and one that
   wasn't opens again with them in the background, so the answer waits on
   one open, never two. Opens of one connection keep their order: one that
-  started earlier never overtakes one that started later, except that a
-  later one that failed (a health check's retry, failing for a moment)
-  doesn't close what an earlier one opened; and an open still going when
-  the connection closes or is removed stays closed.
+  started earlier (with settings since changed, perhaps) never overtakes
+  one that started later; and an open still going when the connection
+  closes or is removed stays closed. A health check's retry that fails
+  decides nothing: it doesn't close what another open opened, nor hold
+  back one still opening. A change that can't be put back leaves the
+  connection closed and offline with what didn't open, as a start would.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
 - A secret is a top-level setting of text that the schema marks
