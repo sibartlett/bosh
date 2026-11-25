@@ -674,7 +674,8 @@ function mediaSession() {
     navigator.mediaSession.metadata = new MediaMetadata({ title: it.kind === 'episode' ? it.line : it.title, artist: it.kind === 'episode' ? it.title : '', artwork: it.frame ? [{ src: new URL(it.frame, location.href).href }] : [] });
   } catch {}
   const handlers = { play: () => { if (!P.playing) toggle(); }, pause: () => { if (P.playing) toggle(); }, seekbackward: () => seek(P.time - 10), seekforward: () => seek(P.time + 10), nexttrack: () => playNext(P.item?.next?.route), previoustrack: () => playNext(P.item?.prev?.route) };
-  for (const [k, f] of Object.entries(handlers)) { try { navigator.mediaSession.setActionHandler(k, f); } catch {} }
+  // Media keys can arrive after the player has closed: nothing to act on then.
+  for (const [k, f] of Object.entries(handlers)) { try { navigator.mediaSession.setActionHandler(k, () => { if (P.item) f(); }); } catch {} }
 }
 
 // ---- Panels ----------------------------------------------------------------

@@ -1313,6 +1313,8 @@ const showCopies={'show-slow-horses':'4K · Dolby Vision','show-ted-lasso':'4K �
 // it's in My List or recently watched, or by hand from More; stopping by
 // hand wins until the profile follows again (specs/automation.md#following).
 const following=new Set(['show-slow-horses','show-stick']), unfollowed=new Set();
+// Shows followed only because they joined My List: leaving it ends that follow.
+const followedForList=new Set();
 shows.forEach(s=>{if(s.backdrop?.src)providerBackdrops[s.id]=s.backdrop});
 const episodeCode=(season,number)=>`S${season} E${number}`;
 const dateLabel=(day,opts={dateStyle:'medium'})=>new Intl.DateTimeFormat('en',{...opts,timeZone:'UTC'}).format(new Date(day));
@@ -1343,8 +1345,8 @@ function showSummary(show){
 function showEntry(show){
  const sum=showSummary(show), seasons=show.seasons.length+(show.seasons.length===1?' season':' seasons');
  const left=sum.aired.length-sum.watched;
- const badge=sum.started&&left?`<span class="count-badge">${left}</span>`:sum.watched===sum.aired.length?`<span class="count-badge done" aria-hidden="true">${icon('check')}</span>`:'';
- const status=sum.started&&left?`, ${left} unwatched episodes`:sum.watched===sum.aired.length?', watched':'';
+ const badge=sum.started&&left?`<span class="count-badge">${left}</span>`:sum.aired.length&&sum.watched===sum.aired.length?`<span class="count-badge done" aria-hidden="true">${icon('check')}</span>`:'';
+ const status=sum.started&&left?`, ${left} unwatched episodes`:sum.aired.length&&sum.watched===sum.aired.length?', watched':'';
  const title=escapeText(show.title);
  return `<a class="entry" href="#show/${show.id}" aria-label="${title}, ${show.year}, ${seasons}${status}">
    <span class="cover"><img alt="" src="${show.poster}" loading="lazy">${badge}</span>
@@ -1825,9 +1827,10 @@ view.addEventListener('click',e=>{
  if(save){
    const id=save.dataset.saveFilm;
    if(myList.has(id))myList.delete(id);else myList.add(id);
+   if(!myList.has(id)&&followedForList.delete(id)){following.delete(id);rerenderWork('Removed from My List. Bosh won’t tell you about its new episodes.','[data-save-film]');return}
    // A show added to My List is followed too, unless the profile stopped by hand: said under the actions.
    if(id.startsWith('show-')&&myList.has(id)&&!following.has(id)&&!unfollowed.has(id)){
-     following.add(id);
+     following.add(id);followedForList.add(id);
      rerenderWork('Added to My List. Bosh will tell you when new episodes arrive.','[data-save-film]');
      view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend','<p class="work-note">Added to My List. Bosh will tell you when new episodes arrive (stop in More).</p>');
      return;
@@ -1855,7 +1858,7 @@ view.addEventListener('click',e=>{
    row.scrollBy({left:Number(step.dataset.step)*row.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  }
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
-function route(){render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
+function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
 // Redraw a work's page in place after a change to it, keeping the scroll and focus.
 let undoMark=null, undoAt='.sheet-actions';
 function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-actions'){

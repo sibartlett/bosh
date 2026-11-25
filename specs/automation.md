@@ -74,8 +74,10 @@ shows it cares about, not the whole library:
 
 - **Automatically** when the profile watched an episode in the last 60
   days, or has the show in My List.
-- **By hand**: Follow and Unfollow on a show's page; an unfollow wins over
-  the automatic rule until the profile follows again.
+- **By hand**: Follow and Stop following in a show's More menu, and the
+  show's page says when it's followed ([web.md](web.md#requests-and-the-calendar));
+  stopping wins over the automatic rule until the profile follows again.
+  A follow that came only from My List ends when the show leaves it.
 - **Recording rules** follow their show for the profile that made them.
 - Kept with the profile's other data ([catalog.md](catalog.md#peoples-data)).
   [notifications.md](notifications.md#for-everyone)'s `new_episodes` goes
