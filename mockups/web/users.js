@@ -140,7 +140,7 @@
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>
       <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}.`}</p>
       ${p.pin ? `<button type="button" class="btn secondary" data-clear-pin="${pid}">Remove the PIN…</button>` : ''}</section>`;
-    const back = ['#settings/users/a/' + aid, m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`];
+    const back = ['#settings/users/a/' + aid, esc(m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`)];
     const head = A.areaHead('users', { title: p.name, back });
     const sub = `<p class="acct-sub"><span class="pill role-${p.role}">${roleName[p.role]}</span> ${p.main ? 'Main profile' : 'A profile'} of <a href="#settings/users/a/${aid}">${esc(possessive(m.name))} account</a> (<span class="mono">${esc(a.sign)}</span>)</p>`;
     const danger = p.main ? '' : `<section class="danger-zone" aria-labelledby="pz-h"><h2 id="pz-h">Deleting</h2><p>Deleting ${esc(p.name)} removes its progress, ratings, My List, history and playlists. The account and its other profiles stay.</p><button type="button" class="btn danger" data-delete-prof="${pid}">Delete ${esc(p.name)}…</button></section>`;
