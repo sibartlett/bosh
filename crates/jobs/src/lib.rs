@@ -124,8 +124,9 @@ pub enum Done {
     /// It stopped at a checkpoint (saved with [`JobCx::checkpoint`]), as
     /// asked, to go on later.
     Stopped,
-    /// It did what it could for now, and runs again after this long: a
-    /// scan that found files still being written.
+    /// It did what it could for now, and runs again after this long, as
+    /// upkeep (no one waits for it now): a scan that found files still
+    /// being written.
     After(Duration),
 }
 

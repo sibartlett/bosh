@@ -240,6 +240,6 @@ test("a library opens to its works, and an administrator scans it", async () => 
   expect(screen.getByText("Home Video — unavailable")).toBeTruthy();
   expect(screen.getByText("2 titles")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Scan now" }));
-  expect(await screen.findByText("Scanning…")).toBeTruthy();
+  expect(await screen.findByText("Scan queued.")).toBeTruthy();
   expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
 });

@@ -242,12 +242,12 @@ function Library({ library, admin }: { library: { id: string; name: string; kind
       </button>
       {open && (
         <>
-          {admin && (
+          {admin && library.kind === "movies" && (
             <button type="button" onClick={() => scan.mutate()} disabled={scan.isPending}>
               Scan now
             </button>
           )}
-          {scan.isSuccess && <span> Scanning…</span>}
+          {scan.isSuccess && <span> Scan queued.</span>}
           {scan.error && <Problem error={scan.error} />}
           {works.error && <Problem error={works.error} />}
           {works.data &&

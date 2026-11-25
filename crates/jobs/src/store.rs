@@ -185,7 +185,9 @@ pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError>
 pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
-        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 THEN 0 ELSE ?2 END, again = 0, attempts = 0,
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 THEN 0 ELSE ?2 END,
+             class = CASE WHEN again = 1 THEN class ELSE max(class, 4) END,
+             soon = CASE WHEN again = 1 THEN soon ELSE 0 END, again = 0, attempts = 0,
              last_error = NULL, checkpoint = NULL, queued = ?3, class_since = ?3
          WHERE id = ?1",
         id,

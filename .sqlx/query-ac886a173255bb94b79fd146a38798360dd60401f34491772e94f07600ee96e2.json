@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET size = ?2, modified = ?3, version = ?4, fingerprint = ?5,\n                 probe = CASE WHEN ?7 THEN probe END, probe_version = CASE WHEN ?7 THEN probe_version END,\n                 duration = CASE WHEN ?7 THEN duration END, missing_since = NULL, change_seq = ?6\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "ac886a173255bb94b79fd146a38798360dd60401f34491772e94f07600ee96e2"
+}

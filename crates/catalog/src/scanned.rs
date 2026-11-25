@@ -208,6 +208,16 @@ impl Catalog {
         else {
             return Ok(false);
         };
+        // A disc that went and came back under another name (another
+        // extension) takes its own place.
+        sqlx::query!(
+            "DELETE FROM files WHERE missing_since IS NOT NULL
+                 AND id = (SELECT file_id FROM copy_parts WHERE copy_id = ?1 AND position = ?2)",
+            copy.id,
+            part.position
+        )
+        .execute(&mut *tx)
+        .await?;
         let taken = sqlx::query_scalar!(
             "SELECT 1 AS \"x!: i64\" FROM copy_parts WHERE copy_id = ?1 AND position = ?2",
             copy.id,
@@ -237,20 +247,24 @@ impl Catalog {
 
     /// A file at the same path that changed: what it holds is read again
     /// later (its probe goes), and it stays in its copy.
-    pub async fn file_changed(&self, id: Uuid, facts: &FileFacts) -> Result<(), CatalogError> {
+    /// `same` when only its time or version moved, its size and
+    /// fingerprint as they were: its probe stays.
+    pub async fn file_changed(&self, id: Uuid, facts: &FileFacts, same: bool) -> Result<(), CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!(
-            "UPDATE files SET size = ?2, modified = ?3, version = ?4, fingerprint = ?5, probe = NULL, probe_version = NULL,
-                 duration = NULL, missing_since = NULL, change_seq = ?6
+            "UPDATE files SET size = ?2, modified = ?3, version = ?4, fingerprint = ?5,
+                 probe = CASE WHEN ?7 THEN probe END, probe_version = CASE WHEN ?7 THEN probe_version END,
+                 duration = CASE WHEN ?7 THEN duration END, missing_since = NULL, change_seq = ?6
              WHERE id = ?1",
             id,
             facts.size,
             facts.modified,
             facts.version,
             facts.fingerprint,
-            seq
+            seq,
+            same
         )
         .execute(&mut *tx)
         .await?;
@@ -287,7 +301,8 @@ impl Catalog {
             .await?;
         let library = library_of(&mut tx, location).await?;
         let current = sqlx::query!(
-            r#"SELECT c.id AS "copy!: Uuid", c.work_id AS "work!: Uuid", c.edition_key, c.work_by_owner AS "by_owner!: bool"
+            r#"SELECT c.id AS "copy!: Uuid", c.work_id AS "work!: Uuid", c.edition_key, c.work_by_owner AS "by_owner!: bool",
+                      (SELECT COUNT(*) FROM copy_parts q WHERE q.copy_id = c.id) AS "parts!: i64"
                FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 LIMIT 1"#,
             id
         )
@@ -300,6 +315,22 @@ impl Catalog {
             // A copy matched by hand stays where the owner put it.
             Some(c) if c.by_owner || (c.work == work && c.edition_key == edition_key) => {
                 availability(&mut tx, c.work, now).await?;
+            }
+            // A stack renamed: the whole copy goes, its parts together;
+            // its other parts find it there when they're matched.
+            Some(c) if c.parts > 1 => {
+                sqlx::query!(
+                    "UPDATE copies SET work_id = ?2, edition = ?3, edition_key = ?4, seq = ?5 WHERE id = ?1",
+                    c.copy,
+                    work,
+                    guess.edition,
+                    edition_key,
+                    seq
+                )
+                .execute(&mut *tx)
+                .await?;
+                availability(&mut tx, c.work, now).await?;
+                availability(&mut tx, work, now).await?;
             }
             current => {
                 if let Some(c) = &current {

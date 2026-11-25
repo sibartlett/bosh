@@ -202,6 +202,7 @@ async fn a_job_done_for_now_runs_again_after_its_wait() {
     assert_eq!(s.handler.log(), ["start later", "done later"]);
     let job = jobs.list(1).await.unwrap().remove(0);
     assert_eq!((job.attempts, job.last_error), (0, None), "not a failure");
+    assert_eq!(job.class, Class::Upkeep, "no one waits for it now");
 
     s.clock.advance(Duration::from_secs(59));
     jobs.wake();

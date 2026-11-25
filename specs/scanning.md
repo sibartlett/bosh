@@ -90,11 +90,14 @@ Each location finds changes by what its backend can do
   disc stays, missing, while another of its parts is there: the copy
   shows it can't play whole.
 - **A location that disappears is offline, not empty.** When a location's
-  root can't be read, or a scan finds more than a fifth of its files
-  missing at once (and more than 20), the scanner marks the location
-  offline instead of the files missing: its copies show as unavailable
-  and nothing is removed until an administrator confirms or the files
-  return. An unmounted NAS never empties a library.
+  root can't be read, or it lists nothing at all while it has files (an
+  unmounted share's mount point), the scanner marks the location offline
+  instead of the files missing: its copies show as unavailable, nothing is
+  removed, and it's looked at again every 10 minutes. When more than a
+  fifth of its files (and more than 20) are missing, what's there still
+  plays and what isn't shows so, but none is removed until the files
+  return or an administrator confirms. An unmounted NAS never empties a
+  library.
 
 ## Reading a file
 

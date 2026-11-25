@@ -354,7 +354,7 @@ async fn an_emptied_location_is_offline_not_empty() {
 }
 
 #[tokio::test]
-async fn so_many_files_missing_at_once_is_the_location_offline() {
+async fn so_many_files_missing_at_once_removes_none() {
     let s = setup().await;
     for n in 0..30 {
         s.file(&format!("Film {n} (2001)/Film {n} (2001).mkv"), 1_000 + n);
@@ -365,11 +365,15 @@ async fn so_many_files_missing_at_once_is_the_location_offline() {
         std::fs::remove_dir_all(s.media.path().join(format!("Film {n} (2001)"))).unwrap();
     }
     let scanned = s.scan().await;
-    assert!(scanned.offline, "{scanned:?}");
-    assert_eq!(scanned.missing, 0);
+    assert!(scanned.holding && !scanned.offline, "{scanned:?}");
+    assert_eq!(scanned.missing, 30);
     s.clock.advance(Duration::from_secs(2 * 24 * 60 * 60));
-    assert_eq!(s.scan().await.removed, 0, "nothing removed while it's offline");
-    assert_eq!(s.works().await.len(), 31);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.removed, scanned.holding), (0, true), "nothing removed while so many are missing");
+    let works = s.works().await;
+    assert_eq!(works.len(), 31);
+    assert!(works.contains(&"Kept (2002): 1/1".to_owned()), "what's there plays: {works:?}");
+    assert!(works.contains(&"Film 0 (2001): 1/0".to_owned()));
 }
 
 #[tokio::test]
@@ -430,6 +434,78 @@ async fn a_file_made_in_the_future_is_read_now() {
     s.file_at("Heat (1995)/Heat (1995).mkv", 300_000, NOW + 3_600);
     let scanned = s.scan().await;
     assert_eq!((scanned.added, scanned.settling), (1, 0));
+    // A share's clock a little fast: still being written.
+    s.file_at("Ronin (1998)/Ronin (1998).mkv", 300_000, NOW + 2);
+    assert_eq!(s.scan().await.settling, 1);
+}
+
+#[tokio::test]
+async fn a_disc_written_again_under_another_name_takes_its_place() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd2.avi")).unwrap();
+    s.scan().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.mkv", 81_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+    assert_eq!(s.copies("Kill Bill").await[0].1.len(), 2);
+}
+
+#[tokio::test]
+async fn a_stack_renamed_moves_whole() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::rename(s.media.path().join("Haet (2003)"), s.media.path().join("Heat (2003)")).unwrap();
+    for n in [1, 2] {
+        std::fs::rename(
+            s.media.path().join(format!("Heat (2003)/Haet (2003) - cd{n}.avi")),
+            s.media.path().join(format!("Heat (2003)/Heat (2003) - cd{n}.avi")),
+        )
+        .unwrap();
+    }
+    let scanned = s.scan().await;
+    assert_eq!(scanned.moved, 2, "{scanned:?}");
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    assert_eq!(s.copies("Heat").await[0].1.len(), 2, "one copy, both discs");
+}
+
+#[tokio::test]
+async fn empty_files_are_left_out() {
+    let s = setup().await;
+    s.file("Alpha (2010)/Alpha (2010).mkv", 0);
+    s.file("Beta (2011)/Beta (2011).mkv", 0);
+    assert_eq!(s.scan().await.added, 0);
+}
+
+#[tokio::test]
+async fn a_file_numbered_alone_plays_whole() {
+    let s = setup().await;
+    s.file("Movie (2010)/Movie (2010) DVD5.mkv", 70_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Movie (2010): 1/1"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_whose_permissions_changed_is_the_same_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let path = s.media.path().join("Heat (1995)/Heat (1995).mkv");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET duration = 6000").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let scanned = s.scan().await;
+    assert_eq!(scanned.changed, 0, "{scanned:?}");
+    let duration: Option<i64> = sqlx::query_scalar("SELECT duration FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(duration, Some(6000), "what it holds is known still");
 }
 
 #[tokio::test]

@@ -35,10 +35,17 @@ pub const SCAN_LOCATION: &str = "scan.location";
 /// (scanning.md#finding-changes).
 pub const SETTLE: Duration = Duration::from_secs(60);
 
-/// More files than this missing at once, and more than a fifth of a
-/// location's, is the location gone rather than its files
+/// More files than this missing, and more than a fifth of a location's, may
+/// be the location going rather than its files: none is removed
 /// (scanning.md#finding-changes).
 const MANY_MISSING: usize = 20;
+
+/// How far ahead of the server's clock a file's time may be and still be
+/// the time it's being written at, by a share's clock that runs fast.
+const CLOCK_SKEW: i64 = 10 * 60 * 1000;
+
+/// How soon a location found offline is looked at again.
+pub const OFFLINE_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
@@ -71,6 +78,8 @@ pub struct Scanned {
     pub unreadable: usize,
     /// The location's root couldn't be read: nothing was changed.
     pub offline: bool,
+    /// So many files are missing that none was removed.
+    pub holding: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
 }
@@ -115,10 +124,13 @@ impl Scanner {
 
         let now = self.now_ms();
         let settled_before = now.saturating_sub(i64::try_from(SETTLE.as_millis()).unwrap_or(i64::MAX));
-        // A time in the future (a wrong clock, an archive's) never settles
-        // by waiting: it's taken as settled.
-        let unsettled =
-            |entry: &Entry| entry.modified.is_some_and(|modified| modified > settled_before && modified <= now);
+        // A time far in the future (a wrong clock, an archive's) never
+        // settles by waiting: it's taken as settled.
+        let unsettled = |entry: &Entry| {
+            entry
+                .modified
+                .is_some_and(|modified| modified > settled_before && modified <= now.saturating_add(CLOCK_SKEW))
+        };
         let known = self.catalog.location_files(location).await?;
         // An unmounted share reads as an empty folder: a location with
         // files that lists nothing at all is offline, not emptied.
@@ -147,8 +159,15 @@ impl Scanner {
                         continue;
                     }
                     let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
-                    self.catalog.file_changed(k.id, &facts(entry, Some(fingerprint))).await?;
-                    scanned.changed += 1;
+                    // Only its time or version moved (a chmod): what it
+                    // holds is known still.
+                    let same = k.size == size_of(entry) && k.fingerprint.as_deref() == Some(fingerprint.as_slice());
+                    self.catalog.file_changed(k.id, &facts(entry, Some(fingerprint)), same).await?;
+                    if !same {
+                        scanned.changed += 1;
+                    } else if k.missing {
+                        returned.push(k.id);
+                    }
                 }
                 None if unsettled(entry) => scanned.settling += 1,
                 None => new.push(entry),
@@ -203,7 +222,8 @@ impl Scanner {
                     let guess = guess(&file.name);
                     let part = file.part();
                     if !self.catalog.add_part(location, *beside, part.clone()).await? {
-                        self.catalog.add_copy(location, vec![part], &guess).await?;
+                        let whole = NewPart { position: 0, ..part };
+                        self.catalog.add_copy(location, vec![whole], &guess).await?;
                     }
                     scanned.added += 1;
                 }
@@ -223,26 +243,33 @@ impl Scanner {
             }
             let Some(first) = files.first().map(|file| guess(&file.name)) else { continue };
             scanned.added += files.len();
-            let parts = files.into_iter().map(ReadFile::part).collect();
+            // One file alone plays whole, whatever its name numbers it
+            // (`DVD5`, a title's `Part 2`).
+            let alone = files.len() == 1;
+            let parts = files
+                .into_iter()
+                .map(|file| if alone { NewPart { position: 0, ..file.part() } } else { file.part() })
+                .collect();
             self.catalog.add_copy(location, parts, &first).await?;
         }
 
         let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
-        let present = known.iter().filter(|k| !k.missing).count();
-        if missing.len() > MANY_MISSING && missing.len() * 5 > present {
-            // A share half mounted, a disk going: nothing is taken for
-            // gone until they're back (or, later, an administrator says).
-            tracing::warn!(%location, missing = missing.len(), "so many files are missing that the location is offline");
-            self.catalog.set_reachable(location, false).await?;
-            scanned.offline = true;
-            return Ok(scanned);
-        }
+        let still_missing = known.iter().filter(|k| k.missing && !returned.contains(&k.id)).count();
+        let absent = missing.len() + still_missing;
         self.catalog.set_reachable(location, true).await?;
         scanned.missing = missing.len();
         scanned.returned = returned.len();
         self.catalog.files_missing(&missing).await?;
         self.catalog.files_returned(&returned).await?;
-        scanned.removed = self.catalog.remove_missing(location).await?;
+        if absent > MANY_MISSING && absent * 5 > known.len() {
+            // A share half mounted, a disk going: what's there plays, what
+            // isn't shows so, and none is removed until it's back (or,
+            // later, an administrator says it's gone).
+            tracing::warn!(%location, absent, "so many files are missing that none is removed");
+            scanned.holding = true;
+        } else {
+            scanned.removed = self.catalog.remove_missing(location).await?;
+        }
         Ok(scanned)
     }
 
@@ -273,6 +300,11 @@ impl Handler for Scanner {
             let scanned = match self.scan(location, || job.should_stop()).await {
                 Ok(scanned) => scanned,
                 Err(ScanError::Catalog(err)) => return Err(JobError::retry(format!("the catalog failed: {err}"))),
+                // Trying again finds the same.
+                Err(
+                    err @ (ScanError::NotASource
+                    | ScanError::Source(SourceError::TooMany | SourceError::BadRoot(_) | SourceError::Path(_))),
+                ) => return Err(JobError::give_up(err.to_string())),
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
             tracing::info!(
@@ -286,6 +318,7 @@ impl Handler for Scanner {
                 settling = scanned.settling,
                 unreadable = scanned.unreadable,
                 offline = scanned.offline,
+                holding = scanned.holding,
                 "a location was scanned"
             );
             if scanned.stopped {
@@ -293,6 +326,10 @@ impl Handler for Scanner {
                 // what this one wrote is known by then.
                 job.checkpoint(b"").await?;
                 return Ok(Done::Stopped);
+            }
+            if scanned.offline {
+                // Until watching and the daily walk: looked at again soon.
+                return Ok(Done::After(OFFLINE_AGAIN));
             }
             if scanned.settling > 0 {
                 return Ok(Done::After(SETTLE));
@@ -330,6 +367,16 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut seen = 0_usize;
     let mut seen_any = 0_usize;
     while let Some(found) = walk.next().await {
+        // What's under a folder a scan leaves out isn't counted, or warned
+        // of when it can't be read.
+        let folder = match &found {
+            Ok(entry) => entry.path.parent(),
+            Err(SourceError::Unreadable { path, .. }) => Some(path.clone()),
+            Err(_) => None,
+        };
+        if folder.is_some_and(|folder| folder.names().any(media::left_out_folder)) {
+            continue;
+        }
         seen += 1;
         if seen > MAX_LISTING {
             return Err(SourceError::TooMany.into());

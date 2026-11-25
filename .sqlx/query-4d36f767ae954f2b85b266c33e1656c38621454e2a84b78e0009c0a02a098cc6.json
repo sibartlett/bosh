@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM files WHERE missing_since IS NOT NULL\n                 AND id = (SELECT file_id FROM copy_parts WHERE copy_id = ?1 AND position = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4d36f767ae954f2b85b266c33e1656c38621454e2a84b78e0009c0a02a098cc6"
+}

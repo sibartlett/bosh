@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET work_id = ?2, edition = ?3, edition_key = ?4, seq = ?5 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "9754f559b857448df22382e2572d4b166c6167f261d4c8fa0dbc2a5b669ce7f7"
+}

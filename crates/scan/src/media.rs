@@ -84,7 +84,9 @@ pub fn movie_file(path: &SourcePath, size: u64, ignored: &[SourcePath]) -> Optio
     if folders.iter().any(|folder| left_out_folder(folder)) || ignored.iter().any(|folder| path.is_within(folder)) {
         return None;
     }
-    if is_sample(name, size) {
+    // An empty file (a failed download, a placeholder) is no film, and
+    // all of them would share one fingerprint.
+    if size == 0 || is_sample(name, size) {
         return None;
     }
     Some(match names::extra_of(path.as_str()) {

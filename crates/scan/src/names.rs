@@ -341,6 +341,13 @@ fn edition(stem: &str, folder: Option<&str>, max_year: i32) -> Option<String> {
         .or_else(|| folder.and_then(|folder| edition_words(folder, max_year)))
 }
 
+/// Whether a folder titled `folder` names a file whose own title is `file`:
+/// one begins the other, or the file's says nothing.
+fn names_it(folder: &str, file: &str, stem: &str) -> bool {
+    let (folder, file) = (normalize_key(folder), normalize_key(file));
+    file.is_empty() || is_generic_name(stem) || file.starts_with(&folder) || folder.starts_with(&file)
+}
+
 fn is_generic_name(stem: &str) -> bool {
     is_generic_word(stem) || stem.chars().all(|c| c.is_ascii_digit() || c == '_' || c == '-')
 }
@@ -402,7 +409,10 @@ pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
         // A title of digits alone ("300", "1917") is the film's when the
         // name gives its year too, as a renamed file's does.
         ((t, Some(y)), _) if !t.is_empty() && !is_generic_word(&t) => (t, Some(y)),
-        (_, Some((t, Some(y)))) if !t.is_empty() => (t, Some(y)),
+        // The folder's title and year name the file when its own title,
+        // without a year, is the folder's or says nothing: not in a
+        // `Best of 2010` folder of different films.
+        ((tf, _), Some((t, Some(y)))) if !t.is_empty() && names_it(&t, &tf, stem) => (t, Some(y)),
         ((t, None), Some((ft, None))) if (t.is_empty() || is_generic_name(stem)) && !ft.is_empty() => (ft, None),
         ((t, y), _) => (if t.is_empty() { clean_title(stem) } else { t }, y),
     };
@@ -418,13 +428,15 @@ pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
     }
 }
 
-/// The bonus material `path` is, if it is: inside a bonus folder, or named
-/// with a bonus suffix.
+/// The bonus material `path` is, if it is: inside a bonus folder in a
+/// movie's folder, or named with a bonus suffix. A location's own `Shorts`
+/// or `Other` folder holds films.
 pub fn extra_of(path: &str) -> Option<ExtraKind> {
     let names = names(path);
     let (file, folders) = names.split_last()?;
     folders
         .iter()
+        .skip(1)
         .find_map(|folder| ExtraKind::from_folder(&folder.to_ascii_lowercase()))
         .or_else(|| ExtraKind::from_stem(file_stem(file)))
 }
@@ -571,6 +583,12 @@ mod tests {
             stack_key("Harry Potter/Harry Potter and the Deathly Hallows - Part 1.mkv"),
             stack_key("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv")
         );
+        let m = movie("Best of 2010/The Social Network.mkv");
+        assert_eq!((m.title.as_str(), m.year), ("The Social Network", None), "not the folder's film");
+        let m = movie("Heat (1995)/heat.mkv");
+        assert_eq!((m.title.as_str(), m.year), ("Heat", Some(1995)));
+        assert_eq!(extra_of("Shorts/Bao (2018).mkv"), None, "a location's folder of films");
+        assert_eq!(extra_of("Bao (2018)/Shorts/Making of.mkv"), Some(ExtraKind::Short));
         let m = movie("Amélie.2001.1080p.mkv");
         assert_eq!((m.title.as_str(), m.year), ("Amélie", Some(2001)));
         let m = movie("Untitled Home Video.mp4");
