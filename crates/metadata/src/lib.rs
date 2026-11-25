@@ -1,0 +1,393 @@
+//! Metadata ([scanning.md](../../../specs/scanning.md#identifying)): telling
+//! which work a copy is, by the provider's ids or by searching, and
+//! fetching what the provider knows of it (steps 6 and 7 of
+//! scanning.md#a-files-way-in).
+//!
+//! So far, movies on TMDB. The [`MATCH`] job finds a movie library's works
+//! that a scan added as not yet identified and matches each: by an id its
+//! names gave (TMDB's, or IMDb's looked up), else by searching for its
+//! title and year ([`score`]). A work matched takes the provider's ids and
+//! metadata, or merges into the work that has them already; one that
+//! can't be matched on its own waits in Needs a match, and is tried again
+//! after [`TRY_AGAIN_AFTER`]. The job runs on a schedule, after a library
+//! is added or scanned, and when a TMDB connection is added; it finds its
+//! own work in the catalog, so a scan needn't tell it.
+//!
+//! Not yet: fetching the pictures (their addresses are kept, with the
+//! work's artwork), people, content ratings, collections, other
+//! languages, refreshing, and shows, music and books.
+
+pub mod score;
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, CatalogError, MatchCandidate, Metadata, NewArtwork, Unmatched, Written};
+use context::Context;
+use futures_util::{StreamExt, stream};
+use integrations::{Connections, Role, StoreError};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
+use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
+use uuid::Uuid;
+
+use crate::score::Decision;
+
+/// The job that matches works not yet identified: its subject is a
+/// library's id, or empty for every library.
+pub const MATCH: &str = "metadata.match";
+/// How often every library is looked at, for works that came meanwhile.
+pub const MATCH_EVERY: Duration = Duration::from_secs(5 * 60);
+/// How long a work that couldn't be matched waits before it's tried again.
+pub const TRY_AGAIN_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Works read from the catalog at a time.
+const BATCH: u32 = 32;
+/// Works asked of the provider at once; its budget holds the rest.
+const AT_ONCE: usize = 8;
+/// Candidates kept for Needs a match.
+const CANDIDATES_KEPT: usize = 5;
+
+#[derive(Debug, thiserror::Error)]
+pub enum MatchError {
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error(transparent)]
+    Connections(#[from] StoreError),
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+}
+
+/// What a run did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Matched {
+    /// Works that became the provider's.
+    pub matched: usize,
+    /// Works merged into another with the same id.
+    pub merged: usize,
+    /// Works left in Needs a match.
+    pub waiting: usize,
+    /// Works that changed while the provider was asked: left for later.
+    pub stale: usize,
+    /// There's no open TMDB connection: nothing was asked.
+    pub no_provider: bool,
+    /// It stopped early, as asked.
+    pub stopped: bool,
+}
+
+/// Matches works, and runs [`MATCH`] jobs.
+pub struct Matcher {
+    context: Context,
+    catalog: Catalog,
+    connections: Connections,
+}
+
+/// What the provider said of one work.
+enum Outcome {
+    Found(Box<Movie>),
+    Waiting(Vec<MatchCandidate>),
+}
+
+impl Matcher {
+    pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
+        Arc::new(Self { context, catalog, connections })
+    }
+
+    /// The schedule that looks at every library.
+    pub fn schedule() -> Schedule {
+        Schedule {
+            name: MATCH.to_owned(),
+            every: MATCH_EVERY,
+            kind: MATCH,
+            subject: String::new(),
+            class: Class::Upkeep,
+        }
+    }
+
+    /// The open TMDB connection, if there's one: the movie libraries'
+    /// provider (scanning.md#providers).
+    async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
+        for info in self.connections.store().list().await? {
+            if info.integration != "tmdb" || !info.roles.contains(&Role::MetadataProvider) {
+                continue;
+            }
+            if let Some(provider) = self.connections.get(info.id).and_then(|open| provider_of(open.as_ref())) {
+                return Ok(Some(provider));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Matches what's waiting in every movie library.
+    pub async fn match_all(&self, stop: impl Fn() -> bool) -> Result<Matched, MatchError> {
+        let mut matched = Matched::default();
+        let Some(provider) = self.provider().await? else {
+            matched.no_provider = true;
+            return Ok(matched);
+        };
+        for library in self.catalog.libraries().await? {
+            if library.kind == "movies" {
+                self.match_in(provider.as_ref(), library.id, &stop, &mut matched).await?;
+            }
+            if matched.stopped {
+                break;
+            }
+        }
+        Ok(matched)
+    }
+
+    /// Matches what's waiting in `library`.
+    pub async fn match_library(&self, library: Uuid, stop: impl Fn() -> bool) -> Result<Matched, MatchError> {
+        let mut matched = Matched::default();
+        let Some(provider) = self.provider().await? else {
+            matched.no_provider = true;
+            return Ok(matched);
+        };
+        self.match_in(provider.as_ref(), library, &stop, &mut matched).await?;
+        Ok(matched)
+    }
+
+    async fn match_in(
+        &self,
+        provider: &dyn MetadataProvider,
+        library: Uuid,
+        stop: &impl Fn() -> bool,
+        matched: &mut Matched,
+    ) -> Result<(), MatchError> {
+        let Some(detail) = self.catalog.library(library).await? else {
+            return Ok(());
+        };
+        if detail.library.kind != "movies" {
+            return Ok(());
+        }
+        let language = provider_language(&detail.language, &detail.country);
+        let tried_before = self.now_ms().saturating_sub(i64::try_from(TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+        let mut after = None;
+        loop {
+            if stop() {
+                matched.stopped = true;
+                return Ok(());
+            }
+            let works = self.catalog.unmatched_works(library, "movie", tried_before, after, BATCH).await?;
+            let Some(last) = works.last() else {
+                return Ok(());
+            };
+            after = Some((last.added, last.id));
+            // By index, not reference: a closure over a reference isn't
+            // general enough for the job's `Send` future.
+            let (works, language) = (&works, language.as_str());
+            let outcomes: Vec<(usize, Result<Outcome, ProviderError>)> = stream::iter(0..works.len())
+                .map(|n| async move {
+                    match works.get(n) {
+                        Some(work) => (n, identify(provider, work, language).await),
+                        None => (n, Ok(Outcome::Waiting(Vec::new()))),
+                    }
+                })
+                .buffer_unordered(AT_ONCE)
+                .collect()
+                .await;
+            // What was found is written before a failure ends the run, so
+            // a retry doesn't ask again.
+            let mut failed = None;
+            for (n, outcome) in outcomes {
+                let Some(work) = works.get(n) else { continue };
+                match outcome {
+                    Ok(Outcome::Found(movie)) => {
+                        let written = self
+                            .catalog
+                            .write_match(work.id, work.revision, provider.provider(), &metadata(&movie))
+                            .await?;
+                        match written {
+                            Written::Matched => matched.matched += 1,
+                            Written::Merged { .. } => matched.merged += 1,
+                            Written::KeptApart => matched.waiting += 1,
+                            Written::Stale => matched.stale += 1,
+                        }
+                    }
+                    Ok(Outcome::Waiting(candidates)) => {
+                        if self.catalog.match_failed(work.id, work.revision, provider.provider(), &candidates).await? {
+                            matched.waiting += 1;
+                        } else {
+                            matched.stale += 1;
+                        }
+                    }
+                    Err(err) => failed = failed.or(Some(err)),
+                }
+            }
+            if let Some(err) = failed {
+                return Err(err.into());
+            }
+        }
+    }
+
+    fn now_ms(&self) -> i64 {
+        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+}
+
+/// The language a provider is asked in: the library's, with its country
+/// where it names none (`en` and `US` as `en-US`).
+fn provider_language(language: &str, country: &str) -> String {
+    if language.contains('-') { language.to_owned() } else { format!("{language}-{country}") }
+}
+
+/// Which movie `work` is, and what the provider knows of it.
+async fn identify(provider: &dyn MetadataProvider, work: &Unmatched, language: &str) -> Result<Outcome, ProviderError> {
+    let own = provider.provider();
+    let named = |name: &str| work.ids.iter().find(|(p, _)| p == name).map(|(_, v)| v.as_str());
+    // An id from the work's names is taken as certain: looked up, never
+    // searched past (scanning.md#identifying).
+    let by_id = match (named(own), named("imdb")) {
+        (Some(id), _) => Some(Some(id.to_owned())),
+        (None, Some(imdb)) => Some(provider.find_movie("imdb", imdb).await?),
+        (None, None) => None,
+    };
+    let id = match by_id {
+        Some(Some(id)) => id,
+        // An id the provider doesn't know waits for the owner.
+        Some(None) => return Ok(Outcome::Waiting(Vec::new())),
+        None => match search(provider, work, language).await? {
+            Ok(id) => id,
+            Err(candidates) => return Ok(Outcome::Waiting(candidates)),
+        },
+    };
+    match provider.movie(&id, language).await {
+        Ok(Some(movie)) => Ok(Outcome::Found(Box::new(movie))),
+        Ok(None) => Ok(Outcome::Waiting(Vec::new())),
+        // What can't be read now won't be read on the next try either:
+        // the work waits, and is tried again later.
+        Err(ProviderError::Malformed(why)) => {
+            tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
+            Ok(Outcome::Waiting(Vec::new()))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Searches for `work` by its title and year: the provider's id of the one
+/// candidate that stands out, or the best candidates.
+async fn search(
+    provider: &dyn MetadataProvider,
+    work: &Unmatched,
+    language: &str,
+) -> Result<Result<String, Vec<MatchCandidate>>, ProviderError> {
+    let year = work.year.and_then(|y| i32::try_from(y).ok());
+    let mut search = MovieSearch { title: work.title.clone(), year, language: language.to_owned() };
+    let mut candidates = provider.search_movies(&search).await?;
+    if let Decision::Take(found) = score::decide(&work.title, year, &candidates) {
+        return Ok(Ok(found.id.clone()));
+    }
+    // A search by the year misses a release a year off, and the namesakes
+    // that make it unsure: once more without it.
+    if year.is_some() {
+        search.year = None;
+        for candidate in provider.search_movies(&search).await? {
+            if !candidates.iter().any(|known| known.id == candidate.id) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    Ok(match score::decide(&work.title, year, &candidates) {
+        Decision::Take(found) => Ok(found.id.clone()),
+        Decision::Unsure(scored) => Err(scored
+            .into_iter()
+            .take(CANDIDATES_KEPT)
+            .map(|s| MatchCandidate {
+                id: s.candidate.id.clone(),
+                title: s.candidate.title.clone(),
+                year: s.candidate.year.map(i64::from),
+                score: s.score,
+            })
+            .collect()),
+    })
+}
+
+/// A provider's movie, as the catalog writes it.
+fn metadata(movie: &Movie) -> Metadata {
+    Metadata {
+        ids: movie.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
+        title: movie.title.clone(),
+        original_title: movie.original_title.clone(),
+        summary: movie.summary.clone(),
+        tagline: movie.tagline.clone(),
+        date: movie.date.clone(),
+        year: movie.year.map(i64::from),
+        runtime: movie.runtime.map(|minutes| i64::from(minutes) * 60_000),
+        genres: movie.genres.clone(),
+        studios: movie.studios.clone(),
+        countries: movie.countries.clone(),
+        rating: movie.rating,
+        votes: movie.votes.map(i64::from),
+        artwork: movie
+            .pictures
+            .iter()
+            .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
+            .collect(),
+    }
+}
+
+/// Queues matching for `library`: `Waiting` when someone asked.
+pub async fn queue(jobs: &jobs::Jobs, library: Uuid, class: Class) -> Result<(), db::DbError> {
+    jobs.queue(MATCH, &library.to_string(), class, class == Class::Waiting).await
+}
+
+/// Queues matching for every library, as when a provider is added.
+pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbError> {
+    jobs.queue(MATCH, "", class, class == Class::Waiting).await
+}
+
+impl Handler for Matcher {
+    fn kind(&self) -> &'static str {
+        MATCH
+    }
+
+    /// One run at a time, so two never ask the provider for the same works.
+    fn claims(&self, _subject: &str) -> Vec<Claim> {
+        vec![Claim::new(MATCH, 1)]
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let stop = || job.should_stop();
+            let result = if job.subject.is_empty() {
+                self.match_all(stop).await
+            } else {
+                let Ok(library) = job.subject.parse::<Uuid>() else {
+                    return Err(JobError::give_up("the subject isn't a library's id"));
+                };
+                self.match_library(library, stop).await
+            };
+            let matched = match result {
+                Ok(matched) => matched,
+                Err(err) => return Err(JobError::retry(err.to_string())),
+            };
+            if matched.matched + matched.merged + matched.waiting > 0 {
+                tracing::info!(
+                    subject = job.subject,
+                    matched = matched.matched,
+                    merged = matched.merged,
+                    waiting = matched.waiting,
+                    stale = matched.stale,
+                    "works were matched"
+                );
+            }
+            if matched.stopped {
+                // Nothing to go on from: what was matched is out of the
+                // way of the next run.
+                job.checkpoint(b"").await?;
+                return Ok(Done::Stopped);
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_provider_is_asked_in_the_librarys_language_and_country() {
+        assert_eq!(provider_language("en", "US"), "en-US");
+        assert_eq!(provider_language("pt-BR", "PT"), "pt-BR");
+    }
+}

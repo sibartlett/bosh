@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_ids SET work_id = ?2 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8b909ad1d70d57ada78bec3aa009064392cb5338a3c4b35ce4dfa120e6a9c0ee"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE collection_works SET work_id = ?2 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2ce48c592729c8f60fefa6972bd9559d820fc71df8da61b5baef8bf5157a30bd"
+}

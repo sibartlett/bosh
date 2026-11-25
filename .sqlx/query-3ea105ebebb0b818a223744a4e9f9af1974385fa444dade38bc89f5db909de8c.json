@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE playlist_entries SET work_id = ?2 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3ea105ebebb0b818a223744a4e9f9af1974385fa444dade38bc89f5db909de8c"
+}

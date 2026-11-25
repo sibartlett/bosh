@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4051be7c4f5e3ef41409911a3aefb3abf7c1c400b1d3ab3269b669ae4b901e9e"
+}

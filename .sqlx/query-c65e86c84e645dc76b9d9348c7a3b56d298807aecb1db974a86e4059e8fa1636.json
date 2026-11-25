@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\"\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'\n                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?3)\n                 AND (?4 IS NULL OR (COALESCE(lw.added, 0), w.id) < (?4, ?5))\n               ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC LIMIT ?6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c65e86c84e645dc76b9d9348c7a3b56d298807aecb1db974a86e4059e8fa1636"
+}

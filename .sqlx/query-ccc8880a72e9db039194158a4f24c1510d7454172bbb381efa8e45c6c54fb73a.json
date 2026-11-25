@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT origin, original_title, summary FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "origin",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "original_title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "original_title"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "summary"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ccc8880a72e9db039194158a4f24c1510d7454172bbb381efa8e45c6c54fb73a"
+}

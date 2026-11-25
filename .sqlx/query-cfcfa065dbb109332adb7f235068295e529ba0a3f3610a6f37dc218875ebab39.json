@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE work_states SET work_id = ?2, seq = ?3 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "cfcfa065dbb109332adb7f235068295e529ba0a3f3610a6f37dc218875ebab39"
+}
