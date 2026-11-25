@@ -112,10 +112,13 @@ impl Search {
         }
         let search = self.clone();
         runtime.spawn(async move {
+            // Let go of however the build ends, a panic included.
+            let _building = Building(&search.inner.building);
             if let Err(err) = search.build().await {
+                // Tried again after the same wait as a build, not at once.
+                search.set_checked();
                 tracing::warn!("the index of slips couldn't be built: {err}");
             }
-            search.inner.building.store(false, Ordering::SeqCst);
         });
     }
 
@@ -140,7 +143,14 @@ impl Search {
                 .collect();
         drop(read);
         let words = self.inner.cpu.run(move || Words::build(seq, &names)).await?;
-        *self.inner.words.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(words));
+        {
+            let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
+            // A build that read the catalog earlier never replaces a later
+            // one's.
+            if kept.as_ref().is_none_or(|kept| kept.seq <= seq) {
+                *kept = Some(Arc::new(words));
+            }
+        }
         self.set_checked();
         Ok(true)
     }
@@ -152,26 +162,29 @@ impl Search {
         let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
         // A year at the end keeps titles of that year or one either side,
-        // unless none of those has the other words: then it's a word of
-        // the title.
+        // unless none of those has the other words, as typed or through
+        // slips: then it's a word of the title.
         if let [rest @ .., last] = words.as_slice()
             && !rest.is_empty()
             && let Some(year) = year(last)
         {
-            let found = self.find(rest, Some(year), profile, limit).await?;
+            let found = self.find(rest, Some(year), profile, limit, false).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
         }
-        self.find(&words, None, profile, limit).await
+        self.find(&words, None, profile, limit, true).await
     }
 
+    /// What `words` find, of `year` or one either side if given; names
+    /// alike enough only if `alike`.
     async fn find(
         &self,
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
         limit: usize,
+        alike: bool,
     ) -> Result<Vec<Found>, CatalogError> {
         if words.is_empty() {
             return Ok(Vec::new());
@@ -196,7 +209,7 @@ impl Search {
                 found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
             }
             // When that finds nothing, names alike enough.
-            if found.is_empty() {
+            if found.is_empty() && alike {
                 let (asked, index_) = (words.concat(), index.clone());
                 let alike = self.inner.cpu.run(move || index_.alike(&asked)).await?;
                 let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
@@ -221,6 +234,15 @@ impl Search {
     fn set_checked(&self) {
         let now = self.inner.catalog.context.clock().elapsed();
         *self.inner.checked.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+    }
+}
+
+/// Marks the index of slips as being built while it lives.
+struct Building<'a>(&'a AtomicBool);
+
+impl Drop for Building<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -271,7 +293,15 @@ impl Catalog {
             (!short.is_empty()).then(|| Value::from(short.iter().map(|w| w.as_str()).collect::<Vec<_>>()).to_string());
         match (words, chars) {
             (Some(words), chars) => {
-                self.names_matching_with(&words, chars.as_deref(), scan.as_deref(), year, profile).await
+                let mut names =
+                    self.names_matching_with(&words, chars.as_deref(), scan.as_deref(), year, profile).await?;
+                // The names read are the shortest: those that begin with the
+                // query are read apart, so a long one isn't left out.
+                if chars.is_none() && scan.is_none() {
+                    let phrase = latin.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
+                    names.extend(self.names_matching(&format!("^\"{phrase}\"*"), year, profile).await?);
+                }
+                Ok(names)
             }
             (None, Some(chars)) => self.names_by_chars(&chars, scan.as_deref(), year, profile).await,
             (None, None) => self.names_scanned(scan.as_deref().unwrap_or("[]"), year, profile).await,
@@ -298,18 +328,20 @@ impl Catalog {
     ) -> Result<Vec<NameRow>, CatalogError> {
         let rows = sqlx::query_as!(
             NameRow,
-            r#"SELECT sn.id AS "work!: Uuid", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,
+            r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
-               FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid JOIN works w ON w.id = sn.id
-               WHERE search_words MATCH ?1 AND sn.kind = 'work'
-                 AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))
-                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))
-                 AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
-               ORDER BY length(sn.name), sn.rowid LIMIT ?6"#,
+               FROM (SELECT sn.id, sn.name FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid
+                     JOIN works w ON w.id = sn.id
+                     WHERE search_words MATCH ?1 AND sn.kind = 'work'
+                       AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))
+                       AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))
+                       AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)
+                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                     ORDER BY length(sn.name), sn.rowid LIMIT ?6) c
+               JOIN works w ON w.id = c.id"#,
             words,
             profile,
             chars,
@@ -331,17 +363,19 @@ impl Catalog {
     ) -> Result<Vec<NameRow>, CatalogError> {
         let rows = sqlx::query_as!(
             NameRow,
-            r#"SELECT sn.id AS "work!: Uuid", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,
+            r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
-               FROM search_chars f JOIN search_names sn ON sn.rowid = f.rowid JOIN works w ON w.id = sn.id
-               WHERE search_chars MATCH ?1 AND sn.kind = 'work'
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE instr(sn.name, j.value) = 0))
-                 AND (?4 IS NULL OR w.year BETWEEN ?4 - 1 AND ?4 + 1)
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
-               ORDER BY length(sn.name), sn.rowid LIMIT ?5"#,
+               FROM (SELECT sn.id, sn.name FROM search_chars f JOIN search_names sn ON sn.rowid = f.rowid
+                     JOIN works w ON w.id = sn.id
+                     WHERE search_chars MATCH ?1 AND sn.kind = 'work'
+                       AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE instr(sn.name, j.value) = 0))
+                       AND (?4 IS NULL OR w.year BETWEEN ?4 - 1 AND ?4 + 1)
+                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                     ORDER BY length(sn.name), sn.rowid LIMIT ?5) c
+               JOIN works w ON w.id = c.id"#,
             chars,
             profile,
             scan,
@@ -358,17 +392,18 @@ impl Catalog {
     async fn names_scanned(&self, scan: &str, year: Option<i64>, profile: Uuid) -> Result<Vec<NameRow>, CatalogError> {
         let rows = sqlx::query_as!(
             NameRow,
-            r#"SELECT sn.id AS "work!: Uuid", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,
+            r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
-               FROM search_names sn JOIN works w ON w.id = sn.id
-               WHERE sn.kind = 'work'
-                 AND NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(sn.name, j.value) = 0)
-                 AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
-               ORDER BY length(sn.name), sn.rowid LIMIT ?4"#,
+               FROM (SELECT sn.id, sn.name FROM search_names sn JOIN works w ON w.id = sn.id
+                     WHERE sn.kind = 'work'
+                       AND NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(sn.name, j.value) = 0)
+                       AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
+                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                     ORDER BY length(sn.name), sn.rowid LIMIT ?4) c
+               JOIN works w ON w.id = c.id"#,
             scan,
             profile,
             year,
@@ -558,8 +593,9 @@ impl Words {
         let mut all: HashSet<Box<str>> = HashSet::new();
         let mut letters = Vec::with_capacity(names.len());
         for (work, name) in names {
-            let words = fold(name);
-            if words.iter().any(|w| has_cjk(w)) {
+            // Chinese and Japanese have no slips: their words are left out.
+            let words: Vec<String> = fold(name).into_iter().filter(|w| !has_cjk(w)).collect();
+            if words.is_empty() {
                 continue;
             }
             letters.push((*work, words.concat().chars().collect::<Box<[char]>>()));
@@ -723,9 +759,12 @@ impl Words {
     }
 }
 
-/// A text's words as compared: lower case, without accents or
-/// apostrophes, split at what isn't a letter or a digit. Chinese and
-/// Japanese characters are kept as they are.
+/// A text's words as compared: lower case, without apostrophes, and
+/// without accents on Latin letters, split at what isn't a letter or a
+/// digit. As FTS5's tokenizer (`unicode61 remove_diacritics 2`) folds
+/// names, no more: other scripts' letters are kept as they are (й isn't
+/// и, Hangul isn't split), as are compatibility forms (fullwidth letters,
+/// ligatures).
 pub fn fold(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -740,15 +779,13 @@ pub fn fold(text: &str) -> Vec<String> {
         if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
             continue;
         }
-        if is_cjk(c) {
-            add(c, &mut word, &mut words);
+        // An accent written apart, after its letter.
+        if ('\u{300}'..='\u{36f}').contains(&c) {
             continue;
         }
-        for d in std::iter::once(c).nfkd() {
-            if !is_combining_mark(d) {
-                add(d, &mut word, &mut words);
-            }
-        }
+        let mut parts = std::iter::once(c).nfd();
+        let base = parts.next().filter(|b| b.is_ascii_alphabetic() && parts.all(is_combining_mark));
+        add(base.unwrap_or(c), &mut word, &mut words);
     }
     if !word.is_empty() {
         words.push(word);
@@ -789,8 +826,15 @@ mod tests {
         assert_eq!(fold("Captain's Log"), ["captains", "log"]);
         assert_eq!(fold("Spider-Man: No Way Home"), ["spider", "man", "no", "way", "home"]);
         assert_eq!(fold("  "), Vec::<String>::new());
-        // Japanese keeps its marks: ぎ isn't き.
+        // Other scripts keep their marks, as FTS5 does: ぎ isn't き, й isn't
+        // и, Hangul isn't split, fullwidth letters stay so.
         assert_eq!(fold("ぎ"), ["ぎ"]);
+        assert_eq!(fold("Мой друг"), ["мой", "друг"]);
+        assert_eq!(fold("기생충"), ["기생충"]);
+        assert_eq!(fold("Ἀλέξανδρος"), ["ἀλέξανδρος"]);
+        assert_eq!(fold("Ｈｅａｔ"), ["ｈｅａｔ"]);
+        assert_eq!(fold("Łódź"), ["łodz"]);
+        assert_eq!(fold("Ame\u{301}lie"), ["amelie"]);
         assert_eq!(fold("千と千尋の神隠し"), ["千と千尋の神隠し"]);
     }
 

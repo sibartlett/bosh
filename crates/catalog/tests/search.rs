@@ -108,6 +108,11 @@ async fn words_are_found_in_any_order_from_the_start_of_a_word() {
     assert_eq!(f.titles("destin fabuleux").await, ["Amélie"], "by its original title, in any order");
     assert_eq!(f.titles("captains log").await, ["Captain's Log"], "an apostrophe left out");
     assert_eq!(f.titles("captain's").await, ["Captain's Log"]);
+    // Other scripts as they're written.
+    f.movie("Мой друг Иван Лапшин", None, 1984).await;
+    f.movie("기생충", None, 2019).await;
+    assert_eq!(f.titles("мой").await, ["Мой друг Иван Лапшин"]);
+    assert_eq!(f.titles("기생충").await, ["기생충"]);
     assert_eq!(f.titles("  ?! ").await, Vec::<String>::new());
 }
 
@@ -168,6 +173,50 @@ async fn a_year_at_the_end_keeps_that_year_or_one_either_side() {
 }
 
 #[tokio::test]
+async fn a_year_keeps_only_what_has_the_words_not_names_merely_alike() {
+    let mut f = fixture().await;
+    f.movie("Wonder Woman 1984", None, 2020).await;
+    f.movie("Wonder Women", None, 1984).await;
+    f.search.build().await.unwrap();
+    assert_eq!(f.titles("wonder woman 1984").await, ["Wonder Woman 1984"]);
+    assert_eq!(f.titles("wondre womna").await, ["Wonder Woman 1984"], "through slips");
+}
+
+#[tokio::test]
+async fn names_that_begin_with_the_query_are_never_left_out_for_shorter_ones() {
+    let mut f = fixture().await;
+    let mut tx = f.db.write().await.unwrap();
+    for n in 0..1100u128 {
+        let id = Uuid::from_u128(1_000_000 + n);
+        let title = format!("My Lover {n}");
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(&title)
+        .bind(catalog::sort_title(&title))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1)",
+        )
+        .bind(LIBRARY)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    f.movie("Lover Come Back to the Long Titled Film", None, 1961).await;
+    let found = f.titles("lover").await;
+    assert_eq!(found.first().map(String::as_str), Some("Lover Come Back to the Long Titled Film"));
+    assert_eq!(found.len(), 40);
+}
+
+#[tokio::test]
 async fn only_works_in_a_library_are_found_and_names_follow_changes() {
     let mut f = fixture().await;
     f.work("Heat", None, 1995).await;
@@ -205,6 +254,9 @@ async fn chinese_and_japanese_are_matched_by_characters() {
     f.movie("Godzilla ゴジラ", None, 1954).await;
     assert_eq!(f.titles("ゴジラ godz").await, ["Godzilla ゴジラ"], "with words");
     assert_eq!(f.titles("ジラ godz").await, ["Godzilla ゴジラ"]);
+    // Its Latin words have slips.
+    f.search.build().await.unwrap();
+    assert_eq!(f.titles("godzila").await, ["Godzilla ゴジラ"]);
 }
 
 #[tokio::test]

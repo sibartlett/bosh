@@ -184,8 +184,9 @@ impl Api {
     pub fn serve(&self, listener: TcpListener) -> impl Future<Output = io::Result<()>> + Send + 'static {
         let mut stopping = self.state.stopping.subscribe();
         // Search's index of slips is built in the background from the
-        // start; until it's ready, words are found as typed.
-        self.state.search.refresh();
+        // start, and again from the catalog's changes; until it's ready,
+        // words are found as typed.
+        tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
         // limits.
         let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -205,6 +206,19 @@ impl Api {
         // Published before streams are told to end, so they send it.
         self.state.hub.publish(Event::new(EventType::ServerStopping, Audience::Everyone, serde_json::Map::new()));
         self.state.stopping.send_replace(true);
+    }
+}
+
+/// Builds search's index of slips now, then looks every
+/// [`catalog::BUILD_EVERY`] for changes to build it from, until the stop.
+async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool>) {
+    let mut every = tokio::time::interval(catalog::BUILD_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = every.tick() => search.refresh(),
+            _ = stopping.wait_for(|&stop| stop) => return,
+        }
     }
 }
 

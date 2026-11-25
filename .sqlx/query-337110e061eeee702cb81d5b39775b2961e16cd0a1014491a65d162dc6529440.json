@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT sn.id AS \"work!: Uuid\", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid JOIN works w ON w.id = sn.id\n               WHERE search_words MATCH ?1 AND sn.kind = 'work'\n                 AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))\n                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))\n                 AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)\n               ORDER BY length(sn.name), sn.rowid LIMIT ?6",
+  "query": "SELECT c.id AS \"work!: Uuid\", c.name AS \"name!\", w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM (SELECT sn.id, sn.name FROM search_names sn JOIN works w ON w.id = sn.id\n                     WHERE sn.kind = 'work'\n                       AND NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(sn.name, j.value) = 0)\n                       AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)\n                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)\n                     ORDER BY length(sn.name), sn.rowid LIMIT ?4) c\n               JOIN works w ON w.id = c.id",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "name",
+        "name": "name!",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
@@ -83,18 +83,18 @@
       {
         "name": "available!: bool",
         "ordinal": 7,
-        "type_info": "Integer",
+        "type_info": "Null",
         "origin": "Expression"
       },
       {
         "name": "watched!: bool",
         "ordinal": 8,
-        "type_info": "Integer",
+        "type_info": "Null",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 6
+      "Right": 4
     },
     "nullable": [
       false,
@@ -104,9 +104,9 @@
       false,
       true,
       true,
-      false,
-      false
+      null,
+      null
     ]
   },
-  "hash": "9782f19cafafe05ee0faf1bb09ed4cf9bbcf3a6cf818997acfcca24319235bc1"
+  "hash": "337110e061eeee702cb81d5b39775b2961e16cd0a1014491a65d162dc6529440"
 }
