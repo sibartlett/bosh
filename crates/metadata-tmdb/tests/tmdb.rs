@@ -1,0 +1,121 @@
+//! The TMDB integration against a local stand-in for TMDB.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use context::Context;
+use integrations::{Connections, OpenFailed, Registry, Role, SecretKey};
+use metadata_api::{MetadataProvider, MovieSearch, provider_of};
+use metadata_tmdb::Tmdb;
+use metadata_tmdb::fake::{FakeMovie, FakeTmdb};
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    connections: Connections,
+}
+
+async fn setup(fake: &FakeTmdb) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(Tmdb::at(fake.api()))).unwrap();
+    let connections =
+        Connections::new(Context::system(), db, registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    Setup { _dir: dir, connections }
+}
+
+impl Setup {
+    async fn add(&self, settings: serde_json::Value) -> Uuid {
+        let tmdb = self.connections.registry().get("tmdb").unwrap().clone();
+        let info =
+            self.connections.store().create(tmdb.as_ref(), "TMDB", &[Role::MetadataProvider], settings).await.unwrap();
+        info.id
+    }
+
+    async fn provider(&self, id: Uuid) -> Arc<dyn MetadataProvider> {
+        self.connections.open(id).await.unwrap();
+        provider_of(self.connections.get(id).unwrap().as_ref()).unwrap()
+    }
+}
+
+fn heat() -> FakeMovie {
+    FakeMovie {
+        imdb: Some("tt0113277"),
+        overview: "Obsessive master thief Neil McCauley…",
+        runtime: 170,
+        genres: &["Crime", "Drama"],
+        ..FakeMovie::new(949, "Heat", "1995-12-15")
+    }
+}
+
+#[tokio::test]
+async fn a_movie_is_found_by_id_by_imdb_id_and_by_search() {
+    let fake = FakeTmdb::start(KEY, vec![heat(), FakeMovie::new(1, "Heat Wave", "1990-01-01")]).await;
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    assert_eq!(tmdb.provider(), "tmdb");
+
+    let movie = tmdb.movie("949", "en-US").await.unwrap().unwrap();
+    assert_eq!(movie.title, "Heat");
+    assert_eq!(movie.ids, vec![("tmdb", "949".to_owned()), ("imdb", "tt0113277".to_owned())]);
+    assert_eq!(movie.year, Some(1995));
+    assert_eq!(movie.date.as_deref(), Some("1995-12-15"));
+    assert_eq!(movie.runtime, Some(170));
+    assert_eq!(movie.genres, vec!["Crime", "Drama"]);
+    assert_eq!(movie.countries, vec!["US"]);
+    assert_eq!(movie.tagline, None, "empty text is no text");
+    assert_eq!(movie.pictures.len(), 2);
+    assert!(movie.pictures[0].url.starts_with("https://image.tmdb.org/t/p/w780/poster949"));
+
+    assert_eq!(tmdb.movie("12345", "en-US").await.unwrap(), None, "a 404 is no movie");
+    assert_eq!(tmdb.movie("../configuration", "en-US").await.unwrap(), None, "not an id: never asked");
+    assert_eq!(tmdb.find_movie("imdb", "tt0113277").await.unwrap().as_deref(), Some("949"));
+    assert_eq!(tmdb.find_movie("imdb", "tt9999999").await.unwrap(), None);
+    assert_eq!(tmdb.find_movie("tvdb", "81189").await.unwrap(), None, "not a provider TMDB looks up for movies");
+
+    let search = |year| MovieSearch { title: "heat".into(), year, language: "en-US".into() };
+    let found = tmdb.search_movies(&search(None)).await.unwrap();
+    assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["949", "1"]);
+    assert_eq!(found[0].year, Some(1995));
+    let found = tmdb.search_movies(&search(Some(1990))).await.unwrap();
+    assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["1"]);
+}
+
+#[tokio::test]
+async fn a_read_access_token_goes_as_a_bearer_token() {
+    let token = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxIn0.c2ln";
+    let fake = FakeTmdb::start(token, vec![heat()]).await;
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": token })).await).await;
+    assert!(tmdb.movie("949", "en-US").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_refused_key_or_none_doesnt_open() {
+    let fake = FakeTmdb::start(KEY, vec![heat()]).await;
+    let setup = setup(&fake).await;
+    let wrong = setup.add(serde_json::json!({ "api_key": "ffffffffffffffffffffffffffffffff" })).await;
+    let err = setup.connections.open(wrong).await.unwrap_err();
+    assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "tmdb.key_refused"), "{err:?}");
+    assert!(setup.connections.get(wrong).is_none());
+
+    let none = setup.add(serde_json::json!({})).await;
+    let err = setup.connections.open(none).await.unwrap_err();
+    assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "tmdb.no_key"), "{err:?}");
+}
+
+#[tokio::test]
+async fn tmdb_down_is_a_failure_worth_trying_again() {
+    let fake = FakeTmdb::start(KEY, vec![heat()]).await;
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    fake.set_down(true);
+    let err = tmdb.movie("949", "en-US").await.unwrap_err();
+    assert!(matches!(err, metadata_api::ProviderError::Unavailable(_)), "{err:?}");
+    assert!(!err.to_string().contains(KEY), "the key is never in an error");
+}

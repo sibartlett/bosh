@@ -4,8 +4,10 @@ Status: **draft**. Expect changes. Built so far, in `crates/integrations`:
 the `Integration` and `Connection` traits, the registry, settings and
 secrets, health and its check, budgets, `OutsideClient` and `Locator`; the
 first role crate, `sources-api`, with the `local` integration
-(`crates/sources-local`). The other role crates and the read proxy come
-with the first integrations that use them.
+(`crates/sources-local`); `metadata-api` with the `tmdb` integration
+(`crates/metadata-tmdb`); and for administrators, adding, listing and
+removing connections in the API. The other role crates and the read proxy
+come with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an

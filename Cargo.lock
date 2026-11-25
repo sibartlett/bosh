@@ -168,6 +168,8 @@ dependencies = [
  "http-body-util",
  "integrations",
  "jobs",
+ "metadata",
+ "metadata-tmdb",
  "rust-embed",
  "scan",
  "serde",
@@ -438,6 +440,8 @@ dependencies = [
  "db",
  "integrations",
  "jobs",
+ "metadata",
+ "metadata-tmdb",
  "scan",
  "serde",
  "serde_json",
@@ -504,6 +508,7 @@ version = "0.0.0"
 dependencies = [
  "context",
  "db",
+ "serde_json",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
@@ -2237,6 +2242,55 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "metadata"
+version = "0.0.0"
+dependencies = [
+ "catalog",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "jobs",
+ "metadata-api",
+ "metadata-tmdb",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
+name = "metadata-api"
+version = "0.0.0"
+dependencies = [
+ "integrations",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "metadata-tmdb"
+version = "0.0.0"
+dependencies = [
+ "context",
+ "db",
+ "integrations",
+ "metadata-api",
+ "metadata-tmdb",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "mimalloc"
