@@ -1,7 +1,10 @@
 // The player (specs/web.md#the-player): what it asks the server, what it
 // reports, and its controls, panels, keys, cards and the small player.
 import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { App } from "../App";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { commandFor } from "./keys";
@@ -859,10 +862,21 @@ test("a converted stream says so until its first picture comes, and not while it
   let readyState = 0;
   vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(() => paused);
   vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => readyState);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   expect(await screen.findByText("Converting the video for this browser. This takes a few seconds.")).toBeTruthy();
+  // Pausing still works meanwhile; nothing else does.
+  await user.keyboard("k");
+  expect(pause).toHaveBeenCalled();
+  await user.keyboard("l");
+  expect(said()).toBe("");
   readyState = 2;
   act(() => void video().dispatchEvent(new Event("loadeddata")));
+  expect(screen.queryByText(/Converting the video/)).toBeNull();
+  // A seek or a stall later waits under the spinner, not the card.
+  readyState = 1;
+  act(() => void video().dispatchEvent(new Event("waiting")));
   expect(screen.queryByText(/Converting the video/)).toBeNull();
   cleanup();
 
@@ -877,9 +891,6 @@ test("a converted stream says so until its first picture comes, and not while it
 });
 
 test("the place offered is the one the server has now, not what a page had before", async () => {
-  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
-  const { MemoryRouter } = await import("react-router");
-  const { App } = await import("../App");
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, resume: { position_ms: 2_400_000, duration_ms: 6_000_000 } } }),
     "POST /api/v1/play": () => ({ status: 200, body: direct }),
@@ -896,6 +907,50 @@ test("the place offered is the one the server has now, not what a page had befor
   );
   expect(await screen.findByRole("button", { name: "Resume from 40:00" })).toBeTruthy();
   expect(plays(sent)).toHaveLength(0);
+  cleanup();
+
+  // Asking now fails: the old place isn't offered; the server's plays.
+  const failing = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 500, body: { code: "internal", message: "Not now." } }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  const stale = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  stale.setQueryData(["work", "w1"], { ...heat, resume: { position_ms: 600_000, duration_ms: 6_000_000 } });
+  render(
+    <QueryClientProvider client={stale}>
+      <MemoryRouter initialEntries={["/play/w1"]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() => expect(plays(failing)).toHaveLength(1));
+  expect(plays(failing)[0]).toMatchObject({ start_ms: null });
+  expect(screen.queryByRole("button", { name: /Resume from/ })).toBeNull();
+});
+
+test("left while it finds out whether to ask, the player goes to the corner, and plays there", async () => {
+  let release = () => {};
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  const served = globalThis.fetch;
+  let gets = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/works/w1" && ++gets === 1) {
+      await new Promise<void>((resolve) => (release = resolve));
+    }
+    return served(request);
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("button", { name: "Open the player" })).toBeTruthy();
+  release();
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "Open the player" })).toBeTruthy();
 });
 
 test("a length the server doesn't know doesn't send seeks to the start", async () => {
@@ -905,6 +960,9 @@ test("a length the server doesn't know doesn't send seeks to the start", async (
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Play"));
   await user.keyboard("l");
+  expect(said()).toBe("2:15");
+  // A tenth of the way of a length not known is nowhere.
+  await user.keyboard("5");
   expect(said()).toBe("2:15");
 });
 
@@ -985,12 +1043,18 @@ test("the same work opened again plays on, unless something else was chosen", ()
   const { result } = renderHook(() => usePlaying());
   const first = { title: "Heat", start_ms: 0 };
   act(() => openPlayer("w1", first));
-  const key = result.current?.key;
+  let key = result.current?.key;
   // The same opening again (an effect run twice), Resume, or the corner's button: it plays on.
   act(() => openPlayer("w1", first));
   act(() => openPlayer("w1", { title: "Heat", resume: true }));
   act(() => openPlayer("w1", { title: "Heat" }));
   expect(result.current?.key).toBe(key);
+  // The copy it was opened with, picked again: it plays on.
+  act(() => openPlayer("w1", { title: "Heat", start_ms: 0, copy: "c2" }));
+  const second = result.current?.key;
+  act(() => openPlayer("w1", { title: "Heat", resume: true, copy: "c2" }));
+  expect(result.current?.key).toBe(second);
+  key = second;
   // Other audio, or from the start: afresh.
   act(() => openPlayer("w1", { title: "Heat", resume: true, audio: 2 }));
   expect(result.current?.key).not.toBe(key);

@@ -18,7 +18,7 @@ export interface MediaState {
   paused: boolean;
   /** Waiting for data while it plays. */
   waiting: boolean;
-  /** Its first picture has come. */
+  /** Its first picture has come: once it has, it stays so, through seeks and waits. */
   loaded: boolean;
   /** How far it's loaded past where it is, in ms of the timeline; null when the browser can't say. */
   loadedTo: number | null;
@@ -43,7 +43,7 @@ const EVENTS = [
   "ended",
 ] as const;
 
-function stateOf(handle: Handle, waiting: boolean): MediaState {
+function stateOf(handle: Handle, waiting: boolean, loaded: boolean): MediaState {
   const { video } = handle;
   const time = handle.position();
   let loadedTo: number | null = null;
@@ -57,7 +57,7 @@ function stateOf(handle: Handle, waiting: boolean): MediaState {
     time,
     paused: video.paused,
     waiting: waiting && !video.paused,
-    loaded: video.readyState >= 2,
+    loaded: loaded || video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
     loadedTo,
     length: Number.isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : null,
   };
@@ -77,11 +77,17 @@ export function useMedia(handle: Handle | null): MediaState & { refresh: () => v
       return;
     }
     let waiting = false;
-    refresh.current = () => setState(stateOf(handle, waiting));
+    let loaded = false;
+    const read = () => {
+      const state = stateOf(handle, waiting, loaded);
+      loaded = state.loaded;
+      setState(state);
+    };
+    refresh.current = read;
     const update = (event?: Event) => {
       if (event?.type === "waiting") waiting = true;
       else if (event && ["playing", "pause", "seeked", "canplay", "ended"].includes(event.type)) waiting = false;
-      setState(stateOf(handle, waiting));
+      read();
     };
     update();
     for (const name of EVENTS) handle.video.addEventListener(name, update);

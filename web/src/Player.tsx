@@ -184,11 +184,12 @@ export function PlayerPage(props: {
 
   // Not told where to start: the place, if there is one, is asked about.
   useEffect(() => {
-    if (ask !== null || prompt || !(info.isFetchedAfterMount || info.isError)) return;
-    const resume = info.isFetchedAfterMount ? info.data?.resume : null;
+    if (ask !== null || prompt || info.isFetching || !info.isFetchedAfterMount) return;
+    // Only as fetched now: a failed fetch plays from the server's place, unasked.
+    const resume = info.status === "success" ? info.data.resume : null;
     if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
     else setAsk(firstAsk(opened));
-  }, [ask, prompt, info.isFetchedAfterMount, info.isError, info.data]);
+  }, [ask, prompt, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
@@ -456,9 +457,11 @@ export function PlayerPage(props: {
     );
   } else if (!decision) {
     card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
-  } else if (decision.method === "transcode" && firstStream && !media.loaded && !media.paused) {
-    card = <StartingCard title={title} converting onBack={props.onClose} />;
   }
+  // Its first picture not come while playing is asked for: it's said, and
+  // only pausing does anything meanwhile.
+  const converting = !card && !!decision && decision.method === "transcode" && firstStream && !media.loaded && !media.paused;
+  if (converting) card = <StartingCard title={title} converting onBack={props.onClose} />;
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----
@@ -488,7 +491,7 @@ export function PlayerPage(props: {
   // ---- Doing what's asked ----
   const toggle = () => {
     const video = handle?.video;
-    if (!video || blocked) return;
+    if (!video || (blocked && !converting)) return;
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -567,7 +570,8 @@ export function PlayerPage(props: {
     if (changeSubtitles(track.id)) say(`Subtitles: ${subtitleLabel(track)}`);
   };
   const run = (command: Command) => {
-    if (typeof command === "object") return seekTo((length * command.jump) / 10, true);
+    // A tenth of the way, where the length is known.
+    if (typeof command === "object") return length > 0 ? seekTo((length * command.jump) / 10, true) : undefined;
     const commands: Record<Exclude<Command, object>, () => void> = {
       toggle,
       back10: () => seekBy(-10_000),
@@ -620,7 +624,7 @@ export function PlayerPage(props: {
       inPanel: !!panel,
     });
     if (command === null) return;
-    if (blocked && command !== "fullScreen" && command !== "help") return;
+    if (blocked && command !== "fullScreen" && command !== "help" && !(converting && command === "toggle")) return;
     event.preventDefault();
     run(command);
   };
@@ -637,7 +641,7 @@ export function PlayerPage(props: {
   seekToRef.current = seekTo;
   sessionActions.current = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-    pause: () => !blocked && handle?.video.pause(),
+    pause: () => (!blocked || converting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
   };
@@ -683,7 +687,7 @@ export function PlayerPage(props: {
 
   // ---- Leaving, and the small player ----
   // Only what plays, or is starting, carries on small: anything else closes.
-  const keepable = ask !== null && !prompt && !error && !ended;
+  const keepable = !prompt && !error && !ended;
   useEffect(() => {
     if (!mini) return;
     setPanel(null);

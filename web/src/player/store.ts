@@ -31,9 +31,14 @@ function set(next: Playing | null) {
   for (const listener of listeners) listener();
 }
 
-/** Whether `opened` chose what to play: where to start, a copy, audio or subtitles. */
-function chooses(opened: Opened | null): boolean {
-  return !!opened && (typeof opened.start_ms === "number" || opened.copy !== undefined || opened.audio !== undefined || opened.subtitles !== undefined);
+/**
+ * Whether `opened` chose something other than what plays: a place to
+ * start, or a copy, audio or subtitles the playing wasn't opened with.
+ */
+function choosesOther(opened: Opened | null, was: Opened | null): boolean {
+  if (!opened) return false;
+  if (typeof opened.start_ms === "number") return true;
+  return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
 }
 
 /**
@@ -43,7 +48,7 @@ function chooses(opened: Opened | null): boolean {
  */
 export function openPlayer(work: string, opened: Opened | null) {
   // The same opening again (an effect run twice) is the one playing.
-  if (playing?.work === work && (playing.opened === opened || !chooses(opened))) return;
+  if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, playing.opened))) return;
   openings += 1;
   set({ work, opened, key: openings });
 }
