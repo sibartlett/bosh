@@ -1690,6 +1690,9 @@ async fn a_part_made_otherwise_than_before_plays_again() {
     assert!(matches!(s.playback.stream(&played.key, "p1-0.ts").await, Err(StreamError::Gone)));
     assert_eq!(fake.jobs.lock().unwrap().len(), 3);
     assert!(!fake.running.lock().unwrap().contains(&"job3".to_owned()), "the job made otherwise ends");
+    // Asked again, it isn't made again.
+    assert!(matches!(s.playback.stream(&played.key, "p1-1.ts").await, Err(StreamError::Gone)));
+    assert_eq!(fake.jobs.lock().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -1735,4 +1738,17 @@ async fn a_part_without_sound_leaves_the_others_sound_as_it_is() {
     assert_eq!(played.method, Method::Remux);
     let (_, first) = fake.jobs.lock().unwrap()[0].clone();
     assert_eq!(first.audio.map(|a| a.mode), Some(transcoder_api::AudioMode::Copy));
+}
+
+#[tokio::test]
+async fn parts_converted_from_a_rate_not_known_are_converted_at_one() {
+    let fake = Fake::new(TOKEN);
+    // A browser converts both parts' AC-3; the first's rate is known.
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, Some(48_000)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 2, None));
+    let s = two_parts(&fake).await;
+    s.play(sam_on(PHONE), browser()).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().and_then(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(48_000), Some(48_000)]);
 }

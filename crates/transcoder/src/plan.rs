@@ -1110,8 +1110,10 @@ impl Plan {
                 };
                 let bitrate = areq.bitrate_kbps.unwrap_or(default_bitrate).clamp(64, 640);
                 // FFmpeg's AC-3 encoders take 32, 44.1 and 48 kHz only.
-                let rate = areq.sample_rate.filter(|r| matches!(r, 32_000 | 44_100 | 48_000)).unwrap_or(48_000);
-                let resample = match areq.sample_rate {
+                // A rate it can't make is as none asked.
+                let asked = areq.sample_rate.filter(|r| matches!(r, 32_000 | 44_100 | 48_000));
+                let rate = asked.unwrap_or(48_000);
+                let resample = match asked {
                     Some(_) => src.sample_rate != Some(i64::from(rate)),
                     None => !matches!(src.sample_rate, Some(44_100) | Some(48_000)),
                 };
@@ -5216,9 +5218,11 @@ mod tests {
         let dvd = with_audio("aac", 2, 48_000);
         let args = args_string(&Plan::build(&req, &dvd, &ff, None).unwrap(), 0, 2);
         assert!(!args.contains("-ar "), "{args}");
-        req.audio = Some(AudioRequest::default());
-        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
-        assert!(!args.contains("-ar "), "{args}");
+        for asked in [None, Some(44_000)] {
+            req.audio = Some(AudioRequest { sample_rate: asked, ..Default::default() });
+            let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+            assert!(!args.contains("-ar "), "{asked:?}: {args}");
+        }
     }
 
     #[test]

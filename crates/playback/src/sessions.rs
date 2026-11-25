@@ -216,6 +216,8 @@ struct Remake {
     /// in fMP4, whose init the player has is the encoder's of the time.
     parts: Vec<Option<(JobRequest, Made)>>,
     playlists: std::sync::Mutex<HashMap<(usize, String), String>>,
+    /// Parts made again otherwise than before: not made again after.
+    refused: std::sync::Mutex<Vec<usize>>,
     one_at_a_time: tokio::sync::Mutex<()>,
 }
 
@@ -1132,8 +1134,12 @@ impl Playback {
                 let mut remade: Vec<Option<(JobRequest, Made)>> = Vec::with_capacity(parts.len());
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
-                for (index, made) in made_parts.into_iter().enumerate() {
-                    let Some((created, request)) = made else { continue };
+                // Every part made, or it returned.
+                let made_parts: Vec<_> = made_parts
+                    .into_iter()
+                    .collect::<Option<_>>()
+                    .ok_or(NotStarted::NoStream(PlayError::Unavailable("a part's stream wasn't made")))?;
+                for (index, (created, request)) in made_parts.into_iter().enumerate() {
                     let (media, _) = plans[index];
                     remade.push(Remake::of(request, &created));
                     let probed_length = media.and_then(|m| m.duration_ms).filter(|d| *d > 0);
@@ -1672,8 +1678,12 @@ impl Playback {
         let Some((request, was)) = joined.remake.parts.get(index).and_then(Option::as_ref) else {
             return Err(StreamError::Gone);
         };
+        let refused = |remake: &Remake| remake.refused.lock().unwrap_or_else(PoisonError::into_inner).contains(&index);
         let made = {
             let _one_at_a_time = joined.remake.one_at_a_time.lock().await;
+            if refused(joined.remake) {
+                return Err(StreamError::Gone);
+            }
             // Made again meanwhile by another request: that one.
             match self.part_job(joined.key, index) {
                 Some(now) if now != *job => now,
@@ -1688,6 +1698,7 @@ impl Playback {
                     // has: it plays again.
                     if Made::of(&created) != *was {
                         tracing::warn!(part = index + 1, "a part's expired job can't be made again as it was");
+                        joined.remake.refused.lock().unwrap_or_else(PoisonError::into_inner).push(index);
                         end_job(joined.transcoder, &created.id).await;
                         return Err(StreamError::Gone);
                     }
@@ -2506,10 +2517,13 @@ fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<String> {
             source.map_or_else(String::new, |s| format!("copied {} {:?} {:?}", s.codec, s.channels, s.sample_rate))
         }
         AudioMode::Transcode => {
+            // Not known, it's as no other's: the transcoder keeps a 44.1
+            // kHz it finds.
             let rate = match (request.sample_rate, source.and_then(|s| s.sample_rate)) {
-                (Some(rate), _) => i64::from(rate),
-                (None, Some(rate @ (44_100 | 48_000))) => rate,
-                _ => i64::from(JOINED_SAMPLE_RATE),
+                (Some(rate), _) => i64::from(rate).to_string(),
+                (None, Some(rate @ (44_100 | 48_000))) => rate.to_string(),
+                (None, Some(_)) => JOINED_SAMPLE_RATE.to_string(),
+                (None, None) => "unknown".to_owned(),
             };
             format!("converted {:?} {:?} {rate}", request.codec, request.channels)
         }
