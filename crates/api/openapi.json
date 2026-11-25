@@ -2156,7 +2156,7 @@
               "object",
               "null"
             ],
-            "description": "Its settings. A secret not sent keeps its value, and one sent as\nnull is removed (TMDB then uses the project's key, where the build\nhas one).",
+            "description": "Its settings. One not sent keeps its value, and one sent as null is\nremoved (TMDB then uses the project's key, where the build has\none).",
             "additionalProperties": {},
             "propertyNames": {
               "type": "string"
@@ -2226,7 +2226,7 @@
           },
           "secret_endings": {
             "type": "object",
-            "description": "The last four characters of each secret saved, by name, so people\ncan tell which they set; none for a short one.",
+            "description": "The last four characters of the secrets its integration marks as\nshown by their ending (TMDB's key), by name, so people can tell\nwhich they set; none for a short one, and none of any other secret.",
             "additionalProperties": {
               "type": "string"
             },

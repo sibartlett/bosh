@@ -192,8 +192,7 @@ impl Connections {
     /// Changes saved connection `id`'s name and settings, and opens it with
     /// them, as "Test" does. A setting not in `settings` keeps its value;
     /// one sent as null is removed. One that doesn't open goes back to what
-    /// it had, and the answer says why at once: it opens again as it was
-    /// meanwhile.
+    /// it had, opened again as it was, and the answer says why.
     pub async fn change(
         &self,
         id: Uuid,
@@ -212,7 +211,10 @@ impl Connections {
         // them. Secrets not sent stay as the store keeps them.
         let settings = match settings {
             serde_json::Value::Object(sent) => {
+                // A setting the integration no longer has is let go.
+                let known = settings::property_names(&integration.config_schema());
                 let mut merged = config.as_map().clone();
+                merged.retain(|key, _| known.contains(key));
                 for (key, value) in sent {
                     if value.is_null() && !secret_names.contains(&key) {
                         merged.remove(&key);
@@ -236,13 +238,11 @@ impl Connections {
                 let store = &self.inner.store;
                 match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
                     Ok(_) => {
-                        // Not waited for: the answer says why at once.
-                        let this = self.clone();
-                        tokio::spawn(async move {
-                            if let Err(again) = this.open(id).await {
-                                tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
-                            }
-                        });
+                        // Waited for, so no change after this one can be
+                        // overtaken by it.
+                        if let Err(again) = self.open(id).await {
+                            tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
+                        }
                     }
                     Err(failed) => {
                         tracing::error!(connection = %id, "a connection can't be put back as it was: {failed}");

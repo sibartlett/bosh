@@ -247,8 +247,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
     Option::<T>::deserialize(d).map(Some)
 }
 
-fn playback_view(playback: &playback::Playback) -> PlaybackSettingsView {
-    let settings = playback.settings();
+fn playback_view(playback: &playback::Playback, settings: playback::Settings) -> PlaybackSettingsView {
     let transcoder = playback.transcoder().map(|t| {
         let info = t.info();
         TranscoderView {
@@ -304,7 +303,7 @@ pub(crate) async fn get_playback(State(state): State<AppState>, headers: HeaderM
         return *response;
     }
     match state.playback.get() {
-        Some(playback) => Json(playback_view(playback)).into_response(),
+        Some(playback) => Json(playback_view(playback, playback.settings())).into_response(),
         None => no_playback(),
     }
 }
@@ -363,7 +362,7 @@ pub(crate) async fn change_playback(
         })
         .await;
     match saved {
-        Ok(_) => Json(playback_view(playback)).into_response(),
+        Ok(saved) => Json(playback_view(playback, saved)).into_response(),
         Err(SettingsError::Invalid { field, why }) => invalid(field, &sentence(why)),
         Err(err) => {
             tracing::error!("the playback settings can't be saved: {err}");

@@ -260,10 +260,11 @@ impl Catalog {
 
 /// Forgets when a library's waiting works were last looked up, so the next
 /// match looks them up again now, in its new language or country, rather
-/// than when the wait between tries ends.
+/// than when the wait between tries ends. The candidates found so far stay,
+/// for administrators to choose from until new ones come.
 async fn forget_tries(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, library: Uuid) -> Result<(), CatalogError> {
     sqlx::query!(
-        "DELETE FROM match_attempts WHERE work_id IN
+        "UPDATE match_attempts SET tried = 0 WHERE work_id IN
            (SELECT w.id FROM library_works lw JOIN works w ON w.id = lw.work_id
             WHERE lw.library_id = ?1 AND w.origin = 'unidentified')",
         library

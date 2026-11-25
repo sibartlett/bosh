@@ -64,6 +64,11 @@ fn properties(schema: &Schema) -> Option<&Map<String, Value>> {
     schema.get("properties").and_then(Value::as_object)
 }
 
+/// The names of the settings `schema` has.
+pub fn property_names(schema: &Schema) -> BTreeSet<String> {
+    properties(schema).map(|props| props.keys().cloned().collect()).unwrap_or_default()
+}
+
 /// The names of the settings `schema` marks secret.
 pub fn secret_names(schema: &Schema) -> BTreeSet<String> {
     properties(schema)

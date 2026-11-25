@@ -35,8 +35,9 @@ pub(crate) struct ConnectionView {
     config: serde_json::Map<String, serde_json::Value>,
     /// The names of the secrets it has saved.
     secrets_set: Vec<String>,
-    /// The last four characters of each secret saved, by name, so people
-    /// can tell which they set; none for a short one.
+    /// The last four characters of the secrets its integration marks as
+    /// shown by their ending (TMDB's key), by name, so people can tell
+    /// which they set; none for a short one, and none of any other secret.
     secret_endings: std::collections::BTreeMap<String, String>,
     health: Option<HealthView>,
 }
@@ -250,9 +251,9 @@ async fn add_and_open(
 pub(crate) struct ConnectionChangeRequest {
     /// As administrators see it; kept if not sent.
     name: Option<String>,
-    /// Its settings. A secret not sent keeps its value, and one sent as
-    /// null is removed (TMDB then uses the project's key, where the build
-    /// has one).
+    /// Its settings. One not sent keeps its value, and one sent as null is
+    /// removed (TMDB then uses the project's key, where the build has
+    /// one).
     #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     settings: Option<serde_json::Value>,
 }

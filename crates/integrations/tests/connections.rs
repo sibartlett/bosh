@@ -433,13 +433,6 @@ async fn a_change_that_doesnt_open_is_put_back() {
     assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
     let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
     assert_eq!(kept.config["region"], "eu");
-    // Opened again as it was, after the answer.
-    for _ in 0..500 {
-        if s.seen.token.lock().unwrap().as_deref() == Some("first-token-here") && s.connections.get(info.id).is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
     assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "opened again as it was");
     assert!(s.connections.get(info.id).is_some());
 
@@ -448,6 +441,19 @@ async fn a_change_that_doesnt_open_is_put_back() {
     assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "a secret not sent stays");
     let (again, _) = s.connections.change(info.id, Some("Again"), json!({})).await.unwrap();
     assert_eq!((again.name.as_str(), &again.config["region"]), ("Again", &json!("us")), "a setting not sent stays");
+
+    // A setting saved before the integration let it go doesn't hold a
+    // change up: it goes.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE connections SET config = json_set(config, '$.gone', 1) WHERE id = ?1")
+        .bind(info.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(s.connections.store().get(info.id).await.unwrap().unwrap().config.contains_key("gone"));
+    let (later, _) = s.connections.change(info.id, Some("Later"), json!({})).await.unwrap();
+    assert!(!later.config.contains_key("gone"), "{:?}", later.config);
     let missing = s.connections.change(Uuid::from_u128(9), None, json!({})).await;
     assert!(matches!(missing, Err(OpenFailed::NotFound)));
 }

@@ -239,13 +239,23 @@ async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
 #[tokio::test]
 async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
     let s = setup().await;
-    s.add("Dune", None, &[]).await;
+    let dune = s.add("Dune", None, &[]).await;
     assert_eq!(s.run().await.waiting, 1);
     let asked = s.fake.requests();
     assert_eq!(s.run().await, Matched::default(), "not asked again at once");
+    let candidates = || async {
+        sqlx::query_scalar::<_, String>("SELECT candidates FROM match_attempts WHERE work_id = ?")
+            .bind(dune)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    let found = candidates().await;
+    assert_ne!(found, "[]");
 
     let french = catalog::LibraryChange { language: Some("fr".into()), ..Default::default() };
     s.catalog.change_library(s.library, french.clone()).await.unwrap().unwrap();
+    assert_eq!(candidates().await, found, "the candidates found stay to choose from meanwhile");
     assert_eq!(s.run().await.waiting, 1, "asked again in French");
     assert!(s.fake.requests() > asked);
 
