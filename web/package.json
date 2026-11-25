@@ -2,7 +2,7 @@
   "name": "bosh-web",
   "private": true,
   "type": "module",
-  "description": "Bosh's web client: for now a thin one, to prove the path from the generated client to a signed-in page (specs/web.md)",
+  "description": "Bosh's web client (specs/web.md)",
   "scripts": {
     "generate": "openapi-typescript ../crates/api/openapi.json -o src/schema.d.ts",
     "dev": "bun run generate && vite",
@@ -20,6 +20,7 @@
     "react-router": "8.5.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.1.17",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.8",
     "@types/react": "19.3.0",
@@ -27,6 +28,7 @@
     "@vitejs/plugin-react": "6.1.2",
     "jsdom": "30.1.3",
     "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.1.17",
     "typescript": "6.0.3",
     "vite": "8.3.5",
     "vitest": "5.0.5"

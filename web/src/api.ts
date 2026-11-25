@@ -32,6 +32,11 @@ export class Failure extends Error {
   }
 }
 
+/** No answer from the server. */
+function unreachable(): Failure {
+  return new Failure(0, "Can't reach the server. Check that it's running, then try again.");
+}
+
 /** How long `Retry-After` says to wait, in words. */
 function waitFor(response: Response): string {
   const seconds = Number(response.headers.get("Retry-After"));
@@ -47,12 +52,25 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   try {
     answer = await request;
   } catch {
-    throw new Failure(0, "Can't reach the server. Check that it's running, then try again.");
+    throw unreachable();
   }
   const { data, error, response } = answer;
   if (response.ok) return data as T;
   const body = (error ?? {}) as Partial<ErrorBody>;
+  // A proxy in front of the server that couldn't reach it, rather than the
+  // server's own answer, which always says what went wrong.
+  if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
   const fields = (body.details as { fields?: Record<string, string> } | undefined)?.fields ?? {};
   const message = body.message ?? `The server answered ${response.status}.`;
   throw new Failure(response.status, message + waitFor(response), fields);
+}
+
+/**
+ * Whether a query asks again: up to three times when no answer came or
+ * the server failed, never when it refused (4xx), which asking again
+ * won't change.
+ */
+export function retry(failures: number, error: Error): boolean {
+  if (error instanceof Failure && error.status >= 400 && error.status < 500) return false;
+  return failures < 3;
 }

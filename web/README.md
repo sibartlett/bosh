@@ -1,9 +1,11 @@
 # The web client
 
-For now a thin one: first-start setup, signing in and out, and the list of
-libraries. It proves the path from the server's OpenAPI document to a
-signed-in page; the real client, from the design pass, replaces it whole
-([specs/web.md](../specs/web.md)).
+First-start setup and signing in, then the shell around thin pages for
+Home, a library and search, and the player ([specs/web.md](../specs/web.md)).
+Styled with Tailwind 4 over the design's tokens (`src/tokens.css`, the
+mockup's as is, mapped in `src/styles.css`); the shared components are
+in `src/ui/` and the shell in `src/shell/` ([DESIGN.md](../DESIGN.md#mapping-to-the-stack)).
+`public/theme.js` applies the chosen appearance before the page draws.
 
 ```sh
 bun install

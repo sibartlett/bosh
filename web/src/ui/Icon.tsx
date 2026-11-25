@@ -1,0 +1,64 @@
+// Drawn icons (DESIGN.md#icons-and-the-brand): 24px paths on a 24 grid,
+// stroked in the text's color, never a text character. Decorative: a
+// button with only an icon takes its name from `aria-label`.
+import { cx } from "./cx";
+
+const paths = {
+  home: "M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z",
+  movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
+  tv: "M3 7h18v13H3z M8 2l4 5 4-5",
+  music: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  book: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11",
+  podcast: "M12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M12 13v8 M7.8 15.5a6 6 0 1 1 8.4 0 M5 18.4a10 10 0 1 1 14 0",
+  video: "M3 6h13v12H3z M16 10l5-3v10l-5-3",
+  settings:
+    "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  search: "M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
+  clock: "M12 7.5V12l3 2 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0",
+  close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  minus: "M5 12h14",
+  plus: "M12 5v14M5 12h14",
+  offline: "M3 3l18 18 M8.5 16.5a5 5 0 0 1 7 0 M5 12.9a10 10 0 0 1 5.2-2.7 M13.8 10.2A10 10 0 0 1 19 12.9 M2 9.3a15 15 0 0 1 4.2-2.6 M10.6 5.6A15 15 0 0 1 22 9.3 M12 20h.01",
+  refresh: "M20 11a8 8 0 0 0-14.3-4.3L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.3 4.3L20 16 M20 20v-4h-4",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  down: "M7 10l5 5 5-5",
+  up: "m7 14 5-5 5 5",
+  left: "M14.5 6l-6 6 6 6",
+  right: "M9.5 6l6 6-6 6",
+  sliders: "M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4",
+  restart: "M4 12a8 8 0 1 0 2.3-5.6 M4 4v4h4",
+  sun: "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4",
+  moon: "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z",
+  system: "M3.5 5h17v11h-17zM8.5 20h7M12 16v4",
+  libraries: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
+  alert: "M12 3 2.5 20h19z M12 10v4 M12 17h.01",
+} as const;
+
+export type IconName = keyof typeof paths;
+
+/** The icon of a library's kind. */
+export function kindIcon(kind: string): IconName {
+  const icons: Record<string, IconName> = {
+    movies: "movie",
+    shows: "tv",
+    music: "music",
+    audiobooks: "book",
+    podcasts: "podcast",
+    videos: "video",
+  };
+  return icons[kind] ?? "libraries";
+}
+
+/** A drawn icon, 24px unless `className` sizes it, in the text's color. */
+export function Icon({ name, className }: { name: IconName; className?: string }) {
+  return (
+    <svg
+      className={cx(!className?.includes("size-") && "size-6", "shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]", className)}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

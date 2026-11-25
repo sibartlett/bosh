@@ -1,0 +1,129 @@
+// Menus (DESIGN.md#menus-and-dialogs): popovers by their trigger on
+// `raised`, sheets from the bottom on phones, headed with their name and
+// Done there, since they cover their own button. Escape closes the
+// innermost one and gives focus back to its trigger; a press outside
+// closes it without doing anything else.
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { cx } from "./cx";
+
+/** The menus open now, newest last: Escape closes only the newest. */
+const opened: object[] = [];
+
+/** Calls `close` on Escape or a press outside `inside`'s elements, while `open`. */
+export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[], close: (escape: boolean) => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  const refs = useRef(inside);
+  refs.current = inside;
+  useEffect(() => {
+    if (!open) return;
+    const me = {};
+    opened.push(me);
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || opened.at(-1) !== me) return;
+      event.preventDefault();
+      latest.current(true);
+    };
+    const press = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && refs.current.some((ref) => ref.current?.contains(target))) return;
+      latest.current(false);
+      // The press only closes the menu: the click it makes does nothing.
+      const swallow = (click: MouseEvent) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      document.addEventListener("click", swallow, { capture: true, once: true });
+      // The click goes with it (`once`). If none comes: shortly after the
+      // press ends (a touch's click comes a little later than a mouse's),
+      // at once when a touch turns into a scroll, or else after a second.
+      const stop = () => {
+        document.removeEventListener("click", swallow, { capture: true });
+        document.removeEventListener("pointerup", ended);
+        document.removeEventListener("pointercancel", stop);
+      };
+      const ended = (up: PointerEvent) => setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
+      document.addEventListener("pointerup", ended, { once: true });
+      document.addEventListener("pointercancel", stop, { once: true });
+      setTimeout(stop, 1000);
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", press);
+    return () => {
+      opened.splice(opened.indexOf(me), 1);
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", press);
+    };
+  }, [open]);
+}
+
+/** Whether an element is drawn (not inside something hidden, such as phones' Done on a wide screen). */
+function drawn(element: HTMLElement): boolean {
+  return typeof element.checkVisibility === "function" ? element.checkVisibility() : true;
+}
+
+/** Where focus starts in a menu: the chosen choice, else the first thing to press. */
+const starts = ["input:checked", "[aria-checked=true]", "[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+
+export function Menu(props: {
+  label: string;
+  open: boolean;
+  onClose: () => void;
+  trigger: RefObject<HTMLElement | null>;
+  /** Where it sits by its trigger, which is inside a `relative` box. */
+  className?: string;
+  /** A sheet's heading, with Done, on phones. */
+  title?: string;
+  children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDismiss(props.open, [panel, props.trigger], (escape) => {
+    props.onClose();
+    if (escape) props.trigger.current?.focus();
+  });
+  useEffect(() => {
+    if (!props.open || !panel.current) return;
+    for (const selector of starts) {
+      const found = [...panel.current.querySelectorAll<HTMLElement>(selector)].find(drawn);
+      found?.focus();
+      if (found && document.activeElement === found) return;
+    }
+  }, [props.open]);
+  if (!props.open) return null;
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-label={props.label}
+      className={cx(
+        "z-30 flex flex-col gap-1 border border-line bg-raised p-2 text-ink shadow-lg",
+        // A popover by its trigger, kept inside the window…
+        "wide:absolute wide:max-h-[calc(100dvh-80px)] wide:min-w-56 wide:overflow-y-auto wide:rounded-lg",
+        // …and a sheet from the bottom on phones, over a dimmed page.
+        "max-wide:fixed max-wide:inset-x-0 max-wide:bottom-0 max-wide:max-h-[85dvh] max-wide:overflow-y-auto max-wide:rounded-t-lg max-wide:pb-[max(8px,env(safe-area-inset-bottom))] max-wide:shadow-[0_0_0_100vmax_color-mix(in_srgb,var(--color-night)_45%,transparent)]",
+        props.className,
+      )}
+    >
+      {props.title && (
+        <div className="flex items-center justify-between gap-4 px-2 pb-1 wide:hidden">
+          <h2 className="font-display text-subheading">{props.title}</h2>
+          <button
+            type="button"
+            className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary-strong"
+            onClick={() => {
+              props.onClose();
+              props.trigger.current?.focus();
+            }}
+          >
+            Done
+          </button>
+        </div>
+      )}
+      {props.children}
+    </div>
+  );
+}
+
+/** A row in a menu: a link or a button, `tint` where you are. */
+export const menuItemClass =
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left text-base text-ink no-underline hover:bg-well aria-[current=page]:bg-tint aria-[current=page]:text-primary-strong";

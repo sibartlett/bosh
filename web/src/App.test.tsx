@@ -1,9 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { MemoryRouter, useLocation } from "react-router";
-import { App } from "./App";
+import { at, me, serve, start, type Handler } from "./testing";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads.
 const hlsLoaded: string[] = [];
@@ -18,47 +16,6 @@ vi.mock("hls.js", () => ({
     destroy() {}
   },
 }));
-
-type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
-
-/** A server answering `routes` ("METHOD /path"), and what it was sent. */
-function serve(routes: Record<string, Handler>) {
-  const sent: { route: string; body: unknown; headers: Headers }[] = [];
-  vi.stubGlobal("fetch", async (request: Request) => {
-    const route = `${request.method} ${new URL(request.url).pathname}`;
-    const text = await request.text();
-    const body = text ? JSON.parse(text) : undefined;
-    sent.push({ route, body, headers: request.headers });
-    const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
-    return new Response(answer.raw ?? (answer.body === undefined ? null : JSON.stringify(answer.body)), {
-      status: answer.status,
-      headers: { "Content-Type": "application/json", ...answer.headers },
-    });
-  });
-  return sent;
-}
-
-/** Where the client is, as its address bar would show it. */
-const at = { current: "" };
-
-function Where() {
-  const location = useLocation();
-  at.current = location.pathname + location.search;
-  return null;
-}
-
-function start(path = "/") {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-        <Where />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
 
 afterEach(() => {
   cleanup();
@@ -96,7 +53,7 @@ test("a new server is set up with the code, then shows its libraries", async () 
   await user.click(screen.getByRole("button", { name: "Set up" }));
 
   expect(await screen.findByText("No libraries yet.")).toBeTruthy();
-  expect(screen.getByText(/Signed in as Sam/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "User menu for Sam" })).toBeTruthy();
   const post = sent.find((s) => s.route === "POST /api/v1/auth/setup" && (s.body as { code: string }).code === "ABCD-EFGH-JKLM");
   expect(post?.headers.get("X-Requested-With")).toBe("web");
 });
@@ -212,7 +169,8 @@ test("an administrator adds a library from a folder on the server", async () => 
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "Movies");
   await user.click(screen.getByRole("button", { name: "Add" }));
-  expect(await screen.findByRole("button", { name: "Movies (movies)" })).toBeTruthy();
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  expect(await within(nav).findByRole("link", { name: "Movies" })).toBeTruthy();
   const post = sent.filter((s) => s.route === "POST /api/v1/libraries").at(-1);
   expect(post?.body).toEqual({ name: "Movies", kind: "movies", locations: [{ root: "/volume1/Movies" }] });
 });
@@ -257,10 +215,13 @@ test("a library opens to its works, and an administrator scans it", async () => 
   const user = userEvent.setup();
   start();
 
-  await user.click(await screen.findByRole("button", { name: "Movies (movies)" }));
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
   expect(await screen.findByText("Heat (1995)")).toBeTruthy();
-  expect(screen.getByText("Home Video — unavailable")).toBeTruthy();
-  const posters = [...document.querySelectorAll("img.poster")];
+  expect(screen.getByText("Home Video")).toBeTruthy();
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  const posters = [...document.querySelectorAll("main img")];
   expect(posters.map((p) => [p.getAttribute("src"), p.getAttribute("height")])).toEqual([
     ["/api/v1/works/w1/artwork/poster?v=ab", "138"],
   ]);
@@ -298,14 +259,16 @@ test("a search finds titles as the person types", async () => {
   const user = userEvent.setup();
   start();
 
-  await user.type(await screen.findByLabelText("Search"), "matirx");
+  await user.type(await screen.findByLabelText("Search everything"), "matirx");
+  expect(at.current).toBe("/search?q=matirx");
   expect(await screen.findByText("The Matrix (1999)")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Play The Matrix (1999)" }).getAttribute("href")).toBe("/play/w1");
   // Sent once typing paused, not for each letter.
   expect(sent.filter((s) => s.route === "GET /api/v1/search").length).toBe(1);
 
-  await user.clear(screen.getByLabelText("Search"));
-  await user.type(screen.getByLabelText("Search"), "zzz");
+  await user.clear(screen.getByLabelText("Search everything"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Search" })).toBeTruthy();
+  await user.type(screen.getByLabelText("Search everything"), "zzz");
   expect(await screen.findByText("Nothing found for “zzz”.")).toBeTruthy();
 });
 
@@ -350,9 +313,11 @@ test("a work plays from its library, and its player reports where it is", async 
   const user = userEvent.setup();
   start();
 
-  await user.click(await screen.findByRole("button", { name: "Movies (movies)" }));
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
   await user.click(await screen.findByRole("link", { name: "Play Heat (1995)" }));
   expect(at.current).toBe("/play/w1");
+  expect(screen.getByRole("main").className).toBe("player");
   expect(await screen.findByRole("heading", { name: "Heat (1995)" })).toBeTruthy();
   expect(await screen.findByText("Plays as it is.")).toBeTruthy();
   const video = screen.getByLabelText("Player") as HTMLVideoElement;
@@ -365,6 +330,8 @@ test("a work plays from its library, and its player reports where it is", async 
 
   // Leaving reports a stop, at where it started, as it never played.
   await user.click(screen.getByRole("link", { name: "Back to libraries" }));
+  // Back in the shell, the page takes focus.
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("content"));
   await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(true));
   const stop = sent.find((s) => s.route === "POST /api/v1/playback/s1/report");
   expect(stop?.body).toEqual({ position_ms: 125_000, state: "stopped" });

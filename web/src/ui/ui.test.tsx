@@ -1,0 +1,430 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef, useState } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  Badge,
+  Button,
+  Dialog,
+  EmptyState,
+  Field,
+  IconButton,
+  Menu,
+  Notice,
+  NumberStepper,
+  Problem,
+  ServerBar,
+  Skeleton,
+  Spinner,
+  Switch,
+} from ".";
+
+afterEach(cleanup);
+
+test("a busy button says what it's doing, and can't be pressed again", async () => {
+  const press = vi.fn();
+  const { rerender } = render(
+    <Button kind="primary" onClick={press}>
+      Sign in
+    </Button>,
+  );
+  const button = screen.getByRole("button", { name: "Sign in" });
+  expect(button.getAttribute("type")).toBe("button");
+  await userEvent.click(button);
+  expect(press).toHaveBeenCalledTimes(1);
+
+  rerender(
+    <Button kind="primary" onClick={press} busy="Signing in…">
+      Sign in
+    </Button>,
+  );
+  const busy = screen.getByRole("button", { name: "Signing in…" });
+  expect(busy.getAttribute("aria-busy")).toBe("true");
+  expect(busy.hasAttribute("disabled")).toBe(true);
+  expect(busy.querySelector("[data-spinner]")).toBeTruthy();
+});
+
+test("an icon button is named, and titled the same", () => {
+  render(<IconButton icon="close" label="Remove from Continue Watching" />);
+  const button = screen.getByRole("button", { name: "Remove from Continue Watching" });
+  expect(button.getAttribute("title")).toBe("Remove from Continue Watching");
+  expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("a field is labelled, and described by its hint and its error", () => {
+  render(<Field label="Password" name="password" type="password" hint="At least 8 characters." error="It's too short." />);
+  const input = screen.getByLabelText("Password");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(input.hasAttribute("required")).toBe(true);
+  const described = (input.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+  expect(described).toEqual(["At least 8 characters.", "It's too short."]);
+});
+
+test("a password can be shown and hidden again", async () => {
+  render(<Field label="Password" name="password" type="password" />);
+  const input = screen.getByLabelText("Password");
+  expect(input.getAttribute("type")).toBe("password");
+  await userEvent.click(screen.getByRole("button", { name: "Show password" }));
+  expect(input.getAttribute("type")).toBe("text");
+  await userEvent.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(input.getAttribute("type")).toBe("password");
+});
+
+test("a field can hold another control, labelled the same way", () => {
+  render(
+    <Field label="Kind" hint="What's in it.">
+      {(control) => (
+        <select {...control}>
+          <option>Movies</option>
+        </select>
+      )}
+    </Field>,
+  );
+  const select = screen.getByLabelText("Kind");
+  expect(select.tagName).toBe("SELECT");
+  expect(document.getElementById(select.getAttribute("aria-describedby") ?? "")?.textContent).toBe("What's in it.");
+});
+
+test("a switch turns on and off, named by its label", async () => {
+  function Wrapped() {
+    const [on, setOn] = useState(false);
+    return <Switch label="Convert video" hint="Uses the server's processor." checked={on} onChange={setOn} />;
+  }
+  render(<Wrapped />);
+  const toggle = screen.getByRole("switch", { name: "Convert video" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Uses the server's processor.");
+});
+
+test("a number steps within its limits, and what's typed is kept within them", async () => {
+  const changed = vi.fn();
+  function Wrapped() {
+    const [n, setN] = useState(1);
+    return (
+      <NumberStepper
+        label="Video conversions"
+        value={n}
+        min={0}
+        max={3}
+        onChange={(v) => {
+          changed(v);
+          setN(v);
+        }}
+      />
+    );
+  }
+  render(<Wrapped />);
+  const user = userEvent.setup();
+  const field = screen.getByLabelText("Video conversions") as HTMLInputElement;
+  await user.click(screen.getByRole("button", { name: "More: Video conversions" }));
+  await user.click(screen.getByRole("button", { name: "More: Video conversions" }));
+  expect(field.value).toBe("3");
+  expect((screen.getByRole("button", { name: "More: Video conversions" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.clear(field);
+  await user.type(field, "-4");
+  await user.tab();
+  expect(field.value).toBe("0");
+  expect(changed.mock.calls.map(([v]) => v)).toEqual([2, 3, 0]);
+  expect((screen.getByRole("button", { name: "Fewer: Video conversions" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a number typed between steps goes to the nearest step", async () => {
+  const changed = vi.fn();
+  render(<NumberStepper label="Minutes" value={0} min={0} max={60} step={5} onChange={changed} />);
+  const field = screen.getByLabelText("Minutes");
+  await userEvent.clear(field);
+  await userEvent.type(field, "7");
+  await userEvent.tab();
+  expect(changed).toHaveBeenCalledWith(5);
+});
+
+test("a notice is an alert only for a person's own error", () => {
+  render(
+    <>
+      <Notice tone="trouble" title="The server is busy." />
+      <Problem error={new Error("The sign-in name or password is wrong.")} retry={() => undefined} />
+    </>,
+  );
+  expect(screen.getByRole("status").textContent).toBe("The server is busy.");
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toMatch(/^The sign-in name or password is wrong\./);
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("a badge, a skeleton, a spinner and an empty state draw what they're given", () => {
+  render(
+    <>
+      <Badge tone="count">4</Badge>
+      <Skeleton className="h-4" />
+      <Spinner />
+      <EmptyState level={1} icon="search" title="Nothing found." action={<Button>Clear</Button>}>
+        Try another spelling.
+      </EmptyState>
+    </>,
+  );
+  expect(screen.getByText("4")).toBeTruthy();
+  expect(document.querySelector("[data-skeleton]")?.getAttribute("aria-hidden")).toBe("true");
+  expect(document.querySelector("[data-spinner]")?.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.getByRole("heading", { level: 1, name: "Nothing found." })).toBeTruthy();
+  expect(screen.getByText("Try another spelling.")).toBeTruthy();
+});
+
+test("a dialog asks, and Escape or Cancel closes it", async () => {
+  function Wrapped({ onRemove }: { onRemove: () => void }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Remove Movies?"
+        description="Nothing on disk is touched."
+        actions={
+          <>
+            <Button kind="danger" onClick={onRemove}>
+              Remove the library
+            </Button>
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+          </>
+        }
+      />
+    );
+  }
+  const remove = vi.fn();
+  render(<Wrapped onRemove={remove} />);
+  const dialog = screen.getByRole("dialog", { name: "Remove Movies?" });
+  expect(dialog.hasAttribute("open")).toBe(true);
+  expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Nothing on disk is touched.");
+  await userEvent.click(screen.getByRole("button", { name: "Remove the library" }));
+  expect(remove).toHaveBeenCalled();
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
+});
+
+test("a dialog the browser closes by itself tells the page", () => {
+  const closed = vi.fn();
+  render(<Dialog open onClose={closed} title="Remove Movies?" />);
+  const dialog = screen.getByRole("dialog", { name: "Remove Movies?" });
+  dialog.removeAttribute("open");
+  dialog.dispatchEvent(new Event("close"));
+  expect(closed).toHaveBeenCalledTimes(1);
+});
+
+function MenuWith({ inner }: { inner?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const innerTrigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={trigger} type="button" onClick={() => setOpen(!open)}>
+        Open
+      </button>
+      <p>Outside</p>
+      <Menu label="Choices" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+        <button type="button">First</button>
+        <button type="button" role="radio" aria-checked="true">
+          Chosen
+        </button>
+        {inner && (
+          <>
+            <button ref={innerTrigger} type="button" onClick={() => setInnerOpen(true)}>
+              More
+            </button>
+            <Menu label="Inner" open={innerOpen} onClose={() => setInnerOpen(false)} trigger={innerTrigger}>
+              <button type="button">Deeper</button>
+            </Menu>
+          </>
+        )}
+      </Menu>
+    </>
+  );
+}
+
+test("a menu starts on the chosen choice, and Escape closes it back to its trigger", async () => {
+  const user = userEvent.setup();
+  render(<MenuWith />);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  expect(document.activeElement?.textContent).toBe("Chosen");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+  expect(document.activeElement?.textContent).toBe("Open");
+});
+
+test("a press outside a menu closes it, and does nothing else", async () => {
+  const user = userEvent.setup();
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+  expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+  expect(pressed).not.toHaveBeenCalled();
+  // Closed, the next press does what it says.
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a menu of places starts on the one you're in", async () => {
+  function Places() {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+          Libraries
+        </button>
+        <Menu label="Libraries" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          <a href="/libraries/l1">Movies</a>
+          <a href="/libraries/l2" aria-current="page">
+            Films
+          </a>
+        </Menu>
+      </>
+    );
+  }
+  render(<Places />);
+  await userEvent.click(screen.getByRole("button", { name: "Libraries" }));
+  expect(document.activeElement?.textContent).toBe("Films");
+});
+
+test("Escape closes only the innermost menu", async () => {
+  const user = userEvent.setup();
+  render(<MenuWith inner />);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.click(screen.getByRole("button", { name: "More" }));
+  expect(document.activeElement?.textContent).toBe("Deeper");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Inner" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Choices" })).toBeTruthy();
+  expect(document.activeElement?.textContent).toBe("More");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+});
+
+test("the server bar offers what helps for each state", async () => {
+  const retry = vi.fn();
+  const reload = vi.fn();
+  const later = vi.fn();
+  const { rerender } = render(<ServerBar state="offline" onRetry={retry} />);
+  expect(screen.getByText(/Can't reach the server\./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try now" }));
+  expect(retry).toHaveBeenCalled();
+
+  rerender(<ServerBar state="offline" onRetry={retry} retrying />);
+  expect(screen.getByRole("button", { name: "Trying…" }).getAttribute("aria-busy")).toBe("true");
+
+  rerender(<ServerBar state="back" />);
+  expect(screen.getByText("Connected again.")).toBeTruthy();
+
+  rerender(<ServerBar state="newer" onReload={reload} onLater={later} />);
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await userEvent.click(screen.getByRole("button", { name: "Later" }));
+  expect(reload).toHaveBeenCalled();
+  expect(later).toHaveBeenCalled();
+});
+
+test("a touch outside a menu that turns into a scroll lets the next tap through", async () => {
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  fireEvent.pointerDown(elsewhere);
+  fireEvent.pointerCancel(elsewhere);
+  expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+  fireEvent.click(elsewhere);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a menu whose current place can't take focus starts on its first link", async () => {
+  function Places() {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+          Places
+        </button>
+        <Menu label="Places" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          <span aria-current="page">Here</span>
+          <a href="/there">There</a>
+        </Menu>
+      </>
+    );
+  }
+  render(<Places />);
+  await userEvent.click(screen.getByRole("button", { name: "Places" }));
+  expect(document.activeElement?.textContent).toBe("There");
+});
+
+test("a dialog closed and opened again by the page stays open", () => {
+  const closed = vi.fn();
+  const { rerender } = render(<Dialog open onClose={closed} title="Edit" />);
+  rerender(<Dialog open={false} onClose={closed} title="Edit" />);
+  rerender(<Dialog open onClose={closed} title="Edit" />);
+  const dialog = screen.getByRole("dialog", { name: "Edit" });
+  // The close event of the page's own close, heard late.
+  dialog.dispatchEvent(new Event("close"));
+  expect(closed).not.toHaveBeenCalled();
+  expect(dialog.hasAttribute("open")).toBe(true);
+});
+
+test("a stepper with a fractional step keeps to its steps exactly", async () => {
+  const changed = vi.fn();
+  render(<NumberStepper label="Speed" value={1} min={0} max={2} step={0.1} onChange={changed} />);
+  const field = screen.getByLabelText("Speed");
+  await userEvent.clear(field);
+  await userEvent.type(field, "0.3");
+  await userEvent.tab();
+  expect(changed).toHaveBeenCalledWith(0.3);
+});
+
+test("a press outside that ends without a click lets the next click through", async () => {
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  fireEvent.pointerDown(elsewhere);
+  fireEvent.pointerUp(document.body, { pointerType: "mouse" });
+  await new Promise((done) => setTimeout(done, 10));
+  fireEvent.click(elsewhere);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a stepper's buttons keep to its steps, and a step off from a fractional start", async () => {
+  const changed = vi.fn();
+  function Wrapped() {
+    const [n, setN] = useState(0.2);
+    return <NumberStepper label="Gain" value={n} min={0.05} max={2} step={0.1} onChange={(v) => (changed(v), setN(v))} />;
+  }
+  render(<Wrapped />);
+  const field = screen.getByLabelText("Gain");
+  expect(field.getAttribute("inputmode")).toBe("decimal");
+  await userEvent.click(screen.getByRole("button", { name: "More: Gain" }));
+  expect(changed).toHaveBeenLastCalledWith(0.35);
+  await userEvent.clear(field);
+  await userEvent.type(field, "0.15");
+  await userEvent.tab();
+  expect(changed).toHaveBeenLastCalledWith(0.15);
+});
