@@ -346,7 +346,7 @@ fn track(stream: &MediaStream) -> Option<Track> {
 
 /// Whether a track's title says it's for the hearing impaired, as
 /// FFprobe has no flag for it in most containers.
-fn names_hearing_impaired(title: &str) -> bool {
+pub(crate) fn names_hearing_impaired(title: &str) -> bool {
     let title = title.to_lowercase();
     title.split(|c: char| !c.is_alphanumeric()).any(|word| word == "sdh") || title.contains("hearing impaired")
 }

@@ -1169,7 +1169,7 @@
           {
             "name": "file",
             "in": "path",
-            "description": "The file, as the decision's `url` or a playlist names it",
+            "description": "The file, as the decision's `url`, its subtitles' `url` or a playlist names it",
             "required": true,
             "schema": {
               "type": "string"
@@ -1190,7 +1190,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The file, a playlist or a segment",
+            "description": "The file, a playlist, a segment, or subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come)",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -1498,7 +1498,8 @@
           "quality",
           "adaptive",
           "original_only",
-          "reasons"
+          "reasons",
+          "subtitle_tracks"
         ],
         "properties": {
           "adaptive": {
@@ -1540,7 +1541,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device)."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here)."
           },
           "seekable": {
             "type": "boolean",
@@ -1555,6 +1556,24 @@
             "type": "integer",
             "format": "int64",
             "description": "Where to start, in milliseconds: as asked, or the resume point."
+          },
+          "subtitle_tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackInfo"
+            },
+            "description": "The copy's subtitle tracks, for the player's menu."
+          },
+          "subtitles": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitlesAnswer",
+                "description": "The subtitles that show; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "url": {
             "type": "string",
@@ -2086,6 +2105,14 @@
             "format": "int64",
             "description": "Where to start, in milliseconds; left out, the resume point."
           },
+          "subtitles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subtitle track, by its stream index, or null for none: kept as\nthe profile's choice for the show or movie. An index is its copy's:\nsend `copy` with it, or it isn't kept. Left out, that choice,\nelse a forced track in the audio's language, or one the file marks\nto show in another language than the audio's."
+          },
           "work": {
             "type": "string",
             "format": "uuid"
@@ -2535,6 +2562,92 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "SubtitleDelivery": {
+        "type": "string",
+        "description": "How subtitles reach the player.",
+        "enum": [
+          "embedded",
+          "beside",
+          "burned"
+        ]
+      },
+      "SubtitleTrackInfo": {
+        "type": "object",
+        "description": "A subtitle track of a copy.",
+        "required": [
+          "id",
+          "codec",
+          "forced",
+          "default",
+          "hearing_impaired",
+          "picture"
+        ],
+        "properties": {
+          "codec": {
+            "type": "string",
+            "description": "FFprobe's name: `subrip`, `ass`, `mov_text`, `webvtt`,\n`hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`…"
+          },
+          "default": {
+            "type": "boolean",
+            "description": "The file marks it to show."
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "Shown for what's spoken in another language than the audio's."
+          },
+          "hearing_impaired": {
+            "type": "boolean",
+            "description": "For the deaf and hard of hearing, as its title says."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its stream index: what a play request's `subtitles` names."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the file names it (`eng`, `fre`…); null when undetermined."
+          },
+          "picture": {
+            "type": "boolean",
+            "description": "Pictures rather than text: they're drawn into the video where the\nplayer doesn't show them."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SubtitlesAnswer": {
+        "type": "object",
+        "description": "The subtitles a session shows.",
+        "required": [
+          "track",
+          "delivery"
+        ],
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/SubtitleDelivery"
+          },
+          "track": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The track, by its stream index."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `beside`: the subtitles as WebVTT, keyed as the stream is. An\nanswer with `X-Bosh-Complete: 0` has the cues read so far: ask\nagain for the rest."
           }
         }
       },

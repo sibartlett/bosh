@@ -236,6 +236,10 @@ fn original() -> PlayRequest {
         quality: Some(playback::Quality::Original),
         choose_quality: false,
         address: None,
+        // Jellyfin's subtitle endpoints aren't built: none shows, and
+        // nothing is kept.
+        subtitles: playback::SubtitlesAsked::Off,
+        choose_subtitles: false,
     }
 }
 
@@ -499,7 +503,8 @@ async fn hls(
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
     match jellyfin.inner.playback.stream(&play.key, &file).await {
         Ok(answer @ StreamAnswer::Hls { .. }) => serve(answer, &method, &headers).await,
-        Ok(StreamAnswer::File { .. }) | Err(StreamError::NotFound | StreamError::Gone) => Err(JfError::NotFound),
+        Ok(StreamAnswer::File { .. } | StreamAnswer::Subtitles { .. })
+        | Err(StreamError::NotFound | StreamError::Gone) => Err(JfError::NotFound),
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
             Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
@@ -526,6 +531,8 @@ async fn serve(answer: StreamAnswer, method: &Method, headers: &HeaderMap) -> Jf
         StreamAnswer::File { source, path, size, content_type } => {
             file(source, &path, size, content_type, method, headers).await
         }
+        // Jellyfin's apps get no subtitles yet (`original`).
+        StreamAnswer::Subtitles { .. } => Err(JfError::NotFound),
     }
 }
 

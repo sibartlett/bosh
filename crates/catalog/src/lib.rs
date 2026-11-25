@@ -13,6 +13,7 @@ mod played;
 mod probed;
 mod scanned;
 mod search;
+mod tracks;
 
 pub use artwork::{
     FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
@@ -32,6 +33,7 @@ pub use scanned::{
     WorkSummary, WorksPage, edition_key, sort_title,
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
+pub use tracks::{SubtitleChoice, TrackLike};
 
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];

@@ -16,7 +16,8 @@ const VIDEO_CODECS: &[&str] = &["h264", "hevc", "vp8", "vp9", "av1", "mpeg2video
 const AUDIO_CODECS: &[&str] =
     &["aac", "mp3", "opus", "vorbis", "flac", "alac", "ac3", "eac3", "truehd", "dts", "pcm_s16le", "pcm_s24le", "mp2"];
 /// Subtitle formats, as FFprobe names them.
-const SUBTITLES: &[&str] = &["webvtt", "subrip", "ass", "ssa", "mov_text", "hdmv_pgs_subtitle", "dvd_subtitle"];
+const SUBTITLES: &[&str] =
+    &["webvtt", "subrip", "ass", "ssa", "mov_text", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"];
 /// Video profiles' names are free text, but short.
 const NAME_AT_MOST: usize = 32;
 
@@ -150,6 +151,11 @@ impl DeviceProfile {
 
     pub fn shows(&self, hdr: Hdr) -> bool {
         self.hdr.contains(&hdr)
+    }
+
+    /// Whether the player shows subtitles in `format` itself.
+    pub fn shows_subtitles(&self, format: &str) -> bool {
+        self.subtitles.iter().any(|s| s == format)
     }
 
     pub fn plays_container(&self, container: &str) -> bool {
