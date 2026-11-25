@@ -16,6 +16,7 @@ db.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+metadata.workspace = true
 rust-embed.workspace = true
 scan.workspace = true
 serde.workspace = true
@@ -31,6 +32,7 @@ uuid = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
+metadata-tmdb = { workspace = true, features = ["test-util"] }
 sources-local.workspace = true
 http-body-util = "0.1.5"
 tempfile.workspace = true

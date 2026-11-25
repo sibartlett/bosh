@@ -194,6 +194,11 @@ pub(crate) async fn add(
             if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's first scan can't be queued: {err}");
             }
+            // Matching what the scan finds: it finds its own work, so what
+            // this run misses, the next one, on its schedule, takes.
+            if let Err(err) = metadata::queue(&state.jobs, detail.library.id, jobs::Class::Upkeep).await {
+                tracing::error!(library = %detail.library.id, "a new library's matching can't be queued: {err}");
+            }
             (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
         }
         Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
@@ -338,7 +343,13 @@ pub(crate) async fn scan(
         Err(err) => return internal(&err),
     };
     let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-    match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+    let queued = match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        // Matching after it, as new files are: what this run misses, the
+        // next one, on its schedule, takes.
+        Ok(()) => metadata::queue(&state.jobs, id, jobs::Class::New).await,
+        Err(err) => Err(err),
+    };
+    match queued {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!(library = %id, "a scan can't be queued: {err}");
@@ -384,10 +395,20 @@ pub(crate) struct WorkInfo {
     copies: i64,
     /// Whether one of them plays now: its files are there, and can be read.
     available: bool,
+    /// `provider` once matched online, `unidentified` while it's titled
+    /// as its files' names say, or `owners_own`.
+    origin: String,
+    /// Its title in its own language, once matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// Its providers' ids, by provider: `{"tmdb": "949", "imdb": "tt0113277"}`.
+    ids: std::collections::BTreeMap<String, String>,
 }
 
-/// A library's works, by title. Until scanning identifies them (phase 1a),
-/// each is titled as its files' names say.
+/// A library's works, by title. Until one is matched online, it's titled as
+/// its files' names say.
 #[utoipa::path(
     get,
     path = "/libraries/{id}/works",
@@ -433,26 +454,39 @@ pub(crate) async fn works(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    match state.catalog.library_works(id, after, limit).await {
-        Ok(page) => Json(WorkList {
-            items: page
-                .items
-                .into_iter()
-                .map(|w| WorkInfo {
+    let page = match state.catalog.library_works(id, after, limit).await {
+        Ok(page) => page,
+        Err(err) => return internal(&err),
+    };
+    let ids: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
+    let mut facts = match state.catalog.work_facts(&ids).await {
+        Ok(facts) => facts,
+        Err(err) => return internal(&err),
+    };
+    Json(WorkList {
+        items: page
+            .items
+            .into_iter()
+            .map(|w| {
+                let facts = facts.remove(&w.id).unwrap_or_default();
+                WorkInfo {
                     id: w.id,
                     kind: w.kind,
                     title: w.title,
                     year: w.year,
                     copies: w.copies,
                     available: w.reachable > 0,
-                })
-                .collect(),
-            next: page.next.map(|(title, id)| cursor::write(&title, id)),
-            total: page.total,
-        })
-        .into_response(),
-        Err(err) => internal(&err),
-    }
+                    origin: facts.origin,
+                    original_title: facts.original_title,
+                    summary: facts.summary,
+                    ids: facts.ids.into_iter().collect(),
+                }
+            })
+            .collect(),
+        next: page.next.map(|(title, id)| cursor::write(&title, id)),
+        total: page.total,
+    })
+    .into_response()
 }
 
 /// Where a page of works starts, as an opaque `next` (api.md#listings): the
