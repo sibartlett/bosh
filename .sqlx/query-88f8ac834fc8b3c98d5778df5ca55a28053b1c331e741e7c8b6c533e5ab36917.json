@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE history SET work_id = ?2 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "88f8ac834fc8b3c98d5778df5ca55a28053b1c331e741e7c8b6c533e5ab36917"
+}

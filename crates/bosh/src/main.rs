@@ -3,8 +3,9 @@
 //!
 //! So far `bosh run` takes the data folder, makes its keys, starts the logs,
 //! opens the database, prints the setup code while there's no account,
-//! then serves the API and the web client and runs the job queue and the connections to
-//! what's outside until it's stopped; `bosh health` asks a running server
+//! then serves the API and the web client and runs the job queue (scanning and
+//! matching among its jobs) and the connections to what's outside until it's
+//! stopped; `bosh health` asks a running server
 //! whether it's ready. The server's other parts come next.
 
 mod config;
@@ -148,8 +149,12 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
-        if let Err(err) = registry.register(Arc::new(sources_local::Local)) {
-            tracing::error!("an integration couldn't register: {err}");
+        let integrations: [Arc<dyn integrations::Integration>; 2] =
+            [Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
+        for integration in integrations {
+            if let Err(err) = registry.register(integration) {
+                tracing::error!("an integration couldn't register: {err}");
+            }
         }
         let connections = integrations::Connections::new(
             context.clone(),
@@ -162,10 +167,15 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
         let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+        // Matching finds its own work on its schedule, the first run a
+        // minute after start.
+        let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
             .handler(scanner)
+            .handler(matcher)
+            .schedule(metadata::Matcher::schedule())
             .build();
         let api = api::Api::new(
             context.clone(),

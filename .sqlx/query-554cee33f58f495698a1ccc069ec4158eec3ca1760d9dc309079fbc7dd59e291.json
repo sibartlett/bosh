@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM match_attempts WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "554cee33f58f495698a1ccc069ec4158eec3ca1760d9dc309079fbc7dd59e291"
+}

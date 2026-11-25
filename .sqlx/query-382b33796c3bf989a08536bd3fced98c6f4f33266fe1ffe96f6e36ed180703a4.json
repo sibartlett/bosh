@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT provider, value FROM work_ids WHERE work_id = ?1 ORDER BY provider, value",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "382b33796c3bf989a08536bd3fced98c6f4f33266fe1ffe96f6e36ed180703a4"
+}

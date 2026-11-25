@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE work_aliases SET work_id = ?2 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "10adaca8ec92835e8ab1211a5feda9b7fa4f46e4d6833983a28d0c074b0f34bc"
+}

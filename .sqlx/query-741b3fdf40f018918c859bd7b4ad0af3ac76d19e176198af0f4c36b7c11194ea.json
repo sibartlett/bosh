@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO match_attempts (work_id, tried, provider, candidates) VALUES (?1, ?2, ?3, coalesce(?4, '[]'))\n         ON CONFLICT (work_id) DO UPDATE SET tried = excluded.tried, provider = excluded.provider,\n             candidates = coalesce(?4, candidates)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "741b3fdf40f018918c859bd7b4ad0af3ac76d19e176198af0f4c36b7c11194ea"
+}

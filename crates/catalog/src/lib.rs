@@ -6,7 +6,10 @@ use context::Context;
 use db::Db;
 use uuid::Uuid;
 
+mod matched;
 mod scanned;
+
+pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 
 pub use scanned::{
     FileFacts, Guess, KnownFile, MISSING_FOR, Move, Moved, NewPart, Placed, ScanTarget, WorkSummary, WorksPage,

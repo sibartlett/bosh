@@ -4,10 +4,17 @@ Status: **draft**. Expect changes. Built so far, in `crates/scan`: a scan
 of a movie library's locations, run as a job when a library is added or
 asked for: which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
-fingerprint, settling, moves, missing files, and offline locations. Not
-yet: the probe, NFO and sidecars, extras as works, `.plexignore`, watching
-for changes, an administrator confirming an offline location's files gone,
-and shows and music.
+fingerprint, settling, moves, missing files, and offline locations. In
+`crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
+movies identified on TMDB by the ids in their names or by searching for
+their title and year, scored, and their metadata fetched in the library's
+language, on a schedule and after a library is added or scanned; works
+that can't be matched on their own wait, with their candidates, and are
+tried again after a week. Not yet: the probe, NFO and sidecars, extras as
+works, `.plexignore`, watching for changes, an administrator confirming an
+offline location's files gone, the Needs a match screen, fetching
+pictures, people, ratings, collections, refreshing, other providers, and
+shows and music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from
 Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its

@@ -1,0 +1,302 @@
+//! Connections ([integrations.md](../../../specs/integrations.md)): for
+//! administrators, listing them with their health, adding one (opened at
+//! once, as "Test" does, and kept only if it opens), and removing one. So
+//! far for TMDB's key; editing a connection, and listing the integrations
+//! with their settings' forms, come with the settings screens.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use std::sync::Arc;
+
+use integrations::{ConnectionInfo, Connections, Health, Integration, OpenFailed, Role, StoreError};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::{AppState, Viewer};
+
+/// A connection, never with its secrets' values.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ConnectionView {
+    id: Uuid,
+    /// The integration it's of: `local`, `tmdb`.
+    integration: String,
+    name: String,
+    /// The roles it takes: `source`, `metadata_provider`…
+    roles: Vec<String>,
+    /// Its settings that aren't secret.
+    #[schema(value_type = Object)]
+    config: serde_json::Map<String, serde_json::Value>,
+    /// The names of the secrets it has saved.
+    secrets_set: Vec<String>,
+    health: Option<HealthView>,
+}
+
+/// How a connection is.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct HealthView {
+    /// `online`, `degraded` or `offline`.
+    state: &'static str,
+    /// Why it isn't online, as a key the client translates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+impl HealthView {
+    fn new(health: Health) -> Self {
+        match health {
+            Health::Online => Self { state: "online", reason: None },
+            Health::Degraded { reason } => Self { state: "degraded", reason: Some(reason.key) },
+            Health::Offline { reason, .. } => Self { state: "offline", reason: Some(reason.key) },
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ConnectionList {
+    items: Vec<ConnectionView>,
+}
+
+fn role_name(role: Role) -> String {
+    match serde_json::to_value(role) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
+    }
+}
+
+fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
+    ConnectionView {
+        health: state.connections.health().get(info.id).map(HealthView::new),
+        id: info.id,
+        integration: info.integration,
+        name: info.name,
+        roles: info.roles.into_iter().map(role_name).collect(),
+        config: info.config,
+        secrets_set: info.secrets_set,
+    }
+}
+
+/// The connections to what's outside the server, by name.
+#[utoipa::path(
+    get,
+    path = "/connections",
+    operation_id = "list_connections",
+    tag = "connections",
+    responses(
+        (status = 200, description = "The connections", body = ConnectionList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    match state.connections.store().list().await {
+        Ok(infos) => {
+            Json(ConnectionList { items: infos.into_iter().map(|info| view(&state, info)).collect() }).into_response()
+        }
+        Err(err) => internal(&err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewConnectionRequest {
+    /// The integration: `tmdb`.
+    integration: String,
+    /// As administrators see it; the integration's id if not sent.
+    name: Option<String>,
+    /// Its settings, secrets included (a secret is never sent back); none
+    /// if not sent.
+    #[schema(value_type = Option<Object>)]
+    settings: Option<serde_json::Value>,
+}
+
+/// A connection added: what it is, and what opening it found.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AddedConnection {
+    connection: ConnectionView,
+    /// What opening it found, as keys the client translates
+    /// (`tmdb.key` with `which`: `own` or `project`).
+    #[schema(value_type = Vec<Object>)]
+    facts: Vec<integrations::Fact>,
+}
+
+/// Adds a connection, taking every role its integration offers, and opens
+/// it: one that doesn't open (a key refused, a service that can't be
+/// reached) isn't kept, and the answer says why. A metadata provider starts
+/// matching what's waiting in the libraries. Once asked, it's added and
+/// opened whether or not the client waits for the answer.
+#[utoipa::path(
+    post,
+    path = "/connections",
+    operation_id = "add_connection",
+    tag = "connections",
+    request_body = NewConnectionRequest,
+    responses(
+        (status = 201, description = "Added and open", body = AddedConnection),
+        (status = 400, description = "The body isn't a connection", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<NewConnectionRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a connection.").into_response();
+    };
+    // This computer's connection is the server's own, made once.
+    let integration = match state.connections.registry().get(&request.integration) {
+        Some(integration) if integration.id() != "local" => integration.clone(),
+        _ => return invalid("integration", "There's no such integration to add."),
+    };
+    let name = request.name.unwrap_or_else(|| integration.id().to_owned());
+    let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
+    // Saved, opened, and removed if it doesn't open, in a task of its own,
+    // so a request dropped meanwhile (the client gone, the time limit)
+    // never leaves one saved that didn't open.
+    let adding = tokio::spawn({
+        let (connections, jobs) = (state.connections.clone(), state.jobs.clone());
+        async move {
+            let added = add_and_open(&connections, integration, &name, settings).await?;
+            if added.0.roles.contains(&Role::MetadataProvider)
+                && let Err(err) = metadata::queue_all(&jobs, jobs::Class::Waiting).await
+            {
+                tracing::error!("matching can't be queued: {err}");
+            }
+            Ok::<_, Box<Response>>(added)
+        }
+    });
+    let (info, summary) = match adding.await {
+        Ok(Ok(added)) => added,
+        Ok(Err(response)) => return *response,
+        Err(err) => {
+            tracing::error!("adding a connection failed: {err}");
+            return ApiError::new(ErrorCode::Internal, "The connection couldn't be added.").into_response();
+        }
+    };
+    let added = AddedConnection { connection: view(&state, info), facts: summary.facts };
+    (StatusCode::CREATED, Json(added)).into_response()
+}
+
+/// Saves a connection of `integration` and opens it; one that doesn't open
+/// is removed, and the answer says why.
+async fn add_and_open(
+    connections: &Connections,
+    integration: Arc<dyn Integration>,
+    name: &str,
+    settings: serde_json::Value,
+) -> Result<(ConnectionInfo, integrations::Summary), Box<Response>> {
+    let roles = integration.roles();
+    let info = match connections.store().create(integration.as_ref(), name, roles, settings).await {
+        Ok(info) => info,
+        Err(StoreError::Name) => return Err(Box::new(invalid("name", "A name is 1 to 100 characters."))),
+        Err(StoreError::Settings(err)) => {
+            return Err(Box::new(invalid("settings", &format!("{}.", sentence(&err.to_string())))));
+        }
+        Err(err) => return Err(Box::new(internal(&err))),
+    };
+    match connections.open(info.id).await {
+        Ok(summary) => Ok((info, summary)),
+        Err(err) => {
+            let reason = match &err {
+                OpenFailed::Open(open) => open.reason.key.clone(),
+                _ => "cant_connect".to_owned(),
+            };
+            tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
+            connections.close(info.id).await;
+            if let Err(err) = connections.store().delete(info.id).await {
+                tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+            }
+            Err(Box::new(
+                ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
+                    .with_details(serde_json::json!({ "reason": reason }))
+                    .into_response(),
+            ))
+        }
+    }
+}
+
+/// Removes a connection and its secrets. This computer's connection is the
+/// server's own, and stays.
+#[utoipa::path(
+    delete,
+    path = "/connections/{id}",
+    operation_id = "remove_connection",
+    tag = "connections",
+    params(("id" = Uuid, Path, description = "The connection's id")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such connection", body = ApiError),
+        (status = 409, description = "It's this computer's, which stays", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.connections.store().get(id).await {
+        Ok(Some(info)) if info.integration == "local" => {
+            return ApiError::new(ErrorCode::Conflict, "This computer's connection stays.").into_response();
+        }
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    state.connections.close(id).await;
+    match state.connections.store().delete(id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
+    match state.auth.viewer(headers).await {
+        None => Err(Box::new(ApiError::unauthorized().into_response())),
+        Some(viewer) if !viewer.admin => {
+            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "Only administrators can do that.").into_response()))
+        }
+        Some(viewer) => Ok(viewer),
+    }
+}
+
+fn invalid(field: &str, message: &str) -> Response {
+    ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
+        .with_details(serde_json::json!({ "fields": { field: message } }))
+        .into_response()
+}
+
+/// "the setting \"x\" is needed" as "The setting \"x\" is needed".
+fn sentence(why: &str) -> String {
+    let mut chars = why.chars();
+    chars.next().map_or_else(String::new, |first| format!("{}{}", first.to_uppercase(), chars.as_str()))
+}
+
+fn internal(err: &StoreError) -> Response {
+    tracing::error!("the connections can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The connections couldn't be read or written.").into_response()
+}

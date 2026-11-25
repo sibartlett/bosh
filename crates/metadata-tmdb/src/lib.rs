@@ -1,0 +1,525 @@
+//! The `tmdb` integration ([scanning.md](../../../specs/scanning.md#providers)):
+//! The Movie Database, a `MetadataProvider` for movies so far.
+//!
+//! A connection takes one secret, the owner's API key: TMDB's v3 key (sent
+//! as `api_key`) or its v4 read access token (sent as a bearer token).
+//! Without one it uses the project's key, where the build has it
+//! (`BOSH_TMDB_KEY`, [Project keys](../../../specs/scanning.md#project-keys)),
+//! and without either it doesn't open. Opening asks TMDB for its
+//! configuration, so a key it refuses is said at once ("Test").
+//!
+//! TMDB's answers are untrusted: each is bounded in size, read into types
+//! that take only what's used, and their text trimmed
+//! ([`metadata_api::bounded`]).
+
+#[cfg(feature = "test-util")]
+pub mod fake;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use integrations::{
+    BoxFuture, Call, Config, Connection, ConnectionContext, Fact, Health, Integration, Limits, OpenError, Opened,
+    OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
+};
+use metadata_api::{
+    LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie, MovieCandidate, MovieSearch, Picture, ProviderError,
+    TEXT_AT_MOST, bounded,
+};
+use reqwest::header::{AUTHORIZATION, HeaderValue};
+use schemars::Schema;
+use serde::Deserialize;
+use url::Url;
+
+/// Where TMDB's API is.
+pub const API: &str = "https://api.themoviedb.org/3/";
+/// Where TMDB's pictures are, by size.
+const IMAGES: &str = "https://image.tmdb.org/t/p/";
+/// The secret that holds the owner's key.
+pub const API_KEY: &str = "api_key";
+/// The largest answer read from TMDB: a page of results or one movie is a
+/// few tens of KiB.
+const ANSWER_AT_MOST: usize = 1024 * 1024;
+/// How long one call to TMDB may take.
+const CALL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The project's key, where the build was given one.
+fn project_key() -> Option<&'static str> {
+    option_env!("BOSH_TMDB_KEY").map(str::trim).filter(|key| !key.is_empty())
+}
+
+/// The `tmdb` integration.
+#[derive(Debug, Clone, Default)]
+pub struct Tmdb {
+    /// Another address than TMDB's own ([`API`]): a test's.
+    api: Option<Url>,
+}
+
+impl Tmdb {
+    /// TMDB at another address, without the project's key: for tests, with
+    /// [`fake`] standing in, so they never depend on how they were built.
+    pub fn at(api: Url) -> Self {
+        Self { api: Some(api) }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Settings {}
+
+impl Integration for Tmdb {
+    fn id(&self) -> &'static str {
+        "tmdb"
+    }
+
+    fn roles(&self) -> &'static [Role] {
+        &[Role::MetadataProvider]
+    }
+
+    /// One secret, the owner's key; optional where the build has the
+    /// project's.
+    fn config_schema(&self) -> Schema {
+        let schema = serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                API_KEY: {
+                    "type": "string",
+                    "title": "API key",
+                    "description": "Your TMDB API key or read access token, from your account's API settings.",
+                    "writeOnly": true,
+                }
+            },
+        });
+        match schema {
+            serde_json::Value::Object(map) => Schema::from(map),
+            _ => Schema::default(),
+        }
+    }
+
+    /// TMDB asks for at most about 50 requests a second; a little under.
+    fn limits(&self) -> Limits {
+        Limits { per_window: 40, window: Duration::from_secs(1), at_once: 8 }
+    }
+
+    /// TMDB's own address is public; another (a test's) is checked as any
+    /// other address.
+    fn address(&self, _config: &Config, _secrets: &Secrets) -> Option<Url> {
+        self.api.clone()
+    }
+
+    fn open<'a>(
+        &'a self,
+        cx: ConnectionContext,
+        config: Config,
+        secrets: Secrets,
+    ) -> BoxFuture<'a, Result<Opened, OpenError>> {
+        Box::pin(async move {
+            config.parse::<Settings>().map_err(|_| OpenError::new(Reason::new("settings_invalid")))?;
+            let own = secrets.get(API_KEY).map(|key| key.expose().trim().to_owned()).filter(|key| !key.is_empty());
+            let project = if self.api.is_none() { project_key() } else { None };
+            let (key, which) = match (own, project) {
+                (Some(key), _) => (key, "own"),
+                (None, Some(key)) => (key.to_owned(), "project"),
+                (None, None) => return Err(OpenError::new(Reason::new("tmdb.no_key"))),
+            };
+            let api = match &self.api {
+                Some(api) => api.clone(),
+                None => Url::parse(API).map_err(|_| OpenError::new(Reason::new("cant_connect")))?,
+            };
+            let client = Arc::new(Client {
+                http: cx.http,
+                api,
+                key: Key::of(&key).ok_or_else(|| OpenError::new(Reason::new("tmdb.key_refused")))?,
+                refused: AtomicBool::new(false),
+            });
+            match client.get(&["configuration"], &[]).await {
+                Ok(_) => {}
+                Err(ProviderError::Refused) => return Err(OpenError::new(Reason::new("tmdb.key_refused"))),
+                Err(err) => {
+                    cx.log.info(&format!("TMDB can't be reached: {err}"));
+                    return Err(OpenError::new(Reason::new("cant_connect")));
+                }
+            }
+            let summary = Summary { facts: vec![Fact::new("tmdb.key").with("which", which)] };
+            let roles = cx.roles;
+            Ok(Opened { connection: Arc::new(TmdbConnection { client, roles }), summary })
+        })
+    }
+}
+
+struct TmdbConnection {
+    client: Arc<Client>,
+    roles: Vec<Role>,
+}
+
+impl Connection for TmdbConnection {
+    /// Offline while TMDB refuses the key; else online, and degraded by
+    /// the budget while TMDB asks to slow down.
+    fn health(&self) -> BoxFuture<'_, Health> {
+        let health = if self.client.refused.load(Ordering::Relaxed) {
+            Health::offline(Reason::new("tmdb.key_refused"))
+        } else {
+            Health::Online
+        };
+        Box::pin(std::future::ready(health))
+    }
+
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        (role == Role::MetadataProvider && self.roles.contains(&role))
+            .then(|| metadata_api::provider_handle(self.client.clone()))
+    }
+}
+
+/// How the key goes with each call.
+enum Key {
+    /// A v3 key, as `api_key`.
+    Query(String),
+    /// A v4 read access token, as `Authorization: Bearer`.
+    Bearer(HeaderValue),
+}
+
+impl Key {
+    /// A v4 token is a JWT (three parts, with dots); a v3 key is 32 hex
+    /// digits. `None` for what can't go in a request.
+    fn of(key: &str) -> Option<Self> {
+        if key.contains('.') {
+            let mut value = HeaderValue::from_str(&format!("Bearer {key}")).ok()?;
+            value.set_sensitive(true);
+            Some(Self::Bearer(value))
+        } else if key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            Some(Self::Query(key.to_owned()))
+        } else {
+            None
+        }
+    }
+}
+
+struct Client {
+    http: OutsideClient,
+    api: Url,
+    key: Key,
+    /// TMDB refused the key at the last call.
+    refused: AtomicBool,
+}
+
+impl Client {
+    /// GETs `path` (its segments) with `query`, and reads the answer;
+    /// `None` for a 404.
+    async fn get(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Option<Vec<u8>>, ProviderError> {
+        let mut url = self.api.clone();
+        {
+            let mut segments =
+                url.path_segments_mut().map_err(|()| ProviderError::Unavailable("TMDB's address".into()))?;
+            segments.pop_if_empty();
+            segments.extend(path);
+        }
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.extend_pairs(query);
+            if let Key::Query(key) = &self.key {
+                pairs.append_pair(API_KEY, key);
+            }
+        }
+        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(ANSWER_AT_MOST);
+        if let Key::Bearer(value) = &self.key {
+            call.headers.insert(AUTHORIZATION, value.clone());
+        }
+        let answer = self.http.send(call).await.map_err(|err| match err {
+            OutsideError::TooLarge { .. } => ProviderError::Malformed("the answer is too large".into()),
+            err => ProviderError::Unavailable(err.to_string()),
+        })?;
+        match answer.status {
+            StatusCode::UNAUTHORIZED => {
+                self.refused.store(true, Ordering::Relaxed);
+                Err(ProviderError::Refused)
+            }
+            StatusCode::NOT_FOUND => {
+                self.refused.store(false, Ordering::Relaxed);
+                Ok(None)
+            }
+            StatusCode::TOO_MANY_REQUESTS => Err(ProviderError::RateLimited),
+            status if status.is_success() => {
+                self.refused.store(false, Ordering::Relaxed);
+                Ok(Some(answer.body))
+            }
+            // A timeout, a conflict or "too early" may pass.
+            StatusCode::REQUEST_TIMEOUT | StatusCode::CONFLICT | StatusCode::TOO_EARLY => {
+                Err(ProviderError::Unavailable(format!("TMDB answered {}", answer.status.as_u16())))
+            }
+            // Another refusal is of this request, not the connection: what
+            // it asked for won't be answered on the next try either.
+            status if status.is_client_error() => {
+                Err(ProviderError::Malformed(format!("TMDB answered {}", status.as_u16())))
+            }
+            status => Err(ProviderError::Unavailable(format!("TMDB answered {}", status.as_u16()))),
+        }
+    }
+
+    async fn get_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<Option<T>, ProviderError> {
+        match self.get(path, query).await? {
+            Some(body) => serde_json::from_slice(&body)
+                .map(Some)
+                .map_err(|err| ProviderError::Malformed(format!("{}: {err}", path.join("/")))),
+            None => Ok(None),
+        }
+    }
+}
+
+impl MetadataProvider for Client {
+    fn provider(&self) -> &'static str {
+        "tmdb"
+    }
+
+    fn movie<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Movie>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let found: Option<TmdbMovie> = self.get_json(&["movie", id], &[("language", language)]).await?;
+            Ok(found.map(TmdbMovie::into_movie))
+        })
+    }
+
+    fn find_movie<'a>(&'a self, provider: &'a str, id: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<String>>> {
+        Box::pin(async move {
+            let source = match provider {
+                "imdb" if is_imdb(id) => "imdb_id",
+                _ => return Ok(None),
+            };
+            let found: Option<Found> = self.get_json(&["find", id], &[("external_source", source)]).await?;
+            Ok(found.and_then(|found| found.movie_results.into_iter().next()).map(|movie| movie.id.to_string()))
+        })
+    }
+
+    fn search_movies<'a>(
+        &'a self,
+        search: &'a MovieSearch,
+    ) -> BoxFuture<'a, metadata_api::Result<Vec<MovieCandidate>>> {
+        Box::pin(async move {
+            let Some(title) = bounded(&search.title, TEXT_AT_MOST) else {
+                return Ok(Vec::new());
+            };
+            let year = search.year.map(|y| y.to_string());
+            let mut query = vec![("query", title.as_str()), ("include_adult", "false"), ("language", &search.language)];
+            if let Some(year) = &year {
+                query.push(("year", year));
+            }
+            let page: Option<Page> = self.get_json(&["search", "movie"], &query).await?;
+            Ok(page
+                .map(|page| page.results.into_iter().filter_map(SearchResult::into_candidate).collect())
+                .unwrap_or_default())
+        })
+    }
+}
+
+/// A TMDB id: digits.
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// An IMDb title id: `tt` and digits.
+fn is_imdb(id: &str) -> bool {
+    id.strip_prefix("tt")
+        .is_some_and(|digits| (1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A page of search results.
+#[derive(Deserialize)]
+struct Page {
+    #[serde(default)]
+    results: Vec<SearchResult>,
+}
+
+#[derive(Deserialize)]
+struct Found {
+    #[serde(default)]
+    movie_results: Vec<SearchResult>,
+}
+
+#[derive(Deserialize)]
+struct SearchResult {
+    id: u64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    original_title: Option<String>,
+    #[serde(default)]
+    release_date: Option<String>,
+    #[serde(default)]
+    popularity: Option<f64>,
+}
+
+impl SearchResult {
+    fn into_candidate(self) -> Option<MovieCandidate> {
+        let title = bounded(self.title.as_deref()?, TEXT_AT_MOST)?;
+        Some(MovieCandidate {
+            id: self.id.to_string(),
+            original_title: self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            year: self.release_date.as_deref().and_then(year_of),
+            popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            title,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Named {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Country {
+    #[serde(default)]
+    iso_3166_1: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TmdbMovie {
+    id: u64,
+    #[serde(default)]
+    imdb_id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    original_title: Option<String>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    tagline: Option<String>,
+    #[serde(default)]
+    release_date: Option<String>,
+    #[serde(default)]
+    runtime: Option<u32>,
+    #[serde(default)]
+    genres: Vec<Named>,
+    #[serde(default)]
+    production_companies: Vec<Named>,
+    #[serde(default)]
+    production_countries: Vec<Country>,
+    #[serde(default)]
+    vote_average: Option<f64>,
+    #[serde(default)]
+    vote_count: Option<u32>,
+    #[serde(default)]
+    poster_path: Option<String>,
+    #[serde(default)]
+    backdrop_path: Option<String>,
+}
+
+impl TmdbMovie {
+    fn into_movie(self) -> Movie {
+        let mut ids = vec![("tmdb", self.id.to_string())];
+        if let Some(imdb) = self.imdb_id.filter(|id| is_imdb(id)) {
+            ids.push(("imdb", imdb));
+        }
+        let names = |list: Vec<Named>| -> Vec<String> {
+            let mut names: Vec<String> = Vec::new();
+            for name in list.into_iter().filter_map(|n| n.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST))) {
+                if names.len() < LIST_AT_MOST && !names.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+                    names.push(name);
+                }
+            }
+            names
+        };
+        let date = self.release_date.filter(|d| year_of(d).is_some() && d.len() == 10);
+        let mut pictures = Vec::new();
+        for (kind, path, size) in [("poster", &self.poster_path, "w780"), ("backdrop", &self.backdrop_path, "w1280")] {
+            if let Some(path) = path.as_deref().filter(|p| is_picture_path(p)) {
+                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: None });
+            }
+        }
+        let title = self.title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
+        let original_title = self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
+        Movie {
+            ids,
+            // A movie TMDB has no title for in this language goes by its
+            // original one.
+            title: title.or_else(|| original_title.clone()).unwrap_or_else(|| self.id.to_string()),
+            original_title,
+            summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
+            tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            year: date.as_deref().and_then(year_of),
+            date,
+            runtime: self.runtime.filter(|&m| m > 0 && m < 100 * 60),
+            genres: names(self.genres),
+            studios: names(self.production_companies),
+            countries: {
+                let mut codes: Vec<String> = Vec::new();
+                for code in self.production_countries.into_iter().filter_map(|c| c.iso_3166_1) {
+                    if code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase()) && !codes.contains(&code) {
+                        codes.push(code);
+                    }
+                }
+                codes.truncate(LIST_AT_MOST);
+                codes
+            },
+            rating: self.vote_average.filter(|r| r.is_finite() && (0.0..=10.0).contains(r)),
+            votes: self.vote_count,
+            pictures,
+        }
+    }
+}
+
+/// A picture's path as TMDB gives it: `/` and a file name, nothing that
+/// could lead elsewhere.
+fn is_picture_path(path: &str) -> bool {
+    path.len() <= 100
+        && path.strip_prefix('/').is_some_and(|name| {
+            !name.is_empty()
+                && !name.starts_with('.')
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+        })
+}
+
+/// The year of a `YYYY-MM-DD` date.
+fn year_of(date: &str) -> Option<i32> {
+    let year = date.get(..4)?;
+    if !year.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    year.parse().ok().filter(|y| (1870..=2200).contains(y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_go_by_their_shape() {
+        assert!(matches!(Key::of("0123456789abcdef0123456789abcdef"), Some(Key::Query(_))));
+        assert!(matches!(Key::of("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxIn0.c2ln"), Some(Key::Bearer(_))));
+        assert!(Key::of("a key&with=stuff").is_none());
+    }
+
+    #[test]
+    fn only_picture_paths_that_stay_put() {
+        assert!(is_picture_path("/kXz8.jpg"));
+        for bad in ["", "/", "kXz8.jpg", "/../x.jpg", "/a/b.jpg", "//host/x.jpg", "/x.jpg?y"] {
+            assert!(!is_picture_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn years_come_from_dates() {
+        assert_eq!(year_of("1995-12-15"), Some(1995));
+        assert_eq!(year_of(""), None);
+        assert_eq!(year_of("abcd-01-01"), None);
+        assert_eq!(year_of("0001-01-01"), None);
+    }
+
+    #[test]
+    fn ids_are_checked_before_they_go_in_an_address() {
+        assert!(is_id("949"));
+        assert!(!is_id("949/../x"));
+        assert!(is_imdb("tt0113277"));
+        assert!(!is_imdb("tt"));
+        assert!(!is_imdb("nm0000158"));
+    }
+}

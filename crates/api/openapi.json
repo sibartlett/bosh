@@ -179,6 +179,185 @@
         "x-access": "session"
       }
     },
+    "/api/v1/connections": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The connections to what's outside the server, by name.",
+        "operationId": "list_connections",
+        "responses": {
+          "200": {
+            "description": "The connections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Adds a connection, taking every role its integration offers, and opens\nit: one that doesn't open (a key refused, a service that can't be\nreached) isn't kept, and the answer says why. A metadata provider starts\nmatching what's waiting in the libraries. Once asked, it's added and\nopened whether or not the client waits for the answer.",
+        "operationId": "add_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added and open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/connections/{id}": {
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Removes a connection and its secrets. This computer's connection is the\nserver's own, and stays.",
+        "operationId": "remove_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It's this computer's, which stays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -575,7 +754,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "A library's works, by title. Until scanning identifies them (phase 1a),\neach is titled as its files' names say.",
+        "summary": "A library's works, by title. Until one is matched online, it's titled as\nits files' names say.",
         "operationId": "list_library_works",
         "parameters": [
           {
@@ -783,6 +962,93 @@
           }
         }
       },
+      "AddedConnection": {
+        "type": "object",
+        "description": "A connection added: what it is, and what opening it found.",
+        "required": [
+          "connection",
+          "facts"
+        ],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionView"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What opening it found, as keys the client translates\n(`tmdb.key` with `which`: `own` or `project`)."
+          }
+        }
+      },
+      "ConnectionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            }
+          }
+        }
+      },
+      "ConnectionView": {
+        "type": "object",
+        "description": "A connection, never with its secrets' values.",
+        "required": [
+          "id",
+          "integration",
+          "name",
+          "roles",
+          "config",
+          "secrets_set"
+        ],
+        "properties": {
+          "config": {
+            "type": "object",
+            "description": "Its settings that aren't secret."
+          },
+          "health": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HealthView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "integration": {
+            "type": "string",
+            "description": "The integration it's of: `local`, `tmdb`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The roles it takes: `source`, `metadata_provider`…"
+          },
+          "secrets_set": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the secrets it has saved."
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "description": "An answer that isn't a success: its code, a message for people, and\nwhat the code says `details` holds.",
@@ -885,6 +1151,26 @@
               "null"
             ],
             "description": "The folder listed; none for the top."
+          }
+        }
+      },
+      "HealthView": {
+        "type": "object",
+        "description": "How a connection is.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it isn't online, as a key the client translates."
+          },
+          "state": {
+            "type": "string",
+            "description": "`online`, `degraded` or `offline`."
           }
         }
       },
@@ -1011,6 +1297,32 @@
           }
         }
       },
+      "NewConnectionRequest": {
+        "type": "object",
+        "required": [
+          "integration"
+        ],
+        "properties": {
+          "integration": {
+            "type": "string",
+            "description": "The integration: `tmdb`."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As administrators see it; the integration's id if not sent."
+          },
+          "settings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Its settings, secrets included (a secret is never sent back); none\nif not sent."
+          }
+        }
+      },
       "NewLibraryRequest": {
         "type": "object",
         "required": [
@@ -1086,6 +1398,23 @@
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"
+          }
+        }
+      },
+      "ProviderId": {
+        "type": "object",
+        "description": "An id a provider knows a work by.",
+        "required": [
+          "provider",
+          "value"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`, `imdb`…"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },
@@ -1182,7 +1511,9 @@
           "kind",
           "title",
           "copies",
-          "available"
+          "available",
+          "origin",
+          "ids"
         ],
         "properties": {
           "available": {
@@ -1198,9 +1529,33 @@
             "type": "string",
             "format": "uuid"
           },
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderId"
+            },
+            "description": "Its providers' ids, by provider and then value."
+          },
           "kind": {
             "type": "string",
             "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title in its own language, once matched."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"
@@ -1260,6 +1615,10 @@
     {
       "name": "libraries",
       "description": "Libraries, and the folders to make them from"
+    },
+    {
+      "name": "connections",
+      "description": "Connections to what's outside the server"
     }
   ]
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_seq (profile_id, value) VALUES (?1, 1)\n               ON CONFLICT (profile_id) DO UPDATE SET value = value + 1 RETURNING value AS \"v!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "v!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_seq",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f4000edfb8ce24a9cc61a5a9bb2926f7f57f27f95fb500bfb147131496b21e7a"
+}

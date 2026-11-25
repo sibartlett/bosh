@@ -9,6 +9,7 @@
 //! [`ApiError`].
 
 mod auth;
+mod connections;
 mod error;
 pub mod events;
 mod layers;
@@ -185,6 +186,7 @@ impl Api {
         (name = "events", description = "The event stream"),
         (name = "auth", description = "Setting up, signing in and out, and who is signed in"),
         (name = "libraries", description = "Libraries, and the folders to make them from"),
+        (name = "connections", description = "Connections to what's outside the server"),
     ),
     components(schemas(ErrorCode, EventType)),
 )]
@@ -203,6 +205,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::folders))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
+        .routes(routes!(connections::list, connections::add))
+        .routes(routes!(connections::remove))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream));

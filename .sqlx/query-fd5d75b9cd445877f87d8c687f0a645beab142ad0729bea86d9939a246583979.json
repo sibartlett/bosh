@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE progress SET work_id = ?2, seq = ?4 WHERE work_id = ?1 AND profile_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fd5d75b9cd445877f87d8c687f0a645beab142ad0729bea86d9939a246583979"
+}
