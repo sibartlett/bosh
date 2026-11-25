@@ -189,15 +189,11 @@ pub(crate) async fn add(
     match state.catalog.add_library(new).await {
         Ok(detail) => {
             publish(&state, detail.library.id);
-            // Its first scan, as upkeep: it fills in over the minutes after.
+            // Its first scan, as upkeep: it fills in over the minutes after,
+            // and queues probing and matching what it finds.
             let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
             if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's first scan can't be queued: {err}");
-            }
-            // Matching what the scan finds: it finds its own work, so what
-            // this run misses, the next one, on its schedule, takes.
-            if let Err(err) = metadata::queue(&state.jobs, detail.library.id, jobs::Class::Upkeep).await {
-                tracing::error!(library = %detail.library.id, "a new library's matching can't be queued: {err}");
             }
             (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
         }
@@ -343,15 +339,18 @@ pub(crate) async fn scan(
         Err(err) => return internal(&err),
     };
     let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
+    // A scan someone asks for tries again files that couldn't be probed
+    // (scanning.md#errors); what it adds or changes it queues probing and
+    // matching for itself.
+    if let Err(err) = state.catalog.retry_failed_probes(&locations).await {
+        tracing::error!(library = %id, "files that couldn't be probed can't be tried again: {err}");
+    }
+    // Not the request's failure: the schedule probes them within a minute.
+    if let Err(err) = playback::probe::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        tracing::error!(library = %id, "a library's probes can't be queued: {err}");
+    }
     match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
-        Ok(()) => {
-            // Matching after it, as new files are: what this run misses,
-            // the next one, on its schedule, takes.
-            if let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::New).await {
-                tracing::error!(library = %id, "matching can't be queued: {err}");
-            }
-            StatusCode::ACCEPTED.into_response()
-        }
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!(library = %id, "a scan can't be queued: {err}");
             ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()

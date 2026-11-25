@@ -1,6 +1,13 @@
 # Playback
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/playback`:
+speaking to the transcoder with its token, the managed transcoder (started
+beside the server on a loopback address, restarted when it stops, stopped
+with the server), and probing scanned files with it
+([scanning.md](scanning.md#reading-a-file)), with the transcoder reporting
+its prober's version. Not yet: the read proxy (no backend needs it yet:
+`local` gives the transcoder paths), a transcoder on another computer,
+device profiles, decisions, sessions and streams.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,

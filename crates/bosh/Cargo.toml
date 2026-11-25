@@ -22,6 +22,7 @@ integrations.workspace = true
 jobs.workspace = true
 metadata.workspace = true
 metadata-tmdb.workspace = true
+playback.workspace = true
 scan.workspace = true
 serde.workspace = true
 serde_json.workspace = true

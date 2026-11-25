@@ -66,6 +66,9 @@ impl Handler for Scripted {
                 return Err(JobError::retry("the provider is down"));
             }
             self.log.lock().unwrap().push(format!("done {}", job.subject));
+            if let Some(next) = job.subject.strip_prefix("then-") {
+                job.queue("test.step", next, Class::New).await.map_err(|err| JobError::retry(err.to_string()))?;
+            }
             if job.subject.starts_with("later") {
                 return Ok(Done::After(Duration::from_secs(60)));
             }
@@ -186,6 +189,17 @@ async fn a_job_queued_while_it_runs_runs_again() {
     jobs.queue("test.step", "x", Class::New, false).await.unwrap();
     s.handler.holding.lock().unwrap().clear();
     until("x ran twice", async || s.handler.log().iter().filter(|l| *l == "done x").count() == 2).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_queues_what_it_leaves_to_another() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "then-next", Class::Waiting, true).await.unwrap();
+    until("what it queued ran", async || s.handler.log().len() == 4).await;
+    assert_eq!(s.handler.log(), ["start then-next", "done then-next", "start next", "done next"]);
     running.stop().await;
 }
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET seq = ?2, duration = (\n             SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))\n                         THEN SUM(MAX(0, COALESCE(p.\"end\", f.duration) - COALESCE(p.start, 0))) END\n             FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = copies.id)\n         WHERE id IN (SELECT copy_id FROM copy_parts WHERE file_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "65ca41440dec99e31c277a7c7e0227e9be839f1b6435c1d2e2d93c01480bb955"
+}

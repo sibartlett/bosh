@@ -74,7 +74,12 @@ async fn server(viewer: Option<Viewer>) -> Server {
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
-    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    let scanner = scan::Scanner::with_follow_ups(
+        context.clone(),
+        catalog.clone(),
+        connections.clone(),
+        vec![scan::FollowUp::Library(metadata::MATCH)],
+    );
     let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).handler(matcher).build();
     tokio::spawn({
@@ -147,18 +152,11 @@ async fn an_administrator_adds_tmdb_and_movies_are_matched() {
     let library = library["id"].as_str().unwrap().to_owned();
     let works = format!("/api/v1/libraries/{library}/works");
     let mut listed = Value::Null;
-    for n in 0..500 {
+    // Matching follows the scan that found it.
+    for _ in 0..500 {
         listed = json(s.send(Method::GET, &works, None).await).await;
         if listed["items"][0]["origin"] == "provider" {
             break;
-        }
-        // The first scan and matching may pass each other: asking for a
-        // scan queues matching again after it.
-        if n == 100 {
-            assert_eq!(
-                s.send(Method::POST, &format!("/api/v1/libraries/{library}/scan"), None).await.status(),
-                StatusCode::ACCEPTED
-            );
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }

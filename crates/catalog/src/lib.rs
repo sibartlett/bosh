@@ -7,10 +7,14 @@ use db::Db;
 use uuid::Uuid;
 
 mod matched;
+mod probed;
 mod scanned;
 
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
-
+pub use probed::{
+    MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, Probed, ToProbe, Track,
+    TrackKind, probe_again_after,
+};
 pub use scanned::{
     FileFacts, Guess, KnownFile, MISSING_FOR, Move, Moved, NewPart, Placed, ScanTarget, WorkSummary, WorksPage,
     edition_key, sort_title,

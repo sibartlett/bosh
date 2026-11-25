@@ -84,16 +84,60 @@ pub struct Scanned {
     pub stopped: bool,
 }
 
+/// A job a scan queues when it added or changed files: work it leaves to
+/// other parts (probing, matching), by their job's kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FollowUp {
+    /// Its subject is the scanned location.
+    Location(&'static str),
+    /// Its subject is the location's library.
+    Library(&'static str),
+}
+
 /// Scans locations, and runs [`SCAN_LOCATION`] jobs.
 pub struct Scanner {
     context: Context,
     catalog: Catalog,
     connections: Connections,
+    follow_ups: Vec<FollowUp>,
 }
 
 impl Scanner {
     pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections })
+        Self::with_follow_ups(context, catalog, connections, Vec::new())
+    }
+
+    /// One whose jobs queue `follow_ups` after a scan that added, changed,
+    /// moved or found again any file.
+    pub fn with_follow_ups(
+        context: Context,
+        catalog: Catalog,
+        connections: Connections,
+        follow_ups: Vec<FollowUp>,
+    ) -> Arc<Self> {
+        Arc::new(Self { context, catalog, connections, follow_ups })
+    }
+
+    /// Queues the follow-ups of a scan of `location`, as new files' work.
+    /// A failure is logged: the follow-ups' own schedules catch up.
+    async fn follow_up(&self, job: &JobCx, location: Uuid) {
+        let library = match self.catalog.scan_target(location).await {
+            Ok(Some(target)) => target.library,
+            Ok(None) => return,
+            Err(err) => {
+                tracing::error!(%location, "a scan's follow-ups can't be queued: {err}");
+                return;
+            }
+        };
+        for follow_up in &self.follow_ups {
+            let (kind, subject) = match follow_up {
+                FollowUp::Location(kind) => (kind, location),
+                FollowUp::Library(kind) => (kind, library),
+            };
+            if let Err(err) = job.queue(kind, &subject.to_string(), Class::New).await {
+                tracing::error!(%location, kind, "a scan's follow-up can't be queued: {err}");
+            }
+        }
     }
 
     /// Scans `location`; `stop` says when to stop early. A location that's
@@ -399,6 +443,10 @@ impl Handler for Scanner {
                 holding = scanned.holding,
                 "a location was scanned"
             );
+            // What it wrote stands even when it stopped early.
+            if scanned.added + scanned.changed + scanned.moved + scanned.returned > 0 {
+                self.follow_up(&job, location).await;
+            }
             if scanned.stopped {
                 // Nothing to go on from: the next run compares again, and
                 // what this one wrote is known by then.

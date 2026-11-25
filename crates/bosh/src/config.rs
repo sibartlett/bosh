@@ -35,6 +35,18 @@ pub struct Flags {
     /// How log lines are written [default: text]
     #[arg(long, env = "BOSH_LOG_FORMAT", value_enum, global = true)]
     pub log_format: Option<LogFormat>,
+
+    /// The transcoder the server runs beside it [default: bosh-transcoder in the server's own folder]
+    #[arg(long, env = "BOSH_TRANSCODER", value_name = "PROGRAM", global = true)]
+    pub transcoder: Option<PathBuf>,
+
+    /// FFmpeg, which the transcoder runs [default: ffmpeg from PATH]
+    #[arg(long, env = "BOSH_FFMPEG", value_name = "PROGRAM", global = true)]
+    pub ffmpeg: Option<PathBuf>,
+
+    /// FFprobe, which the transcoder runs [default: ffprobe from PATH]
+    #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
+    pub ffprobe: Option<PathBuf>,
 }
 
 /// How log lines are written.
@@ -55,6 +67,9 @@ struct File {
     listen: Option<String>,
     log: Option<String>,
     log_format: Option<LogFormat>,
+    transcoder: Option<PathBuf>,
+    ffmpeg: Option<PathBuf>,
+    ffprobe: Option<PathBuf>,
 }
 
 /// The configuration the server runs with.
@@ -65,6 +80,11 @@ pub struct Config {
     /// Log levels, in `EnvFilter`'s syntax; checked when logging starts.
     pub log: String,
     pub log_format: LogFormat,
+    /// The managed transcoder's program.
+    pub transcoder: PathBuf,
+    /// FFmpeg's programs, for the transcoder; its own defaults when not set.
+    pub ffmpeg: Option<PathBuf>,
+    pub ffprobe: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,11 +117,40 @@ impl Config {
             None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT),
         };
         Ok(Self {
-            data_dir,
             listen,
             log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
             log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
+            transcoder: program(flags.transcoder.as_deref(), file.transcoder, &data_dir)?
+                .unwrap_or_else(default_transcoder),
+            ffmpeg: program(flags.ffmpeg.as_deref(), file.ffmpeg, &data_dir)?,
+            ffprobe: program(flags.ffprobe.as_deref(), file.ffprobe, &data_dir)?,
+            data_dir,
         })
+    }
+}
+
+/// A program's path, from a flag or the config file: a bare name is found
+/// in `PATH` when it's run; a relative path is from the current folder for
+/// a flag, and from the data folder, where the file is, for the file.
+fn program(flag: Option<&Path>, file: Option<PathBuf>, data_dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
+    let bare = |path: &Path| path.components().count() == 1 && path.is_relative();
+    Ok(match (flag, file) {
+        (Some(path), _) if bare(path) => Some(path.to_owned()),
+        (Some(path), _) => Some(absolute(path)?),
+        (None, Some(path)) if bare(&path) || path.is_absolute() => Some(path),
+        (None, Some(path)) => Some(data_dir.join(path)),
+        (None, None) => None,
+    })
+}
+
+/// `bosh-transcoder` beside the server's own program, as the release
+/// archives, the Docker image and the packages put it; from `PATH` when the
+/// server's folder can't be told.
+fn default_transcoder() -> PathBuf {
+    let name = format!("bosh-transcoder{}", std::env::consts::EXE_SUFFIX);
+    match std::env::current_exe() {
+        Ok(exe) => exe.parent().map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name)),
+        Err(_) => PathBuf::from(name),
     }
 }
 
@@ -216,6 +265,37 @@ mod tests {
         assert_eq!(parse_listen(all.listen.as_deref().unwrap()).unwrap().port(), DEFAULT_PORT);
         assert_eq!(all.log.as_deref(), Some("info"));
         assert_eq!(all.log_format, Some(LogFormat::Text));
+        assert!(all.transcoder.is_some() && all.ffmpeg.is_some() && all.ffprobe.is_some());
+    }
+
+    #[test]
+    fn the_transcoder_is_beside_the_server_unless_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(config.transcoder.parent(), exe.parent());
+        assert!(config.transcoder.file_name().unwrap().to_string_lossy().starts_with("bosh-transcoder"));
+        assert_eq!((config.ffmpeg, config.ffprobe), (None, None));
+        // Absolute on every system ("/opt/t" isn't, on Windows); TOML's
+        // literal strings keep a Windows path's backslashes.
+        let (transcoder, ffprobe) = (dir.path().join("opt").join("t"), dir.path().join("opt").join("ffprobe"));
+        let file = format!("transcoder = '{}'\nffprobe = '{}'\n", transcoder.display(), ffprobe.display());
+        std::fs::write(dir.path().join(FILE_NAME), file).unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.transcoder, transcoder);
+        assert_eq!(config.ffprobe.as_deref(), Some(ffprobe.as_path()));
+    }
+
+    #[test]
+    fn programs_relative_to_the_file_are_from_the_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "transcoder = \"bin/t\"\nffmpeg = \"ffmpeg9\"\n").unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.transcoder, dir.path().join("bin/t"));
+        assert_eq!(config.ffmpeg.as_deref(), Some(Path::new("ffmpeg9")), "a bare name is found in PATH");
+        let config = Config::resolve(&Flags { ffmpeg: Some("tools/ffmpeg".into()), ..flags(dir.path()) }).unwrap();
+        let ffmpeg = config.ffmpeg.unwrap();
+        assert!(ffmpeg.is_absolute() && ffmpeg.ends_with("tools/ffmpeg"), "a flag's is from the current folder");
     }
 
     #[test]

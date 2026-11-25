@@ -1,0 +1,335 @@
+//! Keeping files' probes, and what follows from them.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{
+    Catalog, FileFacts, Guess, MediaSummary, NewLibrary, NewLocation, NewPart, Probed, ToProbe, Track, TrackKind,
+};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    db: db::Db,
+    catalog: Catalog,
+    location: Uuid,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let catalog = Catalog::new(context, db.clone());
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(9), root: "/media".into() }],
+        })
+        .await
+        .unwrap();
+    Setup { _dir: dir, clock, db, catalog, location: added.locations[0].id }
+}
+
+fn facts(path: &str) -> FileFacts {
+    FileFacts { path: path.into(), size: 1000, modified: Some(1), version: Some("v1".into()), fingerprint: None }
+}
+
+fn guess(title: &str) -> Guess {
+    Guess { kind: "movie", title: title.into(), year: Some(1995), ids: Vec::new(), edition: None }
+}
+
+fn probed(duration: Option<i64>, version: u32) -> Probed {
+    Probed {
+        probe: r#"{"container":"mkv"}"#.into(),
+        version,
+        media: MediaSummary {
+            duration,
+            container: Some("mkv".into()),
+            video_codec: Some("hevc".into()),
+            width: Some(3840),
+            height: Some(2160),
+            dynamic_range: Some("dolby_vision".into()),
+            dovi_profile: Some(8),
+            bitrate: Some(40_000_000),
+            tracks: vec![
+                Track {
+                    stream: 1,
+                    kind: TrackKind::Audio,
+                    codec: Some("eac3".into()),
+                    language: Some("eng".into()),
+                    channels: Some(6),
+                    forced: false,
+                    hearing_impaired: false,
+                },
+                Track {
+                    stream: 2,
+                    kind: TrackKind::Subtitle,
+                    codec: Some("subrip".into()),
+                    language: Some("fre".into()),
+                    channels: None,
+                    forced: true,
+                    hearing_impaired: false,
+                },
+            ],
+        },
+    }
+}
+
+impl Setup {
+    async fn to_probe(&self, version: u32) -> Vec<ToProbe> {
+        self.catalog.files_to_probe(self.location, version, None, 100).await.unwrap()
+    }
+
+    async fn copy_duration(&self, title: &str) -> Option<i64> {
+        sqlx::query_scalar("SELECT c.duration FROM copies c JOIN works w ON w.id = c.work_id WHERE w.title = ?1")
+            .bind(title)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_probe_fills_in_the_file_its_tracks_and_its_copy() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    assert_eq!(s.catalog.locations_to_probe(1).await.unwrap(), vec![s.location]);
+    let files = s.to_probe(1).await;
+    assert_eq!(files.len(), 1);
+    assert_eq!((files[0].path.as_str(), files[0].root.as_str()), ("Heat (1995).mkv", "/media"));
+
+    assert!(s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap());
+    let row: (String, i64, i64, String, String, i64, String, i64) = sqlx::query_as(
+        "SELECT probe, probe_version, duration, container, video_codec, height, dynamic_range, dovi_profile FROM files",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (r#"{"container":"mkv"}"#.into(), 1, 10_200_000, "mkv".into(), "hevc".into(), 2160, "dolby_vision".into(), 8)
+    );
+    let tracks: Vec<(i64, String, Option<String>, bool)> =
+        sqlx::query_as("SELECT stream, kind, language, forced FROM file_tracks ORDER BY stream")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        tracks,
+        vec![(1, "audio".into(), Some("eng".into()), false), (2, "subtitle".into(), Some("fre".into()), true)]
+    );
+    assert_eq!(s.copy_duration("Heat").await, Some(10_200_000));
+
+    assert!(s.to_probe(1).await.is_empty(), "it's probed");
+    assert!(s.catalog.locations_to_probe(1).await.unwrap().is_empty());
+    assert_eq!(s.to_probe(2).await.len(), 1, "a newer prober probes it again");
+    assert!(!s.catalog.probed(&files[0], &probed(Some(1), 1)).await.unwrap(), "an equal prober's isn't written again");
+}
+
+#[tokio::test]
+async fn a_file_that_changed_since_it_was_read_keeps_no_probe() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    let changed = FileFacts { size: 2000, version: Some("v2".into()), ..facts("Heat (1995).mkv") };
+    s.catalog.file_changed(files[0].id, &changed, false).await.unwrap();
+
+    assert!(!s.catalog.probed(&files[0], &probed(Some(5), 1)).await.unwrap());
+    assert!(!s.catalog.probe_failed(&files[0], 1, "no").await.unwrap());
+    let probe: Option<String> = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(probe, None);
+    let again = s.to_probe(1).await;
+    assert_eq!((again.len(), again[0].size), (1, 2000), "it's probed as it is now");
+}
+
+#[tokio::test]
+async fn a_stacks_duration_is_its_parts_once_each_is_known() {
+    let s = setup().await;
+    let parts = vec![
+        NewPart { file: facts("Heat (1995)/Heat cd1.mkv"), position: 1 },
+        NewPart { file: facts("Heat (1995)/Heat cd2.mkv"), position: 2 },
+    ];
+    s.catalog.add_copy(s.location, parts, &guess("Heat")).await.unwrap();
+    let files = s.to_probe(1).await;
+    assert_eq!(files.len(), 2);
+    s.catalog.probed(&files[0], &probed(Some(3_000_000), 1)).await.unwrap();
+    assert_eq!(s.copy_duration("Heat").await, None, "one part's isn't known yet");
+    s.catalog.probed(&files[1], &probed(Some(4_000_000), 1)).await.unwrap();
+    assert_eq!(s.copy_duration("Heat").await, Some(7_000_000));
+}
+
+#[tokio::test]
+async fn a_failed_probe_waits_for_a_change_or_a_newer_prober() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    let long = "é".repeat(1000);
+    assert!(s.catalog.probe_failed(&files[0], 1, &long).await.unwrap());
+    let error: String = sqlx::query_scalar("SELECT probe_error FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert!(error.len() <= catalog::PROBE_ERROR_AT_MOST && error.starts_with('é'));
+    assert!(s.to_probe(1).await.is_empty());
+    assert_eq!(s.to_probe(2).await.len(), 1);
+
+    // A change brings it back, and a probe that works clears the reason.
+    let changed = FileFacts { size: 2000, ..facts("Heat (1995).mkv") };
+    s.catalog.file_changed(files[0].id, &changed, false).await.unwrap();
+    let again = s.to_probe(1).await;
+    assert_eq!(again.len(), 1);
+    assert!(s.catalog.probed(&again[0], &probed(Some(5), 1)).await.unwrap());
+    let error: Option<String> =
+        sqlx::query_scalar("SELECT probe_error FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(error, None);
+}
+
+#[tokio::test]
+async fn files_to_probe_come_in_pages_and_leave_out_missing_and_offline_ones() {
+    let s = setup().await;
+    for title in ["A", "B", "C"] {
+        let part = NewPart { file: facts(&format!("{title} (1995).mkv")), position: 0 };
+        s.catalog.add_copy(s.location, vec![part], &guess(title)).await.unwrap();
+    }
+    let first = s.catalog.files_to_probe(s.location, 1, None, 2).await.unwrap();
+    assert_eq!(first.len(), 2);
+    let rest = s.catalog.files_to_probe(s.location, 1, Some(first[1].id), 2).await.unwrap();
+    assert_eq!(rest.len(), 1);
+    assert!(rest[0].id > first[1].id);
+
+    s.catalog.files_missing(&[rest[0].id]).await.unwrap();
+    assert_eq!(s.to_probe(1).await.len(), 2);
+    s.catalog.set_reachable(s.location, false).await.unwrap();
+    assert!(s.to_probe(1).await.is_empty());
+    assert!(s.catalog.locations_to_probe(1).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_probe_too_long_is_refused() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    let big = Probed { probe: "x".repeat(catalog::PROBE_AT_MOST + 1), ..probed(None, 1) };
+    assert!(s.catalog.probed(&files[0], &big).await.is_err());
+}
+
+#[tokio::test]
+async fn a_failed_probe_takes_what_an_earlier_one_said_with_it() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
+    // A newer prober can't read it.
+    let again = s.to_probe(2).await;
+    assert!(s.catalog.probe_failed(&again[0], 2, "no").await.unwrap());
+    let row: (Option<String>, Option<i64>, Option<String>, i64) =
+        sqlx::query_as("SELECT probe, duration, video_codec, probe_version FROM files")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(row, (None, None, None, 2));
+    let tracks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_tracks").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tracks, 0);
+    assert_eq!(s.copy_duration("Heat").await, None);
+}
+
+#[tokio::test]
+async fn failed_probes_are_tried_again_when_asked() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probe_failed(&files[0], 1, "no").await.unwrap();
+    assert!(s.to_probe(1).await.is_empty());
+    s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
+    assert_eq!(s.to_probe(1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn copies_durations_are_recounted_from_their_parts() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
+    assert_eq!(s.catalog.recount_copy_durations(None).await.unwrap(), 0);
+    let before = s.catalog.changes_seen().await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 5").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.recount_copy_durations(None).await.unwrap(), 1);
+    assert_eq!(s.copy_duration("Heat").await, Some(10_200_000));
+    assert!(s.catalog.changes_seen().await.unwrap() > before, "a change moves the counter on");
+}
+
+#[tokio::test]
+async fn a_file_that_cant_be_probed_now_waits_longer_each_time_until_it_changes() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 1);
+    assert!(s.to_probe(1).await.is_empty(), "it waits");
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
+    assert_eq!(s.to_probe(1).await.len(), 1);
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 2);
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
+    assert!(s.to_probe(1).await.is_empty(), "twice as long the second time");
+
+    // A change tries it at once; a scan asked for, too.
+    let changed = FileFacts { size: 2000, ..facts("Heat (1995).mkv") };
+    s.catalog.file_changed(files[0].id, &changed, false).await.unwrap();
+    let again = s.to_probe(1).await;
+    assert_eq!(again.len(), 1);
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 0, "not as it was read");
+    assert_eq!(s.catalog.probe_later(&again[0]).await.unwrap(), 1, "counted afresh once it changed");
+    assert!(s.to_probe(1).await.is_empty());
+    s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
+    assert_eq!(s.to_probe(1).await.len(), 1);
+    // A probe that works starts the count again.
+    s.catalog.probed(&again[0], &probed(Some(5), 1)).await.unwrap();
+    let tries: i64 = sqlx::query_scalar("SELECT probe_tries FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tries, 0);
+}
+
+#[tokio::test]
+async fn a_wait_longer_than_a_day_from_now_is_over() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probe_later(&files[0]).await.unwrap();
+    assert!(s.to_probe(1).await.is_empty(), "it waits");
+    // The clock goes back two days (a Pi without its clock's battery).
+    let now = context::Clock::now(s.clock.as_ref());
+    s.clock.set(now - std::time::Duration::from_secs(2 * 24 * 60 * 60));
+    assert_eq!(s.to_probe(1).await.len(), 1, "not held past the longest wait");
+}

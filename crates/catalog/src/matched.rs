@@ -459,21 +459,17 @@ async fn apply(
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     };
-    let unidentified = current.origin == "unidentified";
     let locked = current.locked;
     // Whether the provider may write `field`, and if so, it becomes the
-    // provider's (a field not named in `field_sources` is). The scanner
-    // marks a title and year read from a file's name `local`; until NFOs
-    // are read (scanning.md#sidecars), nothing else gives a work not yet
-    // identified a `local` value, so there they're taken as the name's
-    // (`generated`), which a provider outranks.
+    // provider's (a field not named in `field_sources` is). A title and
+    // year read from a file's name are `generated`, which a provider
+    // outranks; an NFO's are `local`, which it doesn't.
     let mut may = |field: &str| -> bool {
         if locked {
             return false;
         }
         let source = sources.get(field).and_then(Value::as_str).unwrap_or("provider");
-        let name_only = unidentified && source == "local" && matches!(field, "title" | "year");
-        let ok = name_only || rank(source) >= rank("provider");
+        let ok = rank(source) >= rank("provider");
         if ok {
             sources.remove(field);
         }

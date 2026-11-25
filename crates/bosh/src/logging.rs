@@ -3,7 +3,8 @@
 // commit 3eb451cce), Copyright (c) 2026 the Pley authors.
 
 //! Logs ([ops.md](../../../specs/ops.md#logs)): standard error always, and
-//! `logs/bosh.log` in the data folder, kept as 4 files of 10 MB.
+//! `logs/bosh.log` in the data folder, kept as 4 files of 10 MB; the
+//! managed transcoder's own in `logs/transcoder.log`, kept alike.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Write};
@@ -39,6 +40,16 @@ pub struct LevelsError(String);
 /// The server's log file in `data_dir`.
 pub fn log_file(data_dir: &Path) -> PathBuf {
     data_dir.join("logs").join("bosh.log")
+}
+
+/// Where the managed transcoder's lines go: `logs/transcoder.log` in
+/// `data_dir`, kept as the server's is. Each line is written whole.
+pub fn transcoder_log(data_dir: &Path) -> impl Fn(&str) + Send + Sync + 'static {
+    let file = LogFile::open(&data_dir.join("logs").join("transcoder.log"), ROTATE_BYTES, KEEP);
+    move |line: &str| {
+        let mut writer = file.make_writer();
+        let _ = writer.write_all(line.as_bytes()).and_then(|()| writer.write_all(b"\n"));
+    }
 }
 
 /// Start logging, and log panics, with levels checked by [`filter`].
@@ -264,6 +275,15 @@ mod tests {
         assert!(shown("scan=debug").contains("info"), "{}", shown("scan=debug"));
         assert!(!shown("off").contains("hyper"), "{}", shown("off"));
         assert!(shown("debug").contains("hyper=warn"), "{}", shown("debug"));
+    }
+
+    #[test]
+    fn the_transcoders_lines_have_a_file_of_their_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = transcoder_log(dir.path());
+        log("first");
+        log("second");
+        assert_eq!(read(&dir.path().join("logs").join("transcoder.log")), "first\nsecond\n");
     }
 
     #[test]

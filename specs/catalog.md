@@ -5,9 +5,12 @@ libraries and their locations, added, read and removed (everyone sees all
 of them until profiles' limits), and what a scan of a movie library writes:
 unidentified works with their copies, files and parts, a file's fingerprint,
 moves, files missing for a day and then removed, and each work's
-availability per library; and what matching writes: a provider's ids and
+availability per library; what matching writes: a provider's ids and
 metadata, kept from where a field's value came from, works that share an
-id merged, and the candidates of works waiting in Needs a match.
+id merged, and the candidates of works waiting in Needs a match; and what
+a probe writes: the probe whole with its prober's version, the summary
+listings use, each file's audio and subtitle tracks, a copy's duration
+from its parts, and why a file couldn't be probed.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 

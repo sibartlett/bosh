@@ -57,7 +57,12 @@ async fn server(viewer: Option<Viewer>) -> Server {
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
-    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    let scanner = scan::Scanner::with_follow_ups(
+        context.clone(),
+        catalog.clone(),
+        connections.clone(),
+        vec![scan::FollowUp::Location(playback::PROBE), scan::FollowUp::Library(metadata::MATCH)],
+    );
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).build();
     tokio::spawn({
         let jobs = jobs.clone();
@@ -116,6 +121,18 @@ async fn an_administrator_adds_reads_and_removes_a_library() {
     assert_eq!(added["locations"][0]["root"], root.as_str());
     assert_eq!(added["locations"][0]["reachable"], true);
     let id = added["id"].as_str().unwrap().to_owned();
+    // What its first scan finds is probed, and its works matched.
+    let location = added["locations"][0]["id"].as_str().unwrap().to_owned();
+    let mut jobs = Vec::new();
+    for _ in 0..500 {
+        jobs = s.jobs.list(100).await.unwrap();
+        if jobs.iter().any(|j| j.kind == metadata::MATCH) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(jobs.iter().any(|j| j.kind == playback::PROBE && j.subject == location), "{jobs:?}");
+    assert!(jobs.iter().any(|j| j.kind == metadata::MATCH && j.subject == id), "{jobs:?}");
 
     let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
     assert_eq!(read, added);
