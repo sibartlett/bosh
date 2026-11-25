@@ -6,9 +6,13 @@
 /// terminology code (`fra`, `deu`), for its bibliographic one (`fre`,
 /// `ger`, as Matroska has them) or a two-letter one (`fr`, as MP4 often
 /// has), in lower case; the language alone, any region or script after it
-/// left off. `None` when undetermined.
+/// left off, but a language its group's code names with it (`zho-yue`,
+/// Cantonese, isn't `zho`, Chinese, for which audio a track is in).
+/// `None` when undetermined.
 pub fn normalized(code: &str) -> Option<String> {
-    tagged(code).map(|(language, _)| language)
+    let (language, rest) = tagged(code)?;
+    let first = rest.split('-').next().unwrap_or_default();
+    Some(if GROUPED.contains(&(first, language.as_str())) { format!("{language}-{first}") } else { language })
 }
 
 /// A language code as [`normalized`] gives it, with any region or script
@@ -60,7 +64,12 @@ fn tagged(code: &str) -> Option<(String, String)> {
     }
     // Downloaders' Brazilian Portuguese, as `pt-BR` is.
     if matches!(code, "pb" | "pob") {
-        return Some(("por".to_owned(), if rest.is_empty() { "br".to_owned() } else { format!("br-{rest}") }));
+        let region = if rest.is_empty() || rest == "br" || rest.starts_with("br-") {
+            rest.to_owned()
+        } else {
+            format!("br-{rest}")
+        };
+        return Some(("por".to_owned(), if region.is_empty() { "br".to_owned() } else { region }));
     }
     // A language ISO 639-3 names that 639-2 groups, as its group's with it
     // after, as BCP 47 writes it (`zh-yue`): another of the group's to one
@@ -227,6 +236,10 @@ mod tests {
         }
         assert_eq!((tag("pob").as_deref(), tag("pb").as_deref()), (Some("por-br"), Some("por-br")));
         assert_eq!(tag("yue").as_deref(), Some("zho-yue"));
+        assert_eq!(tag("pb-BR").as_deref(), Some("por-br"));
+        assert_eq!(normalized("yue").as_deref(), Some("zho-yue"), "Cantonese audio isn't Chinese subtitles'");
+        assert_eq!(normalized("zh-yue"), normalized("yue"));
+        assert_eq!(normalized("zh-Hant").as_deref(), Some("zho"));
         assert_eq!(closeness(Some("zh"), Some("yue")), Some(0), "another of the group's");
         assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
         assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
