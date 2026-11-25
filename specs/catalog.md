@@ -14,7 +14,13 @@ from its parts, and why a file couldn't be probed; and what fetching
 artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
 blob gone from the data folder fetched again. The blob store itself is
-in `crates/metadata`.
+in `crates/metadata`. And [search](#search) of works, by their titles,
+sort and original titles and aliases (kept in `search_names` by
+triggers), as typed and through slips, with the index of slips built in
+the background and again at most every 30 seconds after a change, ranked
+as it says, Chinese and Japanese by characters. Not yet in search: people
+and characters, collections, Live TV, and profiles' limits (everyone sees
+works in every library).
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -562,8 +568,8 @@ From Pley's search, which finds what people mean through slips.
 - **Words in any order**, each word of the query matching the start of a
   word in the name; case, accents, apostrophes and punctuation aside. A
   year at the end ("alien 1979") keeps titles of that year or one either
-  side, unless no title has the other words, when it's a word of the title
-  ("blade runner 2049").
+  side, unless no title of those years has the other words, when it's a
+  word of the title ("blade runner 2049").
 - **Ranking**, in each kind: a name that is the whole query (a sort title
   counts, so "office" is the whole of "The Office"), then names that begin
   with it, then a word of the name onwards, then the rest; among equals,
