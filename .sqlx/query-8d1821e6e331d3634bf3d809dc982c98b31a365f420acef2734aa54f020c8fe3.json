@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM match_attempts WHERE work_id IN\n           (SELECT w.id FROM library_works lw JOIN works w ON w.id = lw.work_id\n            WHERE lw.library_id = ?1 AND w.origin = 'unidentified')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8d1821e6e331d3634bf3d809dc982c98b31a365f420acef2734aa54f020c8fe3"
+}

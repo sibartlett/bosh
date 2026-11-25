@@ -167,7 +167,9 @@ rest.
   stored apart, encrypted with `secret.key` ([ops.md](ops.md#keys)), as
   Pley keeps two-step secrets.
 - Secrets are never returned by the API (an answer says only that one is
-  set), never logged, never in an error people see, and never in an export.
+  set; a key an integration marks may show its last four characters, so
+  people can tell which they set: TMDB's, and only one of 12 characters or
+  more), never logged, never in an error people see, and never in an export.
   A backup holds them only encrypted, with `secret.key` in it only under a
   passphrase ([ops.md](ops.md#backups)). Editing a connection without
   sending a secret keeps the saved one.

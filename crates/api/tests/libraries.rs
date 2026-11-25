@@ -441,6 +441,7 @@ async fn libraries_follow_the_servers_language_and_country() {
         (json!({ "name": "x".repeat(65) }), "name"),
         (json!({ "language": "French" }), "language"),
         (json!({ "country": "gb", "name": "Never saved" }), "country"),
+        (json!({ "language": "en-12", "name": "Never saved" }), "language"),
     ] {
         let bad = s.send(Method::PATCH, "/api/v1/server/settings", Some(body.clone())).await;
         assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");

@@ -101,6 +101,9 @@ struct Inner {
     transcoders: Transcoders,
     /// The server's playback settings, as last saved.
     settings: Mutex<Settings>,
+    /// One change of the settings at a time, read, changed and saved
+    /// whole, so two changes close together both hold.
+    changing: tokio::sync::Mutex<()>,
     state: Mutex<State>,
     /// One write of progress at a time, each taken as it is then, so a
     /// later position is never overwritten by an earlier one.
@@ -486,6 +489,7 @@ impl Playback {
                 connections,
                 transcoders,
                 settings: Mutex::new(Settings::default()),
+                changing: tokio::sync::Mutex::new(()),
                 state: Mutex::new(state),
                 writing: tokio::sync::Mutex::new(()),
             }),
@@ -860,9 +864,18 @@ impl Playback {
     /// Saves new settings, which the next play follows; sessions already
     /// playing go on as they are.
     pub async fn set_settings(&self, settings: Settings) -> Result<(), SettingsError> {
+        self.change_settings(|now| *now = settings).await.map(|_| ())
+    }
+
+    /// Changes the settings as they are now and saves them, one change at
+    /// a time; the answer is the settings saved.
+    pub async fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
+        let _one = self.inner.changing.lock().await;
+        let mut settings = self.settings();
+        change(&mut settings);
         settings.write(&self.inner.db).await?;
         *self.inner.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
-        Ok(())
+        Ok(settings)
     }
 
     /// Starts a copy: opens its file for a direct play, or makes its
@@ -1701,8 +1714,10 @@ fn candidates<'a>(
                 (&subtitled.wanted, asked)
             }
         };
-        // A file not probed offers none: what it is isn't known.
-        let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };
+        // A file not probed offers none: what it is isn't known. Nor does
+        // one where nothing converts: no lower quality could be made.
+        let offered =
+            if can_convert && media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };
         let input = Input {
             media: media.as_ref(),
             container: part.container.as_deref(),

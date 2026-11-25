@@ -406,13 +406,17 @@ async fn only_a_secrets_last_four_characters_are_read_back() {
         .create(fake(&s).as_ref(), "Long", &[Role::Notifier], json!({ "region": "eu", "token": "abcdefghijklmnop" }))
         .await
         .unwrap();
-    assert_eq!(store.secret_endings(long.id).await.unwrap(), [("token".to_owned(), "mnop".to_owned())].into());
+    assert_eq!(
+        store.secret_endings(long.id, &["token"]).await.unwrap(),
+        [("token".to_owned(), "mnop".to_owned())].into()
+    );
+    assert!(store.secret_endings(long.id, &[]).await.unwrap().is_empty(), "only a secret that may be shown");
     let short = store
         .create(fake(&s).as_ref(), "Short", &[Role::Notifier], json!({ "region": "eu", "token": "hunter2" }))
         .await
         .unwrap();
-    assert!(store.secret_endings(short.id).await.unwrap().is_empty(), "too much of a short one");
-    assert!(store.secret_endings(Uuid::from_u128(9)).await.unwrap().is_empty());
+    assert!(store.secret_endings(short.id, &["token"]).await.unwrap().is_empty(), "too much of a short one");
+    assert!(store.secret_endings(Uuid::from_u128(9), &["token"]).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -429,12 +433,21 @@ async fn a_change_that_doesnt_open_is_put_back() {
     assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
     let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
     assert_eq!(kept.config["region"], "eu");
+    // Opened again as it was, after the answer.
+    for _ in 0..500 {
+        if s.seen.token.lock().unwrap().as_deref() == Some("first-token-here") && s.connections.get(info.id).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "opened again as it was");
     assert!(s.connections.get(info.id).is_some());
 
     let (renamed, _) = s.connections.change(info.id, Some("Renamed"), json!({ "region": "us" })).await.unwrap();
     assert_eq!(renamed.name, "Renamed");
     assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "a secret not sent stays");
+    let (again, _) = s.connections.change(info.id, Some("Again"), json!({})).await.unwrap();
+    assert_eq!((again.name.as_str(), &again.config["region"]), ("Again", &json!("us")), "a setting not sent stays");
     let missing = s.connections.change(Uuid::from_u128(9), None, json!({})).await;
     assert!(matches!(missing, Err(OpenFailed::NotFound)));
 }

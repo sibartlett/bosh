@@ -71,7 +71,7 @@ pub(crate) fn now_ms(jellyfin: &Jellyfin) -> i64 {
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct PublicSystemInfo {
-    server_name: &'static str,
+    server_name: String,
     version: &'static str,
     product_name: &'static str,
     operating_system: &'static str,
@@ -79,9 +79,14 @@ struct PublicSystemInfo {
     startup_wizard_completed: bool,
 }
 
-fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
+/// The name an administrator gave the server, else Bosh's.
+async fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
+    let name = jellyfin.inner.accounts.server_name().await.unwrap_or_else(|err| {
+        tracing::warn!("the server's name can't be read: {err}");
+        None
+    });
     PublicSystemInfo {
-        server_name: SERVER_NAME,
+        server_name: name.unwrap_or_else(|| SERVER_NAME.to_owned()),
         version: VERSION,
         product_name: PRODUCT,
         operating_system: "",
@@ -93,7 +98,7 @@ fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
 /// `/System/Info/Public`: what apps check an address with before they sign
 /// in. Nothing about the computer, its addresses or its accounts.
 async fn public_info(State(jellyfin): State<Jellyfin>) -> Json<PublicSystemInfo> {
-    Json(public(&jellyfin))
+    Json(public(&jellyfin).await)
 }
 
 #[derive(Serialize)]
@@ -116,7 +121,7 @@ struct SystemInfo {
 /// `/System/Info`, for a signed-in app.
 async fn info(State(jellyfin): State<Jellyfin>, _caller: Caller, headers: HeaderMap) -> Json<SystemInfo> {
     Json(SystemInfo {
-        public: public(&jellyfin),
+        public: public(&jellyfin).await,
         operating_system_display_name: "",
         has_pending_restart: false,
         is_shutting_down: false,

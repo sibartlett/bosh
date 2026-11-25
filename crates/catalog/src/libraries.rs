@@ -86,9 +86,13 @@ impl Catalog {
         let followed = !changed.language_followed.is_empty() || !changed.country_followed.is_empty();
         if followed {
             let seq = next_seq(&mut tx).await?;
-            let ids: Vec<Uuid> = changed.language_followed.iter().chain(&changed.country_followed).copied().collect();
+            let mut ids: Vec<Uuid> =
+                changed.language_followed.iter().chain(&changed.country_followed).copied().collect();
+            ids.sort_unstable();
+            ids.dedup();
             for id in ids {
                 sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
+                forget_tries(&mut tx, id).await?;
             }
         }
         let row =
@@ -113,6 +117,11 @@ impl Catalog {
             return Err(invalid("country", "it isn't a two-letter country code"));
         }
         let mut tx = self.db.write().await?;
+        let Some(before) =
+            sqlx::query!("SELECT language, country FROM libraries WHERE id = ?1", id).fetch_optional(&mut *tx).await?
+        else {
+            return Ok(None);
+        };
         let seq = next_seq(&mut tx).await?;
         let done = sqlx::query!(
             "UPDATE libraries SET name = COALESCE(?2, name), language = COALESCE(?3, language),
@@ -129,6 +138,11 @@ impl Catalog {
         if done.rows_affected() == 0 {
             // Nothing changed: the counter's step is dropped with it.
             return Ok(None);
+        }
+        let moved = change.language.as_deref().is_some_and(|l| l != before.language)
+            || change.country.as_deref().is_some_and(|c| c != before.country);
+        if moved {
+            forget_tries(&mut tx, id).await?;
         }
         tx.commit().await?;
         self.library(id).await
@@ -242,4 +256,19 @@ impl Catalog {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Forgets when a library's waiting works were last looked up, so the next
+/// match looks them up again now, in its new language or country, rather
+/// than when the wait between tries ends.
+async fn forget_tries(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, library: Uuid) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "DELETE FROM match_attempts WHERE work_id IN
+           (SELECT w.id FROM library_works lw JOIN works w ON w.id = lw.work_id
+            WHERE lw.library_id = ?1 AND w.origin = 'unidentified')",
+        library
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

@@ -74,7 +74,8 @@ fn role_name(role: Role) -> String {
 }
 
 async fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
-    let secret_endings = state.connections.store().secret_endings(info.id).await.unwrap_or_else(|err| {
+    let shown = state.connections.registry().get(&info.integration).map(|i| i.secrets_shown_by_ending()).unwrap_or(&[]);
+    let secret_endings = state.connections.store().secret_endings(info.id, shown).await.unwrap_or_else(|err| {
         tracing::warn!(connection = %info.id, "a connection's secrets can't be read: {err}");
         std::collections::BTreeMap::new()
     });

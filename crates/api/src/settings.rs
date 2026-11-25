@@ -44,11 +44,15 @@ pub(crate) struct ServerSettingsChange {
     country: Option<String>,
 }
 
-/// What's fetched again in the background after a change.
+/// What's looked up again in the background after a change: each
+/// library's works still waiting for a match, at once, in its new language
+/// or country. Works already matched keep what they have until they're
+/// next fetched.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Refetch {
-    /// `titles`: titles and summaries, in the new language; `ratings`: age
-    /// ratings and streaming services, for the new country.
+    /// `titles`: the language changed, which titles and summaries are in;
+    /// `ratings`: the country changed, which age ratings and streaming
+    /// services are for.
     what: &'static str,
     /// The libraries that followed the server's, and now fetch in the new
     /// one.
@@ -127,16 +131,29 @@ pub(crate) async fn change_server(
         Err(AccountsError::Invalid { .. }) => return invalid("name", "A name is 1 to 64 characters."),
         Err(err) => return accounts_failed(&err),
     };
-    let changed = match state.catalog.set_defaults(change.language.as_deref(), change.country.as_deref()).await {
-        Ok(changed) => changed,
-        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
-        Err(err) => return catalog_failed(&err),
-    };
+    // The language and country are checked before the name is saved, and
+    // saved last: what they move is followed up at once, below, so no
+    // failure after them leaves libraries moved but not looked up again.
+    for (field, wrong) in [
+        ("language", change.language.as_deref().is_some_and(|l| !catalog::is_language(l))),
+        ("country", change.country.as_deref().is_some_and(|c| !catalog::is_country(c))),
+    ] {
+        if wrong {
+            let why =
+                if field == "language" { "It isn't a language tag." } else { "It isn't a two-letter country code." };
+            return invalid(field, why);
+        }
+    }
     if let Some(name) = name
         && let Err(err) = state.accounts.set_server_name(&name).await
     {
         return accounts_failed(&err);
     }
+    let changed = match state.catalog.set_defaults(change.language.as_deref(), change.country.as_deref()).await {
+        Ok(changed) => changed,
+        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
+        Err(err) => return catalog_failed(&err),
+    };
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
         if !libraries.is_empty() {
@@ -324,24 +341,29 @@ pub(crate) async fn change_playback(
     let Some(playback) = state.playback.get() else {
         return no_playback();
     };
-    let mut settings = playback.settings();
-    if let Some(n) = change.video_conversions {
-        settings.video_conversions = n;
-    }
-    if let Some(n) = change.streams {
-        settings.streams = n;
-    }
-    if let Some(on) = change.convert_video {
-        settings.convert_video = on;
-    }
-    if let Some(pictures) = change.picture_subtitles {
-        match PictureSubtitles::parse(&pictures) {
-            Some(pictures) => settings.picture_subtitles = pictures,
-            None => return invalid("picture_subtitles", "Choose burn or off."),
-        }
-    }
-    match playback.set_settings(settings).await {
-        Ok(()) => Json(playback_view(playback)).into_response(),
+    let pictures = match change.picture_subtitles.as_deref().map(PictureSubtitles::parse) {
+        None => None,
+        Some(Some(pictures)) => Some(pictures),
+        Some(None) => return invalid("picture_subtitles", "Choose burn or off."),
+    };
+    let saved = playback
+        .change_settings(|settings| {
+            if let Some(n) = change.video_conversions {
+                settings.video_conversions = n;
+            }
+            if let Some(n) = change.streams {
+                settings.streams = n;
+            }
+            if let Some(on) = change.convert_video {
+                settings.convert_video = on;
+            }
+            if let Some(pictures) = pictures {
+                settings.picture_subtitles = pictures;
+            }
+        })
+        .await;
+    match saved {
+        Ok(_) => Json(playback_view(playback)).into_response(),
         Err(SettingsError::Invalid { field, why }) => invalid(field, &sentence(why)),
         Err(err) => {
             tracing::error!("the playback settings can't be saved: {err}");

@@ -26,7 +26,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::TryStreamExt;
-use playback::{Asked, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
+use playback::{Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
 use serde::Serialize;
 use sources_api::{Source, SourceError, SourcePath};
 use uuid::Uuid;
@@ -354,7 +354,9 @@ async fn playback_info(
 fn play_info_error(err: PlayError) -> JfResult<Response> {
     let code = match err {
         PlayError::NotFound => return Err(JfError::NotFound),
-        PlayError::NotPlayable(_) => "NoCompatibleStream",
+        PlayError::NotPlayable(_) | PlayError::LimitReached { limit: Limit::NoVideoConversion, .. } => {
+            "NoCompatibleStream"
+        }
         PlayError::LimitReached { .. } | PlayError::TooMany => "RateLimitExceeded",
         PlayError::Unavailable(why) => return Err(JfError::Unavailable(format!("This can't play now: {why}."))),
         PlayError::Gone => return Err(JfError::NotFound),
@@ -484,6 +486,9 @@ fn stream_error(err: PlayError) -> JfError {
         PlayError::NotFound | PlayError::Gone => JfError::NotFound,
         PlayError::NotPlayable(_) => JfError::Unavailable("No copy of this plays now.".into()),
         PlayError::Unavailable(why) => JfError::Unavailable(format!("This can't play now: {why}.")),
+        PlayError::LimitReached { limit: Limit::NoVideoConversion, .. } => {
+            JfError::Unavailable("This server doesn't convert video, and no copy plays as it is.".into())
+        }
         PlayError::LimitReached { .. } => JfError::Unavailable("Too many streams play at once.".into()),
         PlayError::TooMany => JfError::TooMany(1),
         PlayError::Catalog(err) => err.into(),
@@ -825,6 +830,20 @@ async fn media_segments(_caller: Caller) -> Json<Segments> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn with_video_conversion_off_an_app_hears_no_copy_plays_not_too_many() {
+        let off = || PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() };
+        let answer = play_info_error(off()).unwrap();
+        let body = axum::body::to_bytes(answer.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["ErrorCode"], "NoCompatibleStream");
+        let busy = PlayError::LimitReached { limit: Limit::VideoConversions, sessions: Vec::new() };
+        let body = axum::body::to_bytes(play_info_error(busy).unwrap().into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ErrorCode"], "RateLimitExceeded");
+        let JfError::Unavailable(said) = stream_error(off()) else { panic!("unavailable") };
+        assert!(said.contains("doesn't convert video"), "{said}");
+    }
 
     #[test]
     fn ranges_of_one_part_are_taken() {

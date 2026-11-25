@@ -190,9 +190,10 @@ impl Connections {
     }
 
     /// Changes saved connection `id`'s name and settings, and opens it with
-    /// them, as "Test" does. A secret not in `settings` keeps its value; one
-    /// sent as null is removed. One that doesn't open goes back to what it
-    /// had, opened again as it was, and the answer says why.
+    /// them, as "Test" does. A setting not in `settings` keeps its value;
+    /// one sent as null is removed. One that doesn't open goes back to what
+    /// it had, and the answer says why at once: it opens again as it was
+    /// meanwhile.
     pub async fn change(
         &self,
         id: Uuid,
@@ -206,21 +207,42 @@ impl Connections {
             return Err(OpenFailed::UnknownIntegration(before.integration));
         };
         let name = name.unwrap_or(&before.name);
+        let secret_names = settings::secret_names(&integration.config_schema());
+        // What isn't sent stays: the saved settings, with what's sent over
+        // them. Secrets not sent stay as the store keeps them.
+        let settings = match settings {
+            serde_json::Value::Object(sent) => {
+                let mut merged = config.as_map().clone();
+                for (key, value) in sent {
+                    if value.is_null() && !secret_names.contains(&key) {
+                        merged.remove(&key);
+                    } else {
+                        merged.insert(key, value);
+                    }
+                }
+                serde_json::Value::Object(merged)
+            }
+            other => other,
+        };
         let info = self.inner.store.update(id, integration.as_ref(), name, &before.roles, settings).await?;
         match self.open(id).await {
             Ok(summary) => Ok((info, summary)),
             Err(err) => {
                 let mut old = config.as_map().clone();
-                for secret in settings::secret_names(&integration.config_schema()) {
+                for secret in secret_names {
                     let value = secrets.get(&secret).map_or(serde_json::Value::Null, |s| s.expose().into());
                     old.insert(secret, value);
                 }
                 let store = &self.inner.store;
                 match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
                     Ok(_) => {
-                        if let Err(again) = self.open(id).await {
-                            tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
-                        }
+                        // Not waited for: the answer says why at once.
+                        let this = self.clone();
+                        tokio::spawn(async move {
+                            if let Err(again) = this.open(id).await {
+                                tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
+                            }
+                        });
                     }
                     Err(failed) => {
                         tracing::error!(connection = %id, "a connection can't be put back as it was: {failed}");

@@ -1,7 +1,11 @@
 # Catalog
 
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
-libraries and their locations, added, read and removed (everyone sees all
+libraries and their locations, added, read, changed (name, language,
+country, locations, the shared order) and removed; the server's language
+and country, which a library takes when added and follows while it has the
+same (a library that moves to another forgets when its waiting works were
+last looked up, so they are looked up again at once) (everyone sees all
 of them until profiles' limits), and what a scan of a movie library writes:
 unidentified works with their copies, files and parts, a file's fingerprint,
 moves, files missing for a day and then removed, and each work's

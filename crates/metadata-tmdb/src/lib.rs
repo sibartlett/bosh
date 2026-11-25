@@ -100,6 +100,10 @@ impl Integration for Tmdb {
 
     /// The project's key, where the build has it; never at a test's
     /// address.
+    fn secrets_shown_by_ending(&self) -> &'static [&'static str] {
+        &[API_KEY]
+    }
+
     fn built_in_secrets(&self) -> Vec<&'static str> {
         if self.api.is_none() && project_key().is_some() { vec![API_KEY] } else { Vec::new() }
     }

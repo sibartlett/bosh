@@ -237,6 +237,34 @@ async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
 }
 
 #[tokio::test]
+async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
+    let s = setup().await;
+    s.add("Dune", None, &[]).await;
+    assert_eq!(s.run().await.waiting, 1);
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await, Matched::default(), "not asked again at once");
+
+    let french = catalog::LibraryChange { language: Some("fr".into()), ..Default::default() };
+    s.catalog.change_library(s.library, french.clone()).await.unwrap().unwrap();
+    assert_eq!(s.run().await.waiting, 1, "asked again in French");
+    assert!(s.fake.requests() > asked);
+
+    // The same language again changes nothing, so it isn't asked again.
+    let asked = s.fake.requests();
+    s.catalog.change_library(s.library, french).await.unwrap().unwrap();
+    assert_eq!(s.run().await, Matched::default());
+    assert_eq!(s.fake.requests(), asked);
+
+    // A library that follows the server's country moves with it.
+    let library = s.catalog.library(s.library).await.unwrap().unwrap();
+    let to = if library.country == "GB" { "IE" } else { "GB" };
+    s.catalog.set_defaults(None, Some(&library.country)).await.unwrap();
+    let changed = s.catalog.set_defaults(None, Some(to)).await.unwrap();
+    assert_eq!(changed.country_followed, [s.library]);
+    assert_eq!(s.run().await.waiting, 1, "asked again for the new country");
+}
+
+#[tokio::test]
 async fn the_same_movie_twice_is_one_work() {
     let s = setup().await;
     let named = s.add("Heat Directors Cut", None, &[("tmdb", "949")]).await;

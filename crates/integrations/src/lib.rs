@@ -129,6 +129,13 @@ pub trait Integration: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// The secrets whose last four characters may be shown, so people can
+    /// tell which key they set: only keys that are whole on their own,
+    /// never a password or an address with one inside it.
+    fn secrets_shown_by_ending(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Checks the settings and connects, without saving: also the "Test"
     /// button.
     fn open<'a>(

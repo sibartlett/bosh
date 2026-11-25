@@ -295,14 +295,14 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    /// The last four characters of each of a connection's secrets, by name,
-    /// so people can tell which they set; never more, and nothing of one
-    /// shorter than [`ENDING_FROM`].
-    pub async fn secret_endings(&self, id: Uuid) -> Result<BTreeMap<String, String>, StoreError> {
+    /// The last four characters of those of a connection's secrets named
+    /// in `shown`, by name, so people can tell which they set; never more,
+    /// and nothing of one shorter than [`ENDING_FROM`].
+    pub async fn secret_endings(&self, id: Uuid, shown: &[&str]) -> Result<BTreeMap<String, String>, StoreError> {
         let Some((_, _, secrets)) = self.load(id).await? else {
             return Ok(BTreeMap::new());
         };
-        let names: Vec<String> = secrets.names().map(str::to_owned).collect();
+        let names: Vec<String> = secrets.names().filter(|name| shown.contains(name)).map(str::to_owned).collect();
         Ok(names
             .into_iter()
             .filter_map(|name| {

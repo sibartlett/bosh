@@ -299,17 +299,48 @@ fn now_ms(context: &Context) -> i64 {
 }
 
 /// An ISO 3166 country: two capital letters.
-fn is_country(code: &str) -> bool {
+pub fn is_country(code: &str) -> bool {
     code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-/// A BCP 47 tag, loosely: a two- or three-letter language, then subtags of
-/// letters and digits.
-fn is_language(tag: &str) -> bool {
-    let mut parts = tag.split('-');
-    let first_ok =
-        parts.next().is_some_and(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()));
-    tag.len() <= 35
-        && first_ok
-        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+/// A BCP 47 tag of the kinds people use: a two- or three-letter language,
+/// then a script (`Hans`), a region (`BR`, `419`) and variants, each
+/// optional and in that order; no extensions.
+pub fn is_language(tag: &str) -> bool {
+    if tag.len() > 35 {
+        return false;
+    }
+    let mut parts = tag.split('-').peekable();
+    if !parts.next().is_some_and(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase())) {
+        return false;
+    }
+    let letters = |p: &str, n: usize| p.len() == n && p.bytes().all(|b| b.is_ascii_alphabetic());
+    if parts.peek().is_some_and(|p| letters(p, 4)) {
+        parts.next();
+    }
+    if parts.peek().is_some_and(|p| {
+        (p.len() == 2 && p.bytes().all(|b| b.is_ascii_uppercase()))
+            || (p.len() == 3 && p.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        parts.next();
+    }
+    parts.all(|p| {
+        p.bytes().all(|b| b.is_ascii_alphanumeric())
+            && ((5..=8).contains(&p.len()) || (p.len() == 4 && p.as_bytes()[0].is_ascii_digit()))
+    })
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::is_language;
+
+    #[test]
+    fn language_tags_people_use_are_taken_and_others_not() {
+        for tag in ["en", "fr", "pt-BR", "zh-Hans", "zh-Hant-TW", "es-419", "de-CH-1901", "sl-rozaj"] {
+            assert!(is_language(tag), "{tag}");
+        }
+        for tag in ["", "EN", "e", "en-", "en-12", "en-a", "en-br", "en-x-private", "english", "en_GB"] {
+            assert!(!is_language(tag), "{tag}");
+        }
+    }
 }

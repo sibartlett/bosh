@@ -33,7 +33,11 @@ through the transcoder at the session's keyed address
 and plays it as it is, else drawn in; pictures drawn into the video,
 which makes the session a transcode; a subtitle file is read out or drawn
 in from its own path, never taken as in the file; the web player's
-Subtitles menu.
+Subtitles menu. The administrator's settings (Settings → Playback): the
+two conversion limits over the hardware's defaults, video conversion off
+(a play that would convert video answers `limit_reached` with
+`no_video_conversion` and nothing to stop, and no lower quality is
+offered), and picture subtitles left out rather than drawn in.
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched

@@ -1251,6 +1251,17 @@ async fn the_limits_an_administrator_sets_hold_over_the_hardwares() {
     let wrong = playback::Settings { streams: Some(65), ..set };
     assert!(matches!(s.playback.set_settings(wrong).await, Err(playback::SettingsError::Invalid { .. })));
     assert_eq!(s.playback.settings(), set, "nothing wrong is kept");
+
+    // Two changes close together: each changes what the other saved.
+    let (a, b) = tokio::join!(
+        s.playback.change_settings(|now| now.video_conversions = Some(3)),
+        s.playback.change_settings(|now| now.convert_video = false),
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let both = playback::Settings { video_conversions: Some(3), convert_video: false, ..set };
+    assert!(a == both || b == both, "the later one holds both");
+    assert_eq!(s.playback.settings(), both);
+    assert_eq!(playback::Settings::read(&s.db).await.unwrap(), both, "as saved");
 }
 
 #[tokio::test]
@@ -1263,7 +1274,8 @@ async fn with_video_conversion_off_only_what_plays_as_it_is_plays() {
     };
     assert_eq!(limit, Limit::NoVideoConversion);
     assert!(sessions.is_empty(), "stopping nothing would help");
-    assert!(s.play(sam_on(TV), plays_it_all()).await.is_ok(), "a copy that plays as it is still does");
+    let played = s.play(sam_on(TV), plays_it_all()).await.expect("a copy that plays as it is still does");
+    assert!(played.quality.offered.is_empty(), "no lower quality offered, none could be made");
     s.playback.set_settings(playback::Settings::default()).await.unwrap();
     assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "on again, it converts");
 }
