@@ -263,6 +263,13 @@ async fn an_app_lists_the_movie_libraries_and_opens_a_movie() {
     shapes::check("BaseItemDto", movie);
     assert_eq!((movie["Id"].as_str(), movie["Type"].as_str()), (Some(s.id().as_str()), Some("Movie")));
     shapes::check("UserItemDataDto", &movie["UserData"]);
+    for (asked, found) in [("NameStartsWith=h", 1), ("NameStartsWith=t", 0), ("SearchTerm=ea", 1), ("Limit=1", 1)] {
+        let uri = format!("/Items?ParentId={parent}&{asked}");
+        let listed = json(s.app(Method::GET, &uri, None, &token).await).await;
+        assert_eq!(listed["Items"].as_array().unwrap().len(), found, "{asked}");
+    }
+    let past = json(s.app(Method::GET, &format!("/Items?ParentId={parent}&StartIndex=5"), None, &token).await).await;
+    assert_eq!((past["TotalRecordCount"].as_u64(), past["Items"].as_array().unwrap().len()), (Some(1), 0));
 
     let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
     assert_eq!(opened.status(), StatusCode::OK);
@@ -401,4 +408,23 @@ async fn a_profile_that_cant_play_the_file_needs_the_transcoder() {
     let info = s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(body), &token).await;
     // This server has no transcoder.
     assert_eq!(info.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn a_stop_sent_again_after_its_session_ended_isnt_another_viewing() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let info =
+        json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({})), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let end = json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": DURATION_MS * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing", Some(json!({ "ItemId": s.id(), "PlaySessionId": play_id })), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(end.clone()), &token).await;
+    s.clock.advance(Duration::from_secs(120));
+    let again = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(end), &token).await;
+    assert_eq!(again.status(), StatusCode::NO_CONTENT);
+    let opened = json(s.app(Method::GET, &format!("/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["UserData"]["Played"], true);
+    assert_eq!(opened["UserData"]["PlayCount"], 1, "watched once");
 }

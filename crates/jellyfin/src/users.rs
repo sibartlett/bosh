@@ -363,11 +363,6 @@ struct AuthenticationResult {
     server_id: String,
 }
 
-/// `POST /Users/AuthenticateByName {"Username", "Pw"}`: a Jellyfin token
-/// for the account's main profile, through the server's own sign-in
-/// checks. The body must be JSON, as Jellyfin's is: another site's page
-/// can't send JSON here without asking first, and its wrong passwords would
-/// count against the account's limits.
 /// The address a request came from, when the server knows it.
 pub(crate) struct Peer(Option<IpAddr>);
 
@@ -379,6 +374,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
     }
 }
 
+/// `POST /Users/AuthenticateByName {"Username", "Pw"}`: a Jellyfin token
+/// for the account's main profile, through the server's own sign-in
+/// checks. The body must be JSON, as Jellyfin's is: another site's page
+/// can't send JSON here without asking first, and its wrong passwords would
+/// count against the account's limits.
 async fn authenticate(
     State(jellyfin): State<Jellyfin>,
     Peer(peer): Peer,

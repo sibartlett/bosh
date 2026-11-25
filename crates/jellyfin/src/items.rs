@@ -303,16 +303,19 @@ impl Listed {
     }
 }
 
-/// Every top-level work of `library`, by title, walking the catalog's
-/// pages.
-async fn walk(jellyfin: &Jellyfin, library: Uuid, into: &mut Vec<Listed>) -> JfResult<()> {
+/// The top-level works of `library`, by sort title, walking the
+/// catalog's pages until there are `at_least` (all of them for
+/// `usize::MAX`, up to [`WALK_AT_MOST`]); and how many it has.
+async fn walk(jellyfin: &Jellyfin, library: Uuid, at_least: usize, into: &mut Vec<Listed>) -> JfResult<usize> {
     let mut after = None;
+    let mut total = None;
     loop {
         let page = jellyfin.inner.catalog.library_works(library, after, PAGE).await?;
+        let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0));
         into.extend(page.items.into_iter().map(|w| Listed::of(w, library)));
         match page.next {
-            Some(next) if into.len() < WALK_AT_MOST => after = Some(next),
-            _ => return Ok(()),
+            Some(next) if into.len() < at_least.min(WALK_AT_MOST) => after = Some(next),
+            _ => return Ok(total),
         }
     }
 }
@@ -350,12 +353,30 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         if let Some(library) = libraries.iter().find(|l| l.id == parent)
             && wants_movies
         {
-            walk(&jellyfin, library.id, &mut works).await?;
+            // A library's movies by name, as it pages them, are read only
+            // as far as the page asked for.
+            let plain = ["SearchTerm", "NameStartsWith", "Filters", "IsPlayed", "IsFavorite"]
+                .iter()
+                .all(|name| q.get(name).is_none())
+                && q.list("SortBy").iter().all(|s| s.eq_ignore_ascii_case("SortName"))
+                && !q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc"))
+                && types.iter().all(|t| t == "movie");
+            if plain {
+                let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+                let limit = page_limit(&q);
+                let total = walk(&jellyfin, library.id, start.saturating_add(limit), &mut works).await?;
+                let page: Vec<Listed> =
+                    works.into_iter().filter(|w| w.kind == "movie").skip(start).take(limit).collect();
+                let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
+                let items = build(&jellyfin, &caller, page, with_sources).await?;
+                return Ok(Json(QueryResult { items, total_record_count: total, start_index: start.min(total) }));
+            }
+            walk(&jellyfin, library.id, usize::MAX, &mut works).await?;
         }
     } else if q.flag("Recursive") == Some(true) || !types.is_empty() {
         if wants_movies {
             for library in &libraries {
-                walk(&jellyfin, library.id, &mut works).await?;
+                walk(&jellyfin, library.id, usize::MAX, &mut works).await?;
             }
             let mut seen = std::collections::HashSet::new();
             works.retain(|w| seen.insert(w.id));
@@ -365,12 +386,12 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         return Ok(Json(QueryResult { total_record_count: items.len(), items, start_index: 0 }));
     }
     works.retain(|w| w.kind == "movie");
-    if let Some(term) = q.get("SearchTerm").or(q.get("NameStartsWith")).map(str::to_lowercase) {
-        let starts = q.get("SearchTerm").is_none();
-        works.retain(|w| {
-            let title = w.title.to_lowercase();
-            if starts { title.starts_with(&term) } else { title.contains(&term) }
-        });
+    if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
+        works.retain(|w| w.title.to_lowercase().contains(&term));
+    }
+    // By the sort name, as Jellyfin does: "The Matrix" is under M.
+    if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {
+        works.retain(|w| w.sort_title.starts_with(&start));
     }
     let filters: Vec<String> = q.list("Filters").iter().map(|f| f.to_ascii_lowercase()).collect();
     let played = q.flag("IsPlayed").or_else(|| {
@@ -402,6 +423,9 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(played) = played {
         works.retain(|w| data.get(&w.id).is_some_and(|d| d.watched) == played);
     }
+    // By name, whatever else: libraries are walked one after another, and
+    // a sort this API doesn't know is by name.
+    works.sort_by(|a, b| a.sort_title.cmp(&b.sort_title).then(a.id.cmp(&b.id)));
     match sorts.first().map(String::as_str) {
         Some("productionyear" | "premieredate") => works.sort_by_key(|a| a.year),
         Some("dateplayed") => works.sort_by_key(|w| data.get(&w.id).and_then(|d| d.last_watched)),
@@ -412,11 +436,16 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     }
     let total = works.len();
     let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
-    let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LIMIT_AT_MOST).min(LIMIT_AT_MOST);
+    let limit = page_limit(&q);
     let page: Vec<Listed> = works.into_iter().skip(start).take(limit).collect();
     let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
     let items = build(&jellyfin, &caller, page, with_sources).await?;
     Ok(Json(QueryResult { items, total_record_count: total, start_index: start }))
+}
+
+/// The most items a page asks for, up to [`LIMIT_AT_MOST`].
+fn page_limit(q: &Q) -> usize {
+    q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LIMIT_AT_MOST).min(LIMIT_AT_MOST)
 }
 
 async fn user_items(
@@ -609,7 +638,8 @@ fn provider_ids(ids: &[(String, String)]) -> BTreeMap<&'static str, String> {
         .collect()
 }
 
-/// The watch state as apps read it: a resume point only while not watched.
+/// The watch state as apps read it: played, and the resume point where
+/// there's one (a work played again has both).
 pub(crate) fn user_data(id: &str, data: Option<&PeopleData>, duration: Option<i64>) -> UserData {
     let watched = data.is_some_and(|d| d.watched);
     let resume = data.and_then(|d| d.resume);
@@ -830,7 +860,8 @@ fn picture_kind(kind: &str) -> Option<&'static str> {
 /// `/Items/{id}/Images/{kind}`: a work's chosen picture, as it was fetched
 /// (resizing to the size asked for comes later). Apps load pictures
 /// without a token, as Jellyfin lets them: a work's id opens its pictures
-/// and nothing else.
+/// and nothing else. Every work's id is one the server gives out, as every
+/// profile sees every library until access by profile comes (phase 1c).
 async fn image(State(jellyfin): State<Jellyfin>, Path((id, kind)): Path<(String, String)>) -> JfResult<Response> {
     picture(&jellyfin, &id, &kind).await
 }

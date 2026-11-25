@@ -13,7 +13,7 @@ CREATE TABLE jellyfin_tokens (
     version TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     last_used INTEGER NOT NULL,            -- it ends 180 days after this
-    address TEXT NOT NULL DEFAULT ''       -- where it was last used from
+    address TEXT NOT NULL DEFAULT ''       -- where it signed in from
 );
 
 CREATE INDEX jellyfin_tokens_by_profile ON jellyfin_tokens (profile_id, last_used);

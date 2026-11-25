@@ -11,8 +11,11 @@ the blob store. `PlaybackInfo` as the server's decision for the app's
 device profile, starting a playback session; the file played as it is,
 with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
-client both ways. Not yet: Quick Connect, sessions and remote control,
-discovery, shows, music, Live TV, and the rest of phase 1c.
+client both ways. Not yet: `AllowVideoStreamCopy=false` and
+`AllowAudioStreamCopy=false` only rule out playing the file as it is
+(converting what would be copied needs playback to take them); Quick
+Connect, sessions and remote control, discovery, shows, music, Live TV,
+and the rest of phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
