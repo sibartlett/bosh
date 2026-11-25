@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      l.reachable AS \"reachable!: bool\", l.walked_at\n               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE b.kind = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "reachable!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "reachable"
+          }
+        }
+      },
+      {
+        "name": "walked_at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "walked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1b5a4316e823e314c05260e96ce769e0f4000e8b9447319dd6250c91bae5a37d"
+}

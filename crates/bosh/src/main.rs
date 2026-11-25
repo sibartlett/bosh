@@ -180,6 +180,9 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             connections.clone(),
             vec![scan::FollowUp::Location(playback::probe::PROBE), scan::FollowUp::Library(metadata::MATCH)],
         );
+        // Locations are watched where they can be, and walked on a schedule
+        // (scanning.md#finding-changes).
+        let watcher = scan::watch::Watcher::new(context.clone(), catalog.clone(), connections.clone());
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
@@ -194,6 +197,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             .handler(health_check)
             .schedule(health_schedule)
             .handler(scanner)
+            .handler(watcher.clone())
+            .schedule(scan::watch::walks_schedule())
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
             .handler(fetcher)
@@ -217,6 +222,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut playing = tokio::spawn(playback.run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
+        let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
+        let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
@@ -270,6 +277,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
             opening.abort();
+            stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
             stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;
@@ -283,6 +291,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         }
 
         tracing::info!("Bosh stopping");
+        // No more scans are queued for changes.
+        let _ = stop_watching.send(true);
         api.stop();
         jobs.stop();
         let (served, worked) = tokio::join!(
@@ -305,6 +315,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         opening.abort();
+        stop_watching_locations(&stop_watching, &mut watching).await;
         // Before the transcoder, whose jobs the sessions end.
         stop_playback_sessions(&stop_playback, &mut playing).await;
         // After the jobs, which may be waiting on a probe.
@@ -322,6 +333,16 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Stops watching locations, its watches with it; past a short wait, it's
+/// left to end with the process.
+async fn stop_watching_locations(stop: &tokio::sync::watch::Sender<bool>, watching: &mut tokio::task::JoinHandle<()>) {
+    let _ = stop.send(true);
+    if tokio::time::timeout(Duration::from_secs(5), &mut *watching).await.is_err() {
+        tracing::warn!("watching locations didn't stop within 5 s");
+        watching.abort();
+    }
 }
 
 /// The managed transcoder, as the configuration says: working in

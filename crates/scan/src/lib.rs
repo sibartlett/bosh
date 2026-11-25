@@ -6,12 +6,14 @@
 //! scanning.md#a-files-way-in).
 //!
 //! So far: movie libraries, by a full listing, with files' names and
-//! fingerprints. The transcoder's probe, sidecars (NFOs, artwork,
-//! subtitles), extras and watching for changes follow.
+//! fingerprints, when a location's watch nudges ([`watch`]), on its walk's
+//! schedule, and when asked. Sidecars (NFOs, artwork, subtitles) and extras
+//! follow.
 
 mod fingerprint;
 pub mod media;
 pub mod names;
+pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -151,6 +153,8 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
+        // The next walk counts from this one's start, whatever it finds.
+        self.catalog.set_walked(location, self.now_ms()).await?;
         let Some(open) = self.connections.get(target.connection) else {
             // Its works can't be played meanwhile; a retry finds it open.
             self.catalog.set_reachable(location, false).await?;
@@ -444,7 +448,7 @@ impl Handler for Scanner {
                 return Ok(Done::Stopped);
             }
             if scanned.offline {
-                // Until watching and the daily walk: looked at again soon.
+                // Looked at again soon; its watch starts when it's back.
                 return Ok(Done::After(OFFLINE_AGAIN));
             }
             if scanned.settling > 0 {

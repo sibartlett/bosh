@@ -7,7 +7,7 @@
 //! folders, release samples, downloads still unpacking, or what an
 //! `.ignore` file leaves out.
 
-use sources_api::SourcePath;
+use sources_api::{EntryKind, SourcePath};
 
 use crate::names::{self, ExtraKind};
 
@@ -54,6 +54,28 @@ pub fn left_out_folder(name: &str) -> bool {
         || lower.starts_with("_unpack_")
         || SYSTEM_FOLDERS.contains(&lower.as_str())
         || SAMPLE_FOLDERS.contains(&lower.as_str())
+}
+
+/// Names of files still being downloaded, until they're renamed.
+const DOWNLOADING: &[&str] = &[".part", ".!qb", ".crdownload", ".tmp"];
+
+/// Whether a change at `path`, a `kind`, is one no scan reads: under a
+/// folder a walk leaves out, to a folder it leaves out, to a hidden file
+/// other than [`IGNORE_FILE`], or to a download still being written. A
+/// watch doesn't nudge for it, and leaves such folders unwatched.
+pub fn ignored_change(path: &SourcePath, kind: EntryKind) -> bool {
+    let names: Vec<&str> = path.names().collect();
+    let Some((name, folders)) = names.split_last() else { return false };
+    if folders.iter().any(|folder| left_out_folder(folder)) {
+        return true;
+    }
+    match kind {
+        EntryKind::Folder => left_out_folder(name),
+        EntryKind::File => {
+            let lower = name.to_lowercase();
+            (name.starts_with('.') && *name != IGNORE_FILE) || DOWNLOADING.iter().any(|suffix| lower.ends_with(suffix))
+        }
+    }
 }
 
 fn extension(name: &str) -> Option<String> {
@@ -146,6 +168,27 @@ mod tests {
         assert_eq!(movie_file(&path("Private/Deep/Heat.mkv"), 2 << 30, &ignored), None);
         assert_eq!(movie_file(&path("Private Films/Heat.mkv"), 2 << 30, &ignored), Some(Found::Movie));
         assert_eq!(movie_file(&path("Heat.mkv"), 2 << 30, &[SourcePath::root()]), None, "at the root, everything");
+    }
+
+    #[test]
+    fn changes_no_scan_reads_are_ignored() {
+        let file = |path: &str| ignored_change(&SourcePath::new(path).unwrap(), EntryKind::File);
+        let folder = |path: &str| ignored_change(&SourcePath::new(path).unwrap(), EntryKind::Folder);
+        assert!(folder("@eaDir"));
+        assert!(folder("Heat (1995)/.git"));
+        assert!(file("Heat (1995)/@eaDir/Heat (1995).mkv/SYNOPHOTO_THUMB_M.jpg"));
+        assert!(file("#snapshot/Heat (1995)/Heat (1995).mkv"));
+        assert!(file("Heat (1995)/.DS_Store"));
+        assert!(file("Heat (1995)/Heat (1995).mkv.part"));
+        assert!(file("Heat (1995)/Heat (1995).mkv.!qB"));
+        assert!(file("_UNPACK_Heat (1995)/Heat (1995).mkv"));
+        assert!(!folder("Heat (1995)"));
+        // Folders named as downloads are read; so is `.ignore`.
+        assert!(!folder("Heat.1995.tmp"));
+        assert!(!file("Heat (1995)/.ignore"));
+        assert!(!file("_UNPACK_Heat (1995).mkv"));
+        assert!(!file("Heat (1995)/Heat (1995).mkv"));
+        assert!(!file("Heat (1995)/Heat (1995).nfo"));
     }
 
     #[test]

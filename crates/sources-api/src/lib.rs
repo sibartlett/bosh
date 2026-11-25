@@ -131,8 +131,17 @@ pub trait Source: Send + Sync {
     }
 
     /// Wakes the caller when changes are waiting, where the backend can push
-    /// ([`ChangeSupport::Push`]).
-    fn watch(&self) -> Option<BoxStream<'_, Nudge>> {
+    /// ([`ChangeSupport::Push`]). The stream holds what it needs, so it
+    /// outlives the call. It nudges once as soon as it's watching, since
+    /// what changed before isn't known; it ends when no more nudges will
+    /// come (the location can't be watched, or stopped being), and the
+    /// caller then walks it instead.
+    ///
+    /// Changes only to what `ignore` names (a folder the caller leaves out,
+    /// a download still being written) aren't nudges, and a backend may
+    /// leave a folder it names unwatched.
+    fn watch(&self, ignore: Ignore) -> Option<BoxStream<'static, Nudge>> {
+        let _ = ignore;
         None
     }
 
@@ -237,6 +246,10 @@ pub struct Changes {
     /// or the backend keeps no record.
     pub reset: bool,
 }
+
+/// The paths whose changes a watch's caller doesn't want
+/// ([`Source::watch`]), by what's there: a path gone is taken as a file's.
+pub type Ignore = Arc<dyn Fn(&SourcePath, EntryKind) -> bool + Send + Sync>;
 
 /// Changes are waiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

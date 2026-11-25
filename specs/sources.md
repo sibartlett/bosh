@@ -75,8 +75,11 @@ pub trait Source: Send + Sync {
 
     /// What changed since `cursor` ([Finding changes](#finding-changes)).
     fn changes(&self, cursor: Option<Cursor>) -> BoxFuture<'_, Result<Changes>>;
-    /// Wakes the caller when changes are waiting, for backends that can push.
-    fn watch(&self) -> Option<BoxStream<'_, Nudge>> { None }
+    /// Wakes the caller when changes are waiting, for backends that can push:
+    /// once as soon as it's watching, then on each change but to what
+    /// `ignore` names; it ends when no more will come, and the location is
+    /// walked instead.
+    fn watch(&self, ignore: Ignore) -> Option<BoxStream<'static, Nudge>> { None }
 
     /// Reads bytes: the whole file or a range.
     fn read<'a>(&'a self, path: &'a SourcePath, range: Option<Range<u64>>) -> BoxFuture<'a, Result<ByteStream>>;
@@ -128,7 +131,7 @@ pub struct Capabilities {
 
 | Backend | Changes | Random access | Locators | Write | Cost |
 |---|---|---|---|---|---|
-| `local` | Push (file system events, with the scanner), with ListOnly for shares that don't send events; ListOnly until then | Yes | Path (Proxy for a client) | Yes, hard links within one file system | Free |
+| `local` | Push (file system events); a folder on a network share (NFS, SMB, AFP, WebDAV) isn't watched, its watch ending at once, and is walked as ListOnly ([scanning.md](scanning.md#finding-changes)) | Yes | Path (Proxy for a client) | Yes, hard links within one file system | Free |
 | `server` | Cursor and Push (its change feed and nudges) | Yes | Proxy (a server grant over iroh); URL (a player grant) where the source has a player address | No | Limited (the pairing's limits) |
 | `object`, buckets | ListOnly (or Push with bucket notifications, later) | Yes | URL (presigned) | Yes, no hard links | Metered |
 | `object`, WebDAV | ListOnly | Usually | Proxy | Yes | Free |
@@ -154,7 +157,9 @@ pub struct Changes {
 ```
 
 - **Push** backends also send nudges from `watch`, and the scanner calls
-  `changes` when nudged and on a schedule, in case a nudge was lost.
+  `changes` when nudged and on a schedule, in case a nudge was lost. The
+  `local` backend has no record of what changed: its `changes` is a full
+  listing, so a nudge means a walk.
 - **Cursor** backends answer `changes` from their own record of what
   changed (the federation change feed, a debrid service's list by time
   added).

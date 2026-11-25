@@ -45,6 +45,11 @@ bytes = "1.12.2"
 # Opening files beneath a location's root without leaving it
 # (sources-local).
 cap-std = "4.0.3"
+# File system events for watching locations (sources-local).
+notify = "9.0.0"
+# Which file system a location is on, to tell shares that send no events
+# (sources-local; already in the tree through cap-std).
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
 # Reading release names (scan).
 regex = "1.13.2"
 # Comparing names as one form, as a Mac gives "é" as two characters (scan).

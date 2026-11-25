@@ -17,6 +17,7 @@ jobs.workspace = true
 regex.workspace = true
 sources-api.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true

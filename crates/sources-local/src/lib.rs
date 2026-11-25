@@ -19,8 +19,11 @@
 //! anything else. What's left: a `Path` handed to the transcoder is opened
 //! later, by it.
 //!
-//! Changes are found by walking, for now ([`ChangeSupport::ListOnly`]); file
-//! system events come with the scanner.
+//! Changes come as file system events ([`ChangeSupport::Push`]): a watch
+//! on the root nudges the scanner, which walks the location and compares.
+//! A share that sends no events for others' changes (NFS, SMB, AFP,
+//! WebDAV) isn't watched: its watch ends at once, and it's walked on a
+//! schedule instead (scanning.md#finding-changes).
 
 use std::collections::VecDeque;
 use std::io::{self, SeekFrom};
@@ -38,11 +41,13 @@ use integrations::{
 };
 use schemars::Schema;
 use sources_api::{
-    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Locator, LocatorSupport, PathError,
-    Reader, Source, SourceError, SourcePath,
+    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Ignore, Locator, LocatorSupport,
+    Nudge, PathError, Reader, Source, SourceError, SourcePath,
 };
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+mod watch;
 
 /// How deep a walk goes below a location's root.
 const MAX_DEPTH: usize = 64;
@@ -290,7 +295,7 @@ impl LocalSource {
         Self {
             root,
             capabilities: Capabilities {
-                changes: ChangeSupport::ListOnly,
+                changes: ChangeSupport::Push,
                 random_access: true,
                 locators: LocatorSupport { path: true, url: false, proxy: true },
                 // Hard links within a file system, once automation writes.
@@ -371,6 +376,39 @@ impl Source for LocalSource {
             ready: VecDeque::new(),
         };
         stream::unfold(walker, |mut walker| async move { walker.next().await.map(|entry| (entry, walker)) }).boxed()
+    }
+
+    /// Nudges on any change under the root but a read, or in what the
+    /// caller ignores ([`watch`]). Setting up the watch reads the disk, so
+    /// it's done once the stream is first polled; a root that can't be
+    /// read, or is on a share, ends the stream there.
+    fn watch(&self, ignore: Ignore) -> Option<BoxStream<'static, Nudge>> {
+        let root = self.root.clone();
+        let started = async move {
+            let (nudges, nudged) = tokio::sync::mpsc::channel(1);
+            let shown = root.clone();
+            match blocking(move || watch::start(&root, ignore, nudges)).await {
+                Ok(()) => Some(nudged),
+                Err(err @ (SourceError::Unsupported(_) | SourceError::Offline(_))) => {
+                    tracing::debug!(root = %shown.display(), "the location isn't watched, but walked: {err}");
+                    None
+                }
+                Err(err) => {
+                    tracing::warn!(root = %shown.display(), "the location can't be watched, so it's walked: {err}");
+                    None
+                }
+            }
+        };
+        // The watch's thread holds the only sender: the stream ends when
+        // the watch stops, and dropping the stream stops the watch.
+        let nudges = stream::once(started).flat_map(|nudged| match nudged {
+            Some(nudged) => {
+                stream::unfold(nudged, |mut nudged| async move { nudged.recv().await.map(|nudge| (nudge, nudged)) })
+                    .boxed()
+            }
+            None => stream::empty().boxed(),
+        });
+        Some(nudges.boxed())
     }
 
     fn stat<'a>(&'a self, path: &'a SourcePath) -> BoxFuture<'a, Result<Option<Entry>, SourceError>> {
