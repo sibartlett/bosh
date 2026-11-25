@@ -206,19 +206,23 @@ function PlayerFor({ work }: { work: string }) {
   }, [work, ask]);
 
   // Again: the audio the person chose stays, with its copy. Played again
-  // from its end, the copy the page asked for stays too; after a failure,
-  // any other copy may play, as the one that failed may be the trouble.
-  // The subtitles kept as chosen are found on whichever plays.
-  const again = (position: number, replaces?: string, { sameCopy = false } = {}) => {
-    const copy = sameCopy && typeof opened?.copy === "string" ? { copy: opened.copy } : {};
+  // from its end, a copy the page asked for stays too, as the one that
+  // played to the end; after a failure, any copy may play, as the one
+  // that failed may be the trouble. The subtitles kept as chosen are
+  // found on whichever plays.
+  const again = (position: number, replaces?: string, copy?: string | null) => {
+    const named = copy && typeof opened?.copy === "string" ? { copy } : {};
     const audio = audioPicked.current ? { copy: audioPicked.current.copy, audio: audioPicked.current.track } : {};
-    setAsk({ start_ms: position, replaces, ...copy, ...audio });
+    setAsk({ start_ms: position, replaces, ...named, ...audio });
   };
+  /** The copy that played to its end; null when playing ended in a failure. */
+  const endedOn = useRef<string | null>(null);
   const failed = (position: number, session: string) => {
     failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
+      endedOn.current = null;
       setEnded(position);
       setError(new Error("The stream keeps failing."));
     } else {
@@ -298,7 +302,10 @@ function PlayerFor({ work }: { work: string }) {
               handoff={active ? handoff : null}
               takesOver={active && (handoff !== null || replaced)}
               position={position}
-              onEnded={setEnded}
+              onEnded={(at) => {
+                endedOn.current = d.copy;
+                setEnded(at);
+              }}
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
@@ -316,7 +323,7 @@ function PlayerFor({ work }: { work: string }) {
             type="button"
             onClick={() => {
               failures.current = 0;
-              again(ended, undefined, { sameCopy: true });
+              again(ended, undefined, endedOn.current);
             }}
           >
             Play again

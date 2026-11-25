@@ -9,24 +9,26 @@ import { Icon, kindIcon, Skeleton } from "./ui";
 export const fillEvery = 5000;
 /** How long a page goes on asking with nothing new arriving: a scan that's done ends unseen. */
 export const fillFor = 10 * 60_000;
+/** How long a page goes on asking at most, from when it began. */
+export const fillAtMost = 60 * 60_000;
 
 /**
  * A query's refetchInterval while a page fills: every `fillEvery` while
- * it's `wanted`, until nothing new has arrived for `fillFor`. What
- * arrived is `seen` (a count, say); `restart` changing (another scan
- * asked for, another library) starts it afresh.
+ * it's `wanted`, until nothing new has arrived for `fillFor`, and for
+ * `fillAtMost` in all. What arrived is `seen` (a count, say); `restart`
+ * changing (another scan asked for, another library) starts it afresh.
  */
 export function useFilling(restart?: unknown) {
-  const since = useRef<{ at: number; restart: unknown; seen: unknown } | null>(null);
+  const since = useRef<{ began: number; at: number; restart: unknown; seen: unknown } | null>(null);
   return (wanted: boolean, seen?: unknown): number | false => {
     if (!wanted) {
       since.current = null;
       return false;
     }
-    if (!since.current || since.current.restart !== restart || since.current.seen !== seen) {
-      since.current = { at: Date.now(), restart, seen };
-    }
-    return Date.now() - since.current.at < fillFor ? fillEvery : false;
+    const now = Date.now();
+    if (!since.current || since.current.restart !== restart) since.current = { began: now, at: now, restart, seen };
+    else if (since.current.seen !== seen) since.current = { ...since.current, at: now, seen };
+    return now - since.current.at < fillFor && now - since.current.began < fillAtMost ? fillEvery : false;
   };
 }
 

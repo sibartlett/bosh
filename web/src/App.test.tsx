@@ -323,7 +323,7 @@ test("a copy chosen without audio stays when it plays again", async () => {
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
-    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, copy: "c2", method: "direct", reasons: [] } }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
   });
   const user = userEvent.setup();
@@ -351,11 +351,35 @@ test("a stream that fails is asked for again of any copy, though the page named 
   // Subtitles chosen on a work's page name their copy.
   start("/play/w1", { state: { title: "Heat", copy: "c1", subtitles: 3 } });
   const first = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+  // Once it's set going, it hears its failure.
+  await vi.waitFor(() => expect(first.src).not.toBe(""));
   first.dispatchEvent(new Event("error"));
   await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
   const [asked, again] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
   expect(asked).toMatchObject({ copy: "c1", subtitles: 3 });
   expect(again).toMatchObject({ copy: null, replaces: "s1" });
+});
+
+test("played again after it kept failing, any copy may play", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", copy: "c1" } });
+  for (let failed = 1; ; failed += 1) {
+    const video = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+    await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(failed));
+    await vi.waitFor(() => expect(video.src).not.toBe(""));
+    video.dispatchEvent(new Event("error"));
+    if (await screen.findByRole("button", { name: "Play again" }).then(() => true, () => false)) break;
+  }
+  const before = sent.filter((s) => s.route === "POST /api/v1/play").length;
+  await user.click(screen.getByRole("button", { name: "Play again" }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(before + 1));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").at(-1)?.body).toMatchObject({ copy: null });
 });
 
 test("the quality menu lists what the copy offers, and a pick takes over once its stream is ready", async () => {

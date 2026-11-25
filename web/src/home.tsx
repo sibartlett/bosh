@@ -19,7 +19,8 @@ const known = new Set<string>(["continue_watching", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
-  const ids = libraries.data?.items.map((l) => l.id) ?? [];
+  // Only films are read for now: another kind's library stays empty.
+  const ids = libraries.data?.items.filter((l) => l.kind === "movies").map((l) => l.id) ?? [];
   // Another library added starts asking again.
   const filling = useFilling(ids.join());
   const home = useQuery({
@@ -27,7 +28,7 @@ export function HomePage({ me }: { me: Me }) {
     // A library with nothing of it here yet: what its first reading finds
     // arrives as it goes.
     refetchInterval: (query) => {
-      const rows = query.state.data?.rows.filter((row) => known.has(row.kind) && row.items.length > 0);
+      const rows = query.state.data?.rows.filter((row) => row.kind === "recently_added" && row.items.length > 0);
       if (!rows) return false;
       const waiting = ids.some((id) => !rows.some((row) => row.library === id));
       return filling(waiting, rows.map((row) => `${row.library ?? ""}:${row.items.map((w) => w.id).join()}`).join("|"));
