@@ -174,22 +174,23 @@ new episode:
 - **Where it looks**: the folders directly in the location's root that
   hold the paths that changed (a movie's folder, a show's), or the root's
   own files when one of those changed, and only those works' sidecars.
-  What lies outside is left as it was, never taken for gone, moved or
-  renamed.
+  The ignore files above what it looks at (the root's, and those of the
+  folders on the way) apply as in a full walk. What lies outside is left
+  as it was, never taken for gone, moved or renamed.
 - **The whole location is walked instead** when more than 256 paths
   changed at once; when the system says events were lost (inotify's queue
   overflowed); when an ignore file (`.ignore`, `.plexignore`) directly in
   the root changed, since it covers the whole location; or when the
-  root's listing, which the scan reads anyway,
-  lacks a folder or file the catalog has there that no event named. That
-  last means changes went unnoticed (a share written to from elsewhere, a
-  tool that renamed a folder and reported only its new name), and the
-  files may be anywhere in the location. So too, before anything is
-  written, when the scan would leave
-  a copy with no files (but for a new file in its folder), or finds a new
-  file the size of a known one outside what it looks at that's no longer
-  at its path: one end of a move went unseen, and only a walk sees both,
-  so the file keeps its id ([Moves and renames](#finding-changes)).
+  root's listing, which the scan reads anyway, lacks a folder or file the
+  catalog has there that no event named. That last means changes went
+  unnoticed (a share written to from elsewhere, a tool that renamed a
+  folder and reported only its new name), and the files may be anywhere
+  in the location. So too, before anything is written, when the scan
+  would leave a copy with no files (but for a new file in its folder), or
+  finds a new file the size of a known one outside what it looks at
+  that's no longer at its path: one end of a move went unseen, and only a
+  walk sees both, so the file keeps its id ([Moves and
+  renames](#finding-changes)).
 - **A folder moved** within the location is a path that went and one that
   came, both looked at in one scan, so its files keep their ids by their
   fingerprints, and its works their people's data, as any move does.
@@ -199,11 +200,14 @@ new episode:
   stay, as an unmounted drive's do.
 - **Where scans never look**: changes only in folders no scan reads
   (`@eaDir`, `#snapshot`, `.Trashes`, `$RECYCLE.BIN`, hidden folders)
-  start no scan, and aren't recorded as one. A walk that failed keeps its
-  retries' growing wait ([overview.md](overview.md#work-and-the-scheduler)):
-  neither a nudge that started nothing nor a scan of what changed that
-  worked counts as that walk done, since neither read what failed; only a
-  full walk that works does.
+  start no scan, and aren't recorded as one; ignore files are looked for
+  first, so a changed `.ignore` or `.plexignore` isn't passed over as a
+  hidden file. A walk that failed keeps its retries' growing wait
+  ([overview.md](overview.md#work-and-the-scheduler)), and an offline
+  location its look every 10 minutes: neither a nudge that started
+  nothing nor a scan of what changed that worked counts as that walk
+  done, or brings the location back, since neither read what failed;
+  only a full walk that works does.
 - **The last full walk is kept apart from the last scan**: the walk's
   schedule goes by when the last full walk began (`walked_at`), and the
   last scan, which Settings → Libraries shows, moves with every scan. A
@@ -277,22 +281,23 @@ Plex and Jellyfin, as Pley's parser does:
   `Season 00` or `Specials`; daily shows by date (`2026-11-22`); anime by
   absolute number where the folder or the owner says the show is ordered
   so ([catalog.md](catalog.md#show-orders)). A show is the show folders of
-  one name (with case and punctuation folded, nothing more), or of one
-  TMDB id in the folder's name whatever its title, across the library's
-  locations, so a show spread over drives, a season on each,
-  is one. Folders whose ids disagree (a `tvshow.nfo`'s, else those in the
-  folder's name) are different shows however alike their names: two
-  shows called "Show" with no year, in two locations, stay apart. A folder
-  without ids joins the show of its name, and one whose ids come to agree
-  with another show's joins it. A show is named after the folder it was
-  first found in, and keeps that name as others join. A show merged before (by an older
-  scanner, or before a folder had its NFO) is split at the next scan, its
-  episodes' people's data going with their files, as when files move. A
-  scan of what changed walks the whole library instead (each of its
-  locations, each counted as a full walk; an offline one stays offline)
-  when a folder would join or leave a show with folders outside what it
-  looks at, or a show folder's `tvshow.nfo` changed. All as Pley's
-  `shows.rs` does.
+  one name and year (with case and punctuation folded, nothing more)
+  across the library's locations, so a show spread over drives, a season
+  on each, is one; a TMDB id in a folder's name stands for its name and
+  year, so `Show {tmdb-1}` and a plain `Show` are two shows until matching
+  finds them one. Folders whose ids disagree (a `tvshow.nfo`'s, else those
+  in the folder's name) are different shows however alike their names:
+  two shows called "Show" with no year, in two locations, stay apart. A
+  folder without ids joins the show of its name, and one whose ids come
+  to agree with another show's joins it. A show is named after the folder
+  it was first found in, and keeps that name as others join. A show
+  merged before (by an older scanner, or before a folder had its NFO) is
+  split at the next scan, its episodes' people's data going with their
+  files, as when files move. A scan of what changed walks the whole
+  library instead (each of its locations; only those read whole count as
+  walked, and an offline one stays offline) when a folder would join or
+  leave a show with folders outside what it looks at, or a show folder's
+  `tvshow.nfo` changed. All as Pley's `shows.rs` does.
 - **Music**: tags first; the path (`Artist/Album/01 - Title`) only where
   tags are missing.
 - **Audiobooks**: `Author/Series/Book` or `Author/Book`, one folder per

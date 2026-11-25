@@ -255,9 +255,10 @@ timestamps over; the web player takes that as Pley's does
 ## Connections
 
 Each provider's connections are counted on their own. A tuner holds one
-connection however many people watch it, and is held by its viewers'
-playback sessions, not their open streams, so a player that opens its
-stream again keeps it ([web.md](web.md#live-tv)).
+connection however many people watch it. It stops a short while after
+no viewer's stream is read and no viewer has reported, so a player that
+opens its stream again keeps it (it reports first: [web.md](web.md#live-tv)),
+and a tab closed without a word frees the connection soon.
 
 ### Who comes first
 
@@ -403,4 +404,8 @@ A source server can share Live TV with a pairing, as a media type
 
 ## Open questions
 
-None at the moment.
+1. **How long a tuner outlives its readers.** A tuner stops a short
+   while after no stream of it is read and no viewer has reported
+   ([Connections](#connections)). How long: long enough for a web player
+   to open its stream again, short enough that a closed tab doesn't hold
+   a provider's only connection for long.
