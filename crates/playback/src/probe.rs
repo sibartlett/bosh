@@ -5,17 +5,21 @@
 //!
 //! The job finds its files by asking the catalog for those with no probe,
 //! or an older prober's, rather than being handed them by the scan: it's
-//! queued when a library is added or scanned, and on a schedule, so files
-//! a scan adds are probed soon after whatever queued the scan. Within a
-//! location files are probed one at a time, so a hard disk is read for one
-//! at once (scanning.md#reading-a-file).
+//! queued when a library is added or scanned, and every minute, so files a
+//! scan adds are probed within a minute or so of it adding them. Probe jobs
+//! run one at a time, and probe one file at a time, so a hard disk is read
+//! for one at once (scanning.md#reading-a-file). A file that can't be
+//! probed now (gone, a share asleep) is tried again later, waiting longer
+//! each time, so it never holds up the rest.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, Probed, ToProbe, Track, TrackKind};
+use context::Context;
 use integrations::Connections;
-use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -34,12 +38,43 @@ pub const EVERY_LOCATION: &str = "all";
 pub const PROBE_EVERY: Duration = Duration::from_secs(60);
 /// Files read from the catalog at a time.
 const PAGE: u32 = 64;
+/// How long a file that couldn't be probed now waits before it's tried
+/// again; each time after, twice as long, up to [`TRY_AGAIN_AT_MOST`].
+pub const TRY_AGAIN_FIRST: Duration = Duration::from_secs(60);
+pub const TRY_AGAIN_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
+/// The most files remembered as waiting to be tried again; past it, a
+/// file is tried on every pass.
+const WAITING_AT_MOST: usize = 100_000;
+/// Transcoder errors in a row (not about a file) that end a pass: the
+/// transcoder is in trouble, not the files.
+const TROUBLE_IN_A_ROW: u32 = 3;
 
 /// Probes files, and runs [`PROBE`] jobs.
 pub struct Prober {
+    context: Context,
     catalog: Catalog,
     connections: Connections,
     transcoders: Transcoders,
+    /// Files that couldn't be probed now, and when each may be tried again.
+    waiting: Mutex<HashMap<Uuid, Wait>>,
+    /// The catalog's change counter when copies' durations were last
+    /// brought up to date.
+    recounted: Mutex<Option<i64>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Wait {
+    tries: u32,
+    /// The clock's elapsed time it may be tried again at.
+    until: Duration,
+}
+
+/// A pass's state besides what it reports.
+#[derive(Default)]
+struct Pass {
+    run: ProbeRun,
+    /// Transcoder errors in a row.
+    trouble: u32,
 }
 
 /// What a pass over a location did.
@@ -49,8 +84,8 @@ pub struct ProbeRun {
     pub probed: usize,
     /// Files the transcoder can't read, recorded so.
     pub failed: usize,
-    /// Files left for another pass: gone, changed meanwhile, or not
-    /// readable now.
+    /// Files left for later: gone, changed meanwhile, or not readable now.
+    /// Files still waiting from an earlier pass aren't counted.
     pub skipped: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
@@ -70,8 +105,15 @@ pub enum ProbeError {
 }
 
 impl Prober {
-    pub fn new(catalog: Catalog, connections: Connections, transcoders: Transcoders) -> Arc<Self> {
-        Arc::new(Self { catalog, connections, transcoders })
+    pub fn new(context: Context, catalog: Catalog, connections: Connections, transcoders: Transcoders) -> Arc<Self> {
+        Arc::new(Self {
+            context,
+            catalog,
+            connections,
+            transcoders,
+            waiting: Mutex::default(),
+            recounted: Mutex::default(),
+        })
     }
 
     /// The schedule that looks through every location for files to probe.
@@ -98,14 +140,27 @@ impl Prober {
             Some(location) => vec![location],
             None => self.catalog.locations_to_probe(version).await?,
         };
-        let mut run = ProbeRun::default();
+        let mut pass = Pass::default();
         for location in locations {
-            self.probe_location(&transcoder, location, version, &stop, &mut run).await?;
-            if run.stopped {
+            self.probe_location(&transcoder, location, version, &stop, &mut pass).await?;
+            if pass.run.stopped {
                 break;
             }
         }
-        Ok(run)
+        Ok(pass.run)
+    }
+
+    /// Brings copies' durations up to date when anything in the catalog
+    /// changed since the last time ([`Catalog::recount_copy_durations`]).
+    pub async fn recount_durations(&self) -> Result<u64, CatalogError> {
+        let seen = self.catalog.changes_seen().await?;
+        if *self.recounted.lock().unwrap_or_else(PoisonError::into_inner) == Some(seen) {
+            return Ok(0);
+        }
+        let changed = self.catalog.recount_copy_durations().await?;
+        let seen = self.catalog.changes_seen().await?;
+        *self.recounted.lock().unwrap_or_else(PoisonError::into_inner) = Some(seen);
+        Ok(changed)
     }
 
     /// One pass over a location's files. Files a scan adds meanwhile are
@@ -117,7 +172,7 @@ impl Prober {
         location: Uuid,
         version: u32,
         stop: &impl Fn() -> bool,
-        run: &mut ProbeRun,
+        pass: &mut Pass,
     ) -> Result<(), ProbeError> {
         // Files left for later are passed over, by id, so each is tried
         // once a pass.
@@ -128,10 +183,13 @@ impl Prober {
             after = Some(last.id);
             for file in &files {
                 if stop() {
-                    run.stopped = true;
+                    pass.run.stopped = true;
                     return Ok(());
                 }
-                self.probe_file(transcoder, file, version, run).await?;
+                if self.is_waiting(file.id) {
+                    continue;
+                }
+                self.probe_file(transcoder, file, version, pass).await?;
             }
         }
     }
@@ -141,54 +199,96 @@ impl Prober {
         transcoder: &Transcoder,
         file: &ToProbe,
         version: u32,
-        run: &mut ProbeRun,
+        pass: &mut Pass,
     ) -> Result<(), ProbeError> {
         let Some(input) = self.input(file).await else {
-            run.skipped += 1;
+            self.later(file, "it can't be located for the transcoder now", pass);
             return Ok(());
         };
         match transcoder.probe(&input).await {
             Ok((info, body)) => {
+                pass.trouble = 0;
+                self.done_with(file.id);
                 if body.len() > PROBE_AT_MOST {
-                    return self.failed(file, version, "its probe is longer than 64 KiB", run).await;
+                    return self.failed(file, version, "its probe is longer than 64 KiB", pass).await;
                 }
                 let probed =
                     Probed { probe: String::from_utf8_lossy(&body).into_owned(), version, media: summary(&info) };
                 if self.catalog.probed(file, &probed).await? {
-                    run.probed += 1;
+                    pass.run.probed += 1;
                 } else {
-                    run.skipped += 1;
+                    pass.run.skipped += 1;
                 }
                 Ok(())
             }
             // FFprobe can't read it: not media, or broken. Trying again
-            // finds the same, until it changes.
+            // finds the same, until it changes or a scan is asked for.
             Err(err @ TranscoderError::Refused { status: 400 | 500, .. }) if is_rejection(&err) => {
-                self.failed(file, version, &rejection(&err), run).await
+                pass.trouble = 0;
+                self.done_with(file.id);
+                self.failed(file, version, &rejection(&err), pass).await
             }
             // An answer that isn't a probe: the same again next time.
-            Err(err @ TranscoderError::Unreadable(_)) => self.failed(file, version, &err.to_string(), run).await,
+            Err(err @ TranscoderError::Unreadable(_)) => {
+                pass.trouble = 0;
+                self.done_with(file.id);
+                self.failed(file, version, &err.to_string(), pass).await
+            }
             // Gone since the scan (it notices), or a share asleep, a probe
-            // that timed out: another pass tries again.
+            // that timed out: tried again later.
             Err(TranscoderError::Refused { status: 404 | 500 | 504, code, message }) => {
-                tracing::warn!(file = %file.id, %code, "a file can't be probed now: {message}");
-                run.skipped += 1;
+                pass.trouble = 0;
+                self.later(file, &format!("{code}: {message}"), pass);
                 Ok(())
             }
-            // The transcoder itself is in trouble (gone, busy, another
-            // version): the job tries again later.
-            Err(err) => Err(err.into()),
+            // The transcoder in trouble (it went, it's busy, or this file
+            // upset it): the file waits, and a few in a row end the pass,
+            // for the job to try again later.
+            Err(err) => {
+                pass.trouble += 1;
+                if pass.trouble >= TROUBLE_IN_A_ROW || self.transcoders.current().is_none() {
+                    return Err(err.into());
+                }
+                self.later(file, &err.to_string(), pass);
+                Ok(())
+            }
         }
     }
 
-    async fn failed(&self, file: &ToProbe, version: u32, why: &str, run: &mut ProbeRun) -> Result<(), ProbeError> {
+    async fn failed(&self, file: &ToProbe, version: u32, why: &str, pass: &mut Pass) -> Result<(), ProbeError> {
         tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed: {why}");
         if self.catalog.probe_failed(file, version, why).await? {
-            run.failed += 1;
+            pass.run.failed += 1;
         } else {
-            run.skipped += 1;
+            pass.run.skipped += 1;
         }
         Ok(())
+    }
+
+    /// A file that can't be probed now waits, longer each time.
+    fn later(&self, file: &ToProbe, why: &str, pass: &mut Pass) {
+        pass.run.skipped += 1;
+        let now = self.context.clock().elapsed();
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let tries = waiting.get(&file.id).map_or(0, |w| w.tries).saturating_add(1);
+        let wait = try_again_after(tries);
+        if tries == 1 {
+            tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed now: {why}");
+        } else {
+            tracing::debug!(file = %file.id, tries, "a file still can't be probed: {why}");
+        }
+        if waiting.len() < WAITING_AT_MOST || waiting.contains_key(&file.id) {
+            waiting.insert(file.id, Wait { tries, until: now.saturating_add(wait) });
+        }
+    }
+
+    fn is_waiting(&self, file: Uuid) -> bool {
+        let now = self.context.clock().elapsed();
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).get(&file).is_some_and(|w| w.until > now)
+    }
+
+    fn done_with(&self, file: Uuid) {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&file);
     }
 
     /// What the transcoder is given to read the file: its path where its
@@ -218,6 +318,12 @@ impl Prober {
             }
         }
     }
+}
+
+/// How long a file waits after its `tries`th try that couldn't probe it.
+fn try_again_after(tries: u32) -> Duration {
+    let doublings = tries.saturating_sub(1).min(20);
+    TRY_AGAIN_FIRST.saturating_mul(1 << doublings).min(TRY_AGAIN_AT_MOST)
 }
 
 /// Whether the transcoder said the file can't be read, for good.
@@ -280,6 +386,12 @@ impl Handler for Prober {
         PROBE
     }
 
+    /// Probe jobs run one at a time: a location's and the schedule's would
+    /// otherwise read the same files at once.
+    fn claims(&self, _subject: &str) -> Vec<Claim> {
+        vec![Claim::new(PROBE, 1)]
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let location = match job.subject.as_str() {
@@ -289,10 +401,18 @@ impl Handler for Prober {
                     Err(_) => return Err(JobError::give_up("the subject isn't a location's id")),
                 },
             };
-            let run = match self.probe(location, || job.should_stop()).await {
+            let probed = self.probe(location, || job.should_stop()).await;
+            if location.is_none() {
+                match self.recount_durations().await {
+                    Ok(0) => {}
+                    Ok(changed) => tracing::info!(changed, "copies' durations were brought up to date"),
+                    Err(err) => tracing::warn!("copies' durations can't be brought up to date: {err}"),
+                }
+            }
+            let run = match probed {
                 Ok(run) => run,
-                // The schedule looks again soon: no failure to retry.
-                Err(err @ (ProbeError::NoTranscoder | ProbeError::NoFfprobe)) if location.is_none() => {
+                // The schedule looks again when it's up: no failure to retry.
+                Err(err @ (ProbeError::NoTranscoder | ProbeError::NoFfprobe)) => {
                     tracing::debug!("no files are probed: {err}");
                     return Ok(Done::Finished);
                 }
@@ -396,6 +516,14 @@ mod tests {
         };
         let summary = summary(&info);
         assert_eq!((summary.video_codec, summary.dynamic_range), (None, None));
+    }
+
+    #[test]
+    fn files_wait_longer_each_time_up_to_a_day() {
+        assert_eq!(try_again_after(1), TRY_AGAIN_FIRST);
+        assert_eq!(try_again_after(2), TRY_AGAIN_FIRST * 2);
+        assert_eq!(try_again_after(3), TRY_AGAIN_FIRST * 4);
+        assert_eq!(try_again_after(100), TRY_AGAIN_AT_MOST);
     }
 
     #[test]

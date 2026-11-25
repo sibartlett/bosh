@@ -117,15 +117,30 @@ impl Config {
             None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT),
         };
         Ok(Self {
-            data_dir,
             listen,
             log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
             log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
-            transcoder: flags.transcoder.clone().or(file.transcoder).unwrap_or_else(default_transcoder),
-            ffmpeg: flags.ffmpeg.clone().or(file.ffmpeg),
-            ffprobe: flags.ffprobe.clone().or(file.ffprobe),
+            transcoder: program(flags.transcoder.as_deref(), file.transcoder, &data_dir)?
+                .unwrap_or_else(default_transcoder),
+            ffmpeg: program(flags.ffmpeg.as_deref(), file.ffmpeg, &data_dir)?,
+            ffprobe: program(flags.ffprobe.as_deref(), file.ffprobe, &data_dir)?,
+            data_dir,
         })
     }
+}
+
+/// A program's path, from a flag or the config file: a bare name is found
+/// in `PATH` when it's run; a relative path is from the current folder for
+/// a flag, and from the data folder, where the file is, for the file.
+fn program(flag: Option<&Path>, file: Option<PathBuf>, data_dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
+    let bare = |path: &Path| path.components().count() == 1 && path.is_relative();
+    Ok(match (flag, file) {
+        (Some(path), _) if bare(path) => Some(path.to_owned()),
+        (Some(path), _) => Some(absolute(path)?),
+        (None, Some(path)) if bare(&path) || path.is_absolute() => Some(path),
+        (None, Some(path)) => Some(data_dir.join(path)),
+        (None, None) => None,
+    })
 }
 
 /// `bosh-transcoder` beside the server's own program, as the release
@@ -265,6 +280,18 @@ mod tests {
         let config = Config::resolve(&flags(dir.path())).unwrap();
         assert_eq!(config.transcoder, Path::new("/opt/t"));
         assert_eq!(config.ffprobe.as_deref(), Some(Path::new("/opt/ffprobe")));
+    }
+
+    #[test]
+    fn programs_relative_to_the_file_are_from_the_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "transcoder = \"bin/t\"\nffmpeg = \"ffmpeg9\"\n").unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.transcoder, dir.path().join("bin/t"));
+        assert_eq!(config.ffmpeg.as_deref(), Some(Path::new("ffmpeg9")), "a bare name is found in PATH");
+        let config = Config::resolve(&Flags { ffmpeg: Some("tools/ffmpeg".into()), ..flags(dir.path()) }).unwrap();
+        let ffmpeg = config.ffmpeg.unwrap();
+        assert!(ffmpeg.is_absolute() && ffmpeg.ends_with("tools/ffmpeg"), "a flag's is from the current folder");
     }
 
     #[test]

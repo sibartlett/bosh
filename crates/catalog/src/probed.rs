@@ -8,6 +8,7 @@
 //! (overview.md#work-and-the-scheduler): a file that changed meanwhile
 //! keeps no probe of what it was, and is probed again.
 
+use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::{Catalog, CatalogError, next_seq};
@@ -200,48 +201,127 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
-        // Each copy it's a part of: the sum of its parts, each from its
-        // start to its end (the file's when not set); unknown while any
-        // part's is.
-        sqlx::query!(
-            "UPDATE copies SET seq = ?2, duration = (
-                 SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))
-                             THEN SUM(MAX(0, COALESCE(p.\"end\", f.duration) - COALESCE(p.start, 0))) END
-                 FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = copies.id)
-             WHERE id IN (SELECT copy_id FROM copy_parts WHERE file_id = ?1)",
-            file.id,
-            seq
-        )
-        .execute(&mut *tx)
-        .await?;
+        copy_durations_of(&mut tx, file.id, seq).await?;
         tx.commit().await?;
         Ok(true)
     }
 
-    /// The transcoder couldn't read a file, for good: it isn't probed
-    /// again by a prober of `version` until it changes. `false`, writing
-    /// nothing, when the file changed or went since it was read for
-    /// probing.
+    /// The transcoder couldn't read a file, for good: what an earlier probe
+    /// said of it goes, and it isn't probed again by a prober of `version`
+    /// until it changes, or a scan someone asks for tries it again
+    /// ([`Catalog::retry_failed_probes`]). `false`, writing nothing, when the
+    /// file changed or went since it was read for probing.
     pub async fn probe_failed(&self, file: &ToProbe, version: u32, error: &str) -> Result<bool, CatalogError> {
         let error = truncated(error, PROBE_ERROR_AT_MOST);
         let version = i64::from(version);
         let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
         let changed = sqlx::query!(
-            "UPDATE files SET probe_version = ?4, probe_error = ?5
+            "UPDATE files SET probe = NULL, probe_version = ?4, probe_error = ?5, duration = NULL, container = NULL,
+                 video_codec = NULL, width = NULL, height = NULL, dynamic_range = NULL, dovi_profile = NULL,
+                 bitrate = NULL, change_seq = ?6
              WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL
                  AND (probe_version IS NULL OR probe_version < ?4)",
             file.id,
             file.size,
             file.version,
             version,
-            error
+            error,
+            seq
         )
         .execute(&mut *tx)
         .await?
         .rows_affected();
+        if changed == 0 {
+            return Ok(false);
+        }
+        sqlx::query!("DELETE FROM file_tracks WHERE file_id = ?1", file.id).execute(&mut *tx).await?;
+        copy_durations_of(&mut tx, file.id, seq).await?;
         tx.commit().await?;
-        Ok(changed > 0)
+        Ok(true)
     }
+
+    /// Files of `locations` the transcoder couldn't read are tried again:
+    /// a scan someone asked for (scanning.md#errors), as what failed may
+    /// have been the disk or the file's permissions, not the file.
+    pub async fn retry_failed_probes(&self, locations: &[Uuid]) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        for location in locations {
+            sqlx::query!(
+                "UPDATE files SET probe_version = NULL WHERE location_id = ?1 AND probe_error IS NOT NULL",
+                location
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The catalog's change counter (catalog.md#changes): it moves on with
+    /// every change, so a caller can tell whether anything changed since.
+    pub async fn changes_seen(&self) -> Result<i64, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT value AS "value!: i64" FROM catalog_seq WHERE id = 1"#)
+            .fetch_one(self.db.read())
+            .await?)
+    }
+
+    /// Brings every copy's duration up to date with its parts' files.
+    /// Probing keeps it so, but other changes to a copy (a file moved to a
+    /// copy of its own, a part added or removed, a file changed) don't yet.
+    /// Returns how many changed.
+    pub async fn recount_copy_durations(&self) -> Result<u64, CatalogError> {
+        // Read first: most of the time nothing is off, and nothing needs
+        // the writer.
+        let off = sqlx::query_scalar!(
+            r#"SELECT c.id AS "id!: Uuid" FROM copies c WHERE c.duration IS NOT (
+                   SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p."end", f.duration))
+                               THEN SUM(MAX(0, COALESCE(p."end", f.duration) - COALESCE(p.start, 0))) END
+                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = c.id)"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if off.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let mut changed = 0;
+        for copy in off {
+            changed += sqlx::query!(
+                "UPDATE copies SET seq = ?2, duration = (
+                     SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))
+                                 THEN SUM(MAX(0, COALESCE(p.\"end\", f.duration) - COALESCE(p.start, 0))) END
+                     FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = copies.id)
+                 WHERE id = ?1",
+                copy,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+}
+
+/// Each copy `file` is a part of takes its duration from its parts: the
+/// sum of each from its start to its end (the file's when not set);
+/// unknown while any part's is.
+async fn copy_durations_of(tx: &mut Transaction<'static, Sqlite>, file: Uuid, seq: i64) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "UPDATE copies SET seq = ?2, duration = (
+             SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))
+                         THEN SUM(MAX(0, COALESCE(p.\"end\", f.duration) - COALESCE(p.start, 0))) END
+             FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = copies.id)
+         WHERE id IN (SELECT copy_id FROM copy_parts WHERE file_id = ?1)",
+        file,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// `text` cut to at most `most` bytes, at a character's edge.

@@ -199,8 +199,8 @@ pub(crate) async fn add(
             if let Err(err) = metadata::queue(&state.jobs, detail.library.id, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's matching can't be queued: {err}");
             }
-            // Its files are probed as the scan adds them, and the schedule
-            // catches those added after.
+            // Its files are probed while the scan adds them, and the
+            // schedule, every minute, catches those added after.
             if let Err(err) = playback::probe::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's probes can't be queued: {err}");
             }
@@ -348,11 +348,15 @@ pub(crate) async fn scan(
         Err(err) => return internal(&err),
     };
     let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-    let queued = match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
-        Ok(()) => playback::probe::queue(&state.jobs, &locations, jobs::Class::Waiting).await,
-        Err(err) => Err(err),
-    };
-    match queued {
+    // A scan someone asks for tries again files that couldn't be probed
+    // (scanning.md#errors), and probes what it adds.
+    if let Err(err) = state.catalog.retry_failed_probes(&locations).await {
+        tracing::error!(library = %id, "files that couldn't be probed can't be tried again: {err}");
+    }
+    if let Err(err) = playback::probe::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        tracing::error!(library = %id, "a library's probes can't be queued: {err}");
+    }
+    match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
         Ok(()) => {
             // Matching after it, as new files are: what this run misses,
             // the next one, on its schedule, takes.

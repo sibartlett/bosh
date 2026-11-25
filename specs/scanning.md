@@ -13,7 +13,8 @@ that can't be matched on their own wait, with their candidates, and are
 tried again after a week. In `crates/playback`, the probe, as a job that
 probes files with none (or an older prober's) one at a time per location,
 queued with a scan and every minute, and keeps a file FFprobe rejects with
-the reason until it changes. Not yet: probing as a step of the scan
+the reason until it changes or a scan is asked for; one that can't be
+probed now waits longer each time. Not yet: probing as a step of the scan
 itself, the list of files with problems, NFO and sidecars, extras as
 works, `.plexignore`, watching for changes, an administrator confirming an
 offline location's files gone, the Needs a match screen, fetching

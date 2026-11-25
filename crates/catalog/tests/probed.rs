@@ -227,3 +227,59 @@ async fn a_probe_too_long_is_refused() {
     let big = Probed { probe: "x".repeat(catalog::PROBE_AT_MOST + 1), ..probed(None, 1) };
     assert!(s.catalog.probed(&files[0], &big).await.is_err());
 }
+
+#[tokio::test]
+async fn a_failed_probe_takes_what_an_earlier_one_said_with_it() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
+    // A newer prober can't read it.
+    let again = s.to_probe(2).await;
+    assert!(s.catalog.probe_failed(&again[0], 2, "no").await.unwrap());
+    let row: (Option<String>, Option<i64>, Option<String>, i64) =
+        sqlx::query_as("SELECT probe, duration, video_codec, probe_version FROM files")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(row, (None, None, None, 2));
+    let tracks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_tracks").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tracks, 0);
+    assert_eq!(s.copy_duration("Heat").await, None);
+}
+
+#[tokio::test]
+async fn failed_probes_are_tried_again_when_asked() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probe_failed(&files[0], 1, "no").await.unwrap();
+    assert!(s.to_probe(1).await.is_empty());
+    s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
+    assert_eq!(s.to_probe(1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn copies_durations_are_recounted_from_their_parts() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
+    assert_eq!(s.catalog.recount_copy_durations().await.unwrap(), 0);
+    let before = s.catalog.changes_seen().await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 5").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.recount_copy_durations().await.unwrap(), 1);
+    assert_eq!(s.copy_duration("Heat").await, Some(10_200_000));
+    assert!(s.catalog.changes_seen().await.unwrap() > before, "a change moves the counter on");
+}

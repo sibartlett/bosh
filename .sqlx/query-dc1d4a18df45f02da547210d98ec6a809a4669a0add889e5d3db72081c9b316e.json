@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\" FROM copies c WHERE c.duration IS NOT (\n                   SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p.\"end\", f.duration))\n                               THEN SUM(MAX(0, COALESCE(p.\"end\", f.duration) - COALESCE(p.start, 0))) END\n                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = c.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "dc1d4a18df45f02da547210d98ec6a809a4669a0add889e5d3db72081c9b316e"
+}

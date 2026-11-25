@@ -133,7 +133,9 @@ impl Managed {
                 Ok(addr) => addr,
                 Err(why) => return self.fail(child, stdin, why).await,
             },
-            Ok(Ok(None)) => return ended(&mut child).await,
+            Ok(Ok(None)) => {
+                return self.fail(child, stdin, "its output ended before it said where it listens".into()).await;
+            }
             Ok(Err(err)) => return self.fail(child, stdin, format!("its output can't be read: {err}")).await,
             Err(_) => {
                 let secs = self.announce_wait.as_secs();
@@ -142,7 +144,8 @@ impl Managed {
         };
         // Whatever else it prints goes nowhere, but is read, so it never
         // waits on a full pipe.
-        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+        let mut rest = lines.into_inner();
+        tokio::spawn(async move { tokio::io::copy(&mut rest, &mut tokio::io::sink()).await });
         let base = match Url::parse(&format!("http://{addr}/")) {
             Ok(base) => base,
             Err(err) => return self.fail(child, stdin, format!("its address can't be used: {err}")).await,
@@ -256,20 +259,42 @@ fn new_token(context: &Context) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Sends each line it writes to `log`.
+/// Sends each line it writes to `log`, cut to [`LOG_LINE_AT_MOST`]: what
+/// comes past that before the line ends is read and dropped.
 async fn relay_log(output: impl AsyncRead + Unpin, log: LogSink) {
     let mut reader = BufReader::new(output);
     let mut line = Vec::new();
     loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {
-                let text = String::from_utf8_lossy(line.get(..line.len().min(LOG_LINE_AT_MOST)).unwrap_or_default());
-                log(text.trim_end());
+        let (used, ended) = match reader.fill_buf().await {
+            Ok([]) | Err(_) => {
+                if !line.is_empty() {
+                    log(String::from_utf8_lossy(&line).trim_end());
+                }
+                return;
             }
+            Ok(buf) => match buf.iter().position(|b| *b == b'\n') {
+                Some(at) => {
+                    keep(&mut line, buf.get(..at).unwrap_or_default());
+                    (at + 1, true)
+                }
+                None => {
+                    keep(&mut line, buf);
+                    (buf.len(), false)
+                }
+            },
+        };
+        reader.consume(used);
+        if ended {
+            log(String::from_utf8_lossy(&line).trim_end());
+            line.clear();
         }
     }
+}
+
+/// Adds `bytes` to `line`, up to [`LOG_LINE_AT_MOST`].
+fn keep(line: &mut Vec<u8>, bytes: &[u8]) {
+    let room = LOG_LINE_AT_MOST.saturating_sub(line.len());
+    line.extend_from_slice(bytes.get(..bytes.len().min(room)).unwrap_or_default());
 }
 
 #[cfg(test)]
@@ -286,6 +311,23 @@ mod tests {
         assert!(listening_at(&line("localhost:7540")).is_err(), "an address, not a name");
         assert!(listening_at(r#"{"event":"ready","addr":"127.0.0.1:1"}"#).is_err());
         assert!(listening_at("bosh-transcoder 0.0.0 listening").is_err());
+    }
+
+    #[tokio::test]
+    async fn log_lines_are_relayed_whole_and_cut_when_too_long() {
+        let lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink: LogSink = {
+            let lines = lines.clone();
+            Arc::new(move |line: &str| lines.lock().unwrap().push(line.to_owned()))
+        };
+        let long = "x".repeat(LOG_LINE_AT_MOST * 3);
+        let output = format!("first\r\n{long}\nlast without an end");
+        relay_log(output.as_bytes(), sink).await;
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], "first");
+        assert_eq!(lines[1].len(), LOG_LINE_AT_MOST);
+        assert_eq!(lines[2], "last without an end");
     }
 
     #[test]

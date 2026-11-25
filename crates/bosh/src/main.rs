@@ -173,7 +173,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
         let transcoders = playback::Transcoders::new();
-        let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
+        let prober = playback::Prober::new(context.clone(), catalog.clone(), connections.clone(), transcoders.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
@@ -212,8 +212,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Ok(None) => {}
             Err(err) => tracing::error!("can't tell whether Bosh has an account: {err}"),
         }
-        // Started alongside, not before: playback and probes wait for it
-        // (ops.md#starting-and-stopping).
+        // Started alongside, not before (ops.md#starting-and-stopping):
+        // probes find it once it's up.
         let (stop_transcoder, transcoder_stopping) = tokio::sync::watch::channel(false);
         let mut transcoding = tokio::spawn(managed_transcoder(&config, folder.path()).run(
             context.clone(),

@@ -19,6 +19,8 @@ const TOKEN: &str = "a-token-long-enough-to-take";
 
 struct Setup {
     _dir: tempfile::TempDir,
+    context: Context,
+    clock: Arc<ManualClock>,
     media: tempfile::TempDir,
     db: db::Db,
     catalog: Catalog,
@@ -31,7 +33,8 @@ async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -54,8 +57,8 @@ async fn setup() -> Setup {
         })
         .await
         .unwrap();
-    let scanner = scan::Scanner::new(context, catalog.clone(), connections.clone());
-    Setup { _dir: dir, media, db, catalog, connections, scanner, location: added.locations[0].id }
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    Setup { _dir: dir, context, clock, media, db, catalog, connections, scanner, location: added.locations[0].id }
 }
 
 impl Setup {
@@ -71,7 +74,7 @@ impl Setup {
     }
 
     fn prober(&self, transcoders: Transcoders) -> Arc<Prober> {
-        Prober::new(self.catalog.clone(), self.connections.clone(), transcoders)
+        Prober::new(self.context.clone(), self.catalog.clone(), self.connections.clone(), transcoders)
     }
 }
 
@@ -147,11 +150,43 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
         .unwrap();
     assert_eq!(error.as_deref(), Some("ffmpeg_failed!"));
 
-    // The rejected file isn't asked about again; the one asleep is.
+    // Neither is asked about again at once; the one asleep is, after a
+    // wait, and then waits twice as long.
+    assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
+    s.clock.advance(playback::probe::TRY_AGAIN_FIRST);
     let run = prober.probe(Some(s.location), || false).await.unwrap();
     assert_eq!(run, ProbeRun { skipped: 1, ..ProbeRun::default() });
+    s.clock.advance(playback::probe::TRY_AGAIN_FIRST);
+    assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 1);
     assert_eq!(fake.asked().iter().filter(|p| p.contains("asleep")).count(), 2);
+
+    // A scan someone asks for tries the rejected one again.
+    s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
+    let run = prober.probe(Some(s.location), || false).await.unwrap();
+    assert_eq!(run.failed, 1);
+    assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 2);
+}
+
+#[tokio::test]
+async fn a_copy_moved_after_its_probe_gets_its_duration_back() {
+    let s = setup().await;
+    s.movie("Heat (1995).mkv").await;
+    let (transcoders, _) = transcoder(Fake::new(TOKEN)).await;
+    let prober = s.prober(transcoders);
+    prober.probe(None, || false).await.unwrap();
+    assert_eq!(prober.recount_durations().await.unwrap(), 0, "probing kept it right");
+    // A copy whose duration was left behind, as a file moved to a copy of
+    // its own leaves it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = NULL").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE catalog_seq SET value = value + 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(prober.recount_durations().await.unwrap(), 1);
+    let durations: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT duration FROM copies").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(durations, vec![Some(3_600_000)]);
+    assert_eq!(prober.recount_durations().await.unwrap(), 0, "nothing changed since");
 }
 
 #[tokio::test]

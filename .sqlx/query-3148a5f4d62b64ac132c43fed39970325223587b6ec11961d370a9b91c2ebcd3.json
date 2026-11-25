@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET probe = NULL, probe_version = ?4, probe_error = ?5, duration = NULL, container = NULL,\n                 video_codec = NULL, width = NULL, height = NULL, dynamic_range = NULL, dovi_profile = NULL,\n                 bitrate = NULL, change_seq = ?6\n             WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL\n                 AND (probe_version IS NULL OR probe_version < ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3148a5f4d62b64ac132c43fed39970325223587b6ec11961d370a9b91c2ebcd3"
+}
