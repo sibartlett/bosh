@@ -95,11 +95,19 @@ Each location finds changes by what its backend can do
   in progress (`.part`, `.!qB`, `.crdownload`, `.tmp`, `_UNPACK_` folders)
   are skipped until renamed.
 - **Moves and renames** keep the file's id, by matching a file that went
-  with one that came, with the same fingerprint and size, in one scan. A
-  copy of several parts moves whole when all of them moved to one stack
-  (its folder renamed), its missing discs with it; a disc renamed alone
-  leaves it for the stack its new name is in, at its new number, or a
-  copy of its own.
+  with one that came, with the same fingerprint and size, in one scan.
+  Then each stack a scan touched (one its files moved into or out of, or
+  new files came to, with those sharing a copy with it) is grouped again
+  from its files' names: the discs numbered, each a different one, are one
+  copy at their numbers, a disc renamed without a number beside them
+  keeping its place; every other file is a copy of its own. A group keeps
+  the copy its files are in when the owner chose its work, when one of its
+  files didn't move, when its work has the name's title and year, when it
+  has two or more of the copy's files, or when it's a stack with every
+  file of the copy that's there: a folder renamed moves whole, its
+  missing discs with it. Else its files leave for the work their name
+  says. A file written again at a missing file's place takes it, and the
+  missing file goes.
 - **Gone files** get `missing_since`; their copies go when the file has
   been missing for a day, so a file replaced in two steps (deleted, then
   copied in) doesn't lose its people's data in between. A stack's missing

@@ -809,3 +809,89 @@ async fn a_stack_renamed_with_its_discs_renumbered_plays_in_its_new_order() {
     assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
     assert_eq!(s.copies("Heat").await[0].1, ["Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd2.avi"]);
 }
+
+#[tokio::test]
+async fn a_stack_renamed_with_a_disc_left_unnumbered_keeps_its_order() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003).avi");
+    s.rename("Haet (2003)/Haet (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"], "the unnumbered disc keeps its place");
+    assert_eq!(s.copies("Heat").await[0].1, ["Heat (2003)/Heat (2003).avi", "Heat (2003)/Heat (2003) - cd2.avi"]);
+}
+
+#[tokio::test]
+async fn discs_renumbered_in_place_play_in_their_new_order() {
+    for by_owner in [false, true] {
+        let s = setup().await;
+        s.file("Heat (2003)/Heat (2003) - cd1.avi", 70_000);
+        s.file("Heat (2003)/Heat (2003) - cd2.avi", 80_000);
+        s.scan().await;
+        if by_owner {
+            let mut tx = s.db.write().await.unwrap();
+            sqlx::query("UPDATE copies SET work_by_owner = 1").execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        s.rename("Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/swap.avi");
+        s.rename("Heat (2003)/Heat (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+        s.rename("Heat (2003)/swap.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+        s.scan().await;
+        // The files swapped names: 80 000 bytes is now disc 1.
+        let sizes: Vec<i64> =
+            sqlx::query_scalar("SELECT f.size FROM copy_parts p JOIN files f ON f.id = p.file_id ORDER BY p.position")
+                .fetch_all(s.db.read())
+                .await
+                .unwrap();
+        assert_eq!(sizes, [80_000, 70_000], "by_owner: {by_owner}");
+        assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    }
+}
+
+#[tokio::test]
+async fn a_disc_renumbered_onto_a_missing_ones_place_takes_it() {
+    let s = setup().await;
+    for n in 1..=3 {
+        s.file(&format!("Heat (2003)/Heat (2003) - cd{n}.avi"), 70_000 + n);
+    }
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Heat (2003)/Heat (2003) - cd3.avi")).unwrap();
+    s.scan().await;
+    s.rename("Heat (2003)/Heat (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd3.mkv");
+    let scanned = s.scan().await;
+    assert_eq!((scanned.moved, scanned.missing), (1, 0), "{scanned:?}");
+    let parts: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT p.position, f.size FROM copy_parts p JOIN files f ON f.id = p.file_id ORDER BY p.position",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(parts, [(1, 70_001), (3, 70_002)], "the missing disc 3 went");
+    assert_eq!(s.works().await, ["Heat (2003): 1/0"], "disc 2 is gone");
+}
+
+#[tokio::test]
+async fn the_last_disc_there_renamed_to_another_film_leaves_its_stack() {
+    let s = setup().await;
+    s.file("Movies/Alien (1979) - cd1.avi", 70_000);
+    s.file("Movies/Alien (1979) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Movies/Alien (1979) - cd1.avi")).unwrap();
+    s.scan().await;
+    s.rename("Movies/Alien (1979) - cd2.avi", "Movies/Aliens (1986).avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Alien (1979): 1/0", "Aliens (1986): 1/1"]);
+    assert_eq!(s.copies("Aliens").await, [(None, vec!["Movies/Aliens (1986).avi".to_owned()])]);
+    assert_eq!(s.copies("Alien").await, [(None, vec!["Movies/Alien (1979) - cd1.avi".to_owned()])]);
+}
+
+#[tokio::test]
+async fn sizes_written_with_a_dash_are_two_copies() {
+    let s = setup().await;
+    s.file("Movie (2010)/Movie (2010) DVD-5.mkv", 70_000);
+    s.file("Movie (2010)/Movie (2010) DVD-9.mkv", 80_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Movie (2010): 2/2"]);
+}

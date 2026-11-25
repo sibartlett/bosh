@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET path = ?2, size = ?3, modified = ?4, version = ?5, missing_since = NULL,\n                                 change_seq = ?6\n                             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "5028b94da9db1527746a1bf86dfddf1c243a626ea512db1172a9f6ee029f4c53"
+}

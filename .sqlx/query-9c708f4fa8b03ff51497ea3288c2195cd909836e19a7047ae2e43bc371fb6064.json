@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.file_id AS \"f!: Uuid\" FROM copy_parts p JOIN files f ON f.id = p.file_id\n           WHERE p.copy_id = ?1 AND f.missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "f!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9c708f4fa8b03ff51497ea3288c2195cd909836e19a7047ae2e43bc371fb6064"
+}
