@@ -112,8 +112,13 @@ async fn server() -> Server {
     }
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
-    let playback =
-        playback::Playback::new(context.clone(), catalog.clone(), connections.clone(), playback::Transcoders::new());
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
     let jellyfin =
         jellyfin::Jellyfin::new(context.clone(), accounts.clone(), catalog.clone(), playback.clone(), None, &[5; 32]);
     let api = Api::new(context, db, accounts.clone(), catalog, connections, jobs, Arc::new(SessionAuth::new(accounts)))

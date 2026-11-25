@@ -6,21 +6,35 @@ beside the server on a loopback address, restarted when it stops, stopped
 with the server), and probing scanned files with it
 ([scanning.md](scanning.md#reading-a-file)), with the transcoder reporting
 its prober's version. Playing: device profiles sent with each play
-request, the decision (`direct`, `remux`, `audio`, `transcode`) at the
-Original quality, choosing a copy and its audio track, sessions with the
-profile's streams and the server's conversions as limits, direct play
-with ranges through the copy's source and HLS through the transcoder at
-keyed addresses, reports, and progress and watched state written to the
-catalog; the web client plays a work. Stream keys are random and held
-with the session in memory, rather than signed with `secret.key`: they
-end with it all the same. Not yet: stored device profiles and failing
-decoders, the edition last chosen, subtitles, qualities other than
-Original, Automatic, several sizes, copies of several parts, markers,
-chapters and seek previews, history, `keep_previous`, stops from a remote
-and the activity view, the speed test, watching together, downloads,
-music, Live TV, copies on other servers and at addresses, the read proxy
-(no backend needs it yet: `local` gives the transcoder paths), a
-transcoder on another computer, and the server's playback settings.
+request, the decision (`direct`, `remux`, `audio`, `transcode`),
+choosing a copy and its audio track, sessions with the profile's streams
+and the server's conversions as limits, direct play with ranges through
+the copy's source and HLS through the transcoder at keyed addresses,
+reports, and progress and watched state written to the catalog; the web
+client plays a work. Quality: the menu, the qualities a copy offers, the
+Original converted at the server's own quality, the fixed qualities, the
+choice kept per profile and device, and several sizes for a converted
+stream where the player moves between them. Automatic, on the server: the
+reports' measurements, stepping down, up and settling by Pley's numbers,
+leaving the network to the player in several sizes but for long stalls
+and dropped frames, `keep_previous` with the web client moving over on
+the old stream's last picture, and the network's memory of a step's
+bitrate. Stream keys are random and held with the session in memory,
+rather than signed with `secret.key`: they end with it all the same; the
+network's memory is kept in memory too, under a key made at start, so a
+restart forgets it. Not yet: stored device profiles and failing
+decoders, the edition last chosen, subtitles, copies of several parts,
+markers, chapters and seek previews, history, stops from a remote and the
+activity view, the speed test (so Automatic starts at the Original on a
+network it doesn't know, away or not), changing a stream's bitrate for
+players that go black between streams (Automatic takes no steps on them
+yet), the quality limits of profiles and a server that converts no video
+(`original_only` is always false), Automatic's size kept to the screen by
+the server (the web client's hls.js keeps it to the player), watching
+together, downloads, music, Live TV, copies on other servers and at
+addresses, the read proxy (no backend needs it yet: `local` gives the
+transcoder paths), a transcoder on another computer, and the server's
+playback settings.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
@@ -144,7 +158,8 @@ The answer is the **decision**:
   seekable: boolean;              // false for an address without ranges (Copies at an address)
   start_ms: number;
   quality: { chosen: "original" | "auto" | QualityId; playing: QualityId | "original";
-             offered: QualityId[]; server_choice: QualityId | "original" };
+             offered: { id: QualityId; kbps: number; lines: number }[]; // named by the copy's lines
+             server_choice: QualityId | "original" };
   audio: TrackId | null;
   subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
   adaptive: boolean;              // the stream comes in several sizes
@@ -342,7 +357,9 @@ every client steps alike and a new client gets Automatic by reporting.
   what it measures: seconds buffered, waits for data and how long,
   delivery (seconds of video per second over the last 20 s), bytes and
   time of what it downloaded, dropped frames, decoder errors. Fields a
-  player can't measure are left out.
+  player can't measure are left out. A wait under way is reported every
+  2 s while it lasts. Dropped frames are a play issue past 1 % of at
+  least 100 in a report, as Pley's Android player counts them.
 - **Starting**: at the network's memory (below) where it knows this
   network and it's slower than the copy; away from home on a network it
   doesn't know, the decision asks for a speed test first (2 seconds of
@@ -355,10 +372,12 @@ every client steps alike and a new client gets Automatic by reporting.
   480p; up one quality after 3 calm minutes when the network carries 1.6
   times it; a step up undone within 10 minutes isn't tried again during
   the title, and the calm doubles.
-- **A step** is an answer to a report: `{ change: { quality, reason } }`.
-  The player asks to play again with `replaces` and `keep_previous`,
-  prepares the new stream while the old one plays, and switches on its
-  last picture where the player can.
+- **A step** is an answer to a report: `{ change: { quality, reason } }`,
+  said again in each answer until the player moves. The player asks to
+  play again with `replaces`, `keep_previous` and `quality: "auto"`, which
+  carries the title's Automatic on to the new session, prepares the new
+  stream while the old one plays, and switches on its last picture where
+  the player can.
 - **Players that go black between streams** (a profile with
   `seamless_switch: false`; Cast receivers, some TVs) don't change stream
   while it plays well: the server changes the bitrate of the segments not
@@ -382,7 +401,8 @@ them:
   same time, so the player switches at any segment.
 - The transcoder makes only the size the player fetches.
 - While a session is adaptive, Automatic leaves the network to the player
-  and steps only for what sizes can't fix: dropped frames and long stalls.
+  and steps only for what sizes can't fix: dropped frames and long stalls
+  (a wait of 12 s, Pley's web player's stall).
 - Automatic plays no size bigger than the player on screen (the profile's
   `screen`, and the web client's player size).
 

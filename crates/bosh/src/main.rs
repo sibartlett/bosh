@@ -191,8 +191,13 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
-        let playback =
-            playback::Playback::new(context.clone(), catalog.clone(), connections.clone(), transcoders.clone());
+        let playback = playback::Playback::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            connections.clone(),
+            transcoders.clone(),
+        );
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)

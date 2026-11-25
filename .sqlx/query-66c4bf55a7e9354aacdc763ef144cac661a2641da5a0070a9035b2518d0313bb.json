@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM playback_qualities WHERE profile_id = ?1 AND device_id IN (\n             SELECT device_id FROM playback_qualities WHERE profile_id = ?1 ORDER BY chosen DESC, device_id DESC\n             LIMIT -1 OFFSET ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "66c4bf55a7e9354aacdc763ef144cac661a2641da5a0070a9035b2518d0313bb"
+}

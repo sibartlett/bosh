@@ -1495,9 +1495,16 @@
           "url",
           "seekable",
           "start_ms",
+          "quality",
+          "adaptive",
+          "original_only",
           "reasons"
         ],
         "properties": {
+          "adaptive": {
+            "type": "boolean",
+            "description": "The stream comes in several sizes the player moves between."
+          },
           "audio": {
             "type": [
               "integer",
@@ -1521,12 +1528,19 @@
           "method": {
             "$ref": "#/components/schemas/PlayMethod"
           },
+          "original_only": {
+            "type": "boolean",
+            "description": "The server converts no video: the Original alone is offered."
+          },
+          "quality": {
+            "$ref": "#/components/schemas/QualityAnswer"
+          },
           "reasons": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device)."
           },
           "seekable": {
             "type": "boolean",
@@ -1545,6 +1559,32 @@
           "url": {
             "type": "string",
             "description": "Where the stream is: the file for `direct`, else an HLS multivariant\nplaylist. On this server, and keyed for this session alone: it takes\nno cookie or token, and answers `gone` once the session ends."
+          }
+        }
+      },
+      "DownloadedBody": {
+        "type": "object",
+        "description": "Bytes downloaded, the milliseconds they took from each answer's first\nbyte, and how many answers.",
+        "required": [
+          "bytes",
+          "ms",
+          "count"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -1800,6 +1840,13 @@
           }
         }
       },
+      "LoweredFor": {
+        "type": "string",
+        "enum": [
+          "network",
+          "device"
+        ]
+      },
       "MeInfo": {
         "type": "object",
         "description": "Who is signed in: the account, and the profile watching.",
@@ -1900,6 +1947,32 @@
           }
         }
       },
+      "OfferedQuality": {
+        "type": "object",
+        "description": "A quality a copy offers.",
+        "required": [
+          "id",
+          "kbps",
+          "lines"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/QualityName"
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Kilobits a second.",
+            "minimum": 0
+          },
+          "lines": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter.",
+            "minimum": 0
+          }
+        }
+      },
       "PictureBytes": {
         "type": "string",
         "format": "binary",
@@ -1967,6 +2040,10 @@
             "format": "uuid",
             "description": "The player's own id for the device it runs on, the same each time:\na device plays one session at a time."
           },
+          "keep_previous": {
+            "type": "boolean",
+            "description": "The replaced session plays on until this one first plays (its first\n`playing` report), for 30 seconds at most, so the player can switch\non its last picture."
+          },
           "method": {
             "oneOf": [
               {
@@ -1982,13 +2059,24 @@
             "$ref": "#/components/schemas/ProfileBody",
             "description": "What the device plays."
           },
+          "quality": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QualityName",
+                "description": "The quality, kept as the choice for this profile on this device;\nleft out, the one chosen last on it, else `auto`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "replaces": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid",
-            "description": "The session this one takes over from."
+            "description": "The session this one takes over from: a step of Automatic, another\nquality or track, a retry."
           },
           "start_ms": {
             "type": [
@@ -2088,6 +2176,11 @@
             ],
             "default": null
           },
+          "seamless_switch": {
+            "type": "boolean",
+            "description": "It moves to a new stream on the old one's last picture rather than\ngoing black between them: Automatic changes its stream while it\nplays.",
+            "default": false
+          },
           "subtitles": {
             "type": "array",
             "items": {
@@ -2143,18 +2236,154 @@
           }
         }
       },
+      "QualityAnswer": {
+        "type": "object",
+        "description": "The quality it plays at.",
+        "required": [
+          "chosen",
+          "playing",
+          "offered",
+          "server_choice"
+        ],
+        "properties": {
+          "chosen": {
+            "$ref": "#/components/schemas/QualityName",
+            "description": "The quality chosen."
+          },
+          "offered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedQuality"
+            },
+            "description": "The fixed qualities the copy offers besides `original` and `auto`,\nin the menu's order, each named by the bitrate and lines it plays at\nfor this copy."
+          },
+          "playing": {
+            "$ref": "#/components/schemas/QualityName",
+            "description": "What plays: `original`, or a fixed quality."
+          },
+          "server_choice": {
+            "$ref": "#/components/schemas/QualityName",
+            "description": "The server's own quality for the copy, when it converts the\nOriginal's video; `original` when the Original plays unconverted."
+          }
+        }
+      },
+      "QualityChange": {
+        "type": "object",
+        "description": "A step of Automatic.",
+        "required": [
+          "quality"
+        ],
+        "properties": {
+          "quality": {
+            "$ref": "#/components/schemas/QualityName",
+            "description": "What plays next: `original`, or a fixed quality."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoweredFor",
+                "description": "Why it goes down: `network` (for the connection) or `device` (the\ndevice fell behind); null for a step back up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "QualityName": {
+        "type": "string",
+        "description": "A quality of the menu (playback.md#quality): `original`, `auto`, or a\nceiling on bitrate and lines.",
+        "enum": [
+          "original",
+          "auto",
+          "30m",
+          "15m",
+          "20m",
+          "12m",
+          "8m",
+          "4m",
+          "2m"
+        ]
+      },
       "ReportAnswer": {
         "type": "object",
-        "description": "The answer to a report. Steps of Automatic quality and stops from a\nremote come in it later."
+        "description": "The answer to a report. Stops from a remote come in it later.",
+        "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QualityChange",
+                "description": "A step of Automatic: play again at `quality`, with `replaces` this\nsession and `quality: \"auto\"`. Said again in each answer until then."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ReportBody": {
         "type": "object",
-        "description": "Where a player is.",
+        "description": "Where a player is, and what it measured since its last report, for\nAutomatic (playback.md#automatic). Measure only while it plays or waits\nfor data to play (not paused, seeking or starting a stream); leave out\nwhat it can't measure.",
         "required": [
           "position_ms",
           "state"
         ],
         "properties": {
+          "buffered_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds loaded ahead of the position."
+          },
+          "decoder_errors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Decoder errors since the last report.",
+            "minimum": 0
+          },
+          "delivery": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Seconds of video arriving a second, over the last 20 seconds."
+          },
+          "downloaded": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadedBody",
+                "description": "What it downloaded since the last report."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dropped_frames": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Frames dropped, and frames shown and dropped, since the last report.",
+            "minimum": 0
+          },
+          "frames": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
           "position_ms": {
             "type": "integer",
             "format": "int64",
@@ -2162,6 +2391,24 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReportState"
+          },
+          "waiting": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WaitBody",
+                "description": "A wait for data under way."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitBody"
+            },
+            "description": "Waits for data that ended since the last report (at most 32)."
           }
         }
       },
@@ -2412,6 +2659,28 @@
             },
             "description": "`Main`, `Main 10`, `High`…; empty, every profile.",
             "default": []
+          }
+        }
+      },
+      "WaitBody": {
+        "type": "object",
+        "description": "A wait for data while the player was meant to play.",
+        "required": [
+          "duration_ms"
+        ],
+        "properties": {
+          "ahead_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds loaded ahead when it began."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long it lasted, or has so far."
           }
         }
       },

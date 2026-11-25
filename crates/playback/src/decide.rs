@@ -11,15 +11,20 @@
 //!   audio converted;
 //! - `transcode`: anything else.
 //!
-//! So far at the Original quality only, with no subtitles; a file not yet
-//! probed plays as a transcode.
+//! A fixed quality below the copy (playback.md#quality) converts its video
+//! at that quality; at the Original, video that must be converted is made
+//! at the server's own quality for the copy. A player that moves between
+//! sizes by itself gets a converted stream in several sizes
+//! (playback.md#several-sizes). No subtitles yet; a file not yet probed
+//! plays as a transcode.
 
 use transcoder_api::{
     AudioCodec, AudioMode, AudioRequest, DolbyVisionMode, DynamicRange, MediaInfo, MediaStream, OutputRange,
-    SegmentFormat, StreamKind, VideoCodec, VideoMode, VideoRequest,
+    SegmentFormat, StreamKind, VariantRequest, VideoCodec, VideoMode, VideoRequest,
 };
 
 use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
+use crate::quality::{self, CopySize, QualityId};
 
 /// How a copy plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +98,12 @@ pub enum Reason {
     AskedDirect,
     /// The player asked for a stream.
     AskedStream,
+    /// A quality below the copy was chosen.
+    Quality,
+    /// Automatic lowered the quality for the connection.
+    LoweredNetwork,
+    /// Automatic lowered the quality for the device, which fell behind.
+    LoweredDevice,
 }
 
 impl Reason {
@@ -114,6 +125,9 @@ impl Reason {
             Self::NoStreams => "no_streams",
             Self::AskedDirect => "asked_direct",
             Self::AskedStream => "asked_stream",
+            Self::Quality => "quality",
+            Self::LoweredNetwork => "lowered_network",
+            Self::LoweredDevice => "lowered_device",
         }
     }
 }
@@ -142,6 +156,9 @@ pub struct Input<'a> {
     pub audio: Option<i64>,
     pub asked: Option<Asked>,
     pub converter: Converter,
+    /// A fixed quality the copy offers ([`quality::offered`]): its video is
+    /// converted at it. `None`: the Original.
+    pub quality: Option<QualityId>,
 }
 
 /// The decision: how it plays, which audio, and for a stream what the
@@ -154,6 +171,10 @@ pub struct Decision {
     /// What the transcoder makes, for every method but `direct`.
     pub stream: Option<StreamPlan>,
     pub reasons: Vec<Reason>,
+    /// The quality its video is converted at: the one asked for, or the
+    /// server's own for the copy at the Original. `None` when the video
+    /// isn't converted, or a file not yet probed is.
+    pub converted_at: Option<QualityId>,
 }
 
 /// A stream's video, audio and segments.
@@ -162,6 +183,9 @@ pub struct StreamPlan {
     pub video: Option<VideoRequest>,
     pub audio: Option<AudioRequest>,
     pub segments: SegmentFormat,
+    /// Lower sizes of converted video, for a player that moves between
+    /// them ([`quality::ladder`]).
+    pub variants: Vec<VariantRequest>,
 }
 
 /// The copy doesn't play on this device, and why.
@@ -199,8 +223,12 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if !track_ok {
         reasons.push(Reason::AudioTrack);
     }
+    if input.quality.is_some() && video.is_some() {
+        reasons.push(Reason::Quality);
+    }
     let audio_index = audio.map(|a| a.index);
-    let direct = Decision { method: Method::Direct, audio: audio_index, stream: None, reasons: Vec::new() };
+    let direct =
+        Decision { method: Method::Direct, audio: audio_index, stream: None, reasons: Vec::new(), converted_at: None };
     match input.asked {
         Some(Asked::Direct) => return Ok(Decision { reasons: vec![Reason::AskedDirect], ..direct }),
         None if reasons.is_empty() => return Ok(direct),
@@ -219,17 +247,27 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         return Err(NotPlayable(dedup(reasons)));
     }
 
-    // Video copied?
-    let copied = video.filter(|_| video_fits.is_ok() && range_ok).and_then(|v| copy_segments(&v.codec, ts, fmp4));
+    // Video copied? Never below the copy's quality.
+    let copied = video
+        .filter(|_| video_fits.is_ok() && range_ok && input.quality.is_none())
+        .and_then(|v| copy_segments(&v.codec, ts, fmp4));
+    let copy =
+        CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
+    let mut converted_at = None;
+    let mut variants = Vec::new();
     let (method, video_request, segments) = match (video, copied) {
         (None, _) => (None, None, if ts { SegmentFormat::Ts } else { SegmentFormat::Fmp4 }),
         (Some(v), Some(segments)) => (None, Some(copy_video(v, profile)), segments),
         (Some(v), None) => {
             // Copyable but not into the segments the device takes.
-            if video_fits.is_ok() && range_ok {
+            if video_fits.is_ok() && range_ok && input.quality.is_none() {
                 reasons.push(Reason::VideoCodec);
             }
-            let (request, segments) = transcode_video(v, profile, input.converter, ts, fmp4);
+            let (request, segments, at) = transcode_video(v, copy, profile, input.converter, input.quality, ts, fmp4);
+            converted_at = Some(at);
+            if hls.variants {
+                variants = quality::ladder(v.width, v.height, &request);
+            }
             (Some(Method::Transcode), Some(request), segments)
         }
     };
@@ -249,8 +287,9 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     Ok(Decision {
         method,
         audio: audio_index,
-        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments }),
+        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments, variants }),
         reasons: dedup(reasons),
+        converted_at,
     })
 }
 
@@ -258,7 +297,13 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
 /// the player asked for it as it is.
 fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if input.asked == Some(Asked::Direct) {
-        return Ok(Decision { method: Method::Direct, audio: None, stream: None, reasons: vec![Reason::AskedDirect] });
+        return Ok(Decision {
+            method: Method::Direct,
+            audio: None,
+            stream: None,
+            reasons: vec![Reason::AskedDirect],
+            converted_at: None,
+        });
     }
     let Some(hls) = &input.profile.hls else {
         return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
@@ -266,13 +311,32 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let Some(segments) = any_segments(hls, input.converter) else {
         return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
     };
-    let video = VideoRequest { mode: VideoMode::Transcode, codec: VideoCodec::H264, ..VideoRequest::default() };
+    // At a quality asked for, its box and bitrate; else as the transcoder
+    // makes it.
+    let at = input.quality.map(|q| {
+        let lines = q.lines();
+        let width = u32::try_from(quality::box_width(i64::from(lines))).ok();
+        (width, lines, quality::video_kbps(q, CopySize::default()))
+    });
+    let video = VideoRequest {
+        mode: VideoMode::Transcode,
+        codec: VideoCodec::H264,
+        max_width: at.and_then(|a| a.0),
+        max_height: at.map(|a| a.1),
+        max_bitrate_kbps: at.map(|a| a.2),
+        ..VideoRequest::default()
+    };
     let audio = AudioRequest { channels: Some(input.profile.audio_channels.min(2)), ..AudioRequest::default() };
+    let mut reasons = vec![Reason::NotProbed];
+    if input.quality.is_some() {
+        reasons.push(Reason::Quality);
+    }
     Ok(Decision {
         method: Method::Transcode,
         audio: None,
-        stream: Some(StreamPlan { video: Some(video), audio: Some(audio), segments }),
-        reasons: vec![Reason::NotProbed],
+        stream: Some(StreamPlan { video: Some(video), audio: Some(audio), segments, variants: Vec::new() }),
+        reasons,
+        converted_at: input.quality,
     })
 }
 
@@ -376,15 +440,18 @@ fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
 }
 
 /// Converted video: HEVC where the transcoder encodes it in hardware and
-/// the device plays it, else H.264; at the file's size, within the
-/// device's decoder; HDR kept only in HEVC, where the device shows it.
+/// the device plays it, else H.264; at the quality asked for, or else the
+/// server's own for the copy, within the device's decoder; HDR kept only
+/// in HEVC, where the device shows it.
 fn transcode_video(
     v: &MediaStream,
+    copy: CopySize,
     profile: &DeviceProfile,
     converter: Converter,
+    asked: Option<QualityId>,
     ts: bool,
     fmp4: bool,
-) -> (VideoRequest, SegmentFormat) {
+) -> (VideoRequest, SegmentFormat, QualityId) {
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
     // HDR is kept only as HEVC Main 10, which the transcoder must make and
@@ -420,17 +487,27 @@ fn transcode_video(
         _ if fmp4 => SegmentFormat::Fmp4,
         _ => SegmentFormat::Ts,
     };
+    // The decoder's own limits, and the lines they allow.
+    let most_width = decoder.and_then(|d| d.max_width).and_then(|w| u32::try_from(w).ok());
+    let most_height = decoder.and_then(|d| d.max_height).and_then(|h| u32::try_from(h).ok());
+    let most_lines = (most_width.is_some() || most_height.is_some())
+        .then(|| quality::lines(most_width.map(i64::from), most_height.map(i64::from)));
+    let at = asked.unwrap_or_else(|| quality::server_choice(copy, most_lines));
+    let lines = at.lines();
+    let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
+    let kbps = quality::video_kbps(at, copy);
+    let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
     let request = VideoRequest {
         stream_index: Some(v.index),
         mode: VideoMode::Transcode,
         codec,
-        max_width: decoder.and_then(|d| d.max_width).and_then(|w| u32::try_from(w).ok()),
-        max_height: decoder.and_then(|d| d.max_height).and_then(|h| u32::try_from(h).ok()),
-        max_bitrate_kbps: decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok()),
+        max_width: Some(most_width.map_or(box_width, |w| w.min(box_width))),
+        max_height: Some(most_height.map_or(lines, |h| h.min(lines))),
+        max_bitrate_kbps: Some(decoder_kbps.map_or(kbps, |d| d.min(kbps))),
         dynamic_range,
         ..VideoRequest::default()
     };
-    (request, segments)
+    (request, segments, at)
 }
 
 /// Converted audio: AAC at the device's channels up to 5.1; AC-3 or E-AC-3
@@ -559,6 +636,7 @@ mod tests {
             audio: None,
             asked: None,
             converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false },
+            quality: None,
         })
     }
 
@@ -693,6 +771,7 @@ mod tests {
             audio: Some(2),
             asked: None,
             converter: Converter::default(),
+            quality: None,
         })
         .unwrap();
         assert_eq!((d.audio, d.method), (Some(2), Method::Remux));
@@ -709,6 +788,7 @@ mod tests {
             audio: None,
             asked: Some(asked),
             converter: Converter::default(),
+            quality: None,
         };
         let direct = decide(&input(Asked::Direct)).unwrap();
         assert_eq!((direct.method, direct.reasons), (Method::Direct, vec![Reason::AskedDirect]));
@@ -736,6 +816,7 @@ mod tests {
             audio: None,
             asked: None,
             converter: Converter::default(),
+            quality: None,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::NotProbed]));
@@ -759,6 +840,7 @@ mod tests {
                 audio: None,
                 asked: None,
                 converter,
+                quality: None,
             })
             .unwrap();
             let stream = d.stream.unwrap();
@@ -801,6 +883,7 @@ mod tests {
             audio: None,
             asked: None,
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+            quality: None,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -834,6 +917,7 @@ mod tests {
             audio: None,
             asked: None,
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+            quality: None,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -853,11 +937,58 @@ mod tests {
             audio: None,
             asked: None,
             converter: without,
+            quality: None,
         };
         assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
         assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
         let with = Converter { fmp4_segments: true, ..without };
         let d = decide(&Input { converter: with, ..input }).unwrap();
         assert_eq!(d.stream.unwrap().segments, SegmentFormat::Fmp4);
+    }
+
+    #[test]
+    fn a_quality_below_the_copy_converts_its_video_at_it() {
+        let mut m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(20_000_000);
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false });
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mp4"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter::default(),
+            quality: Some(QualityId::M4),
+        })
+        .unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::Quality].as_slice()));
+        assert_eq!(d.converted_at, Some(QualityId::M4));
+        let stream = d.stream.unwrap();
+        let v = stream.video.unwrap();
+        assert_eq!((v.max_width, v.max_height, v.max_bitrate_kbps), (Some(1280), Some(720), Some(3_808)));
+        assert_eq!(stream.audio.unwrap().mode, AudioMode::Copy, "the sound is copied still");
+        assert!(stream.variants.is_empty(), "the player doesn't move between sizes");
+    }
+
+    #[test]
+    fn the_original_converted_is_made_at_the_servers_own_quality_in_several_sizes() {
+        let mut m = media(vec![video("hevc", 3840, 2160), audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(16_000_000);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        assert_eq!(d.converted_at, Some(QualityId::M15), "4K, up to half again 16 Mbps");
+        let stream = d.stream.unwrap();
+        let v = stream.video.unwrap();
+        assert_eq!((v.max_width, v.max_height, v.max_bitrate_kbps), (Some(3840), Some(2160), Some(14_808)));
+        let sizes: Vec<_> = stream.variants.iter().map(|s| s.max_height).collect();
+        assert_eq!(sizes, [Some(1080), Some(720), Some(540), Some(360)]);
+    }
+
+    #[test]
+    fn a_copy_played_as_it_is_is_converted_at_no_quality() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        assert_eq!((d.method, d.converted_at), (Method::Remux, None));
+        assert!(d.stream.unwrap().variants.is_empty());
     }
 }

@@ -40,6 +40,10 @@ pub struct DeviceProfile {
     pub subtitles: Vec<String>,
     /// It switches a file's audio tracks itself.
     pub audio_track_switching: bool,
+    /// It moves to a new stream on the old one's last picture, rather than
+    /// going black between them: Automatic changes its stream while it
+    /// plays.
+    pub seamless_switch: bool,
     /// The HLS it plays; `None` for none.
     pub hls: Option<Hls>,
     pub screen: Option<Screen>,

@@ -82,7 +82,7 @@ impl Auth for SessionAuth {
 /// The address a request came from, when it's known: the peer's. Proxies
 /// named by the administrator come with remote access
 /// ([remote.md](../../../specs/remote.md)).
-pub(crate) struct PeerAddress(Option<IpAddr>);
+pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>);
 
 impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     type Rejection = std::convert::Infallible;
