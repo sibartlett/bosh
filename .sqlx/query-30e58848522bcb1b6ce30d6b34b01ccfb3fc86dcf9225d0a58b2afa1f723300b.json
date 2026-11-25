@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO file_tracks (file_id, stream, kind, codec, language, channels, forced, hearing_impaired)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (file_id, stream) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "30e58848522bcb1b6ce30d6b34b01ccfb3fc86dcf9225d0a58b2afa1f723300b"
+}

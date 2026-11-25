@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!: Uuid\" FROM locations l\n               WHERE l.reachable = 1 AND EXISTS (\n                   SELECT 1 FROM files f WHERE f.location_id = l.id AND f.missing_since IS NULL\n                       AND (f.probe_version IS NULL OR f.probe_version < ?1))\n               ORDER BY l.library_id, l.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4a1e8bf0a72fb91ee770d5b957f49467b79eb3a1bcc90bb6d08da33ee1cb50e7"
+}
