@@ -628,6 +628,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
             trickplay_runs: runs,
             remote_inputs: true,
             probe_version: probe::VERSION,
+            audio_sample_rate: true,
             ..own_capabilities(&ff.caps)
         },
         limits,

@@ -762,6 +762,11 @@ pub struct Capabilities {
     /// Older transcoders lack it (0).
     #[serde(default)]
     pub probe_version: u32,
+    /// Jobs convert sound at [`AudioRequest::sample_rate`]. Older
+    /// transcoders ignore the field: their converted sound keeps the
+    /// source's rate where it's 44.1 or 48 kHz.
+    #[serde(default)]
+    pub audio_sample_rate: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1181,6 +1186,8 @@ pub struct AudioRequest {
     /// The sample rate when transcoding, in Hz: 8 000 to 96 000 for AAC;
     /// 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none
     /// (default: the source's where it's 44.1 or 48 kHz, else 48 kHz).
+    /// Only where [`Capabilities::audio_sample_rate`]: older transcoders
+    /// ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
 }
@@ -1876,7 +1883,7 @@ mod tests {
                 "subtitle_burn_image":false,"subtitle_burn_text":false,"readrate":false}"#,
         )
         .unwrap();
-        assert!(!caps.hdr_transcode && !caps.subtitle_matroska);
+        assert!(!caps.hdr_transcode && !caps.subtitle_matroska && !caps.audio_sample_rate);
     }
 
     #[test]

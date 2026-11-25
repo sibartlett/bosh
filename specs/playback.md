@@ -577,9 +577,10 @@ them:
     fMP4), each part's files named `p{n}-` before their own. The part it
     starts in starts at once; the others are made `deferred`
     ([TRANSCODER.md](../docs/TRANSCODER.md#jobs)), their FFmpeg started by
-    the first segment the player asks of them (a copied fMP4 one's init
-    made ahead, so a seek into it starts FFmpeg once, at the segment); the
-    part it starts in is made first. The session's reports keep the jobs
+    the first segment the player asks of them (an fMP4 one's inits, every
+    rendition's, made ahead and kept if the player's first request finds
+    them still what a process would make, so a seek into it starts FFmpeg
+    once, at the segment); the part it starts in is made first. The session's reports keep the jobs
     of the parts after the one playing from expiring (a player reads
     ahead, and seeks back), and the one playing's while paused; a part's
     before the one playing ends when idle, as any job does. Its playlists
@@ -596,7 +597,10 @@ them:
     (copied in other codecs, channels or sample rates, or converted
     unalike) all have it converted: to the codec each would be converted
     to where they agree, else AAC, in the fewest channels any has, at
-    48 kHz; a part without sound is left out of it. The
+    48 kHz; a part without sound is left out of it. A transcoder that
+    doesn't take the rate (no `audio_sample_rate`) keeps each part's at
+    44.1 or 48 kHz: parts known to be at both aren't joined there
+    (`several_parts`), rather than the stream changing rate at the join. The
     multivariant playlist is the first part's,
     with its sizes only when every part's video is the same size. One session counts as
     one stream and one conversion, whatever its jobs. This is how Plex

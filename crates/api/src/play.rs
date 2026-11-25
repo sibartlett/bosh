@@ -536,6 +536,7 @@ pub(crate) async fn play(
             Some(Some(track)) => SubtitlesAsked::Track(track),
         },
         choose_subtitles: true,
+        direct_only: false,
     };
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => Json(Decision::new(played)).into_response(),

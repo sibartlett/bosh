@@ -173,6 +173,9 @@ pub struct Converter {
     pub burn_text: bool,
     /// It reads text subtitles out as WebVTT: one is running.
     pub text_subtitles: bool,
+    /// It converts sound at the sample rate asked for: older transcoders
+    /// keep the source's where it's 44.1 or 48 kHz.
+    pub sample_rate: bool,
 }
 
 /// What a decision is made from.
@@ -1360,6 +1363,7 @@ mod tests {
                 text_subtitles: true,
                 hevc_hardware: true,
                 hdr_hevc: true,
+                sample_rate: true,
             },
             quality: None,
             subtitles: wanted,

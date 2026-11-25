@@ -239,6 +239,7 @@ before using what it names:
 | `trickplay_runs` | how many seek-preview sets it makes at once; `0` from older transcoders, which make one at a time and give a set up after an hour of running |
 | `remote_inputs` | probes, jobs, conversions and subtitle tracks take an `http://` address in place of a path ([Remote inputs](#remote-inputs)) |
 | `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file (1: the first), and a server probes again what an older version probed; `0` from older transcoders |
+| `audio_sample_rate` | jobs convert sound at `audio.sample_rate`; older transcoders ignore it, keeping the source's rate at 44.1 or 48 kHz |
 
 ### Media
 
@@ -441,7 +442,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `subtitle?` | `{stream_index?, external_path?}`: an embedded track or a subtitle file (`.srt`, `.ass`, `.sup`, …) to burn in |
 | `segment_seconds?` | segment length, 1 to 10 s (default 4) |
 | `start_ms?` | start transcoding here right away (playback start or resume) |
-| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job of copied video makes its init ahead, 2 s after it's made, by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted one doesn't: its init holds the encoder, preset and hardware session of the time it's made, which every later process keeps |
+| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job makes every rendition's init ahead, 2 s after it's made, one after the other, each by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted rendition's init holds the encoder, hardware session and preset of the time it's made, which every later process keeps: one made ahead is committed to only at the player's first request of the rendition, and only if a process starting then would make its video the same way; else it's forgotten, with what its process made, and made again then |
 | `options` | `TranscodeOptions` |
 | `variants` | lower renditions, highest first: `[{max_width?, max_height?, max_bitrate_kbps?}]` ([Renditions](#renditions)) |
 | `segment_format` | `ts` (default) or `fmp4` ([fMP4 segments](#fmp4-segments)); `JobCreated.segment_format` says what the job makes |
@@ -469,7 +470,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `codec` | `aac` (default), `ac3` or `eac3` |
 | `channels?` | output channels (default 2), never more than the source |
 | `bitrate_kbps?` | defaults in [Audio](#audio) |
-| `sample_rate?` | in Hz: 8 000 to 96 000 for AAC, 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none (default: the source's at 44.1 or 48 kHz, else 48 kHz) |
+| `sample_rate?` | in Hz: 8 000 to 96 000 for AAC, 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none (default: the source's at 44.1 or 48 kHz, else 48 kHz). Capability `audio_sample_rate`: older transcoders ignore it |
 
 `TranscodeOptions`:
 

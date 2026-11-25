@@ -304,6 +304,10 @@ pub struct PlayRequest {
     /// The subtitles asked for are the profile's choice for the show or
     /// movie from now on.
     pub choose_subtitles: bool,
+    /// Only a file played as it is: a copy that would stream is passed
+    /// over, and with none left, nothing starts, so the device's session
+    /// playing goes on.
+    pub direct_only: bool,
 }
 
 /// The subtitles a play request asks for (playback.md#asking-to-play).
@@ -629,7 +633,21 @@ impl Playback {
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         // Qualities below a copy convert its video.
         let can_convert = self.inner.transcoders.current().is_some() && self.settings().convert_video;
-        let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
+        let mut candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
+        if request.direct_only {
+            let (direct, streamed): (Vec<_>, Vec<_>) =
+                candidates.into_iter().partition(|c| c.decision.method == Method::Direct);
+            if direct.is_empty() {
+                let mut why: Vec<Reason> = Vec::new();
+                for reason in streamed.iter().flat_map(|c| &c.decision.reasons) {
+                    if !why.contains(reason) {
+                        why.push(*reason);
+                    }
+                }
+                return Err(PlayError::NotPlayable(why));
+            }
+            candidates = direct;
+        }
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
         let mut no_stream = None;
@@ -901,6 +919,7 @@ impl Playback {
                 burn_pictures: caps.subtitle_burn_image && self.settings().picture_subtitles == PictureSubtitles::Burn,
                 burn_text: caps.subtitle_burn_text,
                 text_subtitles: true,
+                sample_rate: caps.audio_sample_rate,
             }
         })
     }
@@ -2403,7 +2422,9 @@ fn plan_parts(
     // Their sound alike too: else every part's is converted to one format,
     // the one each would be converted to where they agree, else AAC, in as
     // few channels as the fewest, at 48 kHz. A part without sound is left
-    // out of it: converting the others gives it none.
+    // out of it: converting the others gives it none. A transcoder that
+    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: parts
+    // known to be at both can't be joined there.
     if lead.method.is_stream() {
         let sounds: Vec<String> = std::iter::once(heard(first, &lead))
             .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
@@ -2432,6 +2453,19 @@ fn plan_parts(
                 _ => AudioCodec::Aac,
             };
             let channels = converted.iter().filter_map(|r| r.channels).min();
+            if !input.converter.sample_rate {
+                let mut rates = parts.iter().filter_map(|(media, decision)| {
+                    let audio = decision.stream.as_ref()?.audio.as_ref()?;
+                    let index = audio.stream_index.or(decision.audio)?;
+                    let rate = (*media)?.streams.iter().find(|s| s.index == index)?.sample_rate?;
+                    Some(if matches!(rate, 44_100 | 48_000) { rate } else { i64::from(JOINED_SAMPLE_RATE) })
+                });
+                if let Some(first) = rates.next()
+                    && rates.any(|rate| rate != first)
+                {
+                    return Err(NotPlayable(vec![Reason::SeveralParts]));
+                }
+            }
             for (_, decision) in &mut parts {
                 let Some(audio) = decision.stream.as_mut().and_then(|s| s.audio.as_mut()) else { continue };
                 let stream_index = audio.stream_index.or(decision.audio);
@@ -2441,7 +2475,7 @@ fn plan_parts(
                     codec,
                     channels,
                     bitrate_kbps: None,
-                    sample_rate: Some(JOINED_SAMPLE_RATE),
+                    sample_rate: input.converter.sample_rate.then_some(JOINED_SAMPLE_RATE),
                 };
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;

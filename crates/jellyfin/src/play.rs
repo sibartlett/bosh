@@ -240,10 +240,13 @@ fn original() -> PlayRequest {
         // nothing is kept.
         subtitles: playback::SubtitlesAsked::Off,
         choose_subtitles: false,
+        direct_only: false,
     }
 }
 
-/// A play of the file as it is, from the resume point.
+/// A play of the file as it is, from the resume point: nothing else, so a
+/// copy that can't be played so starts nothing, and ends none of the
+/// device's sessions.
 fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> PlayRequest {
     PlayRequest {
         work,
@@ -253,6 +256,7 @@ fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> Play
         audio: None,
         asked: Some(Asked::Direct),
         replaces: None,
+        direct_only: true,
         ..original()
     }
 }
@@ -455,12 +459,6 @@ async fn direct_file(
         }
         Err(err) => return Err(stream_error(err)),
     };
-    if !play.direct {
-        // Not a file after all: the session it started goes, leaving no
-        // progress.
-        jellyfin.inner.playback.discard(play.profile, play.session).await;
-        return Err(JfError::NotFound);
-    }
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => serve(answer, method, headers).await,
         Err(StreamError::Unavailable(why)) => {
