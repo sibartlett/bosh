@@ -259,7 +259,7 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
         }
     });
     let count = |n: usize| u32::try_from(n).ok();
-    let (value, default) = (playback.conversion_limits(), playback.default_limits());
+    let (value, default) = (playback.conversion_limits_with(settings), playback.default_limits());
     PlaybackSettingsView {
         transcoder,
         video_conversions: LimitView {

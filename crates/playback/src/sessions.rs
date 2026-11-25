@@ -818,9 +818,13 @@ impl Playback {
     /// administrator set, else the [defaults](Self::default_limits), within
     /// the transcoder's own limit.
     pub fn conversion_limits(&self) -> Option<(usize, usize)> {
+        self.conversion_limits_with(self.settings())
+    }
+
+    /// The conversions `settings` would give, as [`Self::conversion_limits`].
+    pub fn conversion_limits_with(&self, settings: Settings) -> Option<(usize, usize)> {
         let transcoder = self.inner.transcoders.current()?;
         let (streams, videos) = self.default_limits()?;
-        let settings = self.settings();
         let set = |n: Option<u32>, default: usize| n.map_or(default, |n| usize::try_from(n).unwrap_or(usize::MAX));
         let jobs = usize::try_from(transcoder.info().limits.max_jobs).unwrap_or(usize::MAX).max(1);
         Some((set(settings.streams, streams).min(jobs), set(settings.video_conversions, videos).min(jobs)))

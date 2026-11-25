@@ -64,6 +64,11 @@ fn properties(schema: &Schema) -> Option<&Map<String, Value>> {
     schema.get("properties").and_then(Value::as_object)
 }
 
+/// Whether `schema`'s settings are only those it names.
+pub fn is_closed(schema: &Schema) -> bool {
+    schema.get("additionalProperties").and_then(Value::as_bool) == Some(false)
+}
+
 /// The names of the settings `schema` has.
 pub fn property_names(schema: &Schema) -> BTreeSet<String> {
     properties(schema).map(|props| props.keys().cloned().collect()).unwrap_or_default()
@@ -89,7 +94,7 @@ pub(crate) fn split(schema: &Schema, settings: Value) -> Result<Split, SettingsE
     };
     let empty = Map::new();
     let props = properties(schema).unwrap_or(&empty);
-    let closed = schema.get("additionalProperties").and_then(Value::as_bool) == Some(false);
+    let closed = is_closed(schema);
     let secret = secret_names(schema);
 
     let mut config = Map::new();

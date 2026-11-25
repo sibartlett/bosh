@@ -452,8 +452,21 @@ async fn a_change_that_doesnt_open_is_put_back() {
         .unwrap();
     tx.commit().await.unwrap();
     assert!(s.connections.store().get(info.id).await.unwrap().unwrap().config.contains_key("gone"));
+    let refused = s.connections.change(info.id, Some("Never"), json!({ "region": "nowhere" })).await;
+    assert!(matches!(refused, Err(OpenFailed::Open(_))), "{refused:?}");
+    let back = s.connections.store().get(info.id).await.unwrap().unwrap();
+    assert_eq!((back.name.as_str(), &back.config["region"]), ("Again", &json!("us")), "put back all the same");
     let (later, _) = s.connections.change(info.id, Some("Later"), json!({})).await.unwrap();
     assert!(!later.config.contains_key("gone"), "{:?}", later.config);
+
+    // Two changes at once, one that doesn't open: the one that does holds,
+    // whichever comes first; the other is never put back over it.
+    let (bad, good) = tokio::join!(
+        s.connections.change(info.id, None, json!({ "region": "nowhere" })),
+        s.connections.change(info.id, None, json!({ "region": "eu" })),
+    );
+    assert!(bad.is_err() && good.is_ok());
+    assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "eu");
     let missing = s.connections.change(Uuid::from_u128(9), None, json!({})).await;
     assert!(matches!(missing, Err(OpenFailed::NotFound)));
 }

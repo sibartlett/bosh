@@ -70,6 +70,9 @@ struct Inner {
     cache: PathBuf,
     language: LanguageTag,
     state: Mutex<State>,
+    /// One change at a time, saved, opened and put back whole, so a change
+    /// that's put back never puts back over another.
+    changing: tokio::sync::Mutex<()>,
 }
 
 /// The open connections. Cheap to clone.
@@ -102,6 +105,7 @@ impl Connections {
                 cache,
                 language: LanguageTag::default(),
                 state: Mutex::default(),
+                changing: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -199,6 +203,7 @@ impl Connections {
         name: Option<&str>,
         settings: serde_json::Value,
     ) -> Result<(ConnectionInfo, Summary), OpenFailed> {
+        let _one = self.inner.changing.lock().await;
         let Some((before, config, secrets)) = self.inner.store.load(id).await? else {
             return Err(OpenFailed::NotFound);
         };
@@ -206,15 +211,20 @@ impl Connections {
             return Err(OpenFailed::UnknownIntegration(before.integration));
         };
         let name = name.unwrap_or(&before.name);
-        let secret_names = settings::secret_names(&integration.config_schema());
+        let schema = integration.config_schema();
+        let secret_names = settings::secret_names(&schema);
+        // A setting the integration no longer has is let go, where its
+        // settings are only those it names.
+        let known = settings::is_closed(&schema).then(|| settings::property_names(&schema));
+        let mut config = config.as_map().clone();
+        if let Some(known) = &known {
+            config.retain(|key, _| known.contains(key));
+        }
         // What isn't sent stays: the saved settings, with what's sent over
         // them. Secrets not sent stay as the store keeps them.
         let settings = match settings {
             serde_json::Value::Object(sent) => {
-                // A setting the integration no longer has is let go.
-                let known = settings::property_names(&integration.config_schema());
-                let mut merged = config.as_map().clone();
-                merged.retain(|key, _| known.contains(key));
+                let mut merged = config.clone();
                 for (key, value) in sent {
                     if value.is_null() && !secret_names.contains(&key) {
                         merged.remove(&key);
@@ -230,7 +240,7 @@ impl Connections {
         match self.open(id).await {
             Ok(summary) => Ok((info, summary)),
             Err(err) => {
-                let mut old = config.as_map().clone();
+                let mut old = config;
                 for secret in secret_names {
                     let value = secrets.get(&secret).map_or(serde_json::Value::Null, |s| s.expose().into());
                     old.insert(secret, value);
@@ -238,8 +248,8 @@ impl Connections {
                 let store = &self.inner.store;
                 match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
                     Ok(_) => {
-                        // Waited for, so no change after this one can be
-                        // overtaken by it.
+                        // Waited for, within the change, so no change after
+                        // this one can be overtaken by it.
                         if let Err(again) = self.open(id).await {
                             tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
                         }

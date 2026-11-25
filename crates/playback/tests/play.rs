@@ -1222,6 +1222,8 @@ async fn the_limits_an_administrator_sets_hold_over_the_hardwares() {
     let set = playback::Settings { video_conversions: Some(1), streams: Some(5), ..playback::Settings::default() };
     s.playback.set_settings(set).await.unwrap();
     assert_eq!(s.playback.conversion_limits(), Some((5, 1)));
+    let other = playback::Settings { streams: Some(2), ..set };
+    assert_eq!(s.playback.conversion_limits_with(other), Some((2, 1)), "what other settings would give");
     s.play(sam_on(PHONE), browser()).await.unwrap();
     let Err(PlayError::LimitReached { limit, .. }) = s.play(Who { profile: ALEX, device: TV }, browser()).await else {
         panic!("a second video conversion")
