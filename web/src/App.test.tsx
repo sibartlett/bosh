@@ -5,6 +5,20 @@ import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
 
+// jsdom has no Media Source Extensions: hls.js only says what it loads.
+const hlsLoaded: string[] = [];
+vi.mock("hls.js", () => ({
+  default: class {
+    static Events = { ERROR: "hlsError" };
+    on() {}
+    loadSource(url: string) {
+      hlsLoaded.push(url);
+    }
+    attachMedia() {}
+    destroy() {}
+  },
+}));
+
 type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; headers?: Record<string, string> };
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
@@ -254,4 +268,73 @@ test("a library opens to its works, and an administrator scans it", async () => 
   await user.click(screen.getByRole("button", { name: "Scan now" }));
   expect(await screen.findByText("Scan queued.")).toBeTruthy();
   expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
+});
+
+const decision = {
+  session: "s1",
+  copy: "c1",
+  method: "remux",
+  url: "/api/v1/streams/k3y/file.mp4",
+  seekable: true,
+  start_ms: 125_000,
+  duration_ms: 6_000_000,
+  audio: 1,
+  reasons: ["container"],
+};
+
+test("a work plays from its library, and its player reports where it is", async () => {
+  const direct = { ...decision, method: "direct", reasons: [] };
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
+    "GET /api/v1/libraries/l1/works": () => ({
+      status: 200,
+      body: { total: 1, items: [{ id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true }] },
+    }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start();
+
+  await user.click(await screen.findByRole("button", { name: "Movies (movies)" }));
+  await user.click(await screen.findByRole("link", { name: "Play Heat (1995)" }));
+  expect(at.current).toBe("/play/w1");
+  expect(await screen.findByRole("heading", { name: "Heat (1995)" })).toBeTruthy();
+  expect(await screen.findByText("Plays as it is.")).toBeTruthy();
+  const video = screen.getByLabelText("Player") as HTMLVideoElement;
+  expect(video.src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
+
+  const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as { work: string; device: string; profile: { hls: unknown } };
+  expect(play.work).toBe("w1");
+  expect(play.device).toMatch(/^[0-9a-f-]{36}$/);
+  expect(play.profile).toHaveProperty("hls");
+
+  // Leaving reports a stop, at where it started, as it never played.
+  await user.click(screen.getByRole("link", { name: "Back to libraries" }));
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(true));
+  const stop = sent.find((s) => s.route === "POST /api/v1/playback/s1/report");
+  expect(stop?.body).toEqual({ position_ms: 125_000, state: "stopped" });
+});
+
+test("the player says why a work plays as it does, or doesn't", async () => {
+  let answer: ReturnType<Handler> = { status: 200, body: decision };
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => answer,
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  start("/play/w1");
+  expect(await screen.findByText("Streams the file's video and audio as they are.")).toBeTruthy();
+  await vi.waitFor(() => expect(hlsLoaded).toEqual([`${location.origin}/api/v1/streams/k3y/file.mp4`]));
+  expect(screen.getByText("This browser doesn't open the file's format.")).toBeTruthy();
+  cleanup();
+
+  answer = { status: 422, body: { code: "not_playable", message: "No copy of this plays on this device.", details: { reasons: ["video_codec"] } } };
+  start("/play/w1");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No copy of this plays on this device. It can't play in this browser.",
+  );
 });
