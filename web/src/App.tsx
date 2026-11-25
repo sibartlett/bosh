@@ -9,7 +9,7 @@ import logoUrl from "./brand/logo.svg";
 import { HomePage, LibraryPage, SearchPage } from "./pages";
 import { PlayerPage } from "./Player";
 import { Shell } from "./shell";
-import { Button, Field, fieldsOf, Problem, Spinner } from "./ui";
+import { Button, Field, fieldsOf, LoadBoundary, Problem, Spinner } from "./ui";
 
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
 const SettingsPage = lazy(() => import("./settings/SettingsPage"));
@@ -39,7 +39,7 @@ export function App() {
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/settings/*" element={<WithMe>{(me) => <Suspense fallback={<Spinner />}><SettingsPage me={me} /></Suspense>}</WithMe>} />
+        <Route path="/settings/*" element={<WithMe>{(me) => <LoadBoundary what="Settings"><Suspense fallback={<Spinner />}><SettingsPage me={me} /></Suspense></LoadBoundary>}</WithMe>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

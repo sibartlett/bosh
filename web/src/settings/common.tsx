@@ -151,17 +151,21 @@ export function AskFirst(props: {
   // opens it, before this one runs).
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
+  // Once it's sent, it happens: Cancel and Escape wait for the answer.
+  const close = () => {
+    if (!props.busy) props.onCancel();
+  };
   return (
     <Dialog
       open
-      onClose={props.onCancel}
+      onClose={close}
       title={props.title}
       actions={
         <>
           <Button kind="danger" busy={props.busy} onClick={props.onConfirm}>
             {props.confirm}
           </Button>
-          <Button kind="secondary" onClick={props.onCancel} ref={cancel}>
+          <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
             Cancel
           </Button>
         </>
@@ -207,4 +211,20 @@ export async function callWithReason<T>(request: Promise<{ data?: T; error?: unk
     if (error instanceof Failure && typeof reason === "string") reasons.set(error, reason);
     throw error;
   }
+}
+
+/**
+ * Text being edited from a saved value: it follows the saved value while
+ * it's unedited (a change from elsewhere), and keeps what's typed once
+ * it's edited, so an earlier save's answer never wipes what came after.
+ */
+export function useEdited(saved: string): [string, (text: string) => void] {
+  const [text, setText] = useState(saved);
+  const last = useRef(saved);
+  useEffect(() => {
+    const was = last.current;
+    last.current = saved;
+    setText((now) => (now === was ? saved : now));
+  }, [saved]);
+  return [text, setText];
 }

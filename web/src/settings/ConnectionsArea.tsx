@@ -80,7 +80,14 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
             api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: key } } }),
           )
         : callWithReason(api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } })),
-    onSuccess: () => done("Saved. TMDB took the key."),
+    onSuccess: (answer) => {
+      // The connection as saved, at once: the next save changes it, never adds another.
+      client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
+        const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);
+        return { ...list, items: [...others, answer.connection] };
+      });
+      done("Saved. TMDB took the key.");
+    },
   });
   const remove = useMutation({
     mutationFn: async () => {

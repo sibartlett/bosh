@@ -9,6 +9,16 @@ const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm p
 
 export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => void; busy?: string | false }) {
   const [path, setPath] = useState<string | undefined>(undefined);
+  // Where it was before: a folder that can't be read is left the way it came.
+  const [before, setBefore] = useState<(string | undefined)[]>([]);
+  const open = (next: string | undefined) => {
+    setBefore((was) => [...was, path]);
+    setPath(next);
+  };
+  const goBack = () => {
+    setPath(before.at(-1));
+    setBefore((was) => was.slice(0, -1));
+  };
   const id = useId();
   const folders = useQuery({
     queryKey: ["folders", path ?? ""],
@@ -27,11 +37,20 @@ export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => v
           </Button>
         )}
       </div>
-      {folders.error && <Problem error={folders.error} retry={() => void folders.refetch()} />}
+      {folders.error && (
+        <>
+          <Problem error={folders.error} retry={() => void folders.refetch()} />
+          {path !== undefined && (
+            <Button kind="secondary" icon="left" className="self-start" onClick={goBack}>
+              Go back
+            </Button>
+          )}
+        </>
+      )}
       <ul className="max-h-72 overflow-y-auto">
         {here !== null && (
           <li>
-            <button type="button" className={row} onClick={() => setPath(folders.data?.parent ?? undefined)}>
+            <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
               <Icon name="up" className="size-5 text-muted" />
               Up
             </button>
@@ -39,7 +58,7 @@ export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => v
         )}
         {folders.data?.items.map((folder) => (
           <li key={folder.path}>
-            <button type="button" className={row} onClick={() => setPath(folder.path)}>
+            <button type="button" className={row} onClick={() => open(folder.path)}>
               <Icon name="libraries" className="size-5 text-muted" />
               {folder.name}
             </button>

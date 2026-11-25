@@ -371,3 +371,149 @@ test("a library's folder is added from the server's folders", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries/l1/locations")[0]?.body).toEqual({ root: "/media" }));
 });
+
+test("a folder that can't be read is left the way it came", async () => {
+  signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/folders": (_, url) =>
+      url.searchParams.get("path") === "/locked"
+        ? { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } }
+        : { status: 200, body: { path: null, parent: null, items: [{ name: "locked", path: "/locked" }], more: false } },
+  });
+  start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "locked" }));
+  expect(await screen.findByText("That folder isn't there, or can't be read.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(await screen.findByRole("button", { name: "locked" })).toBeTruthy();
+});
+
+test("once a removal is sent, Cancel waits for it", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "DELETE" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove Movies?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove the library" }));
+  expect((within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  answer(new Response(null, { status: 204 }));
+  await waitFor(() => expect(at.current).toBe("/settings/libraries"));
+});
+
+test("a playback part that fails says so under itself, isn't 'Saved', and shows what's saved", async () => {
+  let fail = false;
+  const view = {
+    transcoder: null,
+    video_conversions: { value: null, set: null, default: null, at_most: 32 },
+    streams: { value: null, set: null, default: null, at_most: 64 },
+    convert_video: true,
+    picture_subtitles: "burn",
+  };
+  signedIn({
+    "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
+    "PATCH /api/v1/playback/settings": () =>
+      fail ? { status: 500, body: { code: "internal", message: "It couldn't be saved." } } : { status: 200, body: view },
+  });
+  start("/settings/playback");
+  const limits = (await screen.findByRole("heading", { name: "Limits" })).closest("section") as HTMLElement;
+  await userEvent.click(within(limits).getByRole("button", { name: "More: Video conversions" }));
+  expect(await within(limits).findByText("Saved")).toBeTruthy();
+  fail = true;
+  await userEvent.click(within(limits).getByRole("button", { name: "More: Video conversions" }));
+  expect(await within(limits).findByText("It couldn't be saved.")).toBeTruthy();
+  expect(within(limits).queryByText("Saved")).toBeNull();
+  expect((within(limits).getByLabelText("Video conversions") as HTMLInputElement).value).toBe("1");
+  // Another part saving doesn't hide it.
+  fail = false;
+  const subtitles = screen.getByRole("heading", { name: "Subtitles" }).closest("section") as HTMLElement;
+  await userEvent.click(within(subtitles).getByRole("radio", { name: /Leave them out/ }));
+  expect(await within(subtitles).findByText("Saved")).toBeTruthy();
+  expect(within(limits).getByText("It couldn't be saved.")).toBeTruthy();
+});
+
+test("a country nothing follows is just said, and library names keep their case", async () => {
+  let refetch: unknown[] = [];
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l3", name: "iTunes", kind: "music" }] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "PATCH /api/v1/server/settings": () => ({
+      status: 200,
+      body: { settings: { name: "Home", language: "en", country: "GB" }, refetch },
+    }),
+  });
+  start("/settings/server");
+  const country = await screen.findByLabelText("Country");
+  await screen.findAllByText("iTunes");
+  await userEvent.selectOptions(country, "GB");
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(screen.queryByText("Looking up again in the background")).toBeNull();
+  refetch = [{ what: "ratings", libraries: ["l3"] }];
+  await userEvent.selectOptions(country, "IE");
+  expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
+});
+
+test("only movie libraries offer Scan now", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText("/media/Shows")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(1);
+});
+
+test("an order the server refuses goes back, and the list is read again", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+    "PUT /api/v1/libraries/order": () => ({ status: 422, body: { code: "invalid", message: "Send every library once." } }),
+  });
+  start("/settings/libraries");
+  await screen.findByText("/media/Movies");
+  const reads = sentTo(sent, "GET /api/v1/libraries").length;
+  await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
+  expect(await screen.findByText("Send every library once.")).toBeTruthy();
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries").length).toBeGreaterThan(reads));
+});
+
+test("a TMDB key saved a second time changes the connection the first made", async () => {
+  const added = tmdb(true);
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+    // Read again, it fails: the page has only the answer to go on.
+    "GET /api/v1/connections": () =>
+      sentTo(sent, "POST /api/v1/connections").length === 0
+        ? { status: 200, body: { items: [] } }
+        : { status: 500, body: { code: "internal", message: "Not now." } },
+    "POST /api/v1/connections": () => ({ status: 201, body: { connection: added, facts: [] } }),
+    "PATCH /api/v1/connections/t": () => ({ status: 200, body: { connection: added, facts: [] } }),
+  });
+  start("/settings/connections");
+  await userEvent.type(await screen.findByLabelText("TMDB API key"), "abcdefabcdefabcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(await screen.findByLabelText("Replace your key"), "fedcbafedcbafedcba");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/connections/t")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/connections")).toHaveLength(1);
+});
+
+test("typing after a name is sent isn't wiped by its answer", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "PATCH" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter} HD");
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect((field as HTMLInputElement).value).toBe("Films HD");
+});

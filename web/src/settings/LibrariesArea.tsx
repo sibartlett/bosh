@@ -5,13 +5,13 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Badge, Button, buttonClass, EmptyState, Field, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
-import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useFlash, useSay } from "./common";
+import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { FolderPicker } from "./FolderPicker";
 import { countryChoices, languageChoices } from "./places";
 import { serverSettingsQuery } from "./ServerArea";
@@ -34,6 +34,11 @@ const kinds: { kind: string; label: string }[] = [
   { kind: "videos", label: "Home videos" },
 ];
 
+/** Only movie libraries are read for now (specs/scanning.md). */
+function scanned(kind: string): boolean {
+  return kind === "movies";
+}
+
 function kindLabel(kind: string): string {
   return kinds.find((k) => k.kind === kind)?.label ?? kind;
 }
@@ -51,13 +56,18 @@ export function LibrariesArea() {
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/libraries/order", { body: { libraries: ids } })),
     onMutate: async (ids) => {
       // Moved at once; put back if the server says no.
+      setOrderSaved(false);
       await client.cancelQueries({ queryKey: librariesQuery.queryKey });
       const before = client.getQueryData(librariesQuery.queryKey);
       const moved = ids.map((id) => items.find((l) => l.id === id)).filter((l): l is Library => Boolean(l));
       client.setQueryData(librariesQuery.queryKey, { items: moved });
       return { before };
     },
-    onError: (_error, _ids, context) => client.setQueryData(librariesQuery.queryKey, context?.before),
+    onError: (_error, _ids, context) => {
+      // Put back, then read again: a list out of date is why it may have failed.
+      client.setQueryData(librariesQuery.queryKey, context?.before);
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+    },
     onSuccess: (answer) => {
       client.setQueryData(librariesQuery.queryKey, answer);
       setOrderSaved(true);
@@ -165,9 +175,11 @@ function LibraryCard(props: {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button kind="secondary" icon="refresh" busy={scan.isPending && "Starting…"} onClick={() => scan.mutate()}>
-            {scan.isSuccess ? "Scan started" : "Scan now"}
-          </Button>
+          {scanned(library.kind) && (
+            <Button kind="secondary" icon="refresh" busy={scan.isPending && "Starting…"} onClick={() => scan.mutate()}>
+              {scan.isSuccess ? "Scan started" : "Scan now"}
+            </Button>
+          )}
           <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={`Edit ${library.name}`}>
             Edit
           </Link>
@@ -263,9 +275,11 @@ function NewLibrary() {
       ),
     onSuccess: (added) => {
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-      navigate("/settings/libraries", {
-        state: { flash: `Added ${added.name}. Its first scan has started; works appear as they're found.` },
-      });
+      const flash = scanned(added.kind)
+        ? `Added ${added.name}. Its first scan has started; works appear as they're found.`
+        : `Added ${added.name}. Bosh reads movie libraries for now; this one fills in a later version.`;
+      // The form isn't left in history to come back to.
+      navigate("/settings/libraries", { replace: true, state: { flash } });
     },
   });
   const submit = (event: FormEvent) => {
@@ -344,41 +358,49 @@ function EditLibrary({ library }: { library: Detail }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const say = useSay();
-  const [name, setName] = useState(library.name);
+  const [name, setName] = useEdited(library.name);
   const [empty, setEmpty] = useState(false);
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
   const [adding, setAdding] = useState(false);
   const [takingAway, setTakingAway] = useState<{ id: string; root: string } | null>(null);
   const [removing, setRemoving] = useState(false);
-  useEffect(() => setName(library.name), [library.name]);
   const key = libraryQuery(library.id).queryKey;
   const refresh = () => {
     void client.invalidateQueries({ queryKey: key });
     void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
   };
 
-  const change = useMutation({
+  // The name, and the language and country, each with its own error and
+  // "Saved"; one change at a time, in order.
+  const changeOf = (part: "name" | "place", words: string) => ({
     scope: { id: `library-${library.id}` },
     mutationFn: (body: components["schemas"]["LibraryChangeRequest"]) =>
       call(api.PATCH("/api/v1/libraries/{id}", { params: { path: { id: library.id } }, body })),
-    onSuccess: (answer, body) => {
+    onMutate: () => setSaved((s) => ({ ...s, [part]: false })),
+    onSuccess: (answer: Detail) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-      setSaved((s) => ({ ...s, [body.name !== undefined ? "name" : "place"]: true }));
-      say(body.name !== undefined ? "Saved." : "Saved. Works waiting for a match are looked up again in the background.");
+      setSaved((s) => ({ ...s, [part]: true }));
+      say(words);
     },
   });
+  const rename = useMutation(changeOf("name", "Saved."));
+  const place = useMutation(
+    changeOf("place", scanned(library.kind) ? "Saved. Works waiting for a match are looked up again in the background." : "Saved."),
+  );
   const addFolder = useMutation({
+    onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (root: string) =>
       call(api.POST("/api/v1/libraries/{id}/locations", { params: { path: { id: library.id } }, body: { root } })),
     onSuccess: (added) => {
       setAdding(false);
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
-      say(`Added ${added.root}. Scanning it now.`);
+      say(scanned(library.kind) ? `Added ${added.root}. Scanning it now.` : `Added ${added.root}.`);
     },
   });
   const takeAway = useMutation({
+    onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (location: string) =>
       call(api.DELETE("/api/v1/libraries/{id}/locations/{location}", { params: { path: { id: library.id, location } } })),
     onSuccess: () => {
@@ -391,9 +413,17 @@ function EditLibrary({ library }: { library: Detail }) {
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/libraries/{id}", { params: { path: { id: library.id } } })),
     onSuccess: () => {
+      // Gone from the list at once, then read again; its page isn't left in
+      // history to come back to.
+      client.setQueryData(librariesQuery.queryKey, (list: { items: Library[] } | undefined) =>
+        list ? { ...list, items: list.items.filter((l) => l.id !== library.id) } : list,
+      );
       client.removeQueries({ queryKey: key });
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-      navigate("/settings/libraries", { state: { flash: `Removed ${library.name}. Its files on disk are untouched.` } });
+      navigate("/settings/libraries", {
+        replace: true,
+        state: { flash: `Removed ${library.name}. Its files on disk are untouched.` },
+      });
     },
   });
 
@@ -405,16 +435,15 @@ function EditLibrary({ library }: { library: Detail }) {
       return;
     }
     setEmpty(!trimmed);
-    if (trimmed) change.mutate({ name: trimmed });
+    if (trimmed) rename.mutate({ name: trimmed });
   };
-  const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(change.error, "name");
-  const placeError = fieldError(change.error, "language") ?? fieldError(change.error, "country");
+  const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(rename.error, "name");
   const folders = library.locations ?? [];
 
   return (
     <>
       <Section id="library-name" title="Name and kind" saved={Boolean(saved.name) && !nameError}>
-        <form onSubmit={saveName} noValidate>
+        <form onSubmit={saveName} noValidate className="flex flex-col gap-3">
           <Field
             label="Name"
             value={name}
@@ -425,9 +454,10 @@ function EditLibrary({ library }: { library: Detail }) {
             onChange={(event) => setName(event.target.value)}
             onBlur={() => saveName()}
           />
+          {rename.error && !aboutFields(rename.error) && <Problem error={asError(rename.error)} />}
         </form>
       </Section>
-      <Section id="library-place" title="Language and country" saved={Boolean(saved.place) && !placeError}>
+      <Section id="library-place" title="Language and country" saved={Boolean(saved.place)}>
         <p className="text-base text-ink-soft">
           What its titles and summaries are fetched in, and the country for age ratings. The same as the server's, it
           follows the server's when that changes.
@@ -437,19 +467,19 @@ function EditLibrary({ library }: { library: Detail }) {
             label="Language for titles and summaries"
             value={library.language}
             choices={languageChoices(library.language)}
-            error={fieldError(change.error, "language")}
-            onChange={(language) => change.mutate({ language })}
+            error={fieldError(place.error, "language")}
+            onChange={(language) => place.mutate({ language })}
           />
           <Choose
             label="Country"
             value={library.country}
             choices={countryChoices(library.country)}
-            error={fieldError(change.error, "country")}
-            onChange={(country) => change.mutate({ country })}
+            error={fieldError(place.error, "country")}
+            onChange={(country) => place.mutate({ country })}
           />
         </div>
+        {place.error && !aboutFields(place.error) && <Problem error={asError(place.error)} />}
       </Section>
-      {change.error && !aboutFields(change.error) && <Problem error={asError(change.error)} />}
       <Section id="library-folders" title="Folders" saved={saved.folders}>
         <ul aria-label="Folders" className="flex flex-col gap-1">
           {folders.map((folder) => (

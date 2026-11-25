@@ -12,7 +12,6 @@ import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./c
 type View = components["schemas"]["PlaybackSettingsView"];
 type Change = components["schemas"]["PlaybackSettingsChange"];
 type Limit = components["schemas"]["LimitView"];
-type Part = "limits" | "conversion" | "subtitles";
 
 export const playbackQuery = {
   queryKey: ["settings", "playback"],
@@ -31,22 +30,37 @@ export function PlaybackArea() {
   );
 }
 
-function PlaybackForm({ view }: { view: View }) {
+/** One part's changes: saved one at a time with the others, in order; its
+ * own error and its own "Saved", cleared as a change starts. */
+function usePart(words = "Saved.") {
   const client = useQueryClient();
   const say = useSay();
-  const [saved, setSaved] = useState<Partial<Record<Part, boolean>>>({});
-  // One change at a time, in order, so each answer is the one before the next.
+  const [saved, setSaved] = useState(false);
+  // Each failure remounts what shows the value, so it shows what's saved.
+  const [failures, setFailures] = useState(0);
   const save = useMutation({
     scope: { id: "playback-settings" },
-    mutationFn: ({ change }: { change: Change; part: Part; words: string }) =>
-      call(api.PATCH("/api/v1/playback/settings", { body: change })),
-    onSuccess: (answer, { part, words }) => {
+    mutationFn: ({ change }: { change: Change; said?: string }) => call(api.PATCH("/api/v1/playback/settings", { body: change })),
+    onMutate: () => setSaved(false),
+    onError: () => setFailures((n) => n + 1),
+    onSuccess: (answer, { said }) => {
       client.setQueryData(playbackQuery.queryKey, answer);
-      setSaved((s) => ({ ...s, [part]: true }));
-      say(words);
+      setSaved(true);
+      say(said ?? words);
     },
   });
-  const changed = (part: Part, change: Change, words = "Saved.") => save.mutate({ change, part, words });
+  return {
+    saved: saved && !save.isPending,
+    error: save.error,
+    failures,
+    change: (change: Change, said?: string) => save.mutate({ change, said }),
+  };
+}
+
+function PlaybackForm({ view }: { view: View }) {
+  const limits = usePart();
+  const conversion = usePart();
+  const subtitles = usePart();
   const transcoder = view.transcoder;
   const setLimits = view.video_conversions.set != null || view.streams.set != null;
 
@@ -85,39 +99,42 @@ function PlaybackForm({ view }: { view: View }) {
         )}
       </Section>
 
-      <Section id="limits" title="Limits" saved={saved.limits && !aboutFields(save.error)}>
+      <Section id="limits" title="Limits" saved={limits.saved}>
         <p className="text-base text-ink-soft">
           How much it does at once. The defaults follow the hardware: with a hardware encoder, 4 video conversions,
           else 1 for every 4 cores; all streams, twice that, since copying and converting audio are cheap.
         </p>
         <div className="flex flex-wrap gap-6">
           <Stepper
+            key={`conversions-${limits.failures}`}
             label="Video conversions"
             limit={view.video_conversions}
             hint={(d) => `Default ${d}. Each one plays to one device.`}
-            error={fieldError(save.error, "video_conversions")}
-            onChange={(n) => changed("limits", { video_conversions: n })}
+            error={fieldError(limits.error, "video_conversions")}
+            onChange={(n) => limits.change({ video_conversions: n })}
           />
           <Stepper
+            key={`streams-${limits.failures}`}
             label="All streams"
             limit={view.streams}
             hint={(d) => `Default ${d}: video conversions, and streams whose video plays as it is.`}
-            error={fieldError(save.error, "streams")}
-            onChange={(n) => changed("limits", { streams: n })}
+            error={fieldError(limits.error, "streams")}
+            onChange={(n) => limits.change({ streams: n })}
           />
         </div>
         {setLimits && (
           <Button
             kind="quiet"
             className="self-start"
-            onClick={() => changed("limits", { video_conversions: null, streams: null }, "Saved. The limits follow the hardware again.")}
+            onClick={() => limits.change({ video_conversions: null, streams: null }, "Saved. The limits follow the hardware again.")}
           >
             Use the defaults
           </Button>
         )}
+        <Failed error={limits.error} />
       </Section>
 
-      <Section id="conversion" title="Video conversion" saved={saved.conversion}>
+      <Section id="conversion" title="Video conversion" saved={conversion.saved}>
         <Switch
           label="Convert video for devices that can't play it"
           checked={view.convert_video}
@@ -126,11 +143,12 @@ function PlaybackForm({ view }: { view: View }) {
               ? "On: a device gets every copy, converted where it needs to be."
               : "Off: devices play only copies whose video they can play as it is, and say why when they can't. Audio is still converted."
           }
-          onChange={(on) => changed("conversion", { convert_video: on }, `Video conversion ${on ? "on" : "off"}. Saved.`)}
+          onChange={(on) => conversion.change({ convert_video: on }, `Video conversion ${on ? "on" : "off"}. Saved.`)}
         />
+        <Failed error={conversion.error} />
       </Section>
 
-      <Section id="subtitles" title="Subtitles" saved={saved.subtitles}>
+      <Section id="subtitles" title="Subtitles" saved={subtitles.saved}>
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold text-ink-soft">
             Picture subtitles (PGS, VobSub, DVB), for players that can't draw them
@@ -148,7 +166,7 @@ function PlaybackForm({ view }: { view: View }) {
                 value={value}
                 className="mt-1 size-5 accent-primary"
                 checked={view.picture_subtitles === value}
-                onChange={() => changed("subtitles", { picture_subtitles: value })}
+                onChange={() => subtitles.change({ picture_subtitles: value })}
               />
               <span className="flex flex-col">
                 <span className="text-md text-ink">{label}</span>
@@ -160,10 +178,16 @@ function PlaybackForm({ view }: { view: View }) {
         {transcoder && !transcoder.burns_pictures && (
           <p className="text-sm text-muted">This transcoder can't burn picture subtitles in, so they're left out either way.</p>
         )}
+        <Failed error={subtitles.error} />
       </Section>
-      {save.error && !aboutFields(save.error) && <Problem error={asError(save.error)} />}
     </>
   );
+}
+
+/** A part's failure that isn't about one field, under it. */
+function Failed({ error }: { error: unknown }) {
+  if (!error || aboutFields(error)) return null;
+  return <Problem error={asError(error)} />;
 }
 
 /** A limit, with − and +: kept within 1 and the most it can be, saved as it changes. */

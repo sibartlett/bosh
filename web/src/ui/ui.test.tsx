@@ -9,6 +9,7 @@ import {
   EmptyState,
   Field,
   IconButton,
+  LoadBoundary,
   Menu,
   Notice,
   NumberStepper,
@@ -427,4 +428,23 @@ test("a stepper's buttons keep to its steps, and a step off from a fractional st
   await userEvent.type(field, "0.15");
   await userEvent.tab();
   expect(changed).toHaveBeenLastCalledWith(0.15);
+});
+
+test("a part that fails to load says so, with Reload, rather than blanking the page", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  function Gone(): never {
+    throw new TypeError("Failed to fetch dynamically imported module");
+  }
+  render(
+    <>
+      <p>The shell</p>
+      <LoadBoundary what="Settings">
+        <Gone />
+      </LoadBoundary>
+    </>,
+  );
+  quiet.mockRestore();
+  expect(screen.getByText("The shell")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
+  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
 });
