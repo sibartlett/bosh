@@ -121,14 +121,17 @@ export function FirstAccount() {
   if (done) return <Navigate to="/sign-in" replace />;
 
   return (
-    <Door side={<Steps at={stage} progress={null} />} appearance steps>
+    <Door side={<Steps at={stage} progress={null} />} appearance steps screen={stage}>
       <title>{stage === "code" ? "Setup code · Setup · Bosh" : "Your account · Setup · Bosh"}</title>
       {stage === "code" ? (
         <CodeStep
           code={code}
           setCode={(typed) => {
             setCode(typed);
-            if (refused && "wrong" in refused) setRefused(null);
+            // A new code clears what was said of the last, but a wait the
+            // server set: a lock with none (restart for a new code) ends
+            // with the new code.
+            if (refused && !("locked" in refused && refused.until !== null)) setRefused(null);
           }}
           checking={checking}
           refused={refused}
@@ -256,6 +259,8 @@ function WhereToFind() {
   const say = useSay();
   const [way, setWay] = useState<Way>(keptWay);
   const [copied, setCopied] = useState(false);
+  // Only where the browser lets a page copy (a secure address).
+  const clipboard = globalThis.navigator?.clipboard;
   const titleId = useId();
   const name = useId();
   useEffect(() => {
@@ -298,18 +303,24 @@ function WhereToFind() {
         {way === "docker" ? (
           <>
             Run <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">docker logs bosh</code>
-            <button
-              type="button"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line-control bg-raised px-2 py-1 text-xs font-medium text-ink-soft hover:bg-well hover:text-ink"
-              onClick={() => {
-                void globalThis.navigator?.clipboard?.writeText("docker logs bosh").catch(() => {});
-                setCopied(true);
-                say("Copied");
-              }}
-            >
-              <Icon name="copy" className="size-3.5" />
-              <span>{copied ? "Copied" : "Copy"}</span>
-            </button>
+            {clipboard && (
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line-control bg-raised px-2 py-1 text-xs font-medium text-ink-soft hover:bg-well hover:text-ink"
+                onClick={() => {
+                  clipboard.writeText("docker logs bosh").then(
+                    () => {
+                      setCopied(true);
+                      say("Copied");
+                    },
+                    () => say("The browser didn't let Bosh copy it. Select the command to copy it."),
+                  );
+                }}
+              >
+                <Icon name="copy" className="size-3.5" />
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </button>
+            )}
           </>
         ) : way === "service" ? (
           <>
@@ -390,8 +401,23 @@ function AccountStep(props: {
     props.onMade,
   );
   const failure = make.error instanceof Failure ? make.error : null;
+  // Too many tries from this address, with a wait: said here, the account's
+  // fields kept, and Create account waits with it.
+  const waiting = failure?.status === 429 && failure.retryAfter !== undefined;
+  const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  useEffect(() => {
+    if (waitUntil === null) return;
+    const wait = setTimeout(() => {
+      setWaitUntil(null);
+      make.reset();
+    }, Math.max(0, waitUntil - Date.now()));
+    return () => clearTimeout(wait);
+    // The mutation's reset is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitUntil]);
   useEffect(() => {
     if (!failure) return;
+    if (failure.status === 429 && failure.retryAfter !== undefined) return setWaitUntil(Date.now() + failure.retryAfter * 1000);
     if (failure.status === 403 || failure.status === 429) return props.onCodeRefused(failure);
     if (failure.status === 409) return props.onAlreadySetUp();
     const fields = failure.fields;
@@ -406,7 +432,7 @@ function AccountStep(props: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (make.isPending) return;
+    if (make.isPending || waitUntil !== null) return;
     const n = name.trim();
     const chars = [...password].length;
     const now = {
@@ -428,6 +454,7 @@ function AccountStep(props: {
     make.mutate({ name: n, password, profile_name: profile.trim() || null });
   };
   const other = make.error && !(failure && (Object.keys(failure.fields).length > 0 || [403, 409, 429].includes(failure.status)));
+  const said = waiting && failure ? `Too many tries. ${tryAgainIn(failure.retryAfter!)}` : other ? make.error?.message : undefined;
   return (
     <Panel>
       <Title>Create your account</Title>
@@ -435,8 +462,8 @@ function AccountStep(props: {
       {props.fromLink && (
         <Notice tone="good" title="The setup code came with the link, so that step is done." className="mt-6" />
       )}
-      <div role="alert" className={other ? "mt-6" : undefined}>
-        {other && make.error && <Notice tone="problem" title={make.error.message} live={false} />}
+      <div role="alert" className={said ? "mt-6" : undefined}>
+        {said && <Notice tone="problem" title={said} live={false} />}
       </div>
       <form ref={form} onSubmit={submit} noValidate aria-busy={make.isPending || undefined} className="mt-8 flex flex-col gap-5">
         <Field
@@ -489,6 +516,7 @@ function AccountStep(props: {
             type="submit"
             kind="primary"
             busy={make.isPending && "Creating your account…"}
+            aria-disabled={waitUntil !== null || undefined}
             className="min-h-12 px-6 text-base max-wide:w-full"
           >
             Create account

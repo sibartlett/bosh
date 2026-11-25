@@ -10,7 +10,7 @@ import type { Me } from "../api";
 import { isAdmin } from "../shell";
 import { Announcer, useSay } from "../settings/common";
 import { Door } from "../signin/Door";
-import { meQuery, setupQuery, signedOut } from "../signin/session";
+import { endedState, meQuery, setupQuery, signedOut } from "../signin/session";
 import { Button, Notice, Problem, Spinner } from "../ui";
 import { FirstAccount } from "./FirstAccount";
 import { LibrariesStep } from "./LibrariesStep";
@@ -50,7 +50,7 @@ function Setup() {
         <Route path="*" element={<Navigate to="/setup" replace />} />
       </Routes>
     );
-  if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;
+  if (signedOut(me.error)) return <Navigate to="/sign-in" replace state={endedState(me)} />;
   if (me.error && !me.data) return <Trouble error={me.error} retry={() => void me.refetch()} />;
   if (!me.data) return <Waiting />;
   // Setup's later steps are the server's settings: for administrators.
@@ -96,17 +96,26 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   const say = useSay();
   const id = isLaterStep(step) ? step : null;
   const progress = props.progress ?? fresh;
-  // Opened when setup was already finished (not finished here, on the way
-  // to its end).
-  const [finishedBefore] = useState(() => props.progress?.finished === true);
-  // Where coming back resumes; a step opened from its address starts
-  // setup's record if there's none.
+  // Opened with no record of setup in this browser (finished in another,
+  // or never this account's), or when it was already finished: the steps
+  // live in Settings. Not when it finishes here, on the way to its end.
+  const [opened] = useState(() => props.progress !== null && !props.progress.finished);
+  // Coming back: welcomed on the step it resumed at, once; the history
+  // entry forgets it, so a reload doesn't say it again.
+  const resumed = (location.state as { resumed?: boolean } | null)?.resumed === true;
+  const [welcome, setWelcome] = useState<LaterStep | null>(() => (resumed ? id : null));
   useEffect(() => {
-    if (id && !props.progress?.finished && props.progress?.at !== id) change((was) => ({ ...was, at: id }));
-  }, [id, props.progress, change]);
+    if (resumed) navigate(location.pathname, { replace: true, state: null });
+  }, [resumed, navigate, location.pathname]);
+  useEffect(() => {
+    if (welcome && id !== welcome) setWelcome(null);
+  }, [id, welcome]);
+  // Where coming back resumes.
+  useEffect(() => {
+    if (opened && id && props.progress && !props.progress.finished && props.progress.at !== id) change((was) => ({ ...was, at: id }));
+  }, [opened, id, props.progress, change]);
   if (!id) return <Navigate to="/setup" replace />;
-  // Finished: the steps live in Settings now.
-  if (finishedBefore) return <Navigate to="/" replace />;
+  if (!opened) return <Navigate to="/" replace />;
 
   const following = laterSteps[laterSteps.indexOf(id) + 1];
   const onward = () => {
@@ -137,8 +146,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
     say(`Skipped ${stepOf(id).name.toLowerCase()}.`);
     onward();
   };
-  const resumed = (location.state as { resumed?: boolean } | null)?.resumed === true;
-  const notice = stepNotice(id, progress, resumed);
+  const notice = stepNotice(id, progress, welcome === id);
   const stepProps: StepProps = { me: props.me, progress, notice, next, skip };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>
@@ -157,7 +165,10 @@ export function listed(words: string[]): string {
 /** Shown when setup resumes, and on the step after one that was skipped. */
 function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactNode {
   if (resumed) {
-    const left = laterSteps.filter((s) => stepIndex(s) >= stepIndex(id)).map((s) => stepOf(s).name.toLowerCase());
+    // This step, and those after it not yet done.
+    const left = laterSteps
+      .filter((s) => s === id || (stepIndex(s) > stepIndex(id) && !progress.done.includes(s)))
+      .map((s) => stepOf(s).name.toLowerCase());
     return (
       <Notice tone="good" title="Welcome back." className="mt-6">
         Setup picks up where you left off, with {listed(left)} still to go.
@@ -193,6 +204,17 @@ export function StepActions(props: { main: string; busy?: string | false; skip?:
           Skip for now
         </button>
       )}
+    </div>
+  );
+}
+
+/** A step that can't load what it shows: Skip for now still goes on. */
+export function SkipOnly({ skip }: { skip: () => void }) {
+  return (
+    <div className="mt-8 flex flex-wrap items-center gap-4">
+      <Button kind="secondary" className="min-h-12 rounded-full px-6 text-base max-wide:w-full" onClick={skip}>
+        Skip for now
+      </Button>
     </div>
   );
 }

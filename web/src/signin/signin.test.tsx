@@ -179,3 +179,18 @@ test("arriving signed out says nothing about being signed out", async () => {
   expect(await screen.findByLabelText("Sign-in name")).toBeTruthy();
   expect(screen.queryByText(/You were signed out/)).toBeNull();
 });
+
+test("once the wait after too many tries is over, what said to wait goes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  signInServer(() => ({
+    status: 429,
+    body: { code: "too_many_requests", message: "Too many attempts." },
+    headers: { "Retry-After": "60" },
+  }));
+  start("/sign-in");
+  await typeAndSend();
+  expect(await screen.findByText("Too many tries.")).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(61_000);
+  await waitFor(() => expect(screen.queryByText("Too many tries.")).toBeNull());
+  expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("aria-disabled")).toBe(false);
+});

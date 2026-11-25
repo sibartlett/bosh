@@ -6,13 +6,14 @@
 // in Docker, a plain note that it sees only what's mounted.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import type { Library } from "../api";
 import { useSay } from "../settings/common";
 import { libraryQuery, NewLibrary } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { keptWay } from "./FirstAccount";
-import { StepActions, type StepProps } from "./SetupPage";
+import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function LibrariesStep(props: StepProps) {
   const client = useQueryClient();
@@ -39,6 +40,7 @@ export function LibrariesStep(props: StepProps) {
         <Notice tone="good" title={added} className="mt-6" live={false} />
       )}
       {libraries.error && <Problem className="mt-6" error={libraries.error} retry={() => void libraries.refetch()} />}
+      {libraries.error && !libraries.data && <SkipOnly skip={props.skip} />}
       {libraries.isPending && <Skeleton className="mt-8 h-40 w-full" />}
       {some && (
         <ul aria-label="Libraries added" className="mt-8 grid gap-2">
@@ -63,11 +65,18 @@ export function LibrariesStep(props: StepProps) {
         <div className="mt-8 flex flex-col gap-5">
           {docker && <DockerNote />}
           <NewLibrary
-            onAdded={(library) => {
+            onAdded={(library, said) => {
+              // In the list at once, so the form that added it closes
+              // rather than waiting, filled in, to be sent again.
+              client.setQueryData(librariesQuery.queryKey, (list: { items: Library[] } | undefined) =>
+                list && !list.items.some((l) => l.id === library.id)
+                  ? { ...list, items: [...list.items, { id: library.id, name: library.name, kind: library.kind }] }
+                  : list,
+              );
               void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
               setAnother(false);
-              setAdded(`Added ${library.name}.`);
-              say(`Added ${library.name}.`);
+              setAdded(said);
+              say(said);
             }}
             onCancel={some ? () => setAnother(false) : undefined}
           />

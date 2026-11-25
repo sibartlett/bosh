@@ -10,7 +10,7 @@ import { LibraryPage } from "./library";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
-import { meQuery, setupQuery, signedOut } from "./signin/session";
+import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { SignInPage } from "./signin/SignInPage";
 import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
@@ -32,9 +32,11 @@ export function App() {
       <Route
         path="/setup/*"
         element={
-          <Suspense fallback={<Starting />}>
-            <SetupPage />
-          </Suspense>
+          <LoadBoundary what="Setup">
+            <Suspense fallback={<Starting />}>
+              <SetupPage />
+            </Suspense>
+          </LoadBoundary>
         }
       />
       <Route path="/sign-in" element={<SignInPage />} />
@@ -127,7 +129,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
   // A session that ended while in use says so on the sign-in page.
   if (signedOut(me.error))
-    return <Navigate to="/sign-in" replace state={me.data ? { signedOut: endedBecause(me.error) } : undefined} />;
+    return <Navigate to="/sign-in" replace state={endedState(me)} />;
   if (me.error && !me.data)
     return (
       <Outside>
@@ -136,11 +138,6 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
     );
   if (!me.data) return <Starting />;
   return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
-}
-
-/** Why the session ended, as the server says (`details.reason`), if it says. */
-function endedBecause(error: unknown): string | true {
-  return (error as { reason?: string }).reason ?? true;
 }
 
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */

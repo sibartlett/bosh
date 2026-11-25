@@ -4,16 +4,19 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
-import { readProgress, writeProgress, type Progress } from "./progress";
+import { forgetProgress, readProgress, writeProgress, type Progress } from "./progress";
 
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  forgetProgress();
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const code = "K7QM-3XRP-9TWD";
@@ -491,4 +494,195 @@ test("setup on a server already set up, signed out, goes to sign in", async () =
   server.madeAlready();
   start("/setup/server");
   expect(await screen.findByLabelText("Sign-in name")).toBeTruthy();
+});
+
+// What the first review found.
+
+test("a lock with no wait (restart for a new code) ends with a new code", async () => {
+  let locked = true;
+  newServer({
+    "POST /api/v1/auth/setup": (body) => {
+      if (locked) return { status: 429, body: { code: "too_many_requests", message: "Too many wrong setup codes. Restart the server for a new one." } };
+      return (body as { name: string }).name ? { status: 200, body: me } : needsName;
+    },
+  });
+  const user = userEvent.setup();
+  start("/setup");
+  const field = await screen.findByLabelText("Setup code");
+  await user.type(field, code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Too many wrong setup codes. Restart the server for a new one.");
+  expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-disabled")).toBe("true");
+  // The server restarted: a new code.
+  locked = false;
+  await user.clear(field);
+  await user.type(field, code);
+  expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("aria-disabled")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
+});
+
+test("too many tries as the account is sent keeps the account's fields, and says how long to wait", async () => {
+  newServer({
+    "POST /api/v1/auth/setup": (body) =>
+      (body as { name: string }).name
+        ? { status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "300" } }
+        : needsName,
+  });
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText("Too many tries. Try again in 5 minutes.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
+  expect((screen.getByLabelText("Sign-in name") as HTMLInputElement).value).toBe("Sam");
+  expect(screen.getByRole("button", { name: "Create account" }).getAttribute("aria-disabled")).toBe("true");
+});
+
+test("focus goes to each new screen's title: the account, and the end", async () => {
+  newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  const account = await screen.findByRole("heading", { name: "Create your account" });
+  await waitFor(() => expect(document.activeElement).toBe(account));
+  await user.type(screen.getByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  const server = await screen.findByRole("heading", { name: "Your server" });
+  await waitFor(() => expect(document.activeElement).toBe(server));
+});
+
+test("Copy copies the command where the browser allows it, and isn't offered where it doesn't", async () => {
+  const written: string[] = [];
+  // After user-event's own clipboard, which it puts in place as it's set up.
+  const user = userEvent.setup();
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (text: string) => void written.push(text) } });
+  newServer();
+  start("/setup");
+  await user.click(await screen.findByRole("button", { name: "Copy" }));
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(written).toEqual(["docker logs bosh"]);
+  cleanup();
+  vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+  start("/setup");
+  expect(await screen.findByText("docker logs bosh")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+});
+
+test("a key TMDB refused stays beside the key as a new one is typed", async () => {
+  midway(
+    {},
+    {
+      "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+      "POST /api/v1/connections": () => ({ status: 422, body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } } }),
+    },
+  );
+  const user = userEvent.setup();
+  start("/setup/server");
+  await user.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/TMDB refused that key/)).toBeTruthy();
+  await user.type(screen.getByLabelText("TMDB API key (optional)"), "d");
+  expect(screen.queryByText("TMDB refused the key.")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a step that can't load still lets setup go on", async () => {
+  const failing = { status: 500, body: { code: "internal", message: "Something went wrong in the server." } };
+  midway({}, { "GET /api/v1/server/settings": () => failing, "GET /api/v1/playback/settings": () => failing });
+  const user = userEvent.setup();
+  start("/setup/server");
+  expect(await screen.findByText("Something went wrong in the server.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Skip for now" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  await user.click(await screen.findByRole("link", { name: "5 Playback" }));
+  expect(await screen.findByText("Something went wrong in the server.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
+  expect(readProgress(me.account.id)?.finished).toBe(true);
+});
+
+test("a library added closes its form at once, so it isn't sent twice", async () => {
+  const { sent } = midway({ at: "libraries" });
+  const user = userEvent.setup();
+  start("/setup/libraries");
+  await user.type(await screen.findByLabelText("Name"), "Movies");
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await user.click(screen.getByRole("button", { name: "Add library" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Add library" })).toBeNull());
+  expect(within(screen.getByRole("main")).getByText(/Added Movies\. Its first scan has started/)).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1);
+});
+
+test("a shows library added says it fills later, and the end doesn't say it's being read", async () => {
+  midway({ at: "libraries" });
+  const user = userEvent.setup();
+  start("/setup/libraries");
+  await user.type(await screen.findByLabelText("Name"), "Shows");
+  await user.selectOptions(screen.getByLabelText("Kind"), "shows");
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await user.click(screen.getByRole("button", { name: "Add library" }));
+  expect(await within(screen.getByRole("main")).findByText(/Bosh reads movie libraries for now/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText(/so yours fills in a later version/)).toBeTruthy();
+  expect(screen.queryByText(/It's reading/)).toBeNull();
+});
+
+test("a browser with no record of setup goes Home from a step's address, and starts none", async () => {
+  newServer().madeAlready();
+  start("/setup/server");
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+  expect(readProgress(me.account.id)).toBeNull();
+});
+
+test("welcome back names only the steps not done, once", async () => {
+  midway({ at: "libraries", done: ["server", "playback"] });
+  start("/setup");
+  expect(await screen.findByText("Setup picks up where you left off, with libraries still to go.")).toBeTruthy();
+  // The history entry forgets it, so a reload doesn't say it again.
+  await waitFor(() => expect(at.state).toBeNull());
+  expect(at.current).toBe("/setup/libraries");
+});
+
+test("where the browser keeps nothing, setup still remembers its steps for the visit", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("refused", "SecurityError");
+  });
+  newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.")).toBeTruthy();
+});
+
+test("a session that ends during setup says so on the sign-in page", async () => {
+  let signedIn = true;
+  midway(
+    { at: "server" },
+    {
+      "GET /api/v1/me": () =>
+        signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } } },
+      "PATCH /api/v1/server/settings": () => {
+        signedIn = false;
+        return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+      },
+    },
+  );
+  const user = userEvent.setup();
+  const { client } = start("/setup/server");
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await client.invalidateQueries({ queryKey: ["me"] });
+  expect(await screen.findByText("An administrator signed you out of this browser.")).toBeTruthy();
 });

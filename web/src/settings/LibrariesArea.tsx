@@ -35,7 +35,7 @@ const kinds: { kind: string; label: string }[] = [
 ];
 
 /** Only movie libraries are read for now (specs/scanning.md). */
-function scanned(kind: string): boolean {
+export function scanned(kind: string): boolean {
   return kind === "movies";
 }
 

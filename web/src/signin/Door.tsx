@@ -22,9 +22,11 @@ export function Door(props: {
   steps?: boolean;
   /** The end of setup, under its light. */
   arrival?: boolean;
+  /** Which screen it shows, where that changes without the address (the code, then the account). */
+  screen?: string;
 }) {
   const onArt = props.art !== undefined;
-  const main = useMoveFocus();
+  const main = useMoveFocus(props.screen);
   return (
     <div
       className={cx(
@@ -77,24 +79,39 @@ export function Door(props: {
   );
 }
 
+/** Whether a doorway screen was shown since the page loaded. */
+let doorShown = false;
+
+/** Forgets a doorway screen was shown, as a newly loaded page would: for tests. */
+export function forgetDoorShown() {
+  doorShown = false;
+}
+
 /**
- * After the address changes, focus goes to the new screen's title, so it's
- * heard (DESIGN.md#focus-and-keyboard); the screen the browser opened keeps
- * the browser's, or the field a screen puts it in.
+ * As the screen changes, focus goes to the new screen's title, so it's
+ * heard (DESIGN.md#focus-and-keyboard): a new address, a new screen at the
+ * same one, or a doorway page opened from another (setup's end, after its
+ * last step). The first screen since the page loaded keeps the browser's
+ * focus, or the field a screen puts it in.
  */
-function useMoveFocus() {
+function useMoveFocus(screen: string | undefined) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const shown = useRef<string | null>(null);
+  const at = `${pathname}#${screen ?? ""}`;
   useEffect(() => {
-    const first = shown.current === null;
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    if (first) return;
+    const mounting = shown.current === null;
+    // StrictMode runs the effect twice on mount.
+    if (shown.current === at) return;
+    shown.current = at;
+    if (mounting && !doorShown) {
+      doorShown = true;
+      return;
+    }
     window.scrollTo?.(0, 0);
     const title = main.current?.querySelector<HTMLElement>("h1");
     (title ?? main.current)?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [at]);
   return main;
 }
 

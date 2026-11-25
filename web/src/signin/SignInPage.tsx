@@ -67,8 +67,14 @@ export function SignInPage() {
   }, [failure]);
   useEffect(() => {
     if (lockedUntil === null) return;
-    const wait = setTimeout(() => setLockedUntil(null), Math.max(0, lockedUntil - Date.now()));
+    // The wait over, what said to wait goes too.
+    const wait = setTimeout(() => {
+      setLockedUntil(null);
+      signIn.reset();
+    }, Math.max(0, lockedUntil - Date.now()));
     return () => clearTimeout(wait);
+    // The mutation's reset is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedUntil]);
 
   // Until the first account is made, there's no one to sign in as.

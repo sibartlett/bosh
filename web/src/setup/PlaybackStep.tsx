@@ -47,7 +47,22 @@ export function PlaybackStep(props: StepProps) {
         much Bosh will take on at once.
       </Lede>
       {props.notice}
-      {settings.error && <Problem className="mt-6" error={settings.error} retry={() => void settings.refetch()} />}
+      {settings.error && (
+        <>
+          <Problem className="mt-6" error={settings.error} retry={() => void settings.refetch()} />
+          {/* Finish setup keeps the defaults, which needs nothing read. */}
+          {!settings.data && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                props.next();
+              }}
+            >
+              <StepActions main="Finish setup" />
+            </form>
+          )}
+        </>
+      )}
       {settings.isPending && <Skeleton className="mt-8 h-80 w-full" />}
       {settings.data && (
         <PlaybackForm

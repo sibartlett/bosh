@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import iconUrl from "../brand/icon.svg";
+import { scanned } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
@@ -14,7 +15,9 @@ export function Ready() {
   const server = useQuery(serverQuery);
   const libraries = useQuery(librariesQuery);
   const name = server.data?.name || "Bosh";
-  const found = libraries.data?.items.length ?? 0;
+  const items = libraries.data?.items ?? [];
+  // Only what's read now: movie libraries, for this version.
+  const found = items.filter((library) => scanned(library.kind)).length;
   const button = "min-h-12 rounded-full px-6 text-base max-wide:w-full";
   return (
     <Door appearance arrival>
@@ -32,6 +35,21 @@ export function Ready() {
             </Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/" className={buttonClass("primary", button)}>
+                Go to Home
+              </Link>
+            </div>
+          </>
+        ) : items.length > 0 ? (
+          <>
+            <Lede className="mx-auto max-w-[34rem]">
+              Bosh reads movie libraries for now, so {items.length === 1 ? "yours fills" : "yours fill"} in a later version.
+              Add a movie library, and Home fills as Bosh reads it.
+            </Lede>
+            <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
+              <Link to="/settings/libraries/new" className={buttonClass("primary", button)}>
+                Add a library
+              </Link>
+              <Link to="/" className={buttonClass("secondary", button)}>
                 Go to Home
               </Link>
             </div>

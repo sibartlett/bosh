@@ -40,3 +40,13 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
     },
   });
 }
+
+/**
+ * What the sign-in page is told on the way there: why a session that was
+ * in use ended (the server's `details.reason`, if it gives one); nothing
+ * when there was no session to end.
+ */
+export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
+  if (!me.data) return undefined;
+  return { signedOut: (me.error instanceof Failure && me.error.reason) || true };
+}

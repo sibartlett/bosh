@@ -14,7 +14,7 @@ import { Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { Field, Icon, Problem, Skeleton } from "../ui";
 import { focusFirst } from "./FirstAccount";
-import { StepActions, type StepProps } from "./SetupPage";
+import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function ServerStep(props: StepProps) {
   const [settings, integrations, connections] = useQueries({ queries: [serverSettingsQuery, integrationsQuery, connectionsQuery] });
@@ -41,8 +41,11 @@ export function ServerStep(props: StepProps) {
           saved={settings.data}
           tmdb={tmdbOf(integrations.data, connections.data)}
         />
+      ) : error ? (
+        // Nothing to confirm without the settings, but setup goes on.
+        <SkipOnly skip={props.skip} />
       ) : (
-        !error && <Skeleton className="mt-8 h-72 w-full" />
+        <Skeleton className="mt-8 h-72 w-full" />
       )}
       <TmdbCredit
         also="Artwork also comes from fanart.tv."
@@ -70,6 +73,7 @@ function ServerForm(
   const [key, setKey] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The settings' own failure; the key's is its mutation's.
   const [failure, setFailure] = useState<unknown>(null);
   // Asked only when this copy has no key of its own and the owner hasn't given one.
   const asksKey = !props.tmdb.builtIn && !props.tmdb.connection?.secrets_set.includes("api_key");
@@ -89,16 +93,22 @@ function ServerForm(
       const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country } }));
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
-      if (asksKey && key.trim()) await saveKey.mutateAsync(key.trim());
-      props.next();
     } catch (error) {
       setFailure(error);
-      requestAnimationFrame(() => focusFirst(form));
-    } finally {
       setSaving(false);
+      return requestAnimationFrame(() => focusFirst(form));
     }
+    try {
+      // The key's failure is the mutation's, said beside the key.
+      if (asksKey && key.trim()) await saveKey.mutateAsync(key.trim());
+    } catch {
+      setSaving(false);
+      return requestAnimationFrame(() => focusFirst(form));
+    }
+    setSaving(false);
+    props.next();
   };
-  const settingsFailed = failure !== null && !saveKey.isError ? failure : null;
+  const settingsFailed = failure;
   const keyError = saveKey.isError ? (refusedBecause(saveKey.error) ?? undefined) : undefined;
   return (
     <form onSubmit={(event) => void submit(event)} noValidate aria-busy={saving || undefined} className="mt-8">

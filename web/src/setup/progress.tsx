@@ -54,10 +54,23 @@ function laterSteps_(value: unknown): LaterStep[] {
   return Array.isArray(value) ? value.filter(isLaterStep) : [];
 }
 
+/** What this page knows, where the browser refuses to keep it: setup goes on, and can't resume. */
+const memory = new Map<string, Progress>();
+
 /** What this browser kept of setup for `account`, if anything. */
 export function readProgress(account: string): Progress | null {
+  let stored: string | null = null;
   try {
-    const kept = JSON.parse(localStorage.getItem(key(account)) ?? "null") as Partial<Progress> | null;
+    stored = localStorage.getItem(key(account));
+  } catch {
+    // Storage refused: what this page knows.
+  }
+  return (stored === null ? null : parseProgress(stored)) ?? memory.get(account) ?? null;
+}
+
+function parseProgress(stored: string): Progress | null {
+  try {
+    const kept = JSON.parse(stored) as Partial<Progress> | null;
     if (!kept || typeof kept !== "object" || !isLaterStep(kept.at)) return null;
     return {
       at: kept.at,
@@ -72,11 +85,17 @@ export function readProgress(account: string): Progress | null {
 }
 
 export function writeProgress(account: string, progress: Progress) {
+  memory.set(account, progress);
   try {
     localStorage.setItem(key(account), JSON.stringify(progress));
   } catch {
-    // Storage refused: setup still goes on; it just can't resume.
+    // Storage refused: setup still goes on, from what this page knows.
   }
+}
+
+/** Forgets what this page knew of setup, as a newly loaded page would: for tests. */
+export function forgetProgress() {
+  memory.clear();
 }
 
 /** Setup's steps after the account, from the start. */
