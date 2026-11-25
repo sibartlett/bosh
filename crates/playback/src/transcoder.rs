@@ -179,6 +179,23 @@ impl Transcoder {
         }
     }
 
+    /// Keeps a job from expiring while its player is paused and asks for
+    /// nothing.
+    pub async fn touch_job(&self, id: &str) -> Result<(), TranscoderError> {
+        if !is_job_id(id) {
+            return Err(TranscoderError::Unreadable("a job's id isn't a name".into()));
+        }
+        let url = self.url(&format!("v1/jobs/{id}/touch"))?;
+        let response = self.client.post(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        answer(response).await.map(drop)
+    }
+
+    /// Whether `other` is this transcoder, at the same address: the managed
+    /// transcoder moves to a new one when it restarts.
+    pub fn same_as(&self, other: &Transcoder) -> bool {
+        self.base == other.base && self.token == other.token
+    }
+
     /// Holds the transcoder's background work while a playback it doesn't
     /// run itself (a direct play) goes on, for `ms` (a minute at most).
     /// Transcoders before holds answer `404`, which is no failure.
@@ -310,7 +327,9 @@ impl Transcoders {
         self.current.subscribe()
     }
 
-    pub(crate) fn set(&self, transcoder: Option<Transcoder>) {
+    /// The transcoder running now: the managed transcoder's supervisor
+    /// sets it as it starts and stops, and tests do.
+    pub fn set(&self, transcoder: Option<Transcoder>) {
         self.current.send_replace(transcoder);
     }
 }

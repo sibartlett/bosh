@@ -36,6 +36,7 @@ pub struct Fake {
     pub jobs: Arc<Mutex<Vec<(String, JobRequest)>>>,
     pub running: Arc<Mutex<Vec<String>>>,
     pub holds: Arc<Mutex<u32>>,
+    pub touches: Arc<Mutex<u32>>,
     /// The most jobs it runs at once.
     pub max_jobs: u32,
 }
@@ -50,6 +51,7 @@ impl Fake {
             jobs: Arc::default(),
             running: Arc::default(),
             holds: Arc::default(),
+            touches: Arc::default(),
             max_jobs: 8,
         }
     }
@@ -67,6 +69,7 @@ impl Fake {
             .route("/v1/probe", post(probe))
             .route("/v1/jobs", post(create_job))
             .route("/v1/jobs/{id}", axum::routing::delete(delete_job))
+            .route("/v1/jobs/{id}/touch", post(touch_job))
             .route("/v1/jobs/{id}/{file}", get(job_file))
             .route("/v1/hold", post(hold))
             .with_state(self);
@@ -199,6 +202,17 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
         name if name.ends_with(".ts") => ([("content-type", "video/mp2t")], format!("segment {name}")).into_response(),
         _ => error(StatusCode::NOT_FOUND, "not_found"),
     }
+}
+
+async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if !fake.running.lock().unwrap().contains(&id) {
+        return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    *fake.touches.lock().unwrap() += 1;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {

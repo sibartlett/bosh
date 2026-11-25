@@ -231,9 +231,11 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(artwork::get))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::remove))
-        .routes(routes!(play::play))
         .routes(routes!(play::report))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
+        // Starting a stream waits on the transcoder's job, bounded by its
+        // own time limit (a minute: a remux reads the file's keyframes).
+        .routes(routes!(play::play))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
         .routes(routes!(play::stream));

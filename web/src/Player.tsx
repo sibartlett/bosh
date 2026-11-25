@@ -13,6 +13,10 @@ type State = components["schemas"]["ReportState"];
 
 /** How often a playing player reports. */
 const REPORT_EVERY_MS = 10_000;
+/** How often a paused one does, so its session doesn't end. */
+const PAUSED_REPORT_EVERY_MS = 30_000;
+/** A stream that fails is asked for again this many times, then the failure shown. */
+const RETRIES = 2;
 
 /** The server's reasons, in words. */
 const reasons: Record<string, string> = {
@@ -50,6 +54,8 @@ export function PlayerPage() {
   const [ended, setEnded] = useState<number | null>(null);
   // Where to start the next request; none at first: the resume point.
   const [from, setFrom] = useState<{ start_ms?: number; replaces?: string }>({});
+  // Streams that failed since the person last asked to play.
+  const failures = useRef(0);
 
   useEffect(() => {
     if (!work) return;
@@ -77,6 +83,16 @@ export function PlayerPage() {
   }, [work, from]);
 
   const again = (position: number, replaces?: string) => setFrom({ start_ms: position, replaces });
+  const failed = (position: number, session: string) => {
+    failures.current += 1;
+    if (failures.current > RETRIES) {
+      setDecision(null);
+      setEnded(position);
+      setError(new Error("The stream keeps failing."));
+    } else {
+      again(position, session);
+    }
+  };
 
   return (
     <>
@@ -91,13 +107,19 @@ export function PlayerPage() {
           key={decision.session}
           decision={decision}
           onEnded={setEnded}
-          onFailed={(position) => again(position, decision.session)}
+          onFailed={(position) => failed(position, decision.session)}
         />
       )}
       {ended !== null && (
         <p>
           This playback ended.{" "}
-          <button type="button" onClick={() => again(ended)}>
+          <button
+            type="button"
+            onClick={() => {
+              failures.current = 0;
+              again(ended);
+            }}
+          >
             Play again
           </button>
         </p>
@@ -198,7 +220,19 @@ function Playing(props: { decision: Decision; onEnded: (position: number) => voi
     video.addEventListener("waiting", waiting);
     video.addEventListener("ended", ended);
     globalThis.addEventListener("pagehide", leaving);
-    const every = setInterval(() => !video.paused && report("playing"), REPORT_EVERY_MS);
+    let pausedFor = 0;
+    const every = setInterval(() => {
+      if (!video.paused) {
+        pausedFor = 0;
+        report("playing");
+        return;
+      }
+      pausedFor += REPORT_EVERY_MS;
+      if (pausedFor >= PAUSED_REPORT_EVERY_MS) {
+        pausedFor = 0;
+        report("paused");
+      }
+    }, REPORT_EVERY_MS);
     return () => {
       clearInterval(every);
       video.removeEventListener("playing", playing);

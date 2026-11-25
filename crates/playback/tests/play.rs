@@ -31,11 +31,12 @@ const HOUR: i64 = 3_600_000;
 
 struct Setup {
     _dir: tempfile::TempDir,
-    _media: tempfile::TempDir,
+    media: tempfile::TempDir,
     clock: Arc<ManualClock>,
     db: db::Db,
     catalog: Catalog,
     playback: Playback,
+    transcoders: Transcoders,
     fake: Option<Fake>,
     work: Uuid,
     bytes: Vec<u8>,
@@ -97,9 +98,9 @@ async fn setup(transcoder: Option<Fake>) -> Setup {
         }
         None => Transcoders::new(),
     };
-    let playback = Playback::new(context, catalog.clone(), connections, transcoders);
+    let playback = Playback::new(context, catalog.clone(), connections, transcoders.clone());
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
-    Setup { _dir: dir, _media: media, clock, db, catalog, playback, fake: transcoder, work, bytes }
+    Setup { _dir: dir, media, clock, db, catalog, playback, transcoders, fake: transcoder, work, bytes }
 }
 
 /// A player that plays the file as it is.
@@ -155,6 +156,50 @@ impl Setup {
             }
             StreamAnswer::File { .. } => panic!("a file, not a stream"),
         }
+    }
+}
+
+impl Setup {
+    /// A second copy of the movie, older than the first: the same probe,
+    /// in an MP4.
+    async fn older_mp4(&self) -> Uuid {
+        let path = "Heat (1995)/Heat (1995) - older.mp4";
+        std::fs::write(self.media.path().join(path), &self.bytes).unwrap();
+        let (file, copy) = (Uuid::from_u128(500), Uuid::from_u128(501));
+        let mut tx = self.db.write().await.unwrap();
+        for sql in [
+            "CREATE TEMP TABLE another AS SELECT * FROM files",
+            "UPDATE another SET id = ?1, path = ?2, container = 'mp4'",
+            "INSERT INTO files SELECT * FROM another",
+            "DROP TABLE another",
+        ] {
+            sqlx::query(sql).bind(file).bind(path).execute(&mut *tx).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO copies (id, work_id, origin, duration, added, seq) VALUES (?1, ?2, 'scanned', ?3, 0, 0)",
+        )
+        .bind(copy)
+        .bind(self.work)
+        .bind(HOUR)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 0, ?2)")
+            .bind(copy)
+            .bind(file)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        copy
+    }
+
+    async fn times_watched(&self) -> i64 {
+        sqlx::query_scalar("SELECT times_watched FROM work_states WHERE profile_id = ?1")
+            .bind(SAM)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
     }
 }
 
@@ -377,4 +422,79 @@ async fn the_server_stopping_writes_every_position() {
     s.playback.end_all().await;
     assert_eq!(s.resume_point(SAM).await, Some(300_000));
     assert!(matches!(s.playback.stream(&played.key, "file.mkv").await, Err(StreamError::Gone)));
+}
+
+#[tokio::test]
+async fn a_copy_played_as_it_is_plays_when_no_stream_can_start() {
+    let s = setup(None).await;
+    let older = s.older_mp4().await;
+    let mut mp4 = plays_it_all();
+    mp4.containers = vec!["mp4".into()];
+    // The newer copy, in Matroska, needs a stream, and there's no transcoder.
+    let played = s.play(sam_on(TV), mp4).await.unwrap();
+    assert_eq!((played.copy, played.method), (older, Method::Direct));
+}
+
+#[tokio::test]
+async fn a_paused_stream_keeps_its_job_and_a_restarted_transcoder_ends_it() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+    s.later(5);
+    s.report(sam_on(PHONE), &played, 0, PlayState::Paused).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while *fake.touches.lock().unwrap() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the job is touched");
+
+    // The same transcoder again, at a new address.
+    let addr = fake.clone().serve().await;
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    s.transcoders.set(Some(Transcoder::connect(url, TOKEN).await.unwrap()));
+    assert!(matches!(s.playback.stream(&played.key, "0.ts").await, Err(StreamError::Gone)));
+}
+
+#[tokio::test]
+async fn reports_changing_state_quickly_are_written_with_the_tick() {
+    let s = setup(None).await;
+    let request = PlayRequest { start_ms: Some(290_000), ..s.request(plays_it_all()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &played, 290_000, PlayState::Playing).await.unwrap();
+    assert_eq!(s.resume_point(SAM).await, Some(290_000));
+    for state in [PlayState::Paused, PlayState::Playing, PlayState::Paused] {
+        s.report(sam_on(TV), &played, 291_000, state).await.unwrap();
+    }
+    assert_eq!(s.resume_point(SAM).await, Some(290_000), "not at once, within a second");
+    s.playback.tick().await;
+    assert_eq!(s.resume_point(SAM).await, Some(291_000));
+}
+
+#[tokio::test]
+async fn play_requests_are_counted_by_profile_whatever_the_device() {
+    let s = setup(None).await;
+    for device in 0..10 {
+        s.play(sam_on(Uuid::from_u128(1_000 + device)), plays_it_all()).await.ok();
+    }
+    assert!(matches!(s.play(sam_on(Uuid::from_u128(2_000)), plays_it_all()).await, Err(PlayError::TooMany)));
+    assert!(s.play(Who { profile: ALEX, device: TV }, plays_it_all()).await.is_ok(), "another profile plays");
+}
+
+#[tokio::test]
+async fn taking_up_a_watched_session_again_isnt_watching_twice() {
+    let s = setup(None).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &played, HOUR * 95 / 100, PlayState::Paused).await.unwrap();
+    assert_eq!(s.times_watched().await, 1);
+    // The player retries from where it was.
+    let request =
+        PlayRequest { start_ms: Some(HOUR * 95 / 100), replaces: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &again, HOUR * 96 / 100, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.times_watched().await, 1);
 }

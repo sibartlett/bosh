@@ -19,7 +19,7 @@ use transcoder_api::{
     SegmentFormat, StreamKind, VideoCodec, VideoMode, VideoRequest,
 };
 
-use crate::profile::{DeviceProfile, Hdr, Segments, VideoDecoder};
+use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 
 /// How a copy plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,6 +125,9 @@ pub struct Converter {
     pub hevc_hardware: bool,
     /// It makes fragmented MP4 segments.
     pub fmp4_segments: bool,
+    /// Its hardware HEVC encoder makes Main 10, and it keeps HDR in
+    /// transcodes.
+    pub hdr_hevc: bool,
 }
 
 /// What a decision is made from.
@@ -210,6 +213,11 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     };
     let fmp4 = hls.segments.contains(&Segments::Fmp4) && input.converter.fmp4_segments;
     let ts = hls.segments.contains(&Segments::Ts);
+    if !fmp4 && !ts {
+        // It takes only fMP4, and the transcoder doesn't make it.
+        reasons.push(Reason::NoStreams);
+        return Err(NotPlayable(dedup(reasons)));
+    }
 
     // Video copied?
     let copied = video.filter(|_| video_fits.is_ok() && range_ok).and_then(|v| copy_segments(&v.codec, ts, fmp4));
@@ -255,8 +263,9 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let Some(hls) = &input.profile.hls else {
         return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
     };
-    let ts = hls.segments.contains(&Segments::Ts);
-    let segments = if ts { SegmentFormat::Ts } else { SegmentFormat::Fmp4 };
+    let Some(segments) = any_segments(hls, input.converter) else {
+        return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
+    };
     let video = VideoRequest { mode: VideoMode::Transcode, codec: VideoCodec::H264, ..VideoRequest::default() };
     let audio = AudioRequest { channels: Some(input.profile.audio_channels.min(2)), ..AudioRequest::default() };
     Ok(Decision {
@@ -265,6 +274,17 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         stream: Some(StreamPlan { video: Some(video), audio: Some(audio), segments }),
         reasons: vec![Reason::NotProbed],
     })
+}
+
+/// Segments the device takes that the transcoder makes, MPEG-TS first.
+fn any_segments(hls: &Hls, converter: Converter) -> Option<SegmentFormat> {
+    if hls.segments.contains(&Segments::Ts) {
+        Some(SegmentFormat::Ts)
+    } else if hls.segments.contains(&Segments::Fmp4) && converter.fmp4_segments {
+        Some(SegmentFormat::Fmp4)
+    } else {
+        None
+    }
 }
 
 /// Whether one of the device's decoders takes the video; else why the
@@ -368,8 +388,16 @@ fn transcode_video(
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
     let decoder = profile.video.iter().find(|d| d.codec == name);
+    // HDR is kept only as HEVC Main 10, which the transcoder must make and
+    // the device's HEVC decoder take.
+    let main10 = converter.hdr_hevc
+        && profile.video.iter().any(|d| {
+            d.codec == "hevc"
+                && (d.profiles.is_empty() || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main 10")))
+                && d.max_bit_depth.is_none_or(|b| b >= 10)
+        });
     let dynamic_range = match v.dynamic_range() {
-        _ if !hevc => OutputRange::Sdr,
+        _ if !hevc || !main10 => OutputRange::Sdr,
         DynamicRange::Hlg if profile.shows(Hdr::Hlg) => OutputRange::Hlg,
         range if range.is_hdr() && profile.shows(Hdr::Hdr10) => OutputRange::Hdr10,
         _ => OutputRange::Sdr,
@@ -467,7 +495,6 @@ fn dedup(reasons: Vec<Reason>) -> Vec<Reason> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile::Hls;
 
     fn video(codec: &str, width: i64, height: i64) -> MediaStream {
         MediaStream {
@@ -518,7 +545,7 @@ mod tests {
             profile,
             audio: None,
             asked: None,
-            converter: Converter { hevc_hardware: false, fmp4_segments: true },
+            converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false },
         })
     }
 
@@ -710,19 +737,52 @@ mod tests {
         p.video.push(VideoDecoder { codec: "hevc".into(), profiles: vec!["Main".into()], ..VideoDecoder::default() });
         p.hdr = vec![Hdr::Hdr10];
         let m = media(vec![v, audio(1, "aac", 2, "eng")]);
-        let hardware = Converter { hevc_hardware: true, fmp4_segments: true };
-        let d = decide(&Input {
+        let hardware = Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true };
+        let decided = |p: &DeviceProfile, converter| {
+            let d = decide(&Input {
+                media: Some(&m),
+                container: Some("mkv"),
+                profile: p,
+                audio: None,
+                asked: None,
+                converter,
+            })
+            .unwrap();
+            let stream = d.stream.unwrap();
+            let video = stream.video.unwrap();
+            (video.codec, video.dynamic_range, stream.segments)
+        };
+        assert_eq!(
+            decided(&p, hardware),
+            (VideoCodec::Hevc, OutputRange::Sdr, SegmentFormat::Fmp4),
+            "its decoder takes Main only: no HDR"
+        );
+        // Main 10 decoded, but not at 4K: still converted.
+        p.video[2].profiles.push("Main 10".into());
+        p.video[2].max_width = Some(1920);
+        assert_eq!(decided(&p, hardware), (VideoCodec::Hevc, OutputRange::Hdr10, SegmentFormat::Fmp4));
+        let eight_bit = Converter { hdr_hevc: false, ..hardware };
+        assert_eq!(decided(&p, eight_bit).1, OutputRange::Sdr, "the encoder doesn't make Main 10");
+    }
+
+    #[test]
+    fn a_device_taking_only_fmp4_gets_no_mpeg_ts() {
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true });
+        let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
+        let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false };
+        let input = Input {
             media: Some(&m),
-            container: Some("mkv"),
+            container: Some("avi"),
             profile: &p,
             audio: None,
             asked: None,
-            converter: hardware,
-        })
-        .unwrap();
-        let stream = d.stream.unwrap();
-        let video = stream.video.unwrap();
-        assert_eq!((video.codec, video.dynamic_range), (VideoCodec::Hevc, OutputRange::Hdr10));
-        assert_eq!(stream.segments, SegmentFormat::Fmp4);
+            converter: without,
+        };
+        assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
+        assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
+        let with = Converter { fmp4_segments: true, ..without };
+        let d = decide(&Input { converter: with, ..input }).unwrap();
+        assert_eq!(d.stream.unwrap().segments, SegmentFormat::Fmp4);
     }
 }

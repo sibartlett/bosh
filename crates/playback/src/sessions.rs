@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, WorkToPlay};
+use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, WATCHED_AT, WorkToPlay};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -41,12 +41,14 @@ pub const QUIET_FOR: Duration = Duration::from_secs(90);
 /// forgotten.
 pub const FORGOTTEN_AFTER: Duration = Duration::from_secs(15 * 60);
 /// Reports a session sends a second at most; more are answered as the last
-/// was, unless they change its state.
+/// was, unless they change its state. Nor is a position written at once
+/// more often: a change of state sooner is written with the next tick.
 const REPORT_EVERY: Duration = Duration::from_secs(1);
-/// Play requests a device sends a second at most.
+/// Play requests a profile sends a second at most. Counted by profile, not
+/// by the device the request names: a client chooses that.
 const PLAYS_A_SECOND: usize = 10;
-/// Devices whose play requests are counted at most.
-const DEVICES_AT_MOST: usize = 4096;
+/// Profiles whose play requests are counted at most.
+const PROFILES_AT_MOST: usize = 4096;
 /// A position this far from where the last report and the time since put
 /// it is a seek, written at once.
 const SEEK_AT_LEAST_MS: i64 = 30_000;
@@ -80,7 +82,7 @@ struct State {
     sessions: HashMap<Uuid, Session>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
-    /// Each device's play requests in the last second.
+    /// Each profile's play requests in the last second.
     plays: HashMap<Uuid, VecDeque<Duration>>,
 }
 
@@ -241,6 +243,9 @@ struct Ended {
 enum NotStarted {
     /// This copy can't start: the next is tried.
     NextCopy(&'static str),
+    /// No stream can start now: the next copy is tried, as one played as
+    /// it is may, and this is the answer if none does.
+    NoStream(PlayError),
     /// None will.
     Fail(PlayError),
 }
@@ -271,7 +276,7 @@ impl Playback {
     /// decides how it plays on the device, checks the limits, and starts
     /// its session, ending the device's previous one.
     pub async fn play(&self, who: Who, request: PlayRequest) -> Result<Played, PlayError> {
-        self.count_play(who.device)?;
+        self.count_play(who.profile)?;
         let profile = request.profile.clone().bounded();
         let work = self.inner.catalog.work_to_play(request.work).await?.ok_or(PlayError::NotFound)?;
         if let Some(copy) = request.copy
@@ -283,9 +288,13 @@ impl Playback {
         let candidates = candidates(&work, &request, &profile, converter)?;
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
+        let mut no_stream = None;
         for candidate in candidates {
-            if candidate.decision.method.is_stream() {
-                self.check_conversions(who, request.replaces, candidate.decision.method)?;
+            if candidate.decision.method.is_stream()
+                && let Err(err) = self.check_conversions(who, request.replaces, candidate.decision.method)
+            {
+                no_stream = Some(err);
+                continue;
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok(started) => {
@@ -298,23 +307,24 @@ impl Playback {
                     tracing::debug!(copy = %candidate.copy.id, "a copy didn't start: {reason}");
                     why = reason;
                 }
+                Err(NotStarted::NoStream(err)) => no_stream = Some(err),
                 Err(NotStarted::Fail(err)) => return Err(err),
             }
         }
-        Err(PlayError::Unavailable(why))
+        Err(no_stream.unwrap_or(PlayError::Unavailable(why)))
     }
 
-    /// Counts a play request from `device`: ten a second at most.
-    fn count_play(&self, device: Uuid) -> Result<(), PlayError> {
+    /// Counts a play request from `profile`: ten a second at most.
+    fn count_play(&self, profile: Uuid) -> Result<(), PlayError> {
         let now = self.now();
         let mut state = self.state();
-        if state.plays.len() >= DEVICES_AT_MOST && !state.plays.contains_key(&device) {
+        if state.plays.len() >= PROFILES_AT_MOST && !state.plays.contains_key(&profile) {
             state.plays.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < REPORT_EVERY));
-            if state.plays.len() >= DEVICES_AT_MOST {
+            if state.plays.len() >= PROFILES_AT_MOST {
                 return Err(PlayError::TooMany);
             }
         }
-        let times = state.plays.entry(device).or_default();
+        let times = state.plays.entry(profile).or_default();
         while times.front().is_some_and(|t| now.saturating_sub(*t) >= Duration::from_secs(1)) {
             times.pop_front();
         }
@@ -329,9 +339,11 @@ impl Playback {
     fn converter(&self) -> Converter {
         self.inner.transcoders.current().map_or_else(Converter::default, |t| {
             let caps = &t.info().capabilities;
+            let hevc = || caps.encoders.iter().filter(|e| e.hardware && e.codec == transcoder_api::VideoCodec::Hevc);
             Converter {
-                hevc_hardware: caps.encoders.iter().any(|e| e.hardware && e.codec == transcoder_api::VideoCodec::Hevc),
+                hevc_hardware: hevc().next().is_some(),
                 fmp4_segments: caps.fmp4_segments,
+                hdr_hevc: caps.hdr_transcode && hevc().any(|e| e.main10),
             }
         })
     }
@@ -407,7 +419,7 @@ impl Playback {
             }
             Some(plan) => {
                 let Some(transcoder) = self.inner.transcoders.current() else {
-                    return Err(NotStarted::Fail(PlayError::Unavailable("the transcoder isn't running")));
+                    return Err(NotStarted::NoStream(PlayError::Unavailable("the transcoder isn't running")));
                 };
                 let input = match source.locate(&path, Reader::Transcoder).await {
                     Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
@@ -448,7 +460,9 @@ impl Playback {
                     }
                     Err(err) => {
                         tracing::warn!("the transcoder can't make a stream: {err}");
-                        return Err(NotStarted::Fail(PlayError::Unavailable("the transcoder can't make streams now")));
+                        return Err(NotStarted::NoStream(PlayError::Unavailable(
+                            "the transcoder can't make streams now",
+                        )));
                     }
                 };
                 let duration = Some(created.duration_ms).filter(|d| *d > 0).or(duration);
@@ -510,7 +524,7 @@ impl Playback {
 
     /// Holds the started session, checking the limits again now that it's
     /// running: two requests at once may both have passed them.
-    async fn register(&self, who: Who, replaces: Option<Uuid>, session: Session) -> Result<Played, PlayError> {
+    async fn register(&self, who: Who, replaces: Option<Uuid>, mut session: Session) -> Result<Played, PlayError> {
         let id = session.id;
         let conversions = self.conversion_limits();
         let played = Played {
@@ -545,6 +559,14 @@ impl Playback {
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
+                    // Taken up again past 90 % after a session that marked
+                    // it watched (a retry, another track): not watched twice.
+                    let late = session.duration.is_some_and(|d| session.position as f64 >= d as f64 * WATCHED_AT);
+                    session.watched = late
+                        && state
+                            .sessions
+                            .values()
+                            .any(|s| s.watched && s.profile == who.profile && s.work == session.work);
                     let replaced: Vec<Uuid> = state
                         .sessions
                         .values()
@@ -581,7 +603,7 @@ impl Playback {
     /// stop, else with the next write; a stop ends the session.
     pub async fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<(), PlayError> {
         let now = self.now();
-        let (write, ended, hold) = {
+        let (write, ended, hold, touch) = {
             let mut state = self.state();
             let session = state.sessions.get_mut(&id).filter(|s| s.profile == profile).ok_or(PlayError::NotFound)?;
             if session.ended.is_some() {
@@ -611,12 +633,28 @@ impl Playback {
                 (Stream::File { .. }, PlayState::Playing) => self.inner.transcoders.current(),
                 _ => None,
             };
-            let write = changed || seek;
+            // A paused player asks the transcoder for nothing: its job is
+            // kept from expiring.
+            let touch = match (&session.stream, report.state) {
+                (Stream::Hls { transcoder, job }, PlayState::Paused | PlayState::Buffering) => {
+                    Some((transcoder.clone(), job.clone()))
+                }
+                _ => None,
+            };
+            // At once at most once a second: more often waits for the tick.
+            let write = (changed || seek) && since >= REPORT_EVERY;
             let ended = if report.state == PlayState::Stopped { end(&mut state, id, now) } else { None };
-            (write, ended, hold)
+            (write, ended, hold, touch)
         };
         if let Some(transcoder) = hold {
             hold_background(transcoder);
+        }
+        if let Some((transcoder, job)) = touch {
+            tokio::spawn(async move {
+                if let Err(err) = transcoder.touch_job(&job).await {
+                    tracing::debug!("a paused stream's job can't be kept: {err}");
+                }
+            });
         }
         match ended {
             Some(ended) => self.finish(ended).await,
@@ -647,6 +685,11 @@ impl Playback {
             Stream::Hls { transcoder, job } => {
                 if !is_job_file(file) {
                     return Err(StreamError::NotFound);
+                }
+                // The transcoder restarted, at a new address: its jobs went
+                // with it, and the player asks to play again.
+                if !self.inner.transcoders.current().is_some_and(|now| now.same_as(&transcoder)) {
+                    return Err(StreamError::Gone);
                 }
                 let response = match transcoder.job_file(&job, file).await {
                     Ok(response) => response,
@@ -695,8 +738,9 @@ impl Playback {
                 state.keys.remove(&key);
             }
             state.plays.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < REPORT_EVERY));
-            let dirty: Vec<Uuid> =
-                state.sessions.values().filter(|s| s.dirty && s.ended.is_none()).map(|s| s.id).collect();
+            // Ended ones too: a write that failed as one ended is tried
+            // again.
+            let dirty: Vec<Uuid> = state.sessions.values().filter(|s| s.dirty).map(|s| s.id).collect();
             (ended, dirty)
         };
         for ended in ended {
@@ -715,9 +759,14 @@ impl Playback {
             let live: Vec<Uuid> = state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.id).collect();
             live.into_iter().filter_map(|id| end(&mut state, id, now)).collect()
         };
+        // Every position first, then the jobs, together: a slow transcoder
+        // doesn't keep a later session's position from being written.
+        let mut jobs = Vec::new();
         for ended in ended {
-            self.finish(ended).await;
+            self.write_now(ended.id).await;
+            jobs.extend(ended.job);
         }
+        futures_util::future::join_all(jobs.iter().map(|(transcoder, job)| end_job(transcoder, job))).await;
     }
 
     /// Ticks every [`WRITE_EVERY`] until `stopping`, then ends every
@@ -739,17 +788,33 @@ impl Playback {
         self.state().sessions.values().filter(|s| s.ended.is_none()).count()
     }
 
-    /// After a session ends: its position written, its job ended.
+    /// After a session ends: its position written, its job ended. In a
+    /// task of its own, so a request given up on doesn't leave it undone.
     async fn finish(&self, ended: Ended) {
-        self.write(ended.id).await;
-        if let Some((transcoder, job)) = ended.job {
-            end_job(&transcoder, &job).await;
+        let this = self.clone();
+        let done = tokio::spawn(async move {
+            this.write_now(ended.id).await;
+            if let Some((transcoder, job)) = ended.job {
+                end_job(&transcoder, &job).await;
+            }
+        });
+        if let Err(err) = done.await {
+            tracing::warn!("ending a session failed: {err}");
+        }
+    }
+
+    /// Writes a session's position, in a task of its own as
+    /// [`Self::finish`] does.
+    async fn write(&self, id: Uuid) {
+        let this = self.clone();
+        if let Err(err) = tokio::spawn(async move { this.write_now(id).await }).await {
+            tracing::warn!("writing a position failed: {err}");
         }
     }
 
     /// Writes a session's position, if it changed since the last write and
     /// the work isn't marked watched in it already.
-    async fn write(&self, id: Uuid) {
+    async fn write_now(&self, id: Uuid) {
         let _one_at_a_time = self.inner.writing.lock().await;
         let played = {
             let mut state = self.state();
@@ -914,7 +979,9 @@ fn candidates<'a>(
         }
         return Err(PlayError::NotPlayable(unique));
     }
-    let screen = profile.screen.map(|s| s.height);
+    // Its shorter side, whichever way it's held: a phone's screen is
+    // reported upright.
+    let screen = profile.screen.map(|s| s.height.min(s.width));
     // Stable: copies come newest first.
     found.sort_by_key(|(c, height)| {
         let over = screen.is_some_and(|s| *height > s);

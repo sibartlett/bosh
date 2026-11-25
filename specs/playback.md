@@ -786,7 +786,8 @@ In the API's shape ([api.md](api.md#errors)):
 - Reports: one a second per session at most; more are answered with the
   last answer.
 - Speed test: 50 MB at most per test, one per device a minute.
-- Play requests: 10 a second per device.
+- Play requests: 10 a second per profile (the device is the client's
+  word, so it isn't what's counted).
 
 ## Security
 
