@@ -72,7 +72,7 @@ test("Home leads with what's in progress, then the rows the server composes", as
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
   expect(within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet, 2020, Watched" }).getAttribute("href")).toBe("/works/w3");
-  expect(within(shelves[1]!).getByRole("link", { name: "See all" }).getAttribute("href")).toBe("/libraries/l1");
+  expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
   expect(screen.queryByText("News")).toBeNull();
 
   // Resume plays from the place; the server knows it.
@@ -768,7 +768,7 @@ test("Home doesn't keep asking with no libraries", async () => {
     },
   });
   start("/");
-  expect(await screen.findByText("No libraries yet")).toBeTruthy();
+  expect(await screen.findByText("Nothing to watch yet")).toBeTruthy();
   const first = asked;
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toBe(first);

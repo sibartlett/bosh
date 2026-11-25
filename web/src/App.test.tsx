@@ -22,67 +22,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("a new server is set up with the code, then shows its libraries", async () => {
-  let setUp = false;
-  const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !setUp } }),
-    "POST /api/v1/auth/setup": (body) => {
-      const { code } = body as { code: string };
-      if (code !== "ABCD-EFGH-JKLM") return { status: 403, body: { code: "forbidden", message: "The setup code is wrong." } };
-      setUp = true;
-      return { status: 200, body: me };
-    },
-    "GET /api/v1/me": () => (setUp ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
-  });
-  const user = userEvent.setup();
-  start();
-
-  await user.type(await screen.findByLabelText("Setup code"), "WRONG-CODE");
-  await user.click(screen.getByRole("button", { name: "Next" }));
-  await user.type(screen.getByLabelText("Sign-in name"), "Sam");
-  await user.type(screen.getByLabelText("Password"), "correct horse battery");
-  await user.click(screen.getByRole("button", { name: "Set up" }));
-  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "The setup code is wrong.");
-
-  await user.clear(screen.getByLabelText("Setup code"));
-  await user.type(screen.getByLabelText("Setup code"), "ABCD-EFGH-JKLM");
-  await user.click(screen.getByRole("button", { name: "Next" }));
-  await user.type(screen.getByLabelText("Sign-in name"), "Sam");
-  await user.type(screen.getByLabelText("Password"), "correct horse battery");
-  await user.click(screen.getByRole("button", { name: "Set up" }));
-
-  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "User menu for Sam" })).toBeTruthy();
-  const post = sent.find((s) => s.route === "POST /api/v1/auth/setup" && (s.body as { code: string }).code === "ABCD-EFGH-JKLM");
-  expect(post?.headers.get("X-Requested-With")).toBe("web");
-});
-
-test("signing in says what went wrong, and when to try again", async () => {
-  let answer: ReturnType<Handler> = { status: 401, body: { code: "unauthorized", message: "The sign-in name or password is wrong." } };
-  serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
-    "POST /api/v1/auth/sign-in": () => answer,
-  });
-  const user = userEvent.setup();
-  start();
-
-  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
-  await user.type(screen.getByLabelText("Password"), "wrong password");
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "The sign-in name or password is wrong.");
-
-  answer = {
-    status: 429,
-    body: { code: "too_many_requests", message: "Too many attempts. Wait a while, then try again." },
-    headers: { "Retry-After": "600" },
-  };
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByText(/Try again in 10 minutes\./)).toBeTruthy();
-});
-
 test("a server that can't be reached says so", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   start();
@@ -107,29 +46,6 @@ test("signing in waits for setup on a new server", async () => {
   serve({ "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }) });
   start("/sign-in");
   expect(await screen.findByLabelText("Setup code")).toBeTruthy();
-});
-
-test("the link in the server's log fills in the setup code", async () => {
-  let sentCode = "";
-  serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: true } }),
-    "POST /api/v1/auth/setup": (body) => {
-      sentCode = (body as { code: string }).code;
-      return { status: 200, body: me };
-    },
-    "GET /api/v1/me": () => ({ status: 200, body: me }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
-  });
-  const user = userEvent.setup();
-  start("/setup?code=ABCD-EFGH-JKLM");
-
-  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
-  expect(at.current).toBe("/setup");
-  await user.type(screen.getByLabelText("Password"), "correct horse battery");
-  await user.click(screen.getByRole("button", { name: "Set up" }));
-  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
-  expect(sentCode).toBe("ABCD-EFGH-JKLM");
 });
 
 test("an administrator adds a library from a folder on the server", async () => {
@@ -188,7 +104,7 @@ test("members don't see Add a library", async () => {
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
   start();
-  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
   expect(screen.getByText(/Ask them to add one/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
 });

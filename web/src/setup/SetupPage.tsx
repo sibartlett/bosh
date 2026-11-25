@@ -1,0 +1,218 @@
+// First-run setup (specs/web.md#first-run-setup; mockups/web/signin.html):
+// the setup code and the owner's account while the server has none; then,
+// signed in as the owner, Your server, Libraries and Playback, each
+// skippable but the last, in any order from the step list; then a moment
+// to arrive. Loaded on demand: it's seen once.
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
+import type { Me } from "../api";
+import { isAdmin } from "../shell";
+import { Announcer, useSay } from "../settings/common";
+import { Door } from "../signin/Door";
+import { meQuery, setupQuery, signedOut } from "../signin/session";
+import { Button, Notice, Problem, Spinner } from "../ui";
+import { FirstAccount } from "./FirstAccount";
+import { LibrariesStep } from "./LibrariesStep";
+import { PlaybackStep } from "./PlaybackStep";
+import { Ready } from "./Ready";
+import { ServerStep } from "./ServerStep";
+import { Steps } from "./Steps";
+import {
+  finishLater,
+  fresh,
+  isLaterStep,
+  laterSteps,
+  stepIndex,
+  stepOf,
+  useProgress,
+  type LaterStep,
+  type Progress,
+} from "./progress";
+
+export default function SetupPage() {
+  return (
+    <Announcer>
+      <Setup />
+    </Announcer>
+  );
+}
+
+function Setup() {
+  const setup = useQuery(setupQuery);
+  const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
+  if (setup.error && !setup.data) return <Trouble error={setup.error} retry={() => void setup.refetch()} />;
+  if (!setup.data) return <Waiting />;
+  if (setup.data.needed)
+    return (
+      <Routes>
+        <Route index element={<FirstAccount />} />
+        <Route path="*" element={<Navigate to="/setup" replace />} />
+      </Routes>
+    );
+  if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;
+  if (me.error && !me.data) return <Trouble error={me.error} retry={() => void me.refetch()} />;
+  if (!me.data) return <Waiting />;
+  // Setup's later steps are the server's settings: for administrators.
+  if (!isAdmin(me.data)) return <Navigate to="/" replace />;
+  return <AfterAccount me={me.data} />;
+}
+
+function AfterAccount({ me }: { me: Me }) {
+  const [progress, change] = useProgress(me.account.id);
+  return (
+    <Routes>
+      <Route index element={<Resume progress={progress} />} />
+      <Route path="ready" element={<Ready />} />
+      <Route path=":step" element={<LaterStepPage me={me} progress={progress} change={change} />} />
+    </Routes>
+  );
+}
+
+/** `/setup` once the account exists: where setup was left, or Home when it's done. */
+function Resume({ progress }: { progress: Progress | null }) {
+  if (!progress || progress.finished) return <Navigate to="/" replace />;
+  // Coming back means carrying on: no longer finishing later.
+  finishLater(false);
+  return <Navigate to={`/setup/${progress.at}`} replace state={{ resumed: true }} />;
+}
+
+export type StepProps = {
+  me: Me;
+  progress: Progress;
+  /** What the step says first: welcome back, or the step skipped before it. */
+  notice: ReactNode;
+  /** Submitted: on to the next step, or the end. */
+  next: () => void;
+  /** Skipped: on to the next step. */
+  skip: () => void;
+};
+
+function LaterStepPage(props: { me: Me; progress: Progress | null; change: (update: (was: Progress) => Progress) => void }) {
+  const { step } = useParams();
+  const { change } = props;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const say = useSay();
+  const id = isLaterStep(step) ? step : null;
+  const progress = props.progress ?? fresh;
+  // Opened when setup was already finished (not finished here, on the way
+  // to its end).
+  const [finishedBefore] = useState(() => props.progress?.finished === true);
+  // Where coming back resumes; a step opened from its address starts
+  // setup's record if there's none.
+  useEffect(() => {
+    if (id && !props.progress?.finished && props.progress?.at !== id) change((was) => ({ ...was, at: id }));
+  }, [id, props.progress, change]);
+  if (!id) return <Navigate to="/setup" replace />;
+  // Finished: the steps live in Settings now.
+  if (finishedBefore) return <Navigate to="/" replace />;
+
+  const following = laterSteps[laterSteps.indexOf(id) + 1];
+  const onward = () => {
+    if (following) navigate(`/setup/${following}`);
+    else {
+      change((was) => ({ ...was, finished: true }));
+      navigate("/setup/ready", { replace: true });
+    }
+  };
+  const next = () => {
+    change((was) => ({
+      ...was,
+      done: was.done.includes(id) ? was.done : [...was.done, id],
+      skipped: was.skipped.filter((s) => s !== id),
+      lastSkipped: was.lastSkipped === id ? undefined : was.lastSkipped,
+      at: following ?? id,
+    }));
+    onward();
+  };
+  const skip = () => {
+    change((was) => ({
+      ...was,
+      skipped: was.skipped.includes(id) ? was.skipped : [...was.skipped, id],
+      done: was.done.filter((s) => s !== id),
+      lastSkipped: id,
+      at: following ?? id,
+    }));
+    say(`Skipped ${stepOf(id).name.toLowerCase()}.`);
+    onward();
+  };
+  const resumed = (location.state as { resumed?: boolean } | null)?.resumed === true;
+  const notice = stepNotice(id, progress, resumed);
+  const stepProps: StepProps = { me: props.me, progress, notice, next, skip };
+  return (
+    <Door side={<Steps at={id} progress={progress} />} appearance steps>
+      <title>{`${stepOf(id).name} · Setup · Bosh`}</title>
+      {id === "server" ? <ServerStep {...stepProps} /> : id === "libraries" ? <LibrariesStep {...stepProps} /> : <PlaybackStep {...stepProps} />}
+    </Door>
+  );
+}
+
+/** "a, b and c" */
+export function listed(words: string[]): string {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+/** Shown when setup resumes, and on the step after one that was skipped. */
+function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactNode {
+  if (resumed) {
+    const left = laterSteps.filter((s) => stepIndex(s) >= stepIndex(id)).map((s) => stepOf(s).name.toLowerCase());
+    return (
+      <Notice tone="good" title="Welcome back." className="mt-6">
+        Setup picks up where you left off, with {listed(left)} still to go.
+      </Notice>
+    );
+  }
+  const last = progress.lastSkipped;
+  if (last && stepIndex(last) === stepIndex(id) - 1) {
+    const step = stepOf(last);
+    return (
+      <Notice tone="trouble" title={`Skipped ${step.name.toLowerCase()}.`} className="mt-6">
+        It's in {step.later} whenever you want it.
+      </Notice>
+    );
+  }
+  return null;
+}
+
+/** A step's buttons: the main one, and Skip for now on all but the last. */
+export function StepActions(props: { main: string; busy?: string | false; skip?: () => void; children?: ReactNode }) {
+  return (
+    <div className="mt-8 flex flex-wrap items-center gap-4 max-wide:gap-2">
+      <Button type="submit" kind="primary" busy={props.busy} className="min-h-12 px-6 text-base max-wide:w-full">
+        {props.main}
+      </Button>
+      {props.children}
+      {props.skip && (
+        <button
+          type="button"
+          className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
+          onClick={props.skip}
+        >
+          Skip for now
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Waiting() {
+  return (
+    <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
+      <Spinner />
+      Loading…
+    </p>
+  );
+}
+
+function Trouble({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <Door>
+      <div className="w-full max-w-[28rem]">
+        <Problem error={error} retry={retry} />
+      </div>
+    </Door>
+  );
+}
+

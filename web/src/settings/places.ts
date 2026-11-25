@@ -63,3 +63,27 @@ export function withServers(
 ): { value: string; label: string }[] {
   return [{ value: followsServer, label: named ? `The server's (${named})` : "The server's" }, ...choices];
 }
+
+/**
+ * The language and country this browser's settings suggest, among those
+ * offered (setup's "Your server" step): from its languages, first to
+ * last ("fr-CA" says French, and Canada). What it doesn't say, `fallback`.
+ */
+export function browserPlace(
+  fallback: { language: string; country: string },
+  said: readonly string[] = globalThis.navigator?.languages ?? [],
+): { language: string; country: string } {
+  let language: string | undefined;
+  let country: string | undefined;
+  for (const tag of said) {
+    let locale: Intl.Locale;
+    try {
+      locale = new Intl.Locale(tag);
+    } catch {
+      continue;
+    }
+    if (!language && languages.includes(locale.language)) language = locale.language;
+    if (!country && locale.region && countries.includes(locale.region)) country = locale.region;
+  }
+  return { language: language ?? fallback.language, country: country ?? fallback.country };
+}

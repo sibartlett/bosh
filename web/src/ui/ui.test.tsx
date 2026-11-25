@@ -488,3 +488,15 @@ test("a part whose styles didn't come didn't load either", () => {
   quiet.mockRestore();
   expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
 });
+
+test("a field marked wrong by a notice elsewhere is described by it", () => {
+  render(
+    <>
+      <p id="notice">They don't match.</p>
+      <Field label="Password" name="password" invalid describedBy="notice" />
+    </>,
+  );
+  const input = screen.getByLabelText("Password");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe("They don't match.");
+});

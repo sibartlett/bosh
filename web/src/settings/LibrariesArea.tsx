@@ -18,7 +18,7 @@ import { serverSettingsQuery } from "./ServerArea";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
 
-function libraryQuery(id: string) {
+export function libraryQuery(id: string) {
   return {
     queryKey: ["settings", "library", id],
     queryFn: () => call(api.GET("/api/v1/libraries/{id}", { params: { path: { id } } })),
@@ -251,7 +251,11 @@ export function LibraryPage({ id }: { id: string | null }) {
   );
 }
 
-function NewLibrary() {
+/**
+ * Adding a library: Settings' page, and setup's Libraries step, which says
+ * `onAdded` (instead of going back to the list) and `onCancel`.
+ */
+export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => void; onCancel?: () => void } = {}) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const server = useQuery(serverSettingsQuery);
@@ -283,6 +287,7 @@ function NewLibrary() {
       const flash = scanned(added.kind)
         ? `Added ${added.name}. Its first scan has started; works appear as they're found.`
         : `Added ${added.name}. Bosh reads movie libraries for now; this one fills in a later version.`;
+      if (props.onAdded) return props.onAdded(added, flash);
       // The form isn't left in history to come back to.
       navigate("/settings/libraries", { replace: true, state: { flash } });
     },
@@ -351,9 +356,17 @@ function NewLibrary() {
         <Button type="submit" kind="primary" busy={add.isPending && "Adding…"}>
           Add library
         </Button>
-        <Link className={buttonClass("quiet")} to="/settings/libraries">
-          Cancel
-        </Link>
+        {props.onAdded ? (
+          props.onCancel && (
+            <Button kind="quiet" onClick={props.onCancel}>
+              Cancel
+            </Button>
+          )
+        ) : (
+          <Link className={buttonClass("quiet")} to="/settings/libraries">
+            Cancel
+          </Link>
+        )}
       </div>
     </form>
   );

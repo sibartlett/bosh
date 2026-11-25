@@ -1,0 +1,494 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Handler } from "../testing";
+import { formatCode } from "./FirstAccount";
+import { encoderNames } from "./PlaybackStep";
+import { readProgress, writeProgress, type Progress } from "./progress";
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const code = "K7QM-3XRP-9TWD";
+const wrong = { status: 403, body: { code: "forbidden", message: "The setup code is wrong." } };
+const needsName = { status: 422, body: { code: "invalid", message: "Check the name.", details: { fields: { name: "a name needs 1 to 64 characters" } } } };
+
+const hardware = {
+  transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv", "hevc_qsv"], cores: 4, burns_pictures: true },
+  video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
+  streams: { value: 8, set: null, default: 8, at_most: 64 },
+  convert_video: true,
+  picture_subtitles: "burn",
+};
+
+/**
+ * A new server: no account until the setup code and an account are sent,
+ * then signed in as its owner; `routes` over the rest.
+ */
+function newServer(routes: Record<string, Handler> = {}) {
+  let made = false;
+  let libraries: { id: string; name: string; kind: string }[] = [];
+  let settings = { name: null as string | null, language: "en", country: "US" };
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !made } }),
+    "POST /api/v1/auth/setup": (body) => {
+      const b = body as { code: string; name: string; password: string };
+      if (made) return { status: 409, body: { code: "conflict", message: "The server is already set up. Sign in." } };
+      if (b.code.replace(/-/g, "").toUpperCase() !== code.replace(/-/g, "")) return wrong;
+      if (!b.name.trim()) return needsName;
+      if (b.password === "password1")
+        return { status: 422, body: { code: "invalid", message: "Check the password.", details: { fields: { password: "that password is one of the most common: choose another" } } } };
+      made = true;
+      return { status: 200, body: me };
+    },
+    "GET /api/v1/me": () => (made ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: settings.name } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: settings }),
+    "PATCH /api/v1/server/settings": (body) => {
+      settings = { ...settings, ...(body as object) };
+      return { status: 200, body: { settings, refetch: [] } };
+    },
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: { ...libraries[0], language: "en", country: "US", language_follows: true, country_follows: true, locations: [{ id: "x", connection: "c", root: "/media/Movies", reachable: true }] },
+    }),
+    "POST /api/v1/libraries": (body) => {
+      const b = body as { name: string; kind: string };
+      libraries = [{ id: "l1", name: b.name, kind: b.kind }];
+      return { status: 201, body: { ...libraries[0], language: "en", country: "US", language_follows: true, country_follows: true } };
+    },
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media/Movies", parent: "/media", items: [], more: false } }),
+    "GET /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
+    "PATCH /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    ...routes,
+  });
+  return {
+    sent,
+    madeAlready() {
+      made = true;
+    },
+    withLibrary() {
+      libraries = [{ id: "l1", name: "Movies", kind: "movies" }];
+    },
+  };
+}
+
+const sentTo = (sent: ReturnType<typeof serve>, route: string) => sent.filter((s) => s.route === route);
+
+/** Signed in as the owner, setup's progress kept at `progress`. */
+function midway(progress: Partial<Progress>, routes: Record<string, Handler> = {}) {
+  const server = newServer(routes);
+  server.madeAlready();
+  writeProgress(me.account.id, { at: "server", done: [], skipped: [], ...progress });
+  return server;
+}
+
+test("the code is shown as the log prints it, whatever was typed or pasted", () => {
+  expect(formatCode("k7qm3xrp9twd")).toBe("K7QM-3XRP-9TWD");
+  expect(formatCode("k7qm 3xrp-9twd")).toBe("K7QM-3XRP-9TWD");
+  expect(formatCode("K7QM-3XRP-9TWDXYZ")).toBe("K7QM-3XRP-9TWD");
+  expect(
+    formatCode(
+      "WARN Bosh has no account yet: open http://localhost:2674/setup?code=K7QM-3XRP-9TWD to make the first one (the setup code is K7QM-3XRP-9TWD, and a restart makes a new one)",
+    ),
+  ).toBe("K7QM-3XRP-9TWD");
+});
+
+test("hardware encoders are named as people know them, each once", () => {
+  expect(encoderNames(["h264_qsv", "hevc_qsv", "h264_nvenc"])).toEqual(["Intel Quick Sync", "NVIDIA NVENC"]);
+  expect(encoderNames(["h264_odd"])).toEqual(["h264_odd"]);
+});
+
+test("the code step says where to find the code, one way of running at a time", async () => {
+  newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  expect(await screen.findByRole("heading", { name: "Enter the setup code" })).toBeTruthy();
+  const where = screen.getByRole("region", { name: "Where to find the code" });
+  expect(within(where).getByText("docker logs bosh")).toBeTruthy();
+  expect(within(where).getByText("XXXX-XXXX-XXXX").tagName).toBe("MARK");
+  expect(within(where).getByText(/Restarting the server makes a new code/)).toBeTruthy();
+  await user.click(within(where).getByLabelText("Service"));
+  expect(within(where).getByText("logs/bosh.log")).toBeTruthy();
+  expect(within(where).queryByText("docker logs bosh")).toBeNull();
+  await user.click(within(where).getByLabelText("Started by hand"));
+  expect(within(where).getByText("In the terminal you started it from.")).toBeTruthy();
+  // The step list: the code current, the account next, the later steps not open yet.
+  const steps = screen.getByRole("navigation", { name: "Setup" });
+  expect(within(steps).getAllByText("Setup code")[0]?.closest("li")?.getAttribute("aria-current")).toBe("step");
+  expect(within(steps).queryByRole("link")).toBeNull();
+  expect(within(steps).getByText(/Step 1 of 5/)).toBeTruthy();
+  expect(screen.queryByText("Finish setup later")).toBeNull();
+});
+
+test("the code field formats as it's typed, and a code of the wrong shape isn't sent", async () => {
+  const { sent } = newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  const field = (await screen.findByLabelText("Setup code")) as HTMLInputElement;
+  await user.type(field, "k7qm3xrp9t");
+  expect(field.value).toBe("K7QM-3XRP-9T");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText("Enter all 12 characters of the code.")).toBeTruthy();
+  await user.clear(field);
+  await user.type(field, "K7QM3XRP9TW0");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText(/That isn't a setup code/)).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/auth/setup")).toHaveLength(0);
+});
+
+test("a wrong code is said beside the field", async () => {
+  newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), "ABCD-EFGH-JKLM");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
+  expect(screen.getByLabelText("Setup code").getAttribute("aria-invalid")).toBe("true");
+});
+
+test("too many wrong codes says how long to wait, and Continue waits", async () => {
+  newServer({
+    "POST /api/v1/auth/setup": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many attempts. Wait a while, then try again." },
+      headers: { "Retry-After": "720" },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Try again in 12 minutes.");
+  expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a new server is set up: the code, the account, and on to Your server", async () => {
+  const { sent } = newServer();
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code.toLowerCase());
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
+  // The code was checked without an account.
+  expect(sentTo(sent, "POST /api/v1/auth/setup")[0]?.body).toEqual({ code, name: "", password: "" });
+
+  // Rules, as they're typed.
+  await user.type(screen.getByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "short");
+  const rules = screen.getByRole("list", { name: "Password rules" });
+  expect(within(rules).getAllByRole("listitem")[0]?.textContent).toBe("At least 8 characters");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Use at least 8 characters.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/auth/setup")).toHaveLength(1);
+
+  // A common password only the server can say.
+  await user.clear(screen.getByLabelText("Password"));
+  await user.type(screen.getByLabelText("Password"), "password1");
+  expect(within(rules).getAllByRole("listitem")[0]?.textContent).toBe("Done: At least 8 characters");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText(/one of the most common/)).toBeTruthy();
+  expect(within(rules).getByText("Not a common password")).toBeTruthy();
+
+  await user.clear(screen.getByLabelText("Password"));
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByRole("heading", { name: "Your server" })).toBeTruthy();
+  expect(at.current).toBe("/setup/server");
+  expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({ code, name: "Sam", password: "correct horse battery", profile_name: null });
+  expect(sent.at(-1)?.headers.get("X-Requested-With")).toBe("web");
+  expect(readProgress(me.account.id)?.at).toBe("server");
+  // The account made: the later steps open, "Step 3 of 5".
+  const steps = screen.getByRole("navigation", { name: "Setup" });
+  expect(within(steps).getByText(/Step 3 of 5/)).toBeTruthy();
+  expect(within(steps).getByRole("link", { name: "4 Libraries" })).toBeTruthy();
+  expect(within(steps).getAllByText("Done:", { exact: false })[0]?.closest("li")?.textContent).toContain("Setup code");
+  expect(screen.getByRole("link", { name: "Finish setup later" })).toBeTruthy();
+});
+
+test("the link in the server's log opens at the account, its code done", async () => {
+  newServer();
+  start(`/setup?code=${code}`);
+  expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
+  expect(screen.getByText("The setup code came with the link, so that step is done.")).toBeTruthy();
+  await waitFor(() => expect(at.current).toBe("/setup"));
+});
+
+test("a link with an old code opens the code step with it filled in", async () => {
+  newServer();
+  start("/setup?code=ABCD-EFGH-JKLM");
+  expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
+  expect((screen.getByLabelText("Setup code") as HTMLInputElement).value).toBe("ABCD-EFGH-JKLM");
+  await waitFor(() => expect(at.current).toBe("/setup"));
+});
+
+test("a code gone wrong by the time the account is sent goes back to the code", async () => {
+  let restarted = false;
+  newServer({
+    "POST /api/v1/auth/setup": (body) => {
+      const b = body as { name: string };
+      if (!b.name) return needsName;
+      restarted = true;
+      return wrong;
+    },
+  });
+  const user = userEvent.setup();
+  start("/setup");
+  await user.type(await screen.findByLabelText("Setup code"), code);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
+  expect(restarted).toBe(true);
+});
+
+test("Your server: the name, and the language and country from the browser, then the next step", async () => {
+  vi.stubGlobal("navigator", { ...navigator, languages: ["fr-CA", "en"] });
+  const { sent } = midway({});
+  const user = userEvent.setup();
+  start("/setup/server");
+  const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+  expect(name.value).toBe("Sam's server");
+  expect((screen.getByLabelText("Language for titles and summaries") as HTMLSelectElement).value).toBe("fr");
+  expect((screen.getByLabelText("Country") as HTMLSelectElement).value).toBe("CA");
+  expect(screen.getByText("Found from this browser's settings.")).toBeTruthy();
+  // This copy has TMDB's key: nothing to ask.
+  expect(screen.queryByLabelText("TMDB API key (optional)")).toBeNull();
+  expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Country"), "GB");
+  expect(screen.queryByText("Found from this browser's settings.")).toBeNull();
+  await user.clear(name);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText("Name your server, or skip this step to name it later.")).toBeTruthy();
+  await user.type(name, "Den");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB" });
+  expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] });
+});
+
+test("a build without TMDB's key asks for the owner's, and says when TMDB refuses it", async () => {
+  let refuse = true;
+  const { sent } = midway(
+    {},
+    {
+      "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+      "POST /api/v1/connections": () =>
+        refuse
+          ? { status: 422, body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } } }
+          : { status: 201, body: { connection: { id: "t", integration: "tmdb", name: "TMDB", roles: [], config: {}, secrets_set: ["api_key"], secret_endings: { api_key: "cdef" }, health: { state: "starting" } } } },
+    },
+  );
+  const user = userEvent.setup();
+  start("/setup/server");
+  const key = await screen.findByLabelText("TMDB API key (optional)");
+  expect(screen.getByRole("link", { name: /Get a key at themoviedb.org/ }).getAttribute("target")).toBe("_blank");
+  await user.type(key, "abc");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("TMDB refused that key. Check it in your TMDB account's API settings.")).toBeTruthy();
+  expect(at.current).toBe("/setup/server");
+  refuse = false;
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/connections").at(-1)?.body).toEqual({ integration: "tmdb", name: "TMDB", settings: { api_key: "abc" } });
+});
+
+test("a step skipped is marked, and the next step says where it's found", async () => {
+  const { sent } = midway({});
+  const user = userEvent.setup();
+  start("/setup/server");
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(within(screen.getByRole("main")).getByText("Skipped your server.")).toBeTruthy();
+  expect(screen.getByText("It's in Settings → Server whenever you want it.")).toBeTruthy();
+  const steps = screen.getByRole("navigation", { name: "Setup" });
+  expect(within(steps).getByRole("link", { name: /Skipped: Server/ })).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(0);
+  expect(readProgress(me.account.id)).toMatchObject({ skipped: ["server"], lastSkipped: "server" });
+});
+
+test("Libraries: one added with the folder picker is listed with its folder, then Continue", async () => {
+  const { sent } = midway({ at: "libraries", done: ["server"] });
+  const user = userEvent.setup();
+  start("/setup/libraries");
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByText("Home stays empty until you add a library in Settings.")).toBeTruthy();
+  await user.type(await screen.findByLabelText("Name"), "Movies");
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await user.click(screen.getByRole("button", { name: "Add library" }));
+  expect(await screen.findByRole("heading", { name: "Your libraries" })).toBeTruthy();
+  const added = screen.getByRole("list", { name: "Libraries added" });
+  expect(within(added).getByText("Movies")).toBeTruthy();
+  expect(await within(added).findByText("/media/Movies")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/libraries")[0]?.body).toMatchObject({ name: "Movies", kind: "movies", locations: [{ root: "/media/Movies" }] });
+  // Another can be added, or left for later.
+  await user.click(screen.getByRole("button", { name: "Add another library" }));
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
+});
+
+test("in Docker, Libraries says Bosh sees only the folders mounted into it", async () => {
+  localStorage.setItem("bosh-where", "docker");
+  midway({ at: "libraries" });
+  start("/setup/libraries");
+  expect(await screen.findByText(/Bosh runs in Docker, so it sees only the folders you mount/)).toBeTruthy();
+  expect(screen.getByText("-v /path/to/media:/media:ro")).toBeTruthy();
+});
+
+test("run as a service, Libraries says nothing of Docker", async () => {
+  localStorage.setItem("bosh-where", "service");
+  midway({ at: "libraries" });
+  start("/setup/libraries");
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(screen.queryByText(/Bosh runs in Docker/)).toBeNull();
+});
+
+test("Playback: what was found, limits changed, and Finish setup arrives", async () => {
+  const { sent } = midway({ at: "playback", done: ["server"], skipped: ["libraries"] });
+  const user = userEvent.setup();
+  start("/setup/playback");
+  const found = await screen.findByRole("region", { name: "What Bosh found" });
+  expect(within(found).getByText("Intel Quick Sync")).toBeTruthy();
+  expect(within(found).getByText("4 cores")).toBeTruthy();
+  expect(screen.getByText("You skipped libraries. Skipped steps wait in Settings.")).toBeTruthy();
+  // The last step: no Skip, Finish setup keeps the defaults.
+  expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "More: Video conversions" }));
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText(/is ready/)).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")[0]?.body).toEqual({ video_conversions: 5 });
+  expect(readProgress(me.account.id)?.finished).toBe(true);
+});
+
+test("Playback's limits left as they are aren't sent, so they follow the hardware", async () => {
+  const { sent } = midway({ at: "playback" });
+  const user = userEvent.setup();
+  start("/setup/playback");
+  await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText(/is ready/)).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(0);
+});
+
+test("all streams can't be fewer than the video conversions", async () => {
+  const { sent } = midway({ at: "playback" });
+  const user = userEvent.setup();
+  start("/setup/playback");
+  for (let i = 0; i < 5; i++) await user.click(await screen.findByRole("button", { name: "More: Video conversions" }));
+  await user.click(screen.getByRole("button", { name: "Fewer: All streams" }));
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(screen.getByText("All streams can't be fewer than the video conversions.")).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(0);
+});
+
+test("without a hardware encoder, Playback says what that means", async () => {
+  midway(
+    { at: "playback" },
+    {
+      "GET /api/v1/playback/settings": () => ({
+        status: 200,
+        body: { ...hardware, transcoder: { ...hardware.transcoder, hardware: [] }, video_conversions: { value: 1, set: null, default: 1, at_most: 32 } },
+      }),
+    },
+  );
+  start("/setup/playback");
+  expect(await screen.findByText("Converting 4K is slow without a hardware encoder.")).toBeTruthy();
+  expect(screen.getByText("None found, so the processor converts")).toBeTruthy();
+  expect(screen.getByText(/1 for every 4 cores without a hardware encoder/)).toBeTruthy();
+});
+
+test("a transcoder that isn't answering is said, with Try again, and setup can still finish", async () => {
+  let running = false;
+  midway(
+    { at: "playback" },
+    { "GET /api/v1/playback/settings": () => ({ status: 200, body: running ? hardware : { ...hardware, transcoder: null } }) },
+  );
+  const user = userEvent.setup();
+  start("/setup/playback");
+  expect(await screen.findByText("The transcoder isn't answering.")).toBeTruthy();
+  expect(screen.queryByLabelText("Video conversions")).toBeNull();
+  running = true;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("region", { name: "What Bosh found" })).toBeTruthy();
+  expect(screen.queryByText("The transcoder isn't answering.")).toBeNull();
+});
+
+test("the end of setup with a library goes Home when the owner chooses", async () => {
+  const server = midway({ at: "playback", finished: true });
+  server.withLibrary();
+  start("/setup/ready");
+  expect(await screen.findByText("It's reading your library now.", { exact: false })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("navigation", { name: "Setup" })).toBeNull();
+});
+
+test("the end of setup without a library leads with Add a library", async () => {
+  midway({ at: "playback", finished: true });
+  start("/setup/ready");
+  expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
+  expect((await screen.findByRole("link", { name: "Add a library" })).getAttribute("href")).toBe("/settings/libraries/new");
+  expect(screen.getByRole("link", { name: "Go to Home" })).toBeTruthy();
+});
+
+test("coming back to Bosh resumes setup where it was, naming what's left", async () => {
+  midway({ at: "libraries", done: ["server"] });
+  start("/");
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(at.current).toBe("/setup/libraries");
+  expect(screen.getByText("Welcome back.")).toBeTruthy();
+  expect(screen.getByText("Setup picks up where you left off, with libraries and playback still to go.")).toBeTruthy();
+  expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();
+});
+
+test("Finish setup later goes Home and stays there for the visit", async () => {
+  midway({ at: "libraries" });
+  const user = userEvent.setup();
+  start("/setup/libraries");
+  await user.click(await screen.findByRole("link", { name: "Finish setup later" }));
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+  expect(at.current).toBe("/");
+});
+
+test("a later step is visited from the list, in any order", async () => {
+  midway({ at: "server" });
+  const user = userEvent.setup();
+  start("/setup/server");
+  await user.click(await screen.findByRole("link", { name: "5 Playback" }));
+  expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
+  await waitFor(() => expect(readProgress(me.account.id)?.at).toBe("playback"));
+});
+
+test("finished, setup's steps go Home", async () => {
+  midway({ at: "playback", finished: true });
+  start("/setup/server");
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+});
+
+test("a member opening setup goes Home", async () => {
+  const server = newServer({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "member" } } }),
+  });
+  server.madeAlready();
+  start("/setup/server");
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+});
+
+test("setup on a server already set up, signed out, goes to sign in", async () => {
+  const server = newServer({ "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first." } }) });
+  server.madeAlready();
+  start("/setup/server");
+  expect(await screen.findByLabelText("Sign-in name")).toBeTruthy();
+});

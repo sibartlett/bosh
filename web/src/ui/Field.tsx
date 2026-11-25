@@ -18,6 +18,10 @@ type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "children">
   hint?: ReactNode;
   /** What's wrong with it, in the server's words. */
   error?: string;
+  /** Marked as wrong, where what's wrong is said elsewhere (a notice above the form). */
+  invalid?: boolean;
+  /** What else describes it: the ids of a notice that's about it. */
+  describedBy?: string;
   /** Another control than a text box (a select), given what labels it. */
   children?: (control: ControlProps) => ReactNode;
   className?: string;
@@ -28,14 +32,14 @@ export const controlClass =
   "block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink aria-invalid:border-danger";
 
 /** A labelled field, with its hint and its error. Required unless it says otherwise. */
-export function Field({ label, hint, error, children, className, required = true, type = "text", ...input }: FieldProps) {
+export function Field({ label, hint, error, invalid, describedBy, children, className, required = true, type = "text", ...input }: FieldProps) {
   const id = useId();
   const [shown, setShown] = useState(false);
-  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
+  const described = [hint ? `${id}-hint` : null, describedBy ?? null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   const control: ControlProps = {
     id,
     "aria-describedby": described,
-    "aria-invalid": error ? true : undefined,
+    "aria-invalid": error || invalid ? true : undefined,
     className: controlClass,
   };
   const password = type === "password";
