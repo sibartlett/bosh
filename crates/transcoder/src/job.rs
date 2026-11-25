@@ -855,9 +855,9 @@ impl JobManager {
         unmade.made();
         Metrics::inc(&self.metrics.jobs_created);
 
-        // A deferred fMP4 job of copied video, or none, makes its init ahead (see
+        // A deferred fMP4 job of copied video makes its init ahead (see
         // `init_ahead`).
-        if job.request.deferred && job.fmp4() && job.plan.video.as_ref().is_none_or(|v| v.copy) {
+        if job.request.deferred && job.fmp4() && job.plan.video.as_ref().is_some_and(|v| v.copy) {
             let (this, job) = (self.clone(), job.clone());
             tokio::spawn(async move { this.init_ahead(&job).await });
         }

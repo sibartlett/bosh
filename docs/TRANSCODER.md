@@ -469,7 +469,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `codec` | `aac` (default), `ac3` or `eac3` |
 | `channels?` | output channels (default 2), never more than the source |
 | `bitrate_kbps?` | defaults in [Audio](#audio) |
-| `sample_rate?` | 32 000, 44 100 or 48 000 Hz (default: the source's at 44.1 or 48 kHz, else 48 kHz) |
+| `sample_rate?` | in Hz: 8 000 to 96 000 for AAC, 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none (default: the source's at 44.1 or 48 kHz, else 48 kHz) |
 
 `TranscodeOptions`:
 

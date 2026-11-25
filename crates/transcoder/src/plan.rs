@@ -1110,8 +1110,12 @@ impl Plan {
                 };
                 let bitrate = areq.bitrate_kbps.unwrap_or(default_bitrate).clamp(64, 640);
                 // FFmpeg's AC-3 encoders take 32, 44.1 and 48 kHz only.
-                // A rate it can't make is as none asked.
-                let asked = areq.sample_rate.filter(|r| matches!(r, 32_000 | 44_100 | 48_000));
+                // A rate it can't make is as none asked: AC-3's encoders take
+                // 32, 44.1 and 48 kHz; AAC's, 8 to 96 kHz.
+                let asked = areq.sample_rate.filter(|r| match codec {
+                    AudioCodec::Aac => (8_000..=96_000).contains(r),
+                    AudioCodec::Ac3 | AudioCodec::Eac3 => matches!(r, 32_000 | 44_100 | 48_000),
+                });
                 let rate = asked.unwrap_or(48_000);
                 let resample = match asked {
                     Some(_) => src.sample_rate != Some(i64::from(rate)),
@@ -5218,11 +5222,18 @@ mod tests {
         let dvd = with_audio("aac", 2, 48_000);
         let args = args_string(&Plan::build(&req, &dvd, &ff, None).unwrap(), 0, 2);
         assert!(!args.contains("-ar "), "{args}");
-        for asked in [None, Some(44_000)] {
+        for asked in [None, Some(4_000)] {
             req.audio = Some(AudioRequest { sample_rate: asked, ..Default::default() });
             let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
             assert!(!args.contains("-ar "), "{asked:?}: {args}");
         }
+        // AAC takes 96 kHz; AC-3 doesn't.
+        req.audio = Some(AudioRequest { sample_rate: Some(96_000), ..Default::default() });
+        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+        assert!(args.contains("-ar 96000"), "{args}");
+        req.audio = Some(AudioRequest { codec: AudioCodec::Ac3, sample_rate: Some(96_000), ..Default::default() });
+        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+        assert!(!args.contains("-ar "), "{args}");
     }
 
     #[test]

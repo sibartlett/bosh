@@ -1135,10 +1135,13 @@ impl Playback {
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
                 // Every part made, or it returned.
-                let made_parts: Vec<_> = made_parts
-                    .into_iter()
-                    .collect::<Option<_>>()
-                    .ok_or(NotStarted::NoStream(PlayError::Unavailable("a part's stream wasn't made")))?;
+                if made_parts.iter().any(Option::is_none) {
+                    for (created, _) in made_parts.iter().flatten() {
+                        end_job(&transcoder, &created.id).await;
+                    }
+                    return Err(NotStarted::NoStream(PlayError::Unavailable("a part's stream wasn't made")));
+                }
+                let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
                 for (index, (created, request)) in made_parts.into_iter().enumerate() {
                     let (media, _) = plans[index];
                     remade.push(Remake::of(request, &created));
@@ -2406,7 +2409,7 @@ fn plan_parts(
             .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
             .flatten()
             .collect();
-        if sounds.iter().any(|s| *s != sounds[0]) {
+        if sounds.iter().any(|s| *s != sounds[0] || s.contains(UNKNOWN_SOUND)) {
             let mut parts: Vec<(Option<&MediaInfo>, &mut Decision)> = std::iter::once((first, &mut lead))
                 .chain(others.iter_mut().map(|p| (p.media.as_ref(), &mut p.decision)))
                 .collect();
@@ -2501,6 +2504,9 @@ fn sent(media: Option<&MediaInfo>, decision: &Decision) -> Option<(SegmentFormat
     Some((stream.segments, video))
 }
 
+/// What [`heard`] gives a part whose sound isn't known: alike to none.
+const UNKNOWN_SOUND: &str = "unknown";
+
 /// The sample rate the sound of parts made alike is converted at.
 const JOINED_SAMPLE_RATE: u32 = 48_000;
 
@@ -2513,17 +2519,18 @@ fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<String> {
     let index = request.stream_index.or(decision.audio);
     let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
     Some(match request.mode {
-        AudioMode::Copy => {
-            source.map_or_else(String::new, |s| format!("copied {} {:?} {:?}", s.codec, s.channels, s.sample_rate))
-        }
+        AudioMode::Copy => source.map_or_else(
+            || UNKNOWN_SOUND.to_owned(),
+            |s| format!("copied {} {:?} {:?}", s.codec, s.channels, s.sample_rate),
+        ),
         AudioMode::Transcode => {
-            // Not known, it's as no other's: the transcoder keeps a 44.1
-            // kHz it finds.
+            // Not known, it's as no other's, not even another not known:
+            // the transcoder keeps a 44.1 kHz it finds.
             let rate = match (request.sample_rate, source.and_then(|s| s.sample_rate)) {
                 (Some(rate), _) => i64::from(rate).to_string(),
                 (None, Some(rate @ (44_100 | 48_000))) => rate.to_string(),
                 (None, Some(_)) => JOINED_SAMPLE_RATE.to_string(),
-                (None, None) => "unknown".to_owned(),
+                (None, None) => UNKNOWN_SOUND.to_owned(),
             };
             format!("converted {:?} {:?} {rate}", request.codec, request.channels)
         }

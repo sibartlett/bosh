@@ -1752,3 +1752,16 @@ async fn parts_converted_from_a_rate_not_known_are_converted_at_one() {
     let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().and_then(|a| a.sample_rate)).collect();
     assert_eq!(rates, [Some(48_000), Some(48_000)]);
 }
+
+#[tokio::test]
+async fn parts_converted_from_rates_none_knows_are_converted_at_one() {
+    let fake = Fake::new(TOKEN);
+    for end in ["cd1.mkv", "cd2.mkv"] {
+        fake.audios.lock().unwrap().push((end.into(), "ac3".into(), 2, None));
+    }
+    let s = two_parts(&fake).await;
+    s.play(sam_on(PHONE), browser()).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().and_then(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(48_000), Some(48_000)]);
+}
