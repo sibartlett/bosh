@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -499,4 +499,27 @@ test("a field marked wrong by a notice elsewhere is described by it", () => {
   const input = screen.getByLabelText("Password");
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe("They don't match.");
+});
+
+test("Enter in a number field submits what's typed, not what was there", async () => {
+  const submitted = vi.fn();
+  function Form() {
+    const [n, setN] = useState(4);
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitted(n);
+        }}
+      >
+        <NumberStepper label="Streams" value={n} min={1} max={20} onChange={setN} />
+      </form>
+    );
+  }
+  render(<Form />);
+  const field = screen.getByLabelText("Streams");
+  await userEvent.clear(field);
+  await userEvent.type(field, "12{Enter}");
+  await waitFor(() => expect(submitted).toHaveBeenCalledWith(12));
+  expect(submitted).toHaveBeenCalledTimes(1);
 });
