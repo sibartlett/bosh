@@ -16,6 +16,9 @@ use crate::secrets::{Sealed, SecretKey, Secrets, Unreadable};
 use crate::settings::{self, Config, SettingsError};
 use crate::{Integration, Role};
 
+/// The shortest secret whose last four characters are shown.
+pub const ENDING_FROM: usize = 12;
+
 /// The longest name a connection may have, in characters.
 pub const NAME_AT_MOST: usize = 100;
 
@@ -290,6 +293,25 @@ impl Store {
         let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(done.rows_affected() > 0)
+    }
+
+    /// The last four characters of each of a connection's secrets, by name,
+    /// so people can tell which they set; never more, and nothing of one
+    /// shorter than [`ENDING_FROM`].
+    pub async fn secret_endings(&self, id: Uuid) -> Result<BTreeMap<String, String>, StoreError> {
+        let Some((_, _, secrets)) = self.load(id).await? else {
+            return Ok(BTreeMap::new());
+        };
+        let names: Vec<String> = secrets.names().map(str::to_owned).collect();
+        Ok(names
+            .into_iter()
+            .filter_map(|name| {
+                let value = secrets.get(&name)?.expose();
+                let chars: Vec<char> = value.chars().collect();
+                let ending: String = chars.get(chars.len().checked_sub(4)?..)?.iter().collect();
+                (chars.len() >= ENDING_FROM).then_some((name, ending))
+            })
+            .collect())
     }
 
     /// A connection with its settings and its secrets opened, to open it.

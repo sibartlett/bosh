@@ -346,3 +346,95 @@ async fn a_removed_connection_takes_its_secrets_with_it() {
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM connection_secrets").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(left, 0);
 }
+
+/// An integration whose key the build carries, as TMDB's may.
+struct Carried;
+
+impl Integration for Carried {
+    fn id(&self) -> &'static str {
+        "carried"
+    }
+
+    fn roles(&self) -> &'static [Role] {
+        &[Role::MetadataProvider]
+    }
+
+    fn config_schema(&self) -> Schema {
+        Schema::try_from(json!({
+            "type": "object",
+            "properties": { "key": { "type": "string", "writeOnly": true } },
+            "additionalProperties": false
+        }))
+        .unwrap()
+    }
+
+    fn built_in_secrets(&self) -> Vec<&'static str> {
+        vec!["key"]
+    }
+
+    fn open<'a>(&'a self, _: ConnectionContext, _: Config, _: Secrets) -> BoxFuture<'a, Result<Opened, OpenError>> {
+        Box::pin(async {
+            let online = Arc::new(AtomicBool::new(true));
+            let seen = Arc::new(Seen::default());
+            Ok(Opened { connection: Arc::new(FakeConnection { online, seen }), summary: Summary { facts: Vec::new() } })
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_integration_whose_key_the_build_carries_gets_a_connection_once() {
+    let s = setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(Carried)).unwrap();
+    registry.register(fake(&s)).unwrap();
+    let connections =
+        Connections::new(s.context.clone(), s.db.clone(), registry, SecretKey::derive(&[9; 32]), dir.path().to_owned());
+    let added = connections.add_built_in().await.unwrap();
+    assert_eq!(added.len(), 1, "only the one with a key carried");
+    let saved = connections.store().list().await.unwrap();
+    assert_eq!((saved[0].integration.as_str(), saved[0].roles.as_slice()), ("carried", &[Role::MetadataProvider][..]));
+    assert!(saved[0].secrets_set.is_empty(), "the carried key is never saved");
+    assert!(connections.add_built_in().await.unwrap().is_empty(), "once");
+}
+
+#[tokio::test]
+async fn only_a_secrets_last_four_characters_are_read_back() {
+    let s = setup().await;
+    let store = s.connections.store();
+    let long = store
+        .create(fake(&s).as_ref(), "Long", &[Role::Notifier], json!({ "region": "eu", "token": "abcdefghijklmnop" }))
+        .await
+        .unwrap();
+    assert_eq!(store.secret_endings(long.id).await.unwrap(), [("token".to_owned(), "mnop".to_owned())].into());
+    let short = store
+        .create(fake(&s).as_ref(), "Short", &[Role::Notifier], json!({ "region": "eu", "token": "hunter2" }))
+        .await
+        .unwrap();
+    assert!(store.secret_endings(short.id).await.unwrap().is_empty(), "too much of a short one");
+    assert!(store.secret_endings(Uuid::from_u128(9)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_that_doesnt_open_is_put_back() {
+    let s = setup().await;
+    let info = s
+        .connections
+        .store()
+        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu", "token": "first-token-here" }))
+        .await
+        .unwrap();
+    s.connections.open(info.id).await.unwrap();
+    let changed = s.connections.change(info.id, None, json!({ "region": "nowhere", "token": "second-token" })).await;
+    assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
+    let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
+    assert_eq!(kept.config["region"], "eu");
+    assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "opened again as it was");
+    assert!(s.connections.get(info.id).is_some());
+
+    let (renamed, _) = s.connections.change(info.id, Some("Renamed"), json!({ "region": "us" })).await.unwrap();
+    assert_eq!(renamed.name, "Renamed");
+    assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "a secret not sent stays");
+    let missing = s.connections.change(Uuid::from_u128(9), None, json!({})).await;
+    assert!(matches!(missing, Err(OpenFailed::NotFound)));
+}

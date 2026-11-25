@@ -22,6 +22,7 @@ pub mod probe;
 pub mod profile;
 pub mod quality;
 pub mod sessions;
+pub mod settings;
 pub mod sidecars;
 pub mod subtitles;
 pub mod transcoder;
@@ -36,4 +37,5 @@ pub use sessions::{
     Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedQuality, PlayedSubtitles, Report,
     Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Who,
 };
+pub use settings::{PictureSubtitles, Settings, SettingsError};
 pub use transcoder::{Transcoder, TranscoderError, Transcoders};

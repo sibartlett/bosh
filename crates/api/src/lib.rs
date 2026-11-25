@@ -17,6 +17,7 @@ mod layers;
 mod libraries;
 mod play;
 mod search;
+mod settings;
 mod web;
 
 use std::future::Future;
@@ -269,20 +270,26 @@ struct Document;
 fn routes() -> OpenApiRouter<AppState> {
     let api = OpenApiRouter::new()
         .routes(routes!(server))
+        .routes(routes!(settings::get_server, settings::change_server))
+        .routes(routes!(settings::get_playback, settings::change_playback))
         .routes(routes!(openapi))
         .routes(routes!(auth::setup_state, auth::setup))
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
         .routes(routes!(libraries::list, libraries::add))
-        .routes(routes!(libraries::get, libraries::remove))
+        .routes(routes!(libraries::get, libraries::change, libraries::remove))
+        .routes(routes!(libraries::order))
+        .routes(routes!(libraries::add_location))
+        .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::folders))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
         .routes(routes!(artwork::get))
         .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
-        .routes(routes!(connections::remove))
+        .routes(routes!(connections::change, connections::remove))
+        .routes(routes!(connections::integrations))
         .routes(routes!(play::report))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
@@ -341,17 +348,19 @@ async fn ready(State(state): State<AppState>) -> StatusCode {
 }
 
 /// What the server is, so a client can adapt. More fields come with the
-/// parts that own them: the server's id with its key, its name with
-/// first-run setup, what it offers with the features that can be off.
+/// parts that own them: the server's id with its key, what it offers with
+/// the features that can be off.
 #[derive(Serialize, ToSchema)]
 struct ServerInfo {
+    /// The server's name, once setup or Settings names it.
+    name: Option<String>,
     /// The server's version.
     version: &'static str,
     /// The API versions it answers.
     api_versions: &'static [&'static str],
 }
 
-/// What the server is: its version and the API versions it answers.
+/// What the server is: its name, version and the API versions it answers.
 #[utoipa::path(
     get,
     path = "/server",
@@ -360,8 +369,13 @@ struct ServerInfo {
     responses((status = 200, description = "What the server is", body = ServerInfo)),
     extensions(("x-access" = json!("public"))),
 )]
-async fn server() -> Json<ServerInfo> {
-    Json(ServerInfo { version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
+async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
+    // A name that can't be read is left out: the page still signs in.
+    let name = state.accounts.server_name().await.unwrap_or_else(|err| {
+        tracing::error!("the server's name can't be read: {err}");
+        None
+    });
+    Json(ServerInfo { name, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
 }
 
 /// This document.

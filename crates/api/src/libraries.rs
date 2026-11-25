@@ -9,7 +9,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, LibraryDetail, NewLibrary, NewLocation};
+use catalog::{CatalogError, LibraryChange, LibraryDetail, NewLibrary, NewLocation};
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
@@ -116,10 +116,11 @@ pub(crate) struct NewLibraryRequest {
     name: String,
     /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
     kind: String,
-    /// The BCP 47 language for titles and summaries; `en` if not sent.
-    language: Option<String>,
-    /// The ISO 3166 country for ratings and providers' regions; `US` if not
+    /// The BCP 47 language for titles and summaries; the server's if not
     /// sent.
+    language: Option<String>,
+    /// The ISO 3166 country for ratings and providers' regions; the
+    /// server's if not sent.
     country: Option<String>,
     /// At least one.
     locations: Vec<NewLocationRequest>,
@@ -163,13 +164,17 @@ pub(crate) async fn add(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "The body isn't a library.").into_response();
     };
+    let defaults = match state.catalog.defaults().await {
+        Ok(defaults) => defaults,
+        Err(err) => return internal(&err),
+    };
     // The fields first, with the roots as sent, so a wrong name is said
     // before any folder is looked at.
     let mut new = NewLibrary {
         name: request.name,
         kind: request.kind,
-        language: request.language.unwrap_or_else(|| "en".into()),
-        country: request.country.unwrap_or_else(|| "US".into()),
+        language: request.language.unwrap_or(defaults.language),
+        country: request.country.unwrap_or(defaults.country),
         locations: request
             .locations
             .iter()
@@ -269,6 +274,233 @@ pub(crate) async fn get(
         Err(err) => internal(&err),
     }
 }
+
+/// What changes in a library; a field not sent stays. Its kind stays what
+/// it was made as.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LibraryChangeRequest {
+    /// 1 to 100 characters.
+    name: Option<String>,
+    /// The BCP 47 language for titles and summaries.
+    language: Option<String>,
+    /// The ISO 3166 country for ratings and providers' regions.
+    country: Option<String>,
+}
+
+/// Changes a library's name, language or country. What's waiting for a
+/// match in it is looked up again in the background.
+#[utoipa::path(
+    patch,
+    path = "/libraries/{id}",
+    operation_id = "change_library",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = LibraryChangeRequest,
+    responses(
+        (status = 200, description = "Changed", body = LibraryDetailInfo),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+        (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<LibraryChangeRequest>, JsonRejection>,
+) -> Response {
+    let viewer = match admin(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a library.").into_response();
+    };
+    let looked_up_again = request.language.is_some() || request.country.is_some();
+    let change = LibraryChange { name: request.name, language: request.language, country: request.country };
+    match state.catalog.change_library(id, change).await {
+        Ok(Some(detail)) => {
+            publish(&state, id);
+            if looked_up_again && let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::Upkeep).await {
+                tracing::error!(library = %id, "matching in the library's language can't be queued: {err}");
+            }
+            Json(LibraryDetailInfo::new(detail, viewer)).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Adds a folder to a library, last, and scans it at once. Its root must
+/// be a folder the server can read now.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/locations",
+    operation_id = "add_location",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = NewLocationRequest,
+    responses(
+        (status = 201, description = "Added", body = LocationInfo),
+        (status = 400, description = "The body isn't a location", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+        (status = 422, description = "The folder can't be used or read; `details.fields` says why", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add_location(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<NewLocationRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a location.").into_response();
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let location = match checked_location(&state, request).await {
+        Ok(location) => location,
+        Err(response) => return *response,
+    };
+    match state.catalog.add_location(id, location).await {
+        Ok(Some(location)) => {
+            publish(&state, id);
+            if let Err(err) = scan::queue(&state.jobs, &[location.id], jobs::Class::Waiting).await {
+                tracing::error!(library = %id, "a new folder's first scan can't be queued: {err}");
+            }
+            let info = LocationInfo {
+                id: location.id,
+                connection: location.connection,
+                root: location.root,
+                reachable: location.reachable,
+            };
+            (StatusCode::CREATED, Json(info)).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { why, .. }) => invalid("locations", &sentence(why)),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Takes a folder out of a library: its files leave the catalog, and
+/// nothing is deleted from where they are. A library keeps at least one.
+#[utoipa::path(
+    delete,
+    path = "/libraries/{id}/locations/{location}",
+    operation_id = "remove_location",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The library's id"),
+        ("location" = Uuid, Path, description = "The location's id"),
+    ),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library or location", body = ApiError),
+        (status = 409, description = "It's the library's last folder", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_location(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, location))) = ids else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.remove_location(id, location).await {
+        Ok(true) => {
+            publish(&state, id);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { .. }) => {
+            ApiError::new(ErrorCode::Conflict, "A library keeps at least one folder. Remove the library instead.")
+                .into_response()
+        }
+        Err(err) => internal(&err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LibraryOrderRequest {
+    /// Every library's id, each once, in the order people see them.
+    libraries: Vec<Uuid>,
+}
+
+/// Puts the libraries in the shared order: the order people see them in,
+/// until a profile sets its own.
+#[utoipa::path(
+    put,
+    path = "/libraries/order",
+    operation_id = "order_libraries",
+    tag = "libraries",
+    request_body = LibraryOrderRequest,
+    responses(
+        (status = 200, description = "The libraries, in their new order", body = LibraryList),
+        (status = 400, description = "The body isn't an order", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "It doesn't name every library once", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<LibraryOrderRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't an order of libraries.").into_response();
+    };
+    if request.libraries.len() > LIBRARIES_AT_MOST {
+        return invalid("libraries", "There are more than there are libraries.");
+    }
+    match state.catalog.order_libraries(&request.libraries).await {
+        Ok(()) => {
+            for library in &request.libraries {
+                publish(&state, *library);
+            }
+            list(State(state), headers).await
+        }
+        Err(CatalogError::Invalid { .. }) => {
+            invalid("libraries", "Send every library once. One may have been added or removed meanwhile.")
+        }
+        Err(err) => internal(&err),
+    }
+}
+
+/// More libraries than an order may name.
+const LIBRARIES_AT_MOST: usize = 1000;
 
 /// Removes a library. Its files leave the catalog; nothing is deleted
 /// from where they are.
@@ -621,7 +853,7 @@ pub(crate) async fn folders(
     }
 }
 
-async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
+pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
     match state.auth.viewer(headers).await {
         None => Err(Box::new(ApiError::unauthorized().into_response())),
         Some(viewer) if !viewer.admin => {
@@ -631,14 +863,14 @@ async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Resp
     }
 }
 
-fn invalid(field: &str, message: &str) -> Response {
+pub(crate) fn invalid(field: &str, message: &str) -> Response {
     ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
         .with_details(serde_json::json!({ "fields": { field: message } }))
         .into_response()
 }
 
 /// "it's empty" as "It's empty."
-fn sentence(why: &str) -> String {
+pub(crate) fn sentence(why: &str) -> String {
     let mut chars = why.chars();
     chars.next().map_or_else(String::new, |first| format!("{}{}.", first.to_uppercase(), chars.as_str()))
 }
@@ -649,7 +881,7 @@ fn internal(err: &CatalogError) -> Response {
 }
 
 /// Tells clients a library was added, changed or removed.
-fn publish(state: &AppState, library: Uuid) {
+pub(crate) fn publish(state: &AppState, library: Uuid) {
     let mut data = serde_json::Map::new();
     data.insert("library".into(), library.to_string().into());
     state.hub.publish(Event::new(EventType::LibraryChanged, Audience::Everyone, data));

@@ -1,0 +1,361 @@
+//! The server's settings, for administrators (web.md#administration): its
+//! name, language and country (Settings → Server), and how it plays
+//! (Settings → Playback). Each saves when it's sent; none needs a restart.
+
+use accounts::{Accounts, AccountsError};
+use axum::Json;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use catalog::CatalogError;
+use playback::settings::{STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
+use playback::{PictureSubtitles, SettingsError};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorCode};
+use crate::libraries::{admin, invalid, publish, sentence};
+
+/// The server's name, language and country.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ServerSettings {
+    /// What people see signing in; none until it's named.
+    name: Option<String>,
+    /// The BCP 47 language titles and summaries are fetched in, for
+    /// libraries that follow the server's.
+    language: String,
+    /// The ISO 3166 country for age ratings and streaming services, for
+    /// libraries that follow the server's.
+    country: String,
+}
+
+/// What changes; a field not sent stays.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ServerSettingsChange {
+    /// 1 to 64 characters.
+    name: Option<String>,
+    /// A BCP 47 language tag: `en`, `fr`, `pt-BR`.
+    language: Option<String>,
+    /// Two capital letters: `US`, `GB`.
+    country: Option<String>,
+}
+
+/// What's fetched again in the background after a change.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Refetch {
+    /// `titles`: titles and summaries, in the new language; `ratings`: age
+    /// ratings and streaming services, for the new country.
+    what: &'static str,
+    /// The libraries that followed the server's, and now fetch in the new
+    /// one.
+    libraries: Vec<Uuid>,
+}
+
+/// The settings as saved, and what that set going.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ServerSettingsSaved {
+    settings: ServerSettings,
+    refetch: Vec<Refetch>,
+}
+
+async fn read(state: &AppState) -> Result<ServerSettings, Box<Response>> {
+    let name = state.accounts.server_name().await.map_err(|err| Box::new(accounts_failed(&err)))?;
+    let defaults = state.catalog.defaults().await.map_err(|err| Box::new(catalog_failed(&err)))?;
+    Ok(ServerSettings { name, language: defaults.language, country: defaults.country })
+}
+
+/// The server's name, language and country.
+#[utoipa::path(
+    get,
+    path = "/server/settings",
+    operation_id = "get_server_settings",
+    tag = "server",
+    responses(
+        (status = 200, description = "The settings", body = ServerSettings),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    match read(&state).await {
+        Ok(settings) => Json(settings).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Changes the server's name, language or country. A library whose
+/// language or country was the server's follows it, and what's waiting in
+/// it is looked up again in the new one, in the background; the answer
+/// says which.
+#[utoipa::path(
+    patch,
+    path = "/server/settings",
+    operation_id = "change_server_settings",
+    tag = "server",
+    request_body = ServerSettingsChange,
+    responses(
+        (status = 200, description = "Saved", body = ServerSettingsSaved),
+        (status = 400, description = "The body isn't settings", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_server(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    change: Result<Json<ServerSettingsChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Json(change)) = change else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't the server's settings.").into_response();
+    };
+    // Every field is checked before any is saved.
+    let name = match change.name.as_deref().map(Accounts::check_server_name).transpose() {
+        Ok(name) => name,
+        Err(AccountsError::Invalid { .. }) => return invalid("name", "A name is 1 to 64 characters."),
+        Err(err) => return accounts_failed(&err),
+    };
+    let changed = match state.catalog.set_defaults(change.language.as_deref(), change.country.as_deref()).await {
+        Ok(changed) => changed,
+        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
+        Err(err) => return catalog_failed(&err),
+    };
+    if let Some(name) = name
+        && let Err(err) = state.accounts.set_server_name(&name).await
+    {
+        return accounts_failed(&err);
+    }
+    let mut refetch = Vec::new();
+    for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
+        if !libraries.is_empty() {
+            refetch.push(Refetch { what, libraries });
+        }
+    }
+    let mut followed: Vec<Uuid> = refetch.iter().flat_map(|r| r.libraries.iter().copied()).collect();
+    followed.sort_unstable();
+    followed.dedup();
+    for library in followed {
+        publish(&state, library);
+        // Not the request's failure: the schedule matches within minutes.
+        if let Err(err) = metadata::queue(&state.jobs, library, jobs::Class::Upkeep).await {
+            tracing::error!(%library, "matching in the new language can't be queued: {err}");
+        }
+    }
+    match read(&state).await {
+        Ok(settings) => Json(ServerSettingsSaved { settings, refetch }).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// The transcoder that's running.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TranscoderView {
+    /// Its program's version.
+    version: String,
+    /// FFmpeg's version, as it reports it.
+    ffmpeg: Option<String>,
+    /// The hardware video encoders that passed its test, best first:
+    /// FFmpeg's names (`h264_qsv`, `hevc_nvenc`).
+    hardware: Vec<String>,
+    /// This computer's cores, which the managed transcoder may use.
+    cores: usize,
+    /// Whether it draws picture subtitles into the video.
+    burns_pictures: bool,
+}
+
+/// A limit: what's in force, what an administrator set, and the default.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LimitView {
+    /// In force now; none without a transcoder.
+    value: Option<u32>,
+    /// What an administrator set; none follows the default.
+    set: Option<u32>,
+    /// What the hardware gives; none without a transcoder.
+    default: Option<u32>,
+    /// The most it can be set to.
+    at_most: u32,
+}
+
+/// How the server plays.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PlaybackSettingsView {
+    /// The transcoder; none while it isn't running.
+    transcoder: Option<TranscoderView>,
+    /// Video conversions at once.
+    video_conversions: LimitView,
+    /// Streams through the transcoder at once, video conversions included.
+    streams: LimitView,
+    /// Whether video is converted for devices that can't play it. Off,
+    /// they play only copies whose video they play as it is; audio is
+    /// still converted.
+    convert_video: bool,
+    /// Picture subtitles a player can't draw: `burn` into the picture, or
+    /// leave them `off` on that player.
+    picture_subtitles: &'static str,
+}
+
+/// What changes; a field not sent stays. A limit sent as null follows its
+/// default again.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlaybackSettingsChange {
+    /// 1 to 32, or null for the default.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<u32>)]
+    video_conversions: Option<Option<u32>>,
+    /// 1 to 64, or null for the default.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<u32>)]
+    streams: Option<Option<u32>>,
+    convert_video: Option<bool>,
+    /// `burn` or `off`.
+    picture_subtitles: Option<String>,
+}
+
+/// A field that may be sent as null: `Some(None)` then, and `None` when
+/// it isn't sent (with `#[serde(default)]`).
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+fn playback_view(playback: &playback::Playback) -> PlaybackSettingsView {
+    let settings = playback.settings();
+    let transcoder = playback.transcoder().map(|t| {
+        let info = t.info();
+        TranscoderView {
+            version: info.version.clone(),
+            ffmpeg: info.capabilities.ffmpeg_version.clone(),
+            hardware: info.capabilities.encoders.iter().filter(|e| e.hardware).map(|e| e.name.clone()).collect(),
+            cores: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
+            burns_pictures: info.capabilities.subtitle_burn_image,
+        }
+    });
+    let count = |n: usize| u32::try_from(n).ok();
+    let (value, default) = (playback.conversion_limits(), playback.default_limits());
+    PlaybackSettingsView {
+        transcoder,
+        video_conversions: LimitView {
+            value: value.and_then(|(_, v)| count(v)),
+            set: settings.video_conversions,
+            default: default.and_then(|(_, v)| count(v)),
+            at_most: VIDEO_CONVERSIONS_AT_MOST,
+        },
+        streams: LimitView {
+            value: value.and_then(|(s, _)| count(s)),
+            set: settings.streams,
+            default: default.and_then(|(s, _)| count(s)),
+            at_most: STREAMS_AT_MOST,
+        },
+        convert_video: settings.convert_video,
+        picture_subtitles: settings.picture_subtitles.as_str(),
+    }
+}
+
+fn no_playback() -> Response {
+    ApiError::new(ErrorCode::Unavailable, "This server doesn't play anything yet.").into_response()
+}
+
+/// How the server plays: its transcoder, limits, video conversion and
+/// picture subtitles.
+#[utoipa::path(
+    get,
+    path = "/playback/settings",
+    operation_id = "get_playback_settings",
+    tag = "playback",
+    responses(
+        (status = 200, description = "The settings", body = PlaybackSettingsView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 503, description = "The server has no playback", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_playback(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    match state.playback.get() {
+        Some(playback) => Json(playback_view(playback)).into_response(),
+        None => no_playback(),
+    }
+}
+
+/// Changes how the server plays. Plays from now on follow it; streams
+/// already playing go on as they are.
+#[utoipa::path(
+    patch,
+    path = "/playback/settings",
+    operation_id = "change_playback_settings",
+    tag = "playback",
+    request_body = PlaybackSettingsChange,
+    responses(
+        (status = 200, description = "Saved", body = PlaybackSettingsView),
+        (status = 400, description = "The body isn't settings", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
+        (status = 503, description = "The server has no playback", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_playback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    change: Result<Json<PlaybackSettingsChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Json(change)) = change else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't playback settings.").into_response();
+    };
+    let Some(playback) = state.playback.get() else {
+        return no_playback();
+    };
+    let mut settings = playback.settings();
+    if let Some(n) = change.video_conversions {
+        settings.video_conversions = n;
+    }
+    if let Some(n) = change.streams {
+        settings.streams = n;
+    }
+    if let Some(on) = change.convert_video {
+        settings.convert_video = on;
+    }
+    if let Some(pictures) = change.picture_subtitles {
+        match PictureSubtitles::parse(&pictures) {
+            Some(pictures) => settings.picture_subtitles = pictures,
+            None => return invalid("picture_subtitles", "Choose burn or off."),
+        }
+    }
+    match playback.set_settings(settings).await {
+        Ok(()) => Json(playback_view(playback)).into_response(),
+        Err(SettingsError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(err) => {
+            tracing::error!("the playback settings can't be saved: {err}");
+            ApiError::new(ErrorCode::Internal, "The playback settings couldn't be saved.").into_response()
+        }
+    }
+}
+
+fn accounts_failed(err: &AccountsError) -> Response {
+    tracing::error!("the server's name can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+}
+
+fn catalog_failed(err: &CatalogError) -> Response {
+    tracing::error!("the server's language and country can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+}

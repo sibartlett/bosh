@@ -205,6 +205,78 @@ async fn a_connection_that_doesnt_open_isnt_kept() {
 }
 
 #[tokio::test]
+async fn a_key_is_never_sent_back_but_its_last_four_characters() {
+    let s = server(Some(OWNER)).await;
+    let added = s
+        .send(
+            Method::POST,
+            "/api/v1/connections",
+            Some(json!({ "integration": "tmdb", "settings": { "api_key": KEY } })),
+        )
+        .await;
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let added = json(added).await;
+    assert_eq!(added["connection"]["secret_endings"], json!({ "api_key": "cdef" }));
+    let listed = s.send(Method::GET, "/api/v1/connections", None).await;
+    let text = String::from_utf8(listed.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(!text.contains(KEY), "{text}");
+    let listed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(listed["items"][0]["secrets_set"], json!(["api_key"]));
+    assert_eq!(listed["items"][0]["secret_endings"], json!({ "api_key": "cdef" }));
+}
+
+#[tokio::test]
+async fn a_change_that_doesnt_open_leaves_the_connection_as_it_was() {
+    let s = server(Some(OWNER)).await;
+    let added = s
+        .send(
+            Method::POST,
+            "/api/v1/connections",
+            Some(json!({ "integration": "tmdb", "settings": { "api_key": KEY } })),
+        )
+        .await;
+    let id = json(added).await["connection"]["id"].as_str().unwrap().to_owned();
+    let uri = format!("/api/v1/connections/{id}");
+
+    let refused = s
+        .send(Method::PATCH, &uri, Some(json!({ "settings": { "api_key": "ffffffffffffffffffffffffffffffff" } })))
+        .await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(refused).await["details"]["reason"], "tmdb.key_refused");
+    // Without a key of its own, and no project key at a test's address.
+    let none = s.send(Method::PATCH, &uri, Some(json!({ "settings": { "api_key": null } }))).await;
+    assert_eq!(none.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(none).await["details"]["reason"], "tmdb.no_key");
+    let listed = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert_eq!(listed["items"][0]["secret_endings"], json!({ "api_key": "cdef" }), "the key it had");
+    assert_eq!(listed["items"][0]["health"]["state"], "online", "and open with it");
+
+    let renamed = s.send(Method::PATCH, &uri, Some(json!({ "name": "The Movie Database" }))).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    let renamed = json(renamed).await;
+    assert_eq!(renamed["connection"]["name"], "The Movie Database");
+    assert_eq!(renamed["connection"]["secret_endings"], json!({ "api_key": "cdef" }), "a secret not sent stays");
+    assert_eq!(renamed["facts"][0]["key"], "tmdb.key");
+
+    let gone = s.send(Method::PATCH, &format!("/api/v1/connections/{}", Uuid::from_u128(9)), Some(json!({}))).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+    let local = sources_local::this_computer(&s.connections).await.unwrap();
+    let kept = s.send(Method::PATCH, &format!("/api/v1/connections/{local}"), Some(json!({ "name": "x" }))).await;
+    assert_eq!(kept.status(), StatusCode::CONFLICT, "this computer's connection doesn't change");
+}
+
+#[tokio::test]
+async fn the_integrations_say_which_keys_the_build_carries() {
+    let s = server(Some(OWNER)).await;
+    let listed = json(s.send(Method::GET, "/api/v1/integrations", None).await).await;
+    let ids: Vec<&str> = listed["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["local", "tmdb"]);
+    // TMDB at a test's address never uses the project's key.
+    assert_eq!(listed["items"][1]["built_in"], json!([]));
+    assert_eq!(listed["items"][1]["roles"], json!(["metadata_provider"]));
+}
+
+#[tokio::test]
 async fn only_administrators_see_or_change_connections() {
     let member = server(Some(MEMBER)).await;
     assert_eq!(member.send(Method::GET, "/api/v1/connections", None).await.status(), StatusCode::FORBIDDEN);
@@ -212,6 +284,10 @@ async fn only_administrators_see_or_change_connections() {
     assert_eq!(add.status(), StatusCode::FORBIDDEN);
     let remove = member.send(Method::DELETE, &format!("/api/v1/connections/{}", Uuid::from_u128(9)), None).await;
     assert_eq!(remove.status(), StatusCode::FORBIDDEN);
+    let change =
+        member.send(Method::PATCH, &format!("/api/v1/connections/{}", Uuid::from_u128(9)), Some(json!({}))).await;
+    assert_eq!(change.status(), StatusCode::FORBIDDEN);
+    assert_eq!(member.send(Method::GET, "/api/v1/integrations", None).await.status(), StatusCode::FORBIDDEN);
     let nobody = server(None).await;
     assert_eq!(nobody.send(Method::GET, "/api/v1/connections", None).await.status(), StatusCode::UNAUTHORIZED);
 

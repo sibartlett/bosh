@@ -47,6 +47,7 @@ use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlay
 use crate::network::{NetworkId, NetworkMemory};
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
+use crate::settings::{PictureSubtitles, Settings, SettingsError};
 use crate::sidecars;
 use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
@@ -98,6 +99,8 @@ struct Inner {
     catalog: Catalog,
     connections: Connections,
     transcoders: Transcoders,
+    /// The server's playback settings, as last saved.
+    settings: Mutex<Settings>,
     state: Mutex<State>,
     /// One write of progress at a time, each taken as it is then, so a
     /// later position is never overwritten by an earlier one.
@@ -351,6 +354,8 @@ pub enum Limit {
     Conversions,
     /// The server's video conversions.
     VideoConversions,
+    /// The server converts no video (Settings → Playback).
+    NoVideoConversion,
 }
 
 impl Limit {
@@ -359,6 +364,7 @@ impl Limit {
             Self::Streams => "streams",
             Self::Conversions => "conversions",
             Self::VideoConversions => "video_conversions",
+            Self::NoVideoConversion => "no_video_conversion",
         }
     }
 }
@@ -479,6 +485,7 @@ impl Playback {
                 catalog,
                 connections,
                 transcoders,
+                settings: Mutex::new(Settings::default()),
                 state: Mutex::new(state),
                 writing: tokio::sync::Mutex::new(()),
             }),
@@ -509,7 +516,8 @@ impl Playback {
         let asking = self.asking(who, &request).await;
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
-        let can_convert = self.inner.transcoders.current().is_some();
+        // Qualities below a copy convert its video.
+        let can_convert = self.inner.transcoders.current().is_some() && self.settings().convert_video;
         let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
@@ -779,7 +787,7 @@ impl Playback {
                 hevc_hardware: hevc().next().is_some(),
                 fmp4_segments: caps.fmp4_segments,
                 hdr_hevc: caps.hdr_transcode && hevc().any(|e| e.main10),
-                burn_pictures: caps.subtitle_burn_image,
+                burn_pictures: caps.subtitle_burn_image && self.settings().picture_subtitles == PictureSubtitles::Burn,
                 burn_text: caps.subtitle_burn_text,
                 text_subtitles: true,
             }
@@ -793,18 +801,34 @@ impl Playback {
     /// The server's conversions; none to check without a transcoder, which
     /// starting the stream then says.
     fn check_conversions(&self, who: Who, replaces: Option<Uuid>, method: Method) -> Result<(), PlayError> {
+        if method.converts_video() && !self.settings().convert_video {
+            return Err(PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() });
+        }
         match self.conversion_limits() {
             Some(limits) => conversions_limit(&self.state(), who, replaces, method, limits),
             None => Ok(()),
         }
     }
 
-    /// The server's conversions (playback.md#the-transcoder): with a
-    /// hardware video encoder 4 video conversions, else 1 for every 4
-    /// cores, at least 1; all streams twice that, within the transcoder's
-    /// own limit. The cores are this computer's: the managed transcoder
-    /// runs beside the server.
+    /// The server's conversions, `(streams, video conversions)`: what an
+    /// administrator set, else the [defaults](Self::default_limits), within
+    /// the transcoder's own limit.
     pub fn conversion_limits(&self) -> Option<(usize, usize)> {
+        let transcoder = self.inner.transcoders.current()?;
+        let (streams, videos) = self.default_limits()?;
+        let settings = self.settings();
+        let set = |n: Option<u32>, default: usize| n.map_or(default, |n| usize::try_from(n).unwrap_or(usize::MAX));
+        let jobs = usize::try_from(transcoder.info().limits.max_jobs).unwrap_or(usize::MAX).max(1);
+        Some((set(settings.streams, streams).min(jobs), set(settings.video_conversions, videos).min(jobs)))
+    }
+
+    /// The conversions' defaults (playback.md#the-transcoder),
+    /// `(streams, video conversions)`: with a hardware video encoder 4
+    /// video conversions, else 1 for every 4 cores, at least 1; all streams
+    /// twice that, within the transcoder's own limit. The cores are this
+    /// computer's: the managed transcoder runs beside the server. `None`
+    /// without a transcoder.
+    pub fn default_limits(&self) -> Option<(usize, usize)> {
         let transcoder = self.inner.transcoders.current()?;
         let info = transcoder.info();
         let videos = if info.capabilities.encoders.iter().any(|e| e.hardware) {
@@ -814,6 +838,31 @@ impl Playback {
         };
         let jobs = usize::try_from(info.limits.max_jobs).unwrap_or(usize::MAX).max(1);
         Some(((videos * 2).min(jobs), videos.min(jobs)))
+    }
+
+    /// The transcoder running now, if one is.
+    pub fn transcoder(&self) -> Option<Transcoder> {
+        self.inner.transcoders.current()
+    }
+
+    /// The server's playback settings.
+    pub fn settings(&self) -> Settings {
+        *self.inner.settings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads the settings as saved: at start, before anything plays.
+    pub async fn load_settings(&self) -> Result<Settings, SettingsError> {
+        let settings = Settings::read(&self.inner.db).await?;
+        *self.inner.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        Ok(settings)
+    }
+
+    /// Saves new settings, which the next play follows; sessions already
+    /// playing go on as they are.
+    pub async fn set_settings(&self, settings: Settings) -> Result<(), SettingsError> {
+        settings.write(&self.inner.db).await?;
+        *self.inner.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        Ok(())
     }
 
     /// Starts a copy: opens its file for a direct play, or makes its

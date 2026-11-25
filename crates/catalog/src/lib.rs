@@ -7,6 +7,7 @@ use db::Db;
 use uuid::Uuid;
 
 mod artwork;
+mod libraries;
 mod local;
 mod matched;
 mod played;
@@ -19,6 +20,7 @@ pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
+pub use libraries::{Defaults, DefaultsChanged, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use played::{
@@ -102,7 +104,7 @@ impl NewLibrary {
         if !is_language(&self.language) {
             return Err(invalid("language", "it isn't a language tag"));
         }
-        if self.country.len() != 2 || !self.country.bytes().all(|b| b.is_ascii_uppercase()) {
+        if !is_country(&self.country) {
             return Err(invalid("country", "it isn't a two-letter country code"));
         }
         if self.locations.is_empty() {
@@ -294,6 +296,11 @@ async fn next_seq(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<i
 fn now_ms(context: &Context) -> i64 {
     let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// An ISO 3166 country: two capital letters.
+fn is_country(code: &str) -> bool {
+    code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())
 }
 
 /// A BCP 47 tag, loosely: a two- or three-letter language, then subtags of

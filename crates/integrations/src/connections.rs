@@ -17,7 +17,8 @@ use crate::health::{Health, HealthBoard, Reason};
 use crate::outside::{OutsideClient, OutsideError, Reach};
 use crate::registry::Registry;
 use crate::secrets::SecretKey;
-use crate::store::{Store, StoreError};
+use crate::settings;
+use crate::store::{ConnectionInfo, Store, StoreError};
 use crate::{CacheDir, Connection, ConnectionContext, LanguageTag, Log, OpenError, Summary};
 
 /// The job kind that checks every open connection's health.
@@ -188,6 +189,48 @@ impl Connections {
         }
     }
 
+    /// Changes saved connection `id`'s name and settings, and opens it with
+    /// them, as "Test" does. A secret not in `settings` keeps its value; one
+    /// sent as null is removed. One that doesn't open goes back to what it
+    /// had, opened again as it was, and the answer says why.
+    pub async fn change(
+        &self,
+        id: Uuid,
+        name: Option<&str>,
+        settings: serde_json::Value,
+    ) -> Result<(ConnectionInfo, Summary), OpenFailed> {
+        let Some((before, config, secrets)) = self.inner.store.load(id).await? else {
+            return Err(OpenFailed::NotFound);
+        };
+        let Some(integration) = self.inner.registry.get(&before.integration).cloned() else {
+            return Err(OpenFailed::UnknownIntegration(before.integration));
+        };
+        let name = name.unwrap_or(&before.name);
+        let info = self.inner.store.update(id, integration.as_ref(), name, &before.roles, settings).await?;
+        match self.open(id).await {
+            Ok(summary) => Ok((info, summary)),
+            Err(err) => {
+                let mut old = config.as_map().clone();
+                for secret in settings::secret_names(&integration.config_schema()) {
+                    let value = secrets.get(&secret).map_or(serde_json::Value::Null, |s| s.expose().into());
+                    old.insert(secret, value);
+                }
+                let store = &self.inner.store;
+                match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
+                    Ok(_) => {
+                        if let Err(again) = self.open(id).await {
+                            tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
+                        }
+                    }
+                    Err(failed) => {
+                        tracing::error!(connection = %id, "a connection can't be put back as it was: {failed}");
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
     /// Opens connection `id` from its saved settings; or why it can't.
     async fn connect(&self, id: Uuid) -> Result<(Live, Summary), Failure> {
         let (info, config, secrets) = match self.inner.store.load(id).await {
@@ -229,6 +272,25 @@ impl Connections {
                 Err(failure(err.into(), reason))
             }
         }
+    }
+
+    /// Saves a connection for each integration whose key this build
+    /// carries (scanning.md#project-keys) and that has none yet, so it works
+    /// without being set up; opened with the rest. The ids of those saved.
+    pub async fn add_built_in(&self) -> Result<Vec<Uuid>, StoreError> {
+        let saved = self.inner.store.list().await?;
+        let mut added = Vec::new();
+        for integration in self.inner.registry.all() {
+            if integration.built_in_secrets().is_empty() || saved.iter().any(|c| c.integration == integration.id()) {
+                continue;
+            }
+            let store = &self.inner.store;
+            let info = store
+                .create(integration.as_ref(), integration.id(), integration.roles(), serde_json::json!({}))
+                .await?;
+            added.push(info.id);
+        }
+        Ok(added)
     }
 
     /// Opens every saved connection; those that can't open are offline.

@@ -1,0 +1,245 @@
+//! Changing libraries once they're made (catalog.md#libraries): their name,
+//! language and country, their locations and their shared order; and the
+//! server's language and country, which libraries take when added and
+//! follow while they're the same.
+
+use uuid::Uuid;
+
+use crate::{
+    Catalog, CatalogError, LOCATIONS_AT_MOST, LibraryDetail, Location, NAME_AT_MOST, NewLocation, ROOT_AT_MOST,
+    invalid, is_country, is_language, local, next_seq, now_ms, scanned,
+};
+
+/// What changes in a library; a field not sent stays.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryChange {
+    pub name: Option<String>,
+    pub language: Option<String>,
+    pub country: Option<String>,
+}
+
+/// The server's language and country.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Defaults {
+    /// BCP 47.
+    pub language: String,
+    /// ISO 3166, two capital letters.
+    pub country: String,
+}
+
+/// What changing the server's language and country changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DefaultsChanged {
+    pub defaults: Option<Defaults>,
+    /// The libraries that followed the language, and now have the new one.
+    pub language_followed: Vec<Uuid>,
+    /// The libraries that followed the country, and now have the new one.
+    pub country_followed: Vec<Uuid>,
+}
+
+impl Catalog {
+    /// The server's language and country.
+    pub async fn defaults(&self) -> Result<Defaults, CatalogError> {
+        let row = sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1")
+            .fetch_one(self.db.read())
+            .await?;
+        Ok(Defaults { language: row.language, country: row.country })
+    }
+
+    /// Changes the server's language or country. Each library whose own
+    /// was the server's follows it to the new one; the others keep theirs.
+    pub async fn set_defaults(
+        &self,
+        language: Option<&str>,
+        country: Option<&str>,
+    ) -> Result<DefaultsChanged, CatalogError> {
+        if language.is_some_and(|l| !is_language(l)) {
+            return Err(invalid("language", "it isn't a language tag"));
+        }
+        if country.is_some_and(|c| !is_country(c)) {
+            return Err(invalid("country", "it isn't a two-letter country code"));
+        }
+        let mut tx = self.db.write().await?;
+        let old =
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
+        let mut changed = DefaultsChanged::default();
+        if let Some(language) = language.filter(|l| *l != old.language) {
+            changed.language_followed = sqlx::query_scalar!(
+                r#"UPDATE libraries SET language = ?2 WHERE language = ?1 RETURNING id AS "id!: Uuid""#,
+                old.language,
+                language
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            sqlx::query!("UPDATE catalog_defaults SET language = ?1 WHERE id = 1", language).execute(&mut *tx).await?;
+        }
+        if let Some(country) = country.filter(|c| *c != old.country) {
+            changed.country_followed = sqlx::query_scalar!(
+                r#"UPDATE libraries SET country = ?2 WHERE country = ?1 RETURNING id AS "id!: Uuid""#,
+                old.country,
+                country
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            sqlx::query!("UPDATE catalog_defaults SET country = ?1 WHERE id = 1", country).execute(&mut *tx).await?;
+        }
+        let followed = !changed.language_followed.is_empty() || !changed.country_followed.is_empty();
+        if followed {
+            let seq = next_seq(&mut tx).await?;
+            let ids: Vec<Uuid> = changed.language_followed.iter().chain(&changed.country_followed).copied().collect();
+            for id in ids {
+                sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
+            }
+        }
+        let row =
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        changed.defaults = Some(Defaults { language: row.language, country: row.country });
+        Ok(changed)
+    }
+
+    /// Changes a library's name, language or country. `None` when there's
+    /// no such library.
+    pub async fn change_library(&self, id: Uuid, change: LibraryChange) -> Result<Option<LibraryDetail>, CatalogError> {
+        let name = match change.name.as_deref().map(str::trim) {
+            Some("") => return Err(invalid("name", "it's empty")),
+            Some(name) if name.chars().count() > NAME_AT_MOST => return Err(invalid("name", "it's too long")),
+            name => name,
+        };
+        if change.language.as_deref().is_some_and(|l| !is_language(l)) {
+            return Err(invalid("language", "it isn't a language tag"));
+        }
+        if change.country.as_deref().is_some_and(|c| !is_country(c)) {
+            return Err(invalid("country", "it isn't a two-letter country code"));
+        }
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let done = sqlx::query!(
+            "UPDATE libraries SET name = COALESCE(?2, name), language = COALESCE(?3, language),
+                    country = COALESCE(?4, country), seq = ?5
+             WHERE id = ?1",
+            id,
+            name,
+            change.language,
+            change.country,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            // Nothing changed: the counter's step is dropped with it.
+            return Ok(None);
+        }
+        tx.commit().await?;
+        self.library(id).await
+    }
+
+    /// Adds a location to a library, last; its root is checked by the
+    /// caller first. `None` when there's no such library.
+    pub async fn add_location(&self, library: Uuid, location: NewLocation) -> Result<Option<Location>, CatalogError> {
+        if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
+            return Err(invalid("root", "it's empty, too long, or has a NUL"));
+        }
+        let mut tx = self.db.write().await?;
+        let there = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM libraries WHERE id = ?1"#, library)
+            .fetch_one(&mut *tx)
+            .await?;
+        if there == 0 {
+            return Ok(None);
+        }
+        let rows = sqlx::query!(
+            r#"SELECT connection_id AS "connection!: Uuid", root, position FROM locations WHERE library_id = ?1"#,
+            library
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        if rows.len() >= LOCATIONS_AT_MOST {
+            return Err(invalid("root", "the library has as many folders as it can"));
+        }
+        if rows.iter().any(|r| r.connection == location.connection && r.root == location.root) {
+            return Err(invalid("root", "the library has that folder already"));
+        }
+        let position = rows.iter().map(|r| r.position).max().map_or(0, |p| p.saturating_add(1));
+        let id = self.context.new_id();
+        sqlx::query!(
+            "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?2, ?3, ?4, ?5)",
+            id,
+            library,
+            location.connection,
+            location.root,
+            position
+        )
+        .execute(&mut *tx)
+        .await?;
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(Some(Location { id, connection: location.connection, root: location.root, reachable: true }))
+    }
+
+    /// Removes a location from a library, and its files with it: copies
+    /// left with no file go, and works no other library has go when the
+    /// scanner next tidies (catalog.md#when-works-go). A library keeps at
+    /// least one. Whether it was there.
+    pub async fn remove_location(&self, library: Uuid, location: Uuid) -> Result<bool, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let count =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM locations WHERE library_id = ?1"#, library)
+                .fetch_one(&mut *tx)
+                .await?;
+        let mine = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM locations WHERE id = ?1 AND library_id = ?2"#,
+            location,
+            library
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if mine == 0 {
+            return Ok(false);
+        }
+        if count <= 1 {
+            return Err(invalid("location", "a library keeps at least one folder"));
+        }
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
+               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               WHERE f.location_id = ?1"#,
+            location
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM locations WHERE id = ?1", location).execute(&mut *tx).await?;
+        let now = now_ms(&self.context);
+        for work in works {
+            scanned::remove_empty_copies(&mut tx, work).await?;
+            scanned::availability(&mut tx, work, now).await?;
+            local::local_artwork(&mut tx, &self.context, work).await?;
+        }
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Puts the libraries in the shared order `ids` gives, which names each
+    /// library once.
+    pub async fn order_libraries(&self, ids: &[Uuid]) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        let mut known = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM libraries"#).fetch_all(&mut *tx).await?;
+        let mut sent = ids.to_vec();
+        known.sort_unstable();
+        sent.sort_unstable();
+        if known != sent {
+            return Err(invalid("libraries", "they aren't every library, each once"));
+        }
+        let seq = next_seq(&mut tx).await?;
+        for (position, id) in ids.iter().enumerate() {
+            let position = i64::try_from(position).unwrap_or(i64::MAX).saturating_add(1);
+            sqlx::query!("UPDATE libraries SET position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}

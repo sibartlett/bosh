@@ -122,6 +122,13 @@ pub trait Integration: Send + Sync + 'static {
         None
     }
 
+    /// The secrets this build carries for it, by name: a project key
+    /// (scanning.md#project-keys), used when a connection has none of its
+    /// own. Never their values.
+    fn built_in_secrets(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
     /// Checks the settings and connects, without saving: also the "Test"
     /// button.
     fn open<'a>(

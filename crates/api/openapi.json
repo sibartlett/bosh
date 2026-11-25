@@ -356,6 +356,108 @@
           }
         },
         "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Changes a connection, and opens it with the change, as \"Test\" does: one\nthat doesn't open goes back to what it had, and the answer says why.",
+        "operationId": "change_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed and open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It's this computer's, which doesn't change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/events": {
@@ -481,6 +583,48 @@
         "x-access": "session"
       }
     },
+    "/api/v1/integrations": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The integrations this build has, and the secrets it carries for them.",
+        "operationId": "list_integrations",
+        "responses": {
+          "200": {
+            "description": "The integrations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "tags": [
@@ -571,6 +715,78 @@
           },
           "422": {
             "description": "A field can't be used, or a folder can't be read; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/order": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own.",
+        "operationId": "order_libraries",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The libraries, in their new order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't an order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It doesn't name every library once",
             "content": {
               "application/json": {
                 "schema": {
@@ -680,6 +896,269 @@
           },
           "404": {
             "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Changes a library's name, language or country. What's waiting for a\nmatch in it is looked up again in the background.",
+        "operationId": "change_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDetailInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/locations": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Adds a folder to a library, last, and scans it at once. Its root must\nbe a folder the server can read now.",
+        "operationId": "add_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLocationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The folder can't be used or read; `details.fields` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/locations/{location}": {
+      "delete": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Takes a folder out of a library: its files leave the catalog, and\nnothing is deleted from where they are. A library keeps at least one.",
+        "operationId": "remove_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It's the library's last folder",
             "content": {
               "application/json": {
                 "schema": {
@@ -979,6 +1458,138 @@
         "x-access": "session"
       }
     },
+    "/api/v1/playback/settings": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "How the server plays: its transcoder, limits, video conversion and\npicture subtitles.",
+        "operationId": "get_playback_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Changes how the server plays. Plays from now on follow it; streams\nalready playing go on as they are.",
+        "operationId": "change_playback_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackSettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackSettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/playback/{id}/report": {
       "post": {
         "tags": [
@@ -1132,7 +1743,7 @@
         "tags": [
           "server"
         ],
-        "summary": "What the server is: its version and the API versions it answers.",
+        "summary": "What the server is: its name, version and the API versions it answers.",
         "operationId": "get_server",
         "responses": {
           "200": {
@@ -1147,6 +1758,118 @@
           }
         },
         "x-access": "public"
+      }
+    },
+    "/api/v1/server/settings": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The server's name, language and country.",
+        "operationId": "get_server_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Changes the server's name, language or country. A library whose\nlanguage or country was the server's follows it, and what's waiting in\nit is looked up again in the new one, in the background; the answer\nsays which.",
+        "operationId": "change_server_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerSettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/streams/{key}/{file}": {
@@ -1418,6 +2141,30 @@
           "stream"
         ]
       },
+      "ConnectionChangeRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As administrators see it; kept if not sent."
+          },
+          "settings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Its settings. A secret not sent keeps its value, and one sent as\nnull is removed (TMDB then uses the project's key, where the build\nhas one).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ConnectionList": {
         "type": "object",
         "required": [
@@ -1441,7 +2188,8 @@
           "name",
           "roles",
           "config",
-          "secrets_set"
+          "secrets_set",
+          "secret_endings"
         ],
         "properties": {
           "config": {
@@ -1475,6 +2223,16 @@
               "type": "string"
             },
             "description": "The roles it takes: `source`, `metadata_provider`…"
+          },
+          "secret_endings": {
+            "type": "object",
+            "description": "The last four characters of each secret saved, by name, so people\ncan tell which they set; none for a short one.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "secrets_set": {
             "type": "array",
@@ -1752,6 +2510,77 @@
           }
         }
       },
+      "IntegrationList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationView"
+            }
+          }
+        }
+      },
+      "IntegrationView": {
+        "type": "object",
+        "description": "An integration this build has: a kind of connection.",
+        "required": [
+          "id",
+          "roles",
+          "built_in"
+        ],
+        "properties": {
+          "built_in": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The secrets this build carries for it, by name (TMDB's project key:\n`api_key`), used when a connection has none of its own. Never their\nvalues."
+          },
+          "id": {
+            "type": "string",
+            "description": "`local`, `tmdb`…"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The roles its connections take."
+          }
+        }
+      },
+      "LibraryChangeRequest": {
+        "type": "object",
+        "description": "What changes in a library; a field not sent stays. Its kind stays what\nit was made as.",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ISO 3166 country for ratings and providers' regions."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The BCP 47 language for titles and summaries."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "LibraryDetailInfo": {
         "type": "object",
         "description": "A library with its settings, and for administrators its locations.",
@@ -1831,6 +2660,65 @@
           }
         }
       },
+      "LibraryOrderRequest": {
+        "type": "object",
+        "required": [
+          "libraries"
+        ],
+        "properties": {
+          "libraries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every library's id, each once, in the order people see them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LimitView": {
+        "type": "object",
+        "description": "A limit: what's in force, what an administrator set, and the default.",
+        "required": [
+          "at_most"
+        ],
+        "properties": {
+          "at_most": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most it can be set to.",
+            "minimum": 0
+          },
+          "default": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "What the hardware gives; none without a transcoder.",
+            "minimum": 0
+          },
+          "set": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "What an administrator set; none follows the default.",
+            "minimum": 0
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "In force now; none without a transcoder.",
+            "minimum": 0
+          }
+        }
+      },
       "LocationInfo": {
         "type": "object",
         "required": [
@@ -1904,7 +2792,11 @@
               "object",
               "null"
             ],
-            "description": "Its settings, secrets included (a secret is never sent back); none\nif not sent."
+            "description": "Its settings, secrets included (a secret is never sent back); none\nif not sent.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -1921,7 +2813,7 @@
               "string",
               "null"
             ],
-            "description": "The ISO 3166 country for ratings and providers' regions; `US` if not\nsent."
+            "description": "The ISO 3166 country for ratings and providers' regions; the\nserver's if not sent."
           },
           "kind": {
             "type": "string",
@@ -1932,7 +2824,7 @@
               "string",
               "null"
             ],
-            "description": "The BCP 47 language for titles and summaries; `en` if not sent."
+            "description": "The BCP 47 language for titles and summaries; the server's if not\nsent."
           },
           "locations": {
             "type": "array",
@@ -2130,6 +3022,83 @@
           "audio",
           "transcode"
         ]
+      },
+      "PlaybackSettingsChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays. A limit sent as null follows its\ndefault again.",
+        "properties": {
+          "convert_video": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "picture_subtitles": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`burn` or `off`."
+          },
+          "streams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 64, or null for the default.",
+            "minimum": 0
+          },
+          "video_conversions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 32, or null for the default.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaybackSettingsView": {
+        "type": "object",
+        "description": "How the server plays.",
+        "required": [
+          "video_conversions",
+          "streams",
+          "convert_video",
+          "picture_subtitles"
+        ],
+        "properties": {
+          "convert_video": {
+            "type": "boolean",
+            "description": "Whether video is converted for devices that can't play it. Off,\nthey play only copies whose video they play as it is; audio is\nstill converted."
+          },
+          "picture_subtitles": {
+            "type": "string",
+            "description": "Picture subtitles a player can't draw: `burn` into the picture, or\nleave them `off` on that player."
+          },
+          "streams": {
+            "$ref": "#/components/schemas/LimitView",
+            "description": "Streams through the transcoder at once, video conversions included."
+          },
+          "transcoder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TranscoderView",
+                "description": "The transcoder; none while it isn't running."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "video_conversions": {
+            "$ref": "#/components/schemas/LimitView",
+            "description": "Video conversions at once."
+          }
+        }
       },
       "ProfileBody": {
         "type": "object",
@@ -2335,6 +3304,28 @@
           "2m"
         ]
       },
+      "Refetch": {
+        "type": "object",
+        "description": "What's fetched again in the background after a change.",
+        "required": [
+          "what",
+          "libraries"
+        ],
+        "properties": {
+          "libraries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries that followed the server's, and now fetch in the new\none."
+          },
+          "what": {
+            "type": "string",
+            "description": "`titles`: titles and summaries, in the new language; `ratings`: age\nratings and streaming services, for the new country."
+          }
+        }
+      },
       "ReportAnswer": {
         "type": "object",
         "description": "The answer to a report. Stops from a remote come in it later.",
@@ -2493,7 +3484,7 @@
       },
       "ServerInfo": {
         "type": "object",
-        "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, its name with\nfirst-run setup, what it offers with the features that can be off.",
+        "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, what it offers with\nthe features that can be off.",
         "required": [
           "version",
           "api_versions"
@@ -2506,9 +3497,88 @@
             },
             "description": "The API versions it answers."
           },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's name, once setup or Settings names it."
+          },
           "version": {
             "type": "string",
             "description": "The server's version."
+          }
+        }
+      },
+      "ServerSettings": {
+        "type": "object",
+        "description": "The server's name, language and country.",
+        "required": [
+          "language",
+          "country"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "The ISO 3166 country for age ratings and streaming services, for\nlibraries that follow the server's."
+          },
+          "language": {
+            "type": "string",
+            "description": "The BCP 47 language titles and summaries are fetched in, for\nlibraries that follow the server's."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What people see signing in; none until it's named."
+          }
+        }
+      },
+      "ServerSettingsChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays.",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two capital letters: `US`, `GB`."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A BCP 47 language tag: `en`, `fr`, `pt-BR`."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 64 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServerSettingsSaved": {
+        "type": "object",
+        "description": "The settings as saved, and what that set going.",
+        "required": [
+          "settings",
+          "refetch"
+        ],
+        "properties": {
+          "refetch": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Refetch"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ServerSettings"
           }
         }
       },
@@ -2712,6 +3782,45 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "TranscoderView": {
+        "type": "object",
+        "description": "The transcoder that's running.",
+        "required": [
+          "version",
+          "hardware",
+          "cores",
+          "burns_pictures"
+        ],
+        "properties": {
+          "burns_pictures": {
+            "type": "boolean",
+            "description": "Whether it draws picture subtitles into the video."
+          },
+          "cores": {
+            "type": "integer",
+            "description": "This computer's cores, which the managed transcoder may use.",
+            "minimum": 0
+          },
+          "ffmpeg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "FFmpeg's version, as it reports it."
+          },
+          "hardware": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hardware video encoders that passed its test, best first:\nFFmpeg's names (`h264_qsv`, `hevc_nvenc`)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Its program's version."
           }
         }
       },

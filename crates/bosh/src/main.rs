@@ -204,6 +204,10 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             connections.clone(),
             transcoders.clone(),
         );
+        // Before anything plays; without them, the defaults hold.
+        if let Err(err) = playback.load_settings().await {
+            tracing::error!("the playback settings can't be read, so the defaults hold: {err}");
+        }
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
@@ -277,6 +281,10 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let opening = tokio::spawn({
             let connections = connections.clone();
             async move {
+                // A key the build carries works without setting it up.
+                if let Err(err) = connections.add_built_in().await {
+                    tracing::error!("the connections for the build's own keys can't be saved: {err}");
+                }
                 if let Err(err) = connections.open_all().await {
                     tracing::error!("can't read the saved connections: {err}");
                 }
