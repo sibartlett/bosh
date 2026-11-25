@@ -131,10 +131,11 @@ async fn an_ignore_file_queues_a_scan() {
     let _stop = s.watch();
     s.wait_until_watched().await;
     s.wait_for_scan().await;
-    s.file("Heat (1995)/Heat (1995).mkv");
-    s.wait_for_scan().await;
 
-    s.file("Heat (1995)/.ignore");
+    // Nothing was made in the location before this file, so no late event
+    // can queue the scan waited for. Hidden files and downloads queue none:
+    // `scan::watch`'s tests and `sources-local`'s tell that without waiting.
+    s.file(".ignore");
     s.wait_for_scan().await;
 }
 
