@@ -66,6 +66,9 @@ impl Handler for Scripted {
                 return Err(JobError::retry("the provider is down"));
             }
             self.log.lock().unwrap().push(format!("done {}", job.subject));
+            if job.subject.starts_with("later") {
+                return Ok(Done::After(Duration::from_secs(60)));
+            }
             Ok(Done::Finished)
         })
     }
@@ -183,6 +186,46 @@ async fn a_job_queued_while_it_runs_runs_again() {
     jobs.queue("test.step", "x", Class::New, false).await.unwrap();
     s.handler.holding.lock().unwrap().clear();
     until("x ran twice", async || s.handler.log().iter().filter(|l| *l == "done x").count() == 2).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_done_for_now_runs_again_after_its_wait() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::New, false).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    assert_eq!(s.handler.log(), ["start later", "done later"]);
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!((job.attempts, job.last_error), (0, None), "not a failure");
+    assert_eq!(job.class, Class::Upkeep, "no one waits for it now");
+
+    s.clock.advance(Duration::from_secs(59));
+    jobs.wake();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.handler.log().len(), 2, "not before its wait");
+    s.clock.advance(Duration::from_secs(1));
+    jobs.wake();
+    until("it ran again", async || s.handler.log().len() == 4).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_asked_for_again_runs_without_its_wait() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::Waiting, true).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    jobs.queue("test.step", "later", Class::Waiting, true).await.unwrap();
+    until("it ran again, at once", async || s.handler.log().len() == 4).await;
     running.stop().await;
 }
 

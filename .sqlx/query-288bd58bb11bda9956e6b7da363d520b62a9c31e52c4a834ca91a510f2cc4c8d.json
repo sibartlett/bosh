@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET missing_since = ?2, change_seq = ?3\n                 WHERE id = ?1 AND (missing_since IS NULL) = (?2 IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "288bd58bb11bda9956e6b7da363d520b62a9c31e52c4a834ca91a510f2cc4c8d"
+}

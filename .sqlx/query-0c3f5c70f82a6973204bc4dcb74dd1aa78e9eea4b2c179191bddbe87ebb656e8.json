@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"copy!: Uuid\", c.work_id AS \"work!: Uuid\", c.edition_key, c.work_by_owner AS \"by_owner!: bool\",\n                      (SELECT COUNT(*) FROM copy_parts q WHERE q.copy_id = c.id) AS \"parts!: i64\"\n               FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "edition_key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "edition_key"
+          }
+        }
+      },
+      {
+        "name": "by_owner!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_by_owner"
+          }
+        }
+      },
+      {
+        "name": "parts!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0c3f5c70f82a6973204bc4dcb74dd1aa78e9eea4b2c179191bddbe87ebb656e8"
+}

@@ -2,7 +2,10 @@
 
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
 libraries and their locations, added, read and removed (everyone sees all
-of them until profiles' limits).
+of them until profiles' limits), and what a scan of a movie library writes:
+unidentified works with their copies, files and parts, a file's fingerprint,
+moves, files missing for a day and then removed, and each work's
+availability per library.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -170,7 +173,8 @@ Parts cover the cases one file per copy doesn't:
   part of that file with its times.
 
 A copy's `media` and `duration` come from its parts. When its files change,
-the copy is checked again; when all its files are gone, the copy goes.
+the copy is checked again; when all its files are gone, the copy goes, and
+a copy missing one of its parts doesn't count as playing.
 
 ### Grouping files into copies
 

@@ -32,6 +32,13 @@ struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
     api: Api,
+    jobs: jobs::Jobs,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.jobs.stop();
+    }
 }
 
 async fn server(viewer: Option<Viewer>) -> Server {
@@ -50,12 +57,24 @@ async fn server(viewer: Option<Viewer>) -> Server {
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
-    let api = Api::new(context, db, accounts, catalog, connections, Arc::new(Signed(viewer)));
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).build();
+    tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Shows")).unwrap();
     std::fs::write(media.path().join("notes.txt"), b"x").unwrap();
-    Server { _dir: dir, media, api }
+    // A film, made long before the clock's time, so it has settled.
+    let film = media.path().join("Movies/Heat (1995)/Heat (1995).mkv");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::write(&film, vec![7; 4096]).unwrap();
+    let file = std::fs::File::options().write(true).open(&film).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
+    Server { _dir: dir, media, api, jobs }
 }
 
 impl Server {
@@ -109,6 +128,39 @@ async fn an_administrator_adds_reads_and_removes_a_library() {
     assert_eq!(gone.status(), StatusCode::NOT_FOUND);
     let again = s.send(Method::DELETE, &format!("/api/v1/libraries/{id}"), None).await;
     assert_eq!(again.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_new_library_is_scanned_and_its_works_listed() {
+    let s = server(Some(OWNER)).await;
+    let added =
+        json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
+            .await;
+    let works = format!("/api/v1/libraries/{}/works", added["id"].as_str().unwrap());
+    let mut listed = Value::Null;
+    for _ in 0..500 {
+        listed = json(s.send(Method::GET, &works, None).await).await;
+        if listed["total"] == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!((listed["items"][0]["title"].as_str(), listed["items"][0]["year"].as_i64()), (Some("Heat"), Some(1995)));
+    assert_eq!(
+        (listed["items"][0]["copies"].as_i64(), listed["items"][0]["available"].as_bool()),
+        (Some(1), Some(true))
+    );
+    assert!(listed.get("next").is_none(), "one page");
+
+    let scan = s.send(Method::POST, &format!("/api/v1/libraries/{}/scan", added["id"].as_str().unwrap()), None).await;
+    assert_eq!(scan.status(), StatusCode::ACCEPTED);
+    let bad = s.send(Method::GET, &format!("{works}?limit=0"), None).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let bad = s.send(Method::GET, &format!("{works}?after=zz"), None).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let missing = s.send(Method::GET, &format!("/api/v1/libraries/{}/works", Uuid::from_u128(5)), None).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -167,6 +219,8 @@ async fn only_administrators_change_libraries_or_see_folders() {
     assert_eq!(folders.status(), StatusCode::FORBIDDEN);
     let remove = member.send(Method::DELETE, &format!("/api/v1/libraries/{id}"), None).await;
     assert_eq!(remove.status(), StatusCode::FORBIDDEN);
+    let scan = member.send(Method::POST, &format!("/api/v1/libraries/{id}/scan"), None).await;
+    assert_eq!(scan.status(), StatusCode::FORBIDDEN);
 
     let stranger = server(None).await;
     assert_eq!(stranger.add(body).await.status(), StatusCode::UNAUTHORIZED);

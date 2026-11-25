@@ -5,7 +5,8 @@ error shape, the event stream, the headers, the time and body limits,
 `/api/v1/server`, the health routes, the OpenAPI document, and signing in
 with a password (`/api/v1/auth/…`, `/api/v1/me`), libraries (listing
 them, and for administrators adding and removing them:
-`/api/v1/libraries`), the folders on the server's computer to make them
+`/api/v1/libraries`), scanning one and listing its works
+(`/api/v1/libraries/{id}/scan` and `/works`, by title only), the folders on the server's computer to make them
 from (`/api/v1/folders`), the `library_changed` event, and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).

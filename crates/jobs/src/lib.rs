@@ -124,6 +124,10 @@ pub enum Done {
     /// It stopped at a checkpoint (saved with [`JobCx::checkpoint`]), as
     /// asked, to go on later.
     Stopped,
+    /// It did what it could for now, and runs again after this long, as
+    /// upkeep (no one waits for it now): a scan that found files still
+    /// being written.
+    After(Duration),
 }
 
 /// A job failed.
@@ -334,8 +338,9 @@ impl Jobs {
     }
 
     /// Queues a job of `kind` for `subject`. One already waiting is raised
-    /// to `class` if that's higher, never queued twice; one running runs
-    /// once more after.
+    /// to `class` if that's higher, never queued twice, and runs without
+    /// its wait (a retry's, [`Done::After`]'s) when it's raised or queued
+    /// as `Waiting`, as someone asked; one running runs once more after.
     pub async fn queue(&self, kind: &str, subject: &str, class: Class, soon: bool) -> Result<(), DbError> {
         let id = self.inner.context.new_id();
         store::queue(&self.inner.db, id, kind, subject, class, soon, self.now()).await?;
@@ -668,6 +673,7 @@ impl Jobs {
         let written = match &ended.result {
             Ok(Done::Finished) => store::finished(db, ended.id, now).await,
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
+            Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if err.retry && attempts < ATTEMPTS {

@@ -198,7 +198,7 @@ test("an administrator adds a library from a folder on the server", async () => 
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "Movies");
   await user.click(screen.getByRole("button", { name: "Add" }));
-  expect(await screen.findByText("Movies (movies)")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Movies (movies)" })).toBeTruthy();
   const post = sent.filter((s) => s.route === "POST /api/v1/libraries").at(-1);
   expect(post?.body).toEqual({ name: "Movies", kind: "movies", locations: [{ root: "/volume1/Movies" }] });
 });
@@ -213,4 +213,33 @@ test("members don't see Add a library", async () => {
   start();
   expect(await screen.findByText("No libraries yet.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
+});
+
+test("a library opens to its works, and an administrator scans it", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
+    "GET /api/v1/libraries/l1/works": () => ({
+      status: 200,
+      body: {
+        total: 2,
+        items: [
+          { id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true },
+          { id: "w2", kind: "movie", title: "Home Video", year: null, copies: 1, available: false },
+        ],
+      },
+    }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202 }),
+  });
+  const user = userEvent.setup();
+  start();
+
+  await user.click(await screen.findByRole("button", { name: "Movies (movies)" }));
+  expect(await screen.findByText("Heat (1995)")).toBeTruthy();
+  expect(screen.getByText("Home Video — unavailable")).toBeTruthy();
+  expect(screen.getByText("2 titles")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText("Scan queued.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
 });

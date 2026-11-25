@@ -6,6 +6,12 @@ use context::Context;
 use db::Db;
 use uuid::Uuid;
 
+mod scanned;
+
+pub use scanned::{
+    FileFacts, Guess, KnownFile, MISSING_FOR, NewPart, ScanTarget, WorkSummary, WorksPage, edition_key, sort_title,
+};
+
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
 /// A library's name, in characters.
@@ -119,8 +125,8 @@ fn invalid(field: &'static str, why: &'static str) -> CatalogError {
 /// The catalog's interface. Cheap to clone.
 #[derive(Clone)]
 pub struct Catalog {
-    context: Context,
-    db: Db,
+    pub(crate) context: Context,
+    pub(crate) db: Db,
 }
 
 impl Catalog {
@@ -227,8 +233,23 @@ impl Catalog {
     /// (catalog.md#when-works-go). Whether it was there.
     pub async fn remove_library(&self, id: Uuid) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
+        // Its files go with it; the copies they were, and the works' rows
+        // in it, follow.
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM locations l JOIN files f ON f.location_id = l.id
+               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               WHERE l.library_id = ?1"#,
+            id
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         let removed = sqlx::query!("DELETE FROM libraries WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
         if removed > 0 {
+            let now = now_ms(&self.context);
+            for work in works {
+                scanned::remove_empty_copies(&mut tx, work).await?;
+                scanned::availability(&mut tx, work, now).await?;
+            }
             next_seq(&mut tx).await?;
         }
         tx.commit().await?;

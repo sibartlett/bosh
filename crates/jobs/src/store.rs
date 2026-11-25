@@ -66,7 +66,7 @@ pub(crate) async fn queue(
          ON CONFLICT (kind, subject) DO UPDATE SET
              again = CASE WHEN running = 1 THEN 1 ELSE again END,
              class_since = CASE WHEN excluded.class < class THEN excluded.class_since ELSE class_since END,
-             not_before = CASE WHEN excluded.class < class THEN 0 ELSE not_before END,
+             not_before = CASE WHEN excluded.class < class OR excluded.class = 1 THEN 0 ELSE not_before END,
              class = min(class, excluded.class),
              soon = max(soon, excluded.soon)",
         id,
@@ -172,6 +172,26 @@ pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError>
              checkpoint = NULL, queued = ?2, class_since = ?2
          WHERE id = ?1",
         id,
+        now,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A job finished for now, to run again at `not_before`; at once if it was
+/// queued again while it ran.
+pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 THEN 0 ELSE ?2 END,
+             class = CASE WHEN again = 1 THEN class ELSE max(class, 4) END,
+             soon = CASE WHEN again = 1 THEN soon ELSE 0 END, again = 0, attempts = 0,
+             last_error = NULL, checkpoint = NULL, queued = ?3, class_since = ?3
+         WHERE id = ?1",
+        id,
+        not_before,
         now,
     )
     .execute(&mut *tx)
