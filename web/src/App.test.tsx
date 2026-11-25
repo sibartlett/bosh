@@ -470,3 +470,31 @@ test("a step of Automatic in a report's answer plays again at Automatic, and say
     keep_previous: true,
   });
 });
+
+test("a stream that takes over mid-watch plays on muted where the browser refuses sound, the first waits", async () => {
+  let plays = 0;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [] } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  // Safari: no sound without a gesture.
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    return this.muted ? Promise.resolve() : Promise.reject(new DOMException("No gesture", "NotAllowedError"));
+  });
+  start("/play/w1");
+  const first = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+  await Promise.resolve();
+  expect(first.muted).toBe(false);
+  expect(screen.getByRole("status").textContent).toBe("");
+  // The stream fails, and is asked for again replacing it.
+  first.dispatchEvent(new Event("error"));
+  expect(await screen.findByText("The sound was turned off to play on: turn it on in the player.")).toBeTruthy();
+  expect((screen.getByLabelText("Player") as HTMLVideoElement).muted).toBe(true);
+  vi.restoreAllMocks();
+});

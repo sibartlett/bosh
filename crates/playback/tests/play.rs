@@ -766,8 +766,12 @@ async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     // The one it gave its Automatic to stops (it didn't get ready): asked
     // again, the kept one gives on what it had.
     s.report(who, &third, 0, PlayState::Stopped).await.unwrap();
+    // Meanwhile it measures again, and steps on from there.
+    s.later(25);
+    let change = s.measured(who, &first, 25_000, waited()).await.change.unwrap();
+    assert_eq!(change.quality, Some(QualityId::M2));
     let fourth = s.playback.play(who, step(first.session)).await.unwrap();
-    assert_eq!(fourth.quality.playing, Some(QualityId::M4));
+    assert_eq!(fourth.quality.playing, Some(QualityId::M2));
     let third = fourth;
     // Taken over on another device: none is kept.
     s.playback.play(sam_on(TV), step(third.session)).await.unwrap();

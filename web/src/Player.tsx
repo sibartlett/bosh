@@ -94,6 +94,8 @@ function PlayerFor({ work }: { work: string }) {
   // Where the stream playing now is, in ms; and where the next one takes over.
   const position = useRef<() => number>(() => 0);
   const [handoff, setHandoff] = useState<number | null>(null);
+  // The stream playing replaced another outright (a retry): it carries on muted where sound is refused.
+  const [replaced, setReplaced] = useState(false);
   // A change of stream under way: others wait for it.
   const changing = useRef(false);
 
@@ -125,6 +127,7 @@ function PlayerFor({ work }: { work: string }) {
         if (ask.beside) setNext(decided);
         else {
           changing.current = false;
+          setReplaced(!!ask.replaces);
           setDecision(decided);
         }
       },
@@ -205,13 +208,14 @@ function PlayerFor({ work }: { work: string }) {
               decision={d}
               active={active}
               handoff={active ? handoff : null}
+              takesOver={active && (handoff !== null || replaced)}
               position={position}
               onEnded={setEnded}
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
               onReady={ready}
-              onMuted={() => setNotice("The sound was turned off to change quality: turn it on in the player.")}
+              onMuted={() => setNotice("The sound was turned off to play on: turn it on in the player.")}
             />
           );
         })}
@@ -297,6 +301,8 @@ function Playing(props: {
   active: boolean;
   /** Where to take over from, in ms, once active. */
   handoff: number | null;
+  /** It takes over from another stream mid-watch, rather than starting the page's first. */
+  takesOver: boolean;
   /** Set, while active, to where it is. */
   position: { current: () => number };
   onEnded: (position: number) => void;
@@ -520,7 +526,7 @@ function Playing(props: {
     try {
       void video.play()?.catch((err: unknown) => {
         // Only in taking over: a first stream refused waits for the play button.
-        if (props.handoff !== null && err instanceof DOMException && err.name === "NotAllowedError") muted();
+        if (props.takesOver && err instanceof DOMException && err.name === "NotAllowedError") muted();
       });
     } catch {
       // An old browser's play() returns nothing and throws nothing on refusal.

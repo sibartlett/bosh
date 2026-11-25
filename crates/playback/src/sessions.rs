@@ -893,6 +893,8 @@ impl Playback {
         let now = self.now();
         let (write, mut ended, hold, touch, answer) = {
             let mut state = self.state();
+            // Kept while another, still live, gets ready.
+            let handing_over = state.sessions.get(&id).and_then(|s| s.kept).is_some_and(|(by, _)| is_live(&state, by));
             let session = state.sessions.get_mut(&id).filter(|s| s.profile == profile).ok_or(PlayError::NotFound)?;
             if session.ended.is_some() {
                 return Err(PlayError::Gone);
@@ -918,8 +920,7 @@ impl Playback {
             let mut remember = None;
             // A session kept while another gets ready measures for none:
             // its Automatic went to that one.
-            let kept = session.kept.is_some();
-            if let Some(auto) = session.auto.as_mut().filter(|_| !kept) {
+            if let Some(auto) = session.auto.as_mut().filter(|_| !handing_over) {
                 if let Some(step) = auto.observe(now, observed, &report.measures) {
                     session.change = Some(Change { quality: step.to, reason: step.why });
                 }
@@ -1338,9 +1339,13 @@ fn candidates<'a>(
         // starts, and is what plays when a quality can't be made.
         let original = decide(&input);
         let original_at = original.as_ref().ok().and_then(|d| d.converted_at);
-        // What the conversion gets: never above half again the copy's own.
-        let original_kbps =
-            original_at.map(|at| quality::video_kbps(at, size).saturating_add(quality::SOUND_KBPS)).or(size.kbps());
+        // What the conversion gets, as its request asks (within the copy's
+        // own and the decoder's), and its sound.
+        let converted_kbps = original.as_ref().ok().filter(|d| d.converted_at.is_some()).and_then(|d| {
+            let video = d.stream.as_ref()?.video.as_ref()?.max_bitrate_kbps?;
+            Some(video.saturating_add(quality::SOUND_KBPS))
+        });
+        let original_kbps = converted_kbps.or(size.kbps());
         // Without a transcoder no quality is made.
         let lowered = asking.on(&offered, original_kbps).filter(|_| can_convert).and_then(|q| {
             let decision = decide(&Input { quality: Some(q), ..input }).ok()?;
@@ -1358,7 +1363,7 @@ fn candidates<'a>(
         };
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
         // Its shorter side, as the screen's: a portrait copy's width.
-        let lines = match (part.width, part.height) {
+        let lines = match (size.width, size.height) {
             (Some(width), Some(height)) if width > 0 => width.min(height),
             (_, height) => height.unwrap_or(0),
         };
