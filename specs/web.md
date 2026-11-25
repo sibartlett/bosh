@@ -1,6 +1,13 @@
 # The web client
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far: first-start setup and
+signing in; the foundations from [DESIGN.md](../DESIGN.md#mapping-to-the-stack)
+(the tokens in Tailwind 4, the theme script, the shared components in
+`web/src/ui/` and the shell: sidebar, top bar with search and the user
+menu with Appearance, bottom bar, server bar); thin pages in it for Home,
+a library and search, and the player. Not yet: the browsing pages
+(posters, Home's rows, a work's page), Settings, profiles, the
+administrator's indicator, i18next and the rest below.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web

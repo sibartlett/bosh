@@ -728,8 +728,10 @@ What the mockup uses, and the rules for the client:
   with `@theme inline { --color-paper: var(--color-paper); … }`, so the
   utilities (`bg-paper`, `text-muted`, `rounded-lg`, `shadow-md`,
   `text-title`) follow the theme at run time. The display sizes' line
-  heights come along as `--text-*--line-height`. `theme.js` becomes a small
-  inline script in `index.html`.
+  heights come along as `--text-*--line-height`. `theme.js` stays a file of
+  its own (`web/public/theme.js`), loaded by a plain `<script>` in
+  `index.html`'s head: the server's Content-Security-Policy allows no
+  inline script.
 - **First components**, the ones phase 1a needs, in about this order:
   1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
      Appearance), `AdminIndicator`.

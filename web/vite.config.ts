@@ -1,10 +1,11 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // `bun run dev` serves the client on 5173 and passes the API to a server
 // started with `cargo run -p bosh` (port 2674).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     proxy: { "/api": "http://127.0.0.1:2674" },
   },

@@ -1,40 +1,150 @@
-/* Plain on purpose: the design pass replaces the whole client. */
-:root {
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+/* The client's styles: Tailwind 4 over the design's tokens (DESIGN.md#tokens).
+   tokens.css comes in as the mockup has it; `@theme inline` names each
+   token for Tailwind, so utilities such as bg-paper, text-muted,
+   rounded-lg, shadow-md and text-title read the token where they're used
+   and follow the theme, and the other writing systems' faces, at run time.
+   Tailwind's own colors, faces, sizes, corners and shadows are cleared:
+   every value comes from the tokens. */
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --color-paper: var(--color-paper);
+  --color-sunken: var(--color-sunken);
+  --color-well: var(--color-well);
+  --color-raised: var(--color-raised);
+  --color-tint-soft: var(--color-tint-soft);
+  --color-tint: var(--color-tint);
+  --color-line: var(--color-line);
+  --color-line-strong: var(--color-line-strong);
+  --color-line-control: var(--color-line-control);
+  --color-ink: var(--color-ink);
+  --color-ink-soft: var(--color-ink-soft);
+  --color-muted: var(--color-muted);
+  --color-media-meta: var(--color-media-meta);
+  --color-faint: var(--color-faint);
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-strong: var(--color-primary-strong);
+  --color-primary-soft: var(--color-primary-soft);
+  --color-accent: var(--color-accent);
+  --color-profile-sky: var(--color-profile-sky);
+  --color-profile-sand: var(--color-profile-sand);
+  --color-profile-heather: var(--color-profile-heather);
+  --color-focus: var(--color-focus);
+  --color-danger: var(--color-danger);
+  --color-danger-soft: var(--color-danger-soft);
+  --color-caution: var(--color-caution);
+  --color-caution-soft: var(--color-caution-soft);
+  --color-forest: var(--color-forest);
+  --color-letterbox: var(--color-letterbox);
+  --color-night: var(--color-night);
+  --color-on-night: var(--color-on-night);
+  --color-spring: var(--color-spring);
+  --color-spring-soft: var(--color-spring-soft);
+  --color-on-spring: var(--color-on-spring);
+  --color-night-raised: var(--color-night-raised);
+  --color-on-night-soft: var(--color-on-night-soft);
+  --color-danger-on-night: var(--color-danger-on-night);
+  --color-sub-yellow: var(--color-sub-yellow);
+
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-brand: var(--font-brand);
+  --font-mono: var(--font-mono);
+
+  --text-2xs: var(--text-2xs);
+  --text-xs: var(--text-xs);
+  --text-sm: var(--text-sm);
+  --text-base: var(--text-base);
+  --text-md: var(--text-md);
+  --text-lg: var(--text-lg);
+  --text-display: var(--text-display);
+  --text-display--line-height: var(--text-display--line-height);
+  --text-title: var(--text-title);
+  --text-title--line-height: var(--text-title--line-height);
+  --text-heading: var(--text-heading);
+  --text-heading--line-height: var(--text-heading--line-height);
+  --text-subheading: var(--text-subheading);
+  --text-subheading--line-height: var(--text-subheading--line-height);
+
+  --spacing-gutter: var(--space-gutter);
+  --spacing-section: var(--space-section);
+  --spacing-stack: var(--space-stack);
+  --spacing-grid: var(--space-grid);
+
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-full: var(--radius-full);
+
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-on-art: var(--shadow-on-art);
+
+  /* The phone breakpoint: from 681px, the sidebar (DESIGN.md#breakpoints). */
+  --breakpoint-wide: 681px;
+
+  /* One easing curve, three durations (DESIGN.md#motion). */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-spin: spin 1s linear infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
 }
-main {
-  max-width: 32rem;
-  margin: 2rem auto;
-  padding: 0 1rem;
-}
-label,
-input,
-select {
-  display: block;
-}
-input,
-select {
-  width: 100%;
-  font: inherit;
-  padding: 0.25rem;
-}
-.poster {
-  display: block;
-  height: auto;
-}
-fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-[role="alert"],
-small {
-  color: #b3261e;
-}
-@media (prefers-color-scheme: dark) {
-  [role="alert"],
-  small {
-    color: #f2b8b5;
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* The focus ring (DESIGN.md#focus-and-keyboard): on :focus-visible only,
+     3px with 2px offset; spring on night surfaces. */
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .on-night :focus-visible {
+    outline-color: var(--color-spring);
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* Under "reduce motion" nothing moves; changes happen at once. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0s !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

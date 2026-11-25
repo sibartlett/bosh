@@ -1,0 +1,78 @@
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { IconButton } from "./Button";
+import { controlClass } from "./Field";
+import { cx } from "./cx";
+
+/**
+ * A number with − and + (DESIGN.md#form-fields-and-errors), for limits,
+ * the same in setup and Settings. Typing works too; what's typed is kept
+ * within `min` and `max` once the field is left.
+ */
+export function NumberStepper(props: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  hint?: ReactNode;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const { min = 0, max = Number.MAX_SAFE_INTEGER, step = 1 } = props;
+  const [typed, setTyped] = useState(String(props.value));
+  useEffect(() => setTyped(String(props.value)), [props.value]);
+  const within = (n: number) => Math.min(max, Math.max(min, n));
+  const set = (n: number) => {
+    const next = within(n);
+    setTyped(String(next));
+    if (next !== props.value) props.onChange(next);
+  };
+  return (
+    <div className={cx("flex flex-col gap-1.5", props.className)}>
+      <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
+        {props.label}
+      </label>
+      <span className="flex items-center gap-2">
+        <IconButton
+          icon="minus"
+          label={`Fewer: ${props.label}`}
+          disabled={props.disabled || props.value <= min}
+          onClick={() => set(props.value - step)}
+          className="border border-line-control"
+        />
+        <input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          step={step}
+          value={typed}
+          disabled={props.disabled}
+          aria-describedby={props.hint ? `${id}-hint` : undefined}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={() => {
+            const n = Number(typed);
+            if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
+            else set(Math.round(n));
+          }}
+          className={cx(controlClass, "w-20 text-center tabular-nums")}
+        />
+        <IconButton
+          icon="plus"
+          label={`More: ${props.label}`}
+          disabled={props.disabled || props.value >= max}
+          onClick={() => set(props.value + step)}
+          className="border border-line-control"
+        />
+      </span>
+      {props.hint && (
+        <span id={`${id}-hint`} className="text-sm text-muted">
+          {props.hint}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,187 @@
+// The shell (DESIGN.md#the-shell, specs/web.md#shape): the sidebar with
+// Home and the profile's libraries, Settings at its foot; the top bar with
+// search and the user menu, the server bar under it; on phones, a bottom
+// bar with Home and the library switcher. The same on every page; the page
+// goes in `main`.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation } from "react-router";
+import { api, call, Failure, type Library, type Me } from "../api";
+import iconUrl from "../brand/icon.svg";
+import logoUrl from "../brand/logo.svg";
+import { cx, Icon, kindIcon, Menu, menuItemClass, ServerBar } from "../ui";
+import { useServerReach } from "./serverReach";
+import { searchFieldId, TopBar } from "./TopBar";
+
+export const librariesQuery = { queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) };
+
+/** Whether the profile administers the server. */
+export function isAdmin(me: Me): boolean {
+  return me.profile.role !== "member";
+}
+
+export function Shell({ me, children }: { me: Me; children: ReactNode }) {
+  const libraries = useQuery(librariesQuery);
+  const client = useQueryClient();
+  // A session that ends meanwhile: asking who's signed in again leads to
+  // the sign-in page.
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error" || event.query.queryKey[0] === "me") return;
+        const error = event.action.error;
+        if (error instanceof Failure && error.status === 401) void client.invalidateQueries({ queryKey: ["me"] });
+      }),
+    [client],
+  );
+  const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // After a route change, the new page starts at its top, and focus goes
+  // to it (DESIGN.md#focus-and-keyboard); the first page keeps the
+  // browser's.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    window.scrollTo(0, 0);
+    // Typing in search changes the page as it goes: the field keeps focus.
+    if (document.activeElement?.id === searchFieldId) return;
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
+  // `/` goes to search from anywhere but a field.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
+      const field = document.getElementById(searchFieldId);
+      if (!field) return;
+      event.preventDefault();
+      field.focus();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  const reach = useServerReach();
+  const items = libraries.data?.items ?? [];
+  return (
+    <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
+      <a
+        href="#content"
+        className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <Sidebar libraries={items} />
+      <div className="flex min-w-0 flex-col">
+        <TopBar me={me} />
+        {/* Always in the page, so what fills it is heard. */}
+        <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+          {reach.state && (
+            <ServerBar
+              state={reach.state}
+              retrying={reach.retrying}
+              onRetry={reach.retry}
+              onReload={() => window.location.reload()}
+              onLater={reach.later}
+            />
+          )}
+        </div>
+        <main
+          id="content"
+          ref={main}
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1480px] flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28"
+        >
+          {children}
+        </main>
+      </div>
+      <BottomBar libraries={items} />
+    </div>
+  );
+}
+
+const navItem =
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink aria-[current=page]:bg-tint aria-[current=page]:font-semibold aria-[current=page]:text-primary-strong";
+
+function Sidebar({ libraries }: { libraries: Library[] }) {
+  return (
+    <aside
+      aria-label="Destinations"
+      className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
+    >
+      <Link to="/" aria-label="Bosh Home" className="px-3">
+        <img className="brand-logo" src={logoUrl} width={291} height={68} alt="" />
+      </Link>
+      <nav aria-label="Main navigation" className="flex flex-col gap-1">
+        <NavLink to="/" end className={navItem}>
+          <Icon name="home" className="size-5" />
+          Home
+        </NavLink>
+        {libraries.length > 0 && <p className="mt-4 mb-1 px-3 text-sm text-muted">Libraries</p>}
+        {libraries.map((library) => (
+          <NavLink key={library.id} to={`/libraries/${library.id}`} className={navItem}>
+            <Icon name={kindIcon(library.kind)} className="size-5" />
+            <span className="truncate">{library.name}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <NavLink to="/settings" className={cx(navItem, "mt-auto")}>
+        <Icon name="settings" className="size-5" />
+        Settings
+      </NavLink>
+    </aside>
+  );
+}
+
+/**
+ * On phones (to 680px), the sidebar becomes a bar at the foot: Home, and
+ * the library switcher naming the current library.
+ */
+function BottomBar({ libraries }: { libraries: Library[] }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => setOpen(false), [pathname]);
+  const current = /^\/libraries\/([^/]+)/.exec(pathname)?.[1];
+  const name = libraries.find((l) => l.id === current)?.name ?? "Libraries";
+  return (
+    <nav
+      aria-label="Main navigation on phones"
+      className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-line bg-paper px-gutter pt-2 pb-[max(8px,env(safe-area-inset-bottom))] wide:hidden"
+    >
+      <NavLink to="/" end className={navItem}>
+        <img src={iconUrl} width={24} height={24} alt="" className="rounded-xs" />
+        Home
+      </NavLink>
+      <div className="relative ml-auto">
+        <button
+          ref={trigger}
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-well px-4 text-base font-semibold text-ink"
+        >
+          <span className="max-w-[45vw] truncate">{name}</span>
+          <Icon name="up" className="size-5" />
+        </button>
+        <Menu label="Libraries" title="Libraries" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          {libraries.length === 0 && <p className="px-3 py-2 text-muted">No libraries yet.</p>}
+          {libraries.map((library) => (
+            <Link
+              key={library.id}
+              to={`/libraries/${library.id}`}
+              aria-current={library.id === current ? "page" : undefined}
+              className={menuItemClass}
+            >
+              <Icon name={kindIcon(library.kind)} className="size-5" />
+              {library.name}
+            </Link>
+          ))}
+        </Menu>
+      </div>
+    </nav>
+  );
+}

@@ -141,6 +141,27 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_script_is_a_file_the_policy_allows() {
+        // The policy allows no inline script, so the page loads the theme
+        // as a file of its own, in its head, before anything is drawn.
+        let page = include_str!("../../../web/index.html");
+        let head = page.split("</head>").next().unwrap_or_default();
+        assert!(head.contains(r#"<script src="/theme.js"></script>"#));
+        assert!(!page.contains("<script>"), "no inline script");
+        assert!(POLICY.contains("script-src 'self';"));
+        assert!(include_str!("../../../web/public/theme.js").contains("bosh-theme"));
+        assert!(is_file("theme.js"));
+
+        let files = List(HashMap::from([("index.html", "<!doctype html>"), ("theme.js", "(() => {})();")]));
+        let script = get(&files, "/theme.js");
+        assert_eq!(script.status(), StatusCode::OK);
+        assert_eq!(script.headers()[header::CONTENT_TYPE], "text/javascript");
+        // Not named by its contents, so asked about each time.
+        assert_eq!(script.headers()[header::CACHE_CONTROL], "no-cache");
+        assert!(script.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+    }
+
+    #[test]
     fn the_page_is_served_at_every_address_of_the_client() {
         for path in ["/", "/sign-in", "/libraries/abc"] {
             let page = get(&built(), path);

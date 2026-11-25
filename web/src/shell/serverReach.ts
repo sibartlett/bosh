@@ -1,0 +1,81 @@
+// Whether the server is in reach, and whether it's newer than the page
+// (DESIGN.md#progress-and-status-bars, #empty-loading-error-and-offline):
+// what the server bar shows. An answer that never came, or the browser
+// going offline, means out of reach; the server's own page then asks
+// again every few seconds, and once it answers, what failed meanwhile is
+// asked again. A version other than the one the page started with means
+// the server was updated.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, call, Failure } from "../api";
+import type { ServerState } from "../ui";
+
+/** How often the server is asked while it's out of reach. */
+export const retryEvery = 10_000;
+/** How long "Connected again" stays. */
+export const backFor = 4_000;
+/** How often the server is asked whether it's been updated. */
+const checkEvery = 5 * 60_000;
+
+export function useServerReach() {
+  const client = useQueryClient();
+  // When it was lost, or null while it's in reach.
+  const [lostAt, setLostAt] = useState<number | null>(null);
+  const [back, setBack] = useState(false);
+  const [later, setLater] = useState(false);
+  const server = useQuery({
+    queryKey: ["server"],
+    queryFn: () => call(api.GET("/api/v1/server")),
+    refetchInterval: lostAt === null ? checkEvery : retryEvery,
+    retry: false,
+    // Asked even while the browser says it's offline, which pauses the
+    // other queries: this is what finds out it's back.
+    networkMode: "always",
+  });
+  const lose = useCallback(() => setLostAt((at) => at ?? Date.now()), []);
+
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") return;
+        const error = event.action.error;
+        if (error instanceof Failure && error.status === 0) lose();
+      }),
+    [client, lose],
+  );
+  useEffect(() => {
+    const online = () => void server.refetch();
+    window.addEventListener("offline", lose);
+    window.addEventListener("online", online);
+    return () => {
+      window.removeEventListener("offline", lose);
+      window.removeEventListener("online", online);
+    };
+  }, [lose, server.refetch]);
+
+  // An answer after it was lost: back, and what failed is asked again.
+  useEffect(() => {
+    if (lostAt === null || server.dataUpdatedAt <= lostAt) return;
+    setLostAt(null);
+    setBack(true);
+    void client.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
+  }, [client, lostAt, server.dataUpdatedAt]);
+  useEffect(() => {
+    if (!back) return;
+    const wait = setTimeout(() => setBack(false), backFor);
+    return () => clearTimeout(wait);
+  }, [back]);
+
+  // The version the page started with.
+  const first = useRef<string | null>(null);
+  if (first.current === null && server.data) first.current = server.data.version;
+  const newer = !!server.data && server.data.version !== first.current;
+
+  const state: ServerState | null = lostAt !== null ? "offline" : back ? "back" : newer && !later ? "newer" : null;
+  return {
+    state,
+    retrying: lostAt !== null && server.isFetching,
+    retry: () => void server.refetch(),
+    later: () => setLater(true),
+  };
+}

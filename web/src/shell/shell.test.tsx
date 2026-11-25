@@ -1,0 +1,151 @@
+import { onlineManager } from "@tanstack/react-query";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Failure, retry } from "../api";
+import { at, me, serve, start, type Handler } from "../testing";
+
+const library = { id: "l1", name: "Movies", kind: "movies" };
+
+function signedIn(more: Record<string, Handler> = {}) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [library] } }),
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    ...more,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  onlineManager.setOnline(true);
+  delete document.documentElement.dataset.theme;
+});
+
+test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+  expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#content");
+
+  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
+  expect(at.current).toBe("/libraries/l1");
+  expect(within(nav).getByRole("link", { name: "Movies" }).getAttribute("aria-current")).toBe("page");
+  expect(document.activeElement?.id).toBe("content");
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+});
+
+test("/ goes to search from anywhere but a field", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  const field = await screen.findByLabelText("Search everything");
+  await user.keyboard("/");
+  expect(document.activeElement).toBe(field);
+  // Typed into the field, it's a letter.
+  await user.keyboard("/");
+  expect((field as HTMLInputElement).value).toBe("/");
+});
+
+test("the search field keeps what's typed, and follows the address when it changes elsewhere", async () => {
+  signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [] } }) });
+  const user = userEvent.setup();
+  start();
+  const field = (await screen.findByLabelText("Search everything")) as HTMLInputElement;
+  await user.type(field, "heat ");
+  expect(field.value).toBe("heat ");
+  expect(at.current).toBe("/search?q=heat%20");
+  // Going Home clears it.
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  await user.click(within(nav).getByRole("link", { name: "Home" }));
+  expect(field.value).toBe("");
+});
+
+test("Appearance pins light or dark in this browser, and System lets go", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+  const menu = screen.getByRole("dialog", { name: "User menu" });
+  expect(within(menu).getByRole("radio", { name: "System" }).getAttribute("aria-checked")).toBe("true");
+  // Focus starts on the choice made.
+  expect(document.activeElement).toBe(within(menu).getByRole("radio", { name: "System" }));
+
+  await user.click(within(menu).getByRole("radio", { name: "Dark" }));
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(localStorage.getItem("bosh-theme")).toBe("dark");
+
+  await user.click(within(menu).getByRole("radio", { name: "System" }));
+  expect(document.documentElement.dataset.theme).toBeUndefined();
+  expect(localStorage.getItem("bosh-theme")).toBeNull();
+});
+
+test("signing out from the user menu goes to signing in", async () => {
+  let out = false;
+  signedIn({
+    "POST /api/v1/auth/sign-out": () => {
+      out = true;
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start();
+  await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
+  expect(out).toBe(true);
+});
+
+test("a server out of reach says so, keeps the page, and says when it's back", async () => {
+  let down = false;
+  const sent = signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"] } }) });
+  const answer = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) => (down ? Promise.reject(new TypeError("Failed to fetch")) : answer(request)));
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/server")).toBe(true));
+
+  down = true;
+  window.dispatchEvent(new Event("offline"));
+  expect(await screen.findByText(/Can't reach the server\./)).toBeTruthy();
+  // What's on screen stays.
+  expect(screen.getByText("Nothing here yet.")).toBeTruthy();
+
+  down = false;
+  await user.click(screen.getByRole("button", { name: "Try now" }));
+  expect(await screen.findByText("Connected again.")).toBeTruthy();
+});
+
+test("a newer server offers to reload, or not for now", async () => {
+  let version = "1";
+  const signedInSent = signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version, api_versions: ["v1"] } }) });
+  const user = userEvent.setup();
+  start();
+  const sent = signedInSent;
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/server")).toBe(true));
+  version = "2";
+  // Coming back online asks the server again.
+  window.dispatchEvent(new Event("online"));
+  expect(await screen.findByText(/The server has a newer Bosh\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Later" }));
+  expect(screen.queryByText(/The server has a newer Bosh\./)).toBeNull();
+});
+
+test("a refusal isn't asked again; a failure or no answer is, three times", () => {
+  expect(retry(0, new Failure(404, "There's nothing here."))).toBe(false);
+  expect(retry(0, new Failure(401, "Sign in first."))).toBe(false);
+  expect(retry(0, new Failure(503, "Busy."))).toBe(true);
+  expect(retry(2, new Failure(0, "Can't reach the server."))).toBe(true);
+  expect(retry(3, new Failure(0, "Can't reach the server."))).toBe(false);
+});

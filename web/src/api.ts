@@ -56,3 +56,13 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   const message = body.message ?? `The server answered ${response.status}.`;
   throw new Failure(response.status, message + waitFor(response), fields);
 }
+
+/**
+ * Whether a query asks again: up to three times when no answer came or
+ * the server failed, never when it refused (4xx), which asking again
+ * won't change.
+ */
+export function retry(failures: number, error: Error): boolean {
+  if (error instanceof Failure && error.status >= 400 && error.status < 500) return false;
+  return failures < 3;
+}
