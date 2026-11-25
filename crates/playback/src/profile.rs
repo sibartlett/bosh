@@ -48,6 +48,9 @@ pub struct DeviceProfile {
     /// The HLS it plays; `None` for none.
     pub hls: Option<Hls>,
     pub screen: Option<Screen>,
+    /// It plays a list of files as one, one after the other: a copy of
+    /// several parts plays as it is (playback.md#streams).
+    pub part_lists: bool,
 }
 
 /// A video decoder and its limits; a limit left out is no limit.

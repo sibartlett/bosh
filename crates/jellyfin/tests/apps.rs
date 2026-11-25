@@ -43,6 +43,11 @@ struct Server {
 /// A server with one account and one movie, an MP4 of H.264 and AAC,
 /// scanned and probed, and no transcoder.
 async fn server() -> Server {
+    server_of(&["Heat (1995).mp4"]).await
+}
+
+/// The server with the movie on the files given, each alike.
+async fn server_of(names: &[&str]) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -65,11 +70,14 @@ async fn server() -> Server {
     let cookie = format!("{SESSION_COOKIE}={}", signed_in.token.expose());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
-    let film = media.path().join("Heat (1995).mp4");
     let bytes: Vec<u8> = (0..10_000u32).map(|n| (n % 251) as u8).collect();
-    std::fs::write(&film, &bytes).unwrap();
-    let file = std::fs::File::options().write(true).open(&film).unwrap();
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    for name in names {
+        let film = media.path().join(name);
+        std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+        std::fs::write(&film, &bytes).unwrap();
+        let file = std::fs::File::options().write(true).open(&film).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    }
     let library = catalog
         .add_library(NewLibrary {
             name: "Movies".into(),
@@ -106,11 +114,14 @@ async fn server() -> Server {
         ],
         ..MediaInfo::default()
     };
-    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+    let files = catalog.files_to_probe(location, 1, None, 10).await.unwrap();
+    assert_eq!(files.len(), names.len());
+    for file in files {
         let probed =
             Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
         assert!(catalog.probed(&file, &probed).await.unwrap());
     }
+    catalog.recount_copy_durations(None).await.unwrap();
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let playback = playback::Playback::new(
@@ -461,4 +472,20 @@ async fn a_stream_opened_again_after_its_session_ended_plays_on_under_its_id() {
     s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(520_000)), &token).await;
     let decision = s.play_on_the_web(600_000).await;
     assert_eq!(decision["start_ms"], 520_000);
+}
+
+#[tokio::test]
+async fn a_movie_on_two_files_offers_no_one_file_to_play() {
+    let s = server_of(&["Heat (1995)/Heat (1995) - cd1.mp4", "Heat (1995)/Heat (1995) - cd2.mp4"]).await;
+    let (token, user) = s.sign_in().await;
+    let opened = json(s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["RunTimeTicks"], 2 * DURATION_MS * TICKS_PER_MS, "both parts");
+    let source = &opened["MediaSources"][0];
+    assert_eq!(
+        (source["SupportsDirectPlay"].as_bool(), source["SupportsDirectStream"].as_bool()),
+        (Some(false), Some(false))
+    );
+    // An app that asks for the file anyway finds none.
+    let url = format!("/Videos/{}/stream?Static=true&api_key={token}", s.id());
+    assert_eq!(s.send(Method::GET, &url, None, &[]).await.status(), StatusCode::NOT_FOUND);
 }

@@ -2251,6 +2251,7 @@
           "copy",
           "method",
           "url",
+          "parts",
           "seekable",
           "start_ms",
           "quality",
@@ -2291,6 +2292,13 @@
             "type": "boolean",
             "description": "The server converts no video: the Original alone is offered."
           },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartAnswer"
+            },
+            "description": "What plays, in order, in one timeline: one part for a copy of one\nfile. A stream joins a copy's parts; played as it is, each part is\na file of its own, played one after the other."
+          },
           "quality": {
             "$ref": "#/components/schemas/QualityAnswer"
           },
@@ -2299,7 +2307,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here)."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here)."
           },
           "seekable": {
             "type": "boolean",
@@ -2335,7 +2343,7 @@
           },
           "url": {
             "type": "string",
-            "description": "Where the stream is: the file for `direct`, else an HLS multivariant\nplaylist. On this server, and keyed for this session alone: it takes\nno cookie or token, and answers `gone` once the session ends."
+            "description": "Where the stream is: the file for `direct` (its first part's, for a\ncopy of several), else an HLS multivariant playlist. On this server,\nand keyed for this session alone: it takes no cookie or token, and\nanswers `gone` once the session ends."
           }
         }
       },
@@ -2886,6 +2894,35 @@
           }
         }
       },
+      "PartAnswer": {
+        "type": "object",
+        "description": "A part of the copy that plays.",
+        "required": [
+          "start_ms"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it is, in milliseconds; null when not known."
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where it starts in the copy's timeline, in milliseconds."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Played as it is, the part's file, keyed as `url` is; null for a\nstream, which joins the parts."
+          }
+        }
+      },
       "PictureBytes": {
         "type": "string",
         "format": "binary",
@@ -3162,6 +3199,11 @@
               }
             ],
             "default": null
+          },
+          "part_lists": {
+            "type": "boolean",
+            "description": "It plays a list of files one after the other as one: a copy of\nseveral parts plays as it is, at the decision's `parts`.",
+            "default": false
           },
           "screen": {
             "oneOf": [

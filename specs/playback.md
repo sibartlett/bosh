@@ -37,13 +37,19 @@ Subtitles menu. The administrator's settings (Settings → Playback): the
 two conversion limits over the hardware's defaults, video conversion off
 (a play that would convert video answers `limit_reached` with
 `no_video_conversion` and nothing to stop, and no lower quality is
-offered), and picture subtitles left out rather than drawn in.
+offered), and picture subtitles left out rather than drawn in. Copies
+of several parts: one timeline, each part decided alike and the copy played by the most any part converts; streamed as one
+playlist joining a transcoder job per part (the later ones made deferred),
+or played as it is, file after file, by players that play a list (the web
+client); subtitles beside the stream joined in that timeline; progress and
+the resume point in it.
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched
 beside the stream, ASS styling, subtitle timing, subtitle files in a
 `Subs` folder or named by language's name (`English.srt`), added subtitles and providers, subtitles for Jellyfin's apps,
-copies of several parts,
+cutting a part's start and end (a part plays whole), copies of several
+parts for Jellyfin's apps that send no profile,
 markers, chapters and seek previews, history, stops from a remote and the
 activity view, the speed test (so Automatic starts at the Original on a
 network it doesn't know, away or not), changing a stream's bitrate for
@@ -119,6 +125,7 @@ interface DeviceProfile {
   audio_track_switching: boolean;       // switches a file's audio tracks itself
   hls: { segments: ("ts" | "fmp4")[]; variants: boolean } | null; // null: plays no HLS
   seamless_switch: boolean;             // moves to a new stream on the old one's last picture
+  part_lists: boolean;                  // plays a list of files one after the other, as one (Streams)
   screen?: { width: number; height: number; refresh_rates?: number[] };
   form?: "phone" | "tablet" | "tv" | "desktop" | "speaker";
 }
@@ -179,7 +186,8 @@ The answer is the **decision**:
 ```ts
 {
   session: Id;
-  copy: Id; parts: Part[];        // what plays, with each part's start and end
+  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms }; url
+                                  // only for a part played as it is (Streams)
   method: "direct" | "remux" | "audio" | "transcode";
   url: string;                    // keyed (Streams)
   fallback_url?: string;          // the home server's relay, for a copy elsewhere or at an address
@@ -237,6 +245,8 @@ A work with several copies plays the first of them, in this order:
   the request fails.
 - The person can always pick a copy on the work's page, which shows each
   with its edition, resolution, HDR, audio, size and where it is.
+- **A copy of several parts** ranks by its first part's size, and plays
+  without converting video only when none of its parts converts it.
 
 ## How a copy plays
 
@@ -552,10 +562,47 @@ them:
   transcoder makes segments on demand, from where the player is, and
   restarts at a seek; the layout is the
   transcoder's ([TRANSCODER.md](../docs/TRANSCODER.md#how-hls-jobs-work)).
-- **Copies of several parts** play as one timeline: a stream joins the
-  parts (and cuts a part's start and end) in the transcoder; a direct
-  play of several files is offered only to players that play a list
-  (the web client), with each part's address and offsets.
+- **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
+  timeline, from the first part's start to the last one's end: positions,
+  reports, progress and the resume point are in it, and the decision's
+  `parts` give where each part starts and how long it is.
+  - **Each part is decided alike**: as the first, at the same quality,
+    its audio and subtitle tracks the ones at the same place among its
+    own, or for a subtitle file beside it, the one most like the first
+    part's. The copy plays by the most any part converts, and is offered
+    as it is only when every part is, with every part's length known.
+  - **A stream joins the parts' streams**: the transcoder makes one job
+    per part; the session's playlists are the parts' playlists one after
+    the other, with `#EXT-X-DISCONTINUITY` between them (a new init for
+    fMP4), each part's files named `p{n}-` before their own. The part it
+    starts in starts at once; the others are made `deferred`
+    ([TRANSCODER.md](../docs/TRANSCODER.md#jobs)), their FFmpeg started by
+    the first segment the player asks of them. The session's reports keep
+    the jobs of the parts after the one playing from expiring (a player
+    reads ahead, and seeks back), and the one playing's while paused; a
+    part's before the one playing ends when idle, as any job does. Parts
+    that would stream unalike (one copied and one converted, MPEG-TS and
+    fMP4, or copies of other codecs, profiles, bit depths or ranges) are
+    all converted (`several_parts` in the reasons), as a player takes the
+    first part's for all; converted still unalike in range (one HDR kept,
+    one SDR), every part is made SDR. The multivariant playlist is the first part's,
+    with its sizes only when every part's video is the same size. One session counts as
+    one stream and one conversion, whatever its jobs. This is how Plex
+    plays a stack (one media item of several parts, joined by its
+    transcoder); the transcoder isn't asked to join files itself, as
+    joining playlists keeps its segment layouts, seeks and conversions as
+    they are for one file.
+  - **Played as it is**, only by players that play a list
+    (`part_lists`: the web client), each part's file is at its own keyed
+    address (`part1.mkv`, `part2.mkv`…), in `parts` with where it starts.
+    Every other player gets the stream that joins them, the file copied
+    where it can be (`several_parts` in the reasons), as Jellyfin's apps
+    get it ([jellyfin.md](jellyfin.md#playing)).
+  - **Text subtitles beside** come as one WebVTT in the copy's timeline,
+    each part's cues moved to where it starts; a player of a list shows
+    each part's own, at its times.
+  - Cutting a part's start and end (a double episode in one file) isn't
+    built: a part plays whole.
 - **Addresses** are keyed ([api.md](api.md#media-addresses)), for the
   session only: `/api/v1/streams/{key}/…` for its playlists, segments,
   file, subtitles and seek previews. They answer CORS to any origin, take
@@ -691,6 +738,8 @@ by the same decision, with these differences:
 - **Resume and watched**: the catalog's rules
   ([catalog.md](catalog.md#peoples-data)): watched at 90 % or past the
   credits marker; a resume point after the first minute, until watched.
+  For a copy of several parts, positions are in the whole copy: stopped
+  ten minutes into its second part, it resumes there, on any player.
 - **Markers**: intro and credits, from chapters where they're named, from
   audio fingerprints shared by a show's episodes (the transcoder's), from
   Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),

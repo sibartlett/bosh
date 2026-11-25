@@ -848,8 +848,11 @@ impl JobManager {
         unmade.made();
         Metrics::inc(&self.metrics.jobs_created);
 
-        // Start producing right away so the first segment request is fast.
-        if let Err(err) = self.ensure_producing(&job, start_segment).await {
+        // Start producing right away so the first segment request is fast,
+        // unless the job is for later.
+        if !job.request.deferred
+            && let Err(err) = self.ensure_producing(&job, start_segment).await
+        {
             if matches!(err, ApiError::Busy(_)) {
                 self.remove(&id).await;
                 return Err(err);
@@ -3392,6 +3395,52 @@ mod tests {
         jobs.remove(&created.id).await;
         tokio::time::sleep(background::AFTER_TRANSCODE + Duration::from_millis(100)).await;
         assert!(!background.held(), "free once nothing transcodes");
+    }
+
+    /// A deferred job starts no FFmpeg when it's made, only at the first
+    /// segment asked for. Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_deferred_job_starts_at_its_first_segment_asked_for() {
+        use transcoder_api::{VideoMode, VideoRequest};
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let input = dir.path().join("clip.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=320x180:rate=25:duration=10")
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "25"])
+            .arg(&input)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let ff = Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: transcoder_api::Capabilities {
+                ffmpeg_available: true,
+                ffprobe_available: true,
+                ..Default::default()
+            },
+            segment_times_relative: true,
+        };
+        let jobs = manager_with(dir.path(), ff);
+        let created = jobs
+            .create(JobRequest {
+                input: input.to_string_lossy().into_owned(),
+                video: Some(VideoRequest { mode: VideoMode::Copy, ..Default::default() }),
+                segment_seconds: Some(2.0),
+                deferred: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 0, "nothing runs until asked");
+        let job = jobs.get(&created.id).unwrap();
+        jobs.segment(&job, 1).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1);
+        jobs.remove(&created.id).await;
     }
 
     /// A hardware encoder that fails before its first segment hands the job

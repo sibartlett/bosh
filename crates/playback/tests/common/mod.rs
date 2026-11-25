@@ -15,8 +15,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
-    API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, MediaInfo, MediaStream, ProbeRequest,
-    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
+    API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
+    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
+    VideoCodec,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -26,6 +27,10 @@ pub enum Token {
     Is(String),
     InFile(PathBuf),
 }
+
+/// A file's video, by the end of its path: (end, codec, width, height); a
+/// codec `hevc-hdr10` is HEVC Main 10 in HDR10.
+pub type Video = (String, String, i64, i64);
 
 #[derive(Clone)]
 pub struct Fake {
@@ -38,6 +43,15 @@ pub struct Fake {
     pub running: Arc<Mutex<Vec<String>>>,
     pub holds: Arc<Mutex<u32>>,
     pub touches: Arc<Mutex<u32>>,
+    /// The jobs touched, in order.
+    pub touched: Arc<Mutex<Vec<String>>>,
+    /// Files, by the end of their path, whose video is another codec and
+    /// size: (end, codec, width, height).
+    pub videos: Arc<Mutex<Vec<Video>>>,
+    /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
+    pub hdr_hardware: bool,
+    /// Files, by the end of their path, whose subtitles it can't read now.
+    pub unreadable_subtitles: Arc<Mutex<Vec<String>>>,
     /// The most jobs it runs at once.
     pub max_jobs: u32,
     /// Subtitle tracks asked for.
@@ -55,6 +69,10 @@ impl Fake {
             running: Arc::default(),
             holds: Arc::default(),
             touches: Arc::default(),
+            touched: Arc::default(),
+            videos: Arc::default(),
+            unreadable_subtitles: Arc::default(),
+            hdr_hardware: false,
             max_jobs: 8,
             subtitles: Arc::default(),
         }
@@ -110,6 +128,19 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
             fmp4_segments: true,
             subtitle_burn_image: true,
             subtitle_burn_text: true,
+            hdr_transcode: fake.hdr_hardware,
+            encoders: if fake.hdr_hardware {
+                vec![EncoderInfo {
+                    name: "hevc_nvenc".into(),
+                    codec: VideoCodec::Hevc,
+                    hardware: true,
+                    accel: HwAccel::Nvenc,
+                    main10: true,
+                    low_power: false,
+                }]
+            } else {
+                Vec::new()
+            },
             ..Capabilities::default()
         },
         limits: Limits { max_jobs: fake.max_jobs, max_hw_jobs: 0 },
@@ -120,7 +151,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
 
 /// A file named `broken` FFprobe rejects; one named `asleep` times out;
 /// any other is an hour of HEVC with English audio, English subtitles in
-/// SubRip and French ones in PGS.
+/// SubRip and French ones in PGS, unless its video is another in `videos`.
 async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<ProbeRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -132,6 +163,15 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
     if request.path.contains("asleep") {
         return error(StatusCode::GATEWAY_TIMEOUT, "timeout");
     }
+    let (codec, width, height) = fake
+        .videos
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(end, ..)| request.path.ends_with(end.as_str()))
+        .map_or(("hevc".to_owned(), 1920, 1080), |(_, codec, w, h)| (codec.clone(), *w, *h));
+    let hdr = codec == "hevc-hdr10";
+    let codec = if hdr { "hevc".to_owned() } else { codec };
     Json(MediaInfo {
         container: Some("mkv".into()),
         duration_ms: Some(3_600_000),
@@ -140,9 +180,12 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
             MediaStream {
                 index: 0,
                 kind: StreamKind::Video,
-                codec: "hevc".into(),
-                width: Some(1920),
-                height: Some(1080),
+                codec,
+                width: Some(width),
+                height: Some(height),
+                profile: hdr.then(|| "Main 10".into()),
+                bit_depth: hdr.then_some(10),
+                dynamic_range: hdr.then_some(DynamicRange::Hdr10),
                 ..MediaStream::default()
             },
             MediaStream {
@@ -224,7 +267,12 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
     }
     match file.as_str() {
         "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
-        "index.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\n0.ts\n").into_response(),
+        "index.m3u8" => (
+            [("content-type", "application/vnd.apple.mpegurl")],
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n\
+             #EXTINF:6.000,\n0.ts\n#EXT-X-ENDLIST\n",
+        )
+            .into_response(),
         name if name.ends_with(".ts") => ([("content-type", "video/mp2t")], format!("segment {name}")).into_response(),
         _ => error(StatusCode::NOT_FOUND, "not_found"),
     }
@@ -238,6 +286,7 @@ async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<
         return error(StatusCode::NOT_FOUND, "job_not_found");
     }
     *fake.touches.lock().unwrap() += 1;
+    fake.touched.lock().unwrap().push(id);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -256,6 +305,9 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     fake.subtitles.lock().unwrap().push(request.clone());
+    if fake.unreadable_subtitles.lock().unwrap().iter().any(|end| request.path.ends_with(end.as_str())) {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "busy");
+    }
     let a_file = request.stream_index.is_none() && request.path.ends_with(".srt");
     if request.stream_index != Some(2) && !a_file {
         return error(StatusCode::BAD_REQUEST, "bad_request");
