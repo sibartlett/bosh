@@ -13,7 +13,8 @@ use crate::JfError;
 /// The longest value taken from the header: apps send short names.
 const HEADER_VALUE_AT_MOST: usize = 256;
 /// The most query parameters a request is read with, and the longest: a
-/// list of as many ids as a page holds (`Ids`, 2000 of 33 characters).
+/// list of ids as long as an address can be (`Ids`; the HTTP server takes
+/// addresses up to 64 KiB).
 const PARAMS_AT_MOST: usize = 100;
 const PARAM_AT_MOST: usize = 66_000;
 

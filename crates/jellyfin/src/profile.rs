@@ -110,18 +110,19 @@ pub(crate) struct Asked {
     pub(crate) max_height: Option<i64>,
 }
 
-/// The app's `DeviceProfile` as the server's; `None` when it sent none: it
-/// plays files as they are. One with no direct-play profiles plays nothing
-/// as it is (apps send it to have everything converted), and decodes what
-/// its HLS profile names.
+/// The app's `DeviceProfile` as the server's; `None` when it sent none, or
+/// one that says nothing of what it plays (no direct-play profiles and no
+/// HLS profile): it plays files as they are. One with an HLS profile and
+/// no direct-play profiles plays nothing as it is (apps send it to have
+/// everything converted), and decodes what its HLS profile names.
 pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<DeviceProfile> {
     let profile = profile?;
     let direct = array(field(profile, "DirectPlayProfiles"));
     let mut out = DeviceProfile { audio_channels: CHANNELS_UNSAID, audio_track_switching: true, ..Default::default() };
     let mut video_codecs: Vec<String> = Vec::new();
-    if direct.is_empty()
-        && let Some(hls) = hls_profile(profile)
-    {
+    if direct.is_empty() {
+        // Nor any HLS profile: it says nothing of what it plays.
+        let hls = hls_profile(profile)?;
         names(field(hls, "VideoCodec")).iter().for_each(|c| push_new(&mut video_codecs, codec(c)));
         names(field(hls, "AudioCodec")).iter().for_each(|c| push_new(&mut out.audio_decode, codec(c)));
     }
@@ -156,6 +157,7 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             ..VideoDecoder::default()
         })
         .collect();
+    let mut per_codec_channels: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     for p in array(field(profile, "CodecProfiles")) {
         let kind = text(field(p, "Type")).unwrap_or_default().to_ascii_lowercase();
         let codecs: Vec<String> = names(field(p, "Codec")).iter().map(|c| codec(c)).collect();
@@ -168,16 +170,22 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             let value = text(field(condition, "Value")).unwrap_or_default();
             let number = value.trim().parse::<f64>().ok().filter(|n| n.is_finite() && *n > 0.0);
             let at_most = matches!(how.as_str(), "lessthanequal" | "equals");
-            // A video's audio: a limit for every codec is the device's; one
-            // for a codec alone isn't kept, as the server's profiles have
-            // one limit. Audio profiles are music's.
+            // A video's audio: a limit for every codec is the device's;
+            // limits for codecs alone are, once every codec it decodes has
+            // one, the largest of them, as the server's profiles have one
+            // limit. Audio profiles are music's.
             if kind.starts_with("videoaudio") {
                 if property == "audiochannels"
                     && at_most
-                    && codecs.is_empty()
                     && let Some(n) = number
                 {
-                    out.audio_channels = out.audio_channels.min(n as u32);
+                    if codecs.is_empty() {
+                        out.audio_channels = out.audio_channels.min(n as u32);
+                    }
+                    for codec in &codecs {
+                        let limit = per_codec_channels.entry(codec.clone()).or_insert(n as u32);
+                        *limit = (*limit).min(n as u32);
+                    }
                 }
                 continue;
             }
@@ -228,6 +236,10 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
                 }
             }
         }
+    }
+    let every_codec = out.audio_decode.iter().map(|c| per_codec_channels.get(c).copied()).collect::<Option<Vec<u32>>>();
+    if let Some(most) = every_codec.and_then(|limits| limits.into_iter().max()) {
+        out.audio_channels = out.audio_channels.min(most);
     }
     if let Some(p) = hls_profile(profile) {
         let container = text(field(p, "Container")).unwrap_or_default().to_ascii_lowercase();
@@ -303,12 +315,25 @@ mod tests {
         assert_eq!(out.hdr, [Hdr::Hdr10], "Dolby Vision only as its HDR10 base layer");
         assert_eq!(out.hls.unwrap().segments, [Segments::Fmp4]);
         assert_eq!(out.audio_channels, 6, "one codec's limit, and music's, aren't the device's");
+        let stereo = json!({
+            "DirectPlayProfiles": [{ "Type": "Video", "Container": "mp4", "VideoCodec": "h264", "AudioCodec": "aac,ac3" }],
+            "CodecProfiles": [
+                { "Type": "VideoAudio", "Codec": "aac", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }] },
+                { "Type": "VideoAudio", "Codec": "ac3", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }] }
+            ]
+        });
+        assert_eq!(
+            device_profile(Some(&stereo), Asked::default()).unwrap().audio_channels,
+            2,
+            "every codec's limit is"
+        );
         assert_eq!(out.subtitles, ["subrip"]);
     }
 
     #[test]
     fn no_profile_plays_files_as_they_are() {
         assert!(device_profile(None, Asked::default()).is_none());
+        assert!(device_profile(Some(&json!({})), Asked::default()).is_none(), "says nothing");
         let converted = json!({
             "DirectPlayProfiles": [],
             "TranscodingProfiles": [{ "Type": "Video", "Protocol": "hls", "Container": "ts", "VideoCodec": "h264", "AudioCodec": "aac" }]

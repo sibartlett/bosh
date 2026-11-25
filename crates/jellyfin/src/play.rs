@@ -81,7 +81,8 @@ pub(crate) struct Play {
     paused: bool,
     /// No report yet.
     unreported: bool,
-    /// Marked watched by a report written with no session alive.
+    /// Marked watched (or being marked) by a report written with no
+    /// session alive.
     watched: bool,
 }
 
@@ -144,9 +145,14 @@ impl Plays {
         }
     }
 
-    fn watched(&mut self, id: &str) {
+    /// Marks the play watched; whether it wasn't yet (or is forgotten).
+    fn claim_watched(&mut self, id: &str) -> bool {
+        self.plays.get_mut(id).is_none_or(|play| !std::mem::replace(&mut play.watched, true))
+    }
+
+    fn unclaim_watched(&mut self, id: &str) {
         if let Some(play) = self.plays.get_mut(id) {
-            play.watched = true;
+            play.watched = false;
         }
     }
 
@@ -179,17 +185,20 @@ fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
     jellyfin.inner.keys.device(token.id, &token.device_id)
 }
 
-/// Asks playback to play `work` for `token`, and remembers the play.
+/// Asks playback to play `work` for `token`, and remembers the play: a new
+/// one, or `continues` played on under its id, so the app's reports with
+/// its `PlaySessionId` reach the new session.
 async fn start(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
     request: PlayRequest,
+    continues: Option<&Play>,
 ) -> Result<(Play, Played), PlayError> {
     let device = device_of(jellyfin, token);
     let work = request.work;
     let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
     let play = Play {
-        id: new_play_id(jellyfin),
+        id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
         token: token.id,
         profile: token.profile,
         work,
@@ -201,8 +210,8 @@ async fn start(
         start_ms: played.start_ms,
         position_ms: played.start_ms,
         paused: false,
-        unreported: true,
-        watched: false,
+        unreported: continues.is_none(),
+        watched: continues.is_some_and(|p| p.watched),
     };
     jellyfin.plays().insert(play.clone());
     Ok((play, played))
@@ -274,7 +283,10 @@ async fn playback_info(
         max_height: number("MaxHeight").filter(|n| *n > 0),
     };
     let profile = device_profile(device_profile_body, asked);
-    let how = if flag("EnableDirectPlay") == Some(false) || flag("AllowVideoStreamCopy") == Some(false) {
+    let how = if flag("EnableDirectPlay") == Some(false)
+        || flag("AllowVideoStreamCopy") == Some(false)
+        || flag("AllowAudioStreamCopy") == Some(false)
+    {
         Some(Asked::Stream)
     } else if profile.is_none() {
         Some(Asked::Direct)
@@ -290,7 +302,7 @@ async fn playback_info(
         asked: how,
         replaces: None,
     };
-    let (play, played) = match start(&jellyfin, &caller.token, request).await {
+    let (play, played) = match start(&jellyfin, &caller.token, request, None).await {
         Ok(started) => started,
         Err(err) => return play_info_error(err),
     };
@@ -392,7 +404,7 @@ async fn direct_file(
     let named = q.get("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, true));
     let alive = alive.filter(|p| copy.is_none_or(|c| c == p.copy));
-    if let Some(play) = alive {
+    if let Some(play) = &alive {
         match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
             Ok(answer) => return serve(answer, method, headers).await,
             Err(StreamError::Gone | StreamError::NotFound) => {}
@@ -402,9 +414,14 @@ async fn direct_file(
             }
         }
     }
-    // None alive: the app plays on after a pause that ended its session,
-    // or never asked `PlaybackInfo`.
-    let (play, _) = start(jellyfin, &token, direct_request(work, copy, None)).await.map_err(stream_error)?;
+    // None alive: the app plays on after a pause that ended its session
+    // (the play goes on from where it was, under its id), or never asked
+    // `PlaybackInfo`.
+    let request = match &alive {
+        Some(play) => direct_request(work, Some(play.copy), Some(play.position_ms)),
+        None => direct_request(work, copy, None),
+    };
+    let (play, _) = start(jellyfin, &token, request, alive.as_ref()).await.map_err(stream_error)?;
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => serve(answer, method, headers).await,
         Err(StreamError::Unavailable(why)) => {
@@ -607,10 +624,11 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         _ => PlayState::Playing,
     };
     let report = Report { position_ms: position, state };
-    // The play named, then the token's latest of the work: a stream opened
-    // again after the named one's session ended started another.
-    let latest = jellyfin.plays().latest(token.id, work, false).filter(|l| play.as_ref().is_none_or(|p| p.id != l.id));
-    for live in play.iter().chain(latest.iter()) {
+    // Only the play named (or, unnamed, the latest): a report for an old
+    // play never reaches a newer one, which may be another viewing. A
+    // stream opened again after a session ended goes on under the play's
+    // id.
+    if let Some(live) = &play {
         match jellyfin.inner.playback.report(live.profile, live.session, report).await {
             Ok(()) => {
                 jellyfin.plays().reported(&live.id, position, state == PlayState::Paused);
@@ -630,15 +648,19 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // never asked `PlaybackInfo`): the place is written as playback writes
     // it. No session is started for it, as one would end whatever the
     // device plays now.
-    let copy = match body.str("MediaSourceId") {
+    let named = match body.str("MediaSourceId") {
         Some(source) => copy_named(jellyfin, token.id, work, source).await?,
-        None => play.as_ref().map(|p| p.copy),
+        None => None,
     };
-    if let Err(err) = keep(jellyfin, token.profile, work, copy, position, play.as_ref()).await {
-        tracing::warn!("a Jellyfin app's report can't be kept: {err}");
-    }
-    if let Some(play) = &play {
-        jellyfin.plays().reported(&play.id, position, state == PlayState::Paused);
+    let copy = named.or(play.as_ref().map(|p| p.copy));
+    match keep(jellyfin, token.profile, work, copy, position, play.as_ref()).await {
+        // Kept: the play is where it was written to.
+        Ok(()) => {
+            if let Some(play) = &play {
+                jellyfin.plays().reported(&play.id, position, state == PlayState::Paused);
+            }
+        }
+        Err(err) => tracing::warn!("a Jellyfin app's report can't be kept: {err}"),
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -663,9 +685,11 @@ async fn keep(
         None => found.copies.first(),
     };
     let Some(copy) = copy else { return Ok(()) };
-    if past_watched(position, copy.duration) {
+    let past = past_watched(position, copy.duration);
+    if past {
         let seen = match play {
-            Some(play) => play.watched || past_watched(play.position_ms, copy.duration),
+            // Claimed before the write, so two stops at once count once.
+            Some(play) => past_watched(play.position_ms, copy.duration) || !jellyfin.plays().claim_watched(&play.id),
             None => {
                 let data = jellyfin.inner.catalog.people_data(profile, &[work]).await?;
                 let now = crate::users::now_ms(jellyfin);
@@ -685,13 +709,15 @@ async fn keep(
         position,
         duration: copy.duration,
     };
-    let kept = jellyfin.inner.catalog.played_to(&played).await?;
-    if kept == catalog::Kept::Watched
+    let kept = jellyfin.inner.catalog.played_to(&played).await;
+    if past
+        && !matches!(kept, Ok(catalog::Kept::Watched))
         && let Some(play) = play
     {
-        jellyfin.plays().watched(&play.id);
+        // Not written watched: a stop sent again may.
+        jellyfin.plays().unclaim_watched(&play.id);
     }
-    Ok(())
+    kept.map(|_| ())
 }
 
 /// Whether `position` is past where a work counts as watched.

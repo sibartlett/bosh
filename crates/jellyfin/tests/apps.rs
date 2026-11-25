@@ -428,3 +428,26 @@ async fn a_stop_sent_again_after_its_session_ended_isnt_another_viewing() {
     assert_eq!(opened["UserData"]["Played"], true);
     assert_eq!(opened["UserData"]["PlayCount"], 1, "watched once");
 }
+
+#[tokio::test]
+async fn a_stream_opened_again_after_its_session_ended_plays_on_under_its_id() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let info =
+        json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({})), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let source_id = info["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": ms * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing/Progress", Some(report(200_000)), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(200_000)), &token).await;
+
+    let url = format!("/Videos/{}/stream?Static=true&MediaSourceId={source_id}&PlaySessionId={play_id}", s.id());
+    assert_eq!(bytes(s.send(Method::GET, &url, None, &[]).await).await, s.bytes, "the session ended: another starts");
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Progress", Some(report(500_000)), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(520_000)), &token).await;
+    let decision = s.play_on_the_web(600_000).await;
+    assert_eq!(decision["start_ms"], 520_000);
+}

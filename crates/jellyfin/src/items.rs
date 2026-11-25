@@ -305,13 +305,14 @@ impl Listed {
 
 /// The top-level works of `library`, by sort title, walking the
 /// catalog's pages until there are `at_least` (all of them for
-/// `usize::MAX`, up to [`WALK_AT_MOST`]); and how many it has.
+/// `usize::MAX`, up to [`WALK_AT_MOST`]); and how many it has, up to
+/// that too.
 async fn walk(jellyfin: &Jellyfin, library: Uuid, at_least: usize, into: &mut Vec<Listed>) -> JfResult<usize> {
     let mut after = None;
     let mut total = None;
     loop {
         let page = jellyfin.inner.catalog.library_works(library, after, PAGE).await?;
-        let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0));
+        let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0).min(WALK_AT_MOST));
         into.extend(page.items.into_iter().map(|w| Listed::of(w, library)));
         match page.next {
             Some(next) if into.len() < at_least.min(WALK_AT_MOST) => after = Some(next),
