@@ -485,7 +485,9 @@ impl Scanner {
                     // had a picture of the kind to keep meanwhile.
                     let mut found = Vec::new();
                     let mut waits = false;
-                    let had_one = had.iter().any(|a| a.hash.is_some());
+                    // A picture it had that's still there; one gone isn't
+                    // kept.
+                    let had_one = had.iter().any(|a| a.hash.is_some() && tried.iter().any(|t| artwork::same(a, t)));
                     for entry in tried {
                         let as_it_is =
                             had.iter().copied().find(|had| artwork::same(had, entry)).or_else(|| {
@@ -602,7 +604,7 @@ impl Handler for Scanner {
             let files = scanned.added + scanned.changed + scanned.moved + scanned.returned + scanned.nfos > 0;
             // Chosen pictures may have changed: a provider's, chosen as a
             // local one went, to fetch.
-            let pictures = files || scanned.artwork > 0 || scanned.removed > 0;
+            let pictures = files || scanned.artwork > 0 || scanned.missing > 0 || scanned.removed > 0;
             if files || pictures {
                 self.follow_up(&job, location, files).await;
             }

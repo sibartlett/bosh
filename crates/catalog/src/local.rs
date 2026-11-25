@@ -855,8 +855,10 @@ pub(crate) async fn picture_missing(
 }
 
 /// Gives `work` its local artwork again, from the pictures beside its
-/// files there, the first copy's first: one of each kind. A missing
-/// file's don't count: the scan doesn't look at them. A kind's chosen
+/// files, the first copy's first: one of each kind. A missing file's
+/// count only for kinds no file there gives, as the scan doesn't look at
+/// them: a share half mounted keeps its works' pictures, and a file there
+/// whose picture changed isn't hidden by a missing one's. A kind's chosen
 /// picture is then the owner's, else the local one, else the one chosen
 /// before, else the provider's best (catalog.md#artwork).
 pub(crate) async fn local_artwork(
@@ -866,7 +868,7 @@ pub(crate) async fn local_artwork(
 ) -> Result<(), CatalogError> {
     let sidecars = sqlx::query_scalar!(
         "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-         WHERE c.work_id = ?1 AND f.missing_since IS NULL ORDER BY c.added, c.id, p.position",
+         WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
         work
     )
     .fetch_all(&mut **tx)

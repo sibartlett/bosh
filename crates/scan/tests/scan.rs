@@ -1790,20 +1790,27 @@ async fn a_name_that_isnt_a_picture_leaves_the_next_one() {
 }
 
 #[tokio::test]
-async fn a_missing_files_pictures_go_and_come_back_with_it() {
+async fn a_missing_files_pictures_stay_unless_a_file_there_gives_its_kind() {
     let s = setup().await;
-    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
-    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(1000, 1500));
+    s.picture("Heat (1995)/Heat (1995)-fanart.jpg", &png(1920, 1080));
     s.scan().await;
     // Out of the library: missing, not moved.
-    let away = s._dir.path().join("away");
-    std::fs::rename(s.media.path().join("Heat (1995)"), &away).unwrap();
-    s.file("Ronin (1998)/Ronin (1998).mkv", 300_000);
+    let away = s._dir.path().join("away.mkv");
+    std::fs::rename(s.media.path().join("Heat (1995)/Heat (1995) - cd1.mkv"), &away).unwrap();
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995)-fanart.jpg")).unwrap();
     s.scan().await;
-    assert_eq!(s.artwork("Heat").await, Vec::<String>::new(), "missing");
-    std::fs::rename(&away, s.media.path().join("Heat (1995)")).unwrap();
+    assert_eq!(
+        s.artwork("Heat").await,
+        ["backdrop local 1920x1080*", "poster local 2000x3000*"],
+        "the disc there's poster; the missing one's backdrop"
+    );
+    std::fs::rename(&away, s.media.path().join("Heat (1995)/Heat (1995) - cd1.mkv")).unwrap();
     s.scan().await;
-    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"], "back");
+    assert_eq!(s.artwork("Heat").await, ["poster local 2000x3000*"], "back, and read again");
 }
 
 #[tokio::test]
@@ -1827,6 +1834,7 @@ async fn a_lost_blob_is_read_again() {
     std::fs::remove_dir_all(&blobs).unwrap();
     let missing = s.catalog.blob_missing(&hash).await.unwrap();
     assert_eq!(missing.to_scan, [s.location], "to read it again");
+    assert_eq!(missing.works, 1, "its provider's to fetch");
     assert_eq!(s.artwork("Heat").await, ["poster provider 1x1*"], "the provider's meanwhile");
     assert_eq!(s.scan().await.artwork, 1);
     assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
@@ -1866,4 +1874,25 @@ async fn a_change_of_pictures_alone_queues_only_fetching() {
         ])
         .await;
     assert_eq!(queued, [("fetch".to_owned(), String::new())]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_picture_gone_isnt_kept_for_one_that_cant_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Heat (1995)/poster.jpg")).unwrap();
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    s.picture("Heat (1995)/folder.jpg", &png(500, 750));
+    let locked = s.media.path().join("Heat (1995)/Heat (1995)-poster.jpg");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        return; // as root, everything can be read
+    }
+    s.scan().await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(s.artwork("Heat").await, ["poster local 500x750*"]);
 }

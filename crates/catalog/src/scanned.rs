@@ -338,6 +338,8 @@ impl Catalog {
         }
         for work in works_of_file(&mut tx, id).await? {
             availability(&mut tx, work, now).await?;
+            // One back from missing counts for its pictures again.
+            local_artwork(&mut tx, &self.context, work).await?;
         }
         tx.commit().await?;
         Ok(())

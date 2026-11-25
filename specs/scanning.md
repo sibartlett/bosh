@@ -255,8 +255,10 @@ Read beside the file, and in its folder for the folder's work:
   20 MiB, and stored in the blob store; what was read is kept in the
   file's `sidecars`, so it's read again only when its size or time
   changes, and one still being written waits. The work's first copy's
-  picture of each kind is its `local` one, chosen unless the owner chose
-  another; when it goes, the provider's is chosen again.
+  picture of each kind is its `local` one (a missing file's only where no
+  file there has one), chosen unless the owner chose another; when it
+  goes, the provider's is chosen again. A picture whose blob is lost is
+  read again by a scan of its location.
 - **Subtitles**: `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
   WebVTT, ASS or PGS (`.sup`), attached to the copy.
 - Sidecars are read, never written: the server keeps what it makes in its

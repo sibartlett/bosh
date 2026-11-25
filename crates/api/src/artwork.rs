@@ -171,7 +171,7 @@ async fn missing(state: &AppState, hash: &str) {
         Ok(missing) => {
             // A provider's picture is chosen meanwhile, and may need
             // fetching too.
-            if (missing.to_fetch > 0 || !missing.to_scan.is_empty())
+            if missing.works > 0
                 && let Err(err) = metadata::artwork::queue(&state.jobs, Class::New).await
             {
                 tracing::warn!("fetching pictures can't be queued: {err}");

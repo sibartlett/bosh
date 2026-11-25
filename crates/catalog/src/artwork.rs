@@ -205,7 +205,7 @@ impl Catalog {
         .fetch_all(&mut *tx)
         .await?;
         let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
-        let missing = BlobMissing { to_fetch: works.len(), to_scan: local.locations };
+        let missing = BlobMissing { works: works.len() + local.works.len(), to_scan: local.locations };
         if works.is_empty() && local.works.is_empty() {
             tx.commit().await?;
             return Ok(missing);
@@ -227,8 +227,9 @@ impl Catalog {
 /// What [`Catalog::blob_missing`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlobMissing {
-    /// Pictures with an address, to fetch again.
-    pub to_fetch: usize,
+    /// Works whose pictures changed: an address to fetch again, or a
+    /// provider's chosen in a local one's place, which may need fetching.
+    pub works: usize,
     /// Locations with a picture beside a file stored as the blob, to scan.
     pub to_scan: Vec<Uuid>,
 }
