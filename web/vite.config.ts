@@ -12,6 +12,9 @@ export default defineConfig({
     // No inline script for the preload polyfill: the server's
     // Content-Security-Policy allows only its own files.
     modulePreload: { polyfill: false },
+    // hls.js is about 500 kB, loaded only by the player, and only in
+    // browsers that don't play HLS themselves.
+    chunkSizeWarningLimit: 600,
   },
   test: {
     environment: "jsdom",

@@ -1,0 +1,239 @@
+//! Playing through the API: the decision, the stream at its keyed address
+//! with ranges, reports, and what doesn't play.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+struct Signed(Option<Viewer>);
+
+impl Auth for Signed {
+    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(std::future::ready(self.0))
+    }
+}
+
+const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
+const DEVICE: &str = "00000000-0000-0000-0000-00000000000a";
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    api: Api,
+    work: Uuid,
+    bytes: Vec<u8>,
+}
+
+/// A server with one movie, an MP4 of H.264 and AAC, scanned and probed,
+/// and no transcoder.
+async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let film = media.path().join("Heat (1995).mp4");
+    let bytes: Vec<u8> = (0..10_000u32).map(|n| (n % 251) as u8).collect();
+    std::fs::write(&film, &bytes).unwrap();
+    let file = std::fs::File::options().write(true).open(&film).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(location, || false).await.unwrap();
+    let info = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(600_000),
+        streams: vec![
+            MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(1280),
+                height: Some(720),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let mut api =
+        Api::new(context.clone(), db, accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed(viewer)));
+    if playing {
+        api = api.with_playback(playback::Playback::new(context, catalog, connections, playback::Transcoders::new()));
+    }
+    Server { _dir: dir, _media: media, api, work, bytes }
+}
+
+fn browser() -> Value {
+    json!({
+        "containers": ["mp4", "webm"],
+        "video": [{ "codec": "h264" }, { "codec": "smell-o-vision" }],
+        "audio_decode": ["aac"],
+        "hls": { "segments": ["ts", "fmp4"], "variants": true },
+        "seamless_switch": false,
+    })
+}
+
+impl Server {
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Response {
+        let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    async fn play(&self, profile: Value) -> Response {
+        let body = json!({ "work": self.work, "device": DEVICE, "profile": profile });
+        self.send(Method::POST, "/api/v1/play", Some(body), &[]).await
+    }
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap()
+}
+
+async fn bytes(response: Response) -> Vec<u8> {
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn a_work_plays_from_its_keyed_address_with_ranges_until_it_stops() {
+    let s = server(Some(SAM), true).await;
+    let played = s.play(browser()).await;
+    assert_eq!(played.status(), StatusCode::OK);
+    let decision = json(played).await;
+    assert_eq!(decision["method"], "direct");
+    assert_eq!((decision["start_ms"].as_i64(), decision["duration_ms"].as_i64()), (Some(0), Some(600_000)));
+    assert_eq!(decision["seekable"], true);
+    let url = decision["url"].as_str().unwrap().to_owned();
+    assert!(url.starts_with("/api/v1/streams/") && url.ends_with("/file.mp4"), "{url}");
+
+    let whole = s.send(Method::GET, &url, None, &[]).await;
+    assert_eq!(whole.status(), StatusCode::OK);
+    assert_eq!(whole.headers()[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(whole.headers()[header::ACCEPT_RANGES], "bytes");
+    assert_eq!(whole.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*", "players on other origins fetch it");
+    assert_eq!(bytes(whole).await, s.bytes);
+
+    let part = s.send(Method::GET, &url, None, &[("range", "bytes=100-199")]).await;
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 100-199/10000");
+    assert_eq!(part.headers()[header::CONTENT_LENGTH], "100");
+    assert_eq!(bytes(part).await, s.bytes[100..200]);
+    let tail = s.send(Method::GET, &url, None, &[("range", "bytes=-10")]).await;
+    assert_eq!(bytes(tail).await, s.bytes[9_990..]);
+    let past = s.send(Method::GET, &url, None, &[("range", "bytes=10000-")]).await;
+    assert_eq!(past.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(past.headers()[header::CONTENT_RANGE], "bytes */10000");
+
+    let elsewhere = url.replace("file.mp4", "file.mkv");
+    assert_eq!(s.send(Method::GET, &elsewhere, None, &[]).await.status(), StatusCode::NOT_FOUND);
+    let other_key = format!("/api/v1/streams/{}/file.mp4", "0".repeat(64));
+    assert_eq!(s.send(Method::GET, &other_key, None, &[]).await.status(), StatusCode::NOT_FOUND);
+
+    let session = decision["session"].as_str().unwrap();
+    let report = format!("/api/v1/playback/{session}/report");
+    let stopped = s.send(Method::POST, &report, Some(json!({ "position_ms": 120_000, "state": "stopped" })), &[]).await;
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let gone = s.send(Method::GET, &url, None, &[]).await;
+    assert_eq!(gone.status(), StatusCode::GONE);
+    assert_eq!(json(gone).await["code"], "gone");
+    let again = s.send(Method::POST, &report, Some(json!({ "position_ms": 0, "state": "playing" })), &[]).await;
+    assert_eq!(again.status(), StatusCode::GONE);
+
+    let resumed = json(s.play(browser()).await).await;
+    assert_eq!(resumed["start_ms"], 120_000, "played again, it resumes");
+}
+
+#[tokio::test]
+async fn what_doesnt_play_says_why() {
+    let s = server(Some(SAM), true).await;
+    let profile = json!({ "containers": ["webm"], "video": [{ "codec": "vp9" }], "audio_decode": ["opus"] });
+    let refused = s.play(profile).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = json(refused).await;
+    assert_eq!(body["code"], "not_playable");
+    let reasons: Vec<&str> =
+        body["details"]["reasons"].as_array().unwrap().iter().map(|r| r.as_str().unwrap()).collect();
+    assert!(reasons.contains(&"no_streams") && reasons.contains(&"video_codec"), "{reasons:?}");
+
+    let mut stream = browser();
+    stream["containers"] = json!(["mkv"]);
+    let unavailable = s.play(stream).await;
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE, "a stream with no transcoder");
+
+    let missing = json!({ "work": Uuid::from_u128(9), "device": DEVICE, "profile": browser() });
+    assert_eq!(s.send(Method::POST, "/api/v1/play", Some(missing), &[]).await.status(), StatusCode::NOT_FOUND);
+    let malformed = json!({ "work": s.work, "profile": browser() });
+    assert_eq!(s.send(Method::POST, "/api/v1/play", Some(malformed), &[]).await.status(), StatusCode::BAD_REQUEST);
+    let report = format!("/api/v1/playback/{}/report", Uuid::from_u128(9));
+    let unknown = s.send(Method::POST, &report, Some(json!({ "position_ms": 0, "state": "playing" })), &[]).await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn playing_needs_a_sign_in_and_playback() {
+    let s = server(None, true).await;
+    assert_eq!(s.play(browser()).await.status(), StatusCode::UNAUTHORIZED);
+    let s = server(Some(SAM), false).await;
+    assert_eq!(s.play(browser()).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

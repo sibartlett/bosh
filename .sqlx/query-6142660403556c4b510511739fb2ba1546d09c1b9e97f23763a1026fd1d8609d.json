@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT watched AS \"w!: bool\" FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6142660403556c4b510511739fb2ba1546d09c1b9e97f23763a1026fd1d8609d"
+}

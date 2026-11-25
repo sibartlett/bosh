@@ -5,9 +5,22 @@ speaking to the transcoder with its token, the managed transcoder (started
 beside the server on a loopback address, restarted when it stops, stopped
 with the server), and probing scanned files with it
 ([scanning.md](scanning.md#reading-a-file)), with the transcoder reporting
-its prober's version. Not yet: the read proxy (no backend needs it yet:
-`local` gives the transcoder paths), a transcoder on another computer,
-device profiles, decisions, sessions and streams.
+its prober's version. Playing: device profiles sent with each play
+request, the decision (`direct`, `remux`, `audio`, `transcode`) at the
+Original quality, choosing a copy and its audio track, sessions with the
+profile's streams and the server's conversions as limits, direct play
+with ranges through the copy's source and HLS through the transcoder at
+keyed addresses, reports, and progress and watched state written to the
+catalog; the web client plays a work. Stream keys are random and held
+with the session in memory, rather than signed with `secret.key`: they
+end with it all the same. Not yet: stored device profiles and failing
+decoders, the edition last chosen, subtitles, qualities other than
+Original, Automatic, several sizes, copies of several parts, markers,
+chapters and seek previews, history, `keep_previous`, stops from a remote
+and the activity view, the speed test, watching together, downloads,
+music, Live TV, copies on other servers and at addresses, the read proxy
+(no backend needs it yet: `local` gives the transcoder paths), a
+transcoder on another computer, and the server's playback settings.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
@@ -773,7 +786,8 @@ In the API's shape ([api.md](api.md#errors)):
 - Reports: one a second per session at most; more are answered with the
   last answer.
 - Speed test: 50 MB at most per test, one per device a minute.
-- Play requests: 10 a second per device.
+- Play requests: 10 a second per profile (the device is the client's
+  word, so it isn't what's counted).
 
 ## Security
 

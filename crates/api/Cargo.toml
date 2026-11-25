@@ -35,6 +35,8 @@ context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 sources-local.workspace = true
+sqlx.workspace = true
+transcoder-api.workspace = true
 http-body-util = "0.1.5"
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

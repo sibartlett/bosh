@@ -887,6 +887,182 @@
         "x-access": "public"
       }
     },
+    "/api/v1/play": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Plays a work, or one of its copies, on a device (playback.md#asking-to-play):\nthe server chooses the copy, decides how it plays from the device's\nprofile, and starts a session, ending the device's last one.",
+        "operationId": "play",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a play request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such work or copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_playable`: no copy plays on this device; `details.reasons` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: a stream or conversion limit; `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Every copy is offline, or a stream is needed and the transcoder isn't running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playback/{id}/report": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A player's report (playback.md#sessions): every 10 seconds while it\nplays, and on a pause, a seek and a stop. A session without one for 90\nseconds ends.",
+        "operationId": "report_playback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The session ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/server": {
       "get": {
         "tags": [
@@ -907,6 +1083,120 @@
           }
         },
         "x-access": "public"
+      }
+    },
+    "/api/v1/streams/{key}/{file}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A session's stream (playback.md#streams): its file, with ranges, or its\nHLS playlists and segments. The key is the session's own; it takes no\ncookie or token, and answers any origin.",
+        "operationId": "get_stream",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The session's stream key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file, as the decision's `url` or a playlist names it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "One range of bytes, for the file of a direct play",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, a playlist or a segment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stream or file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The session ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is past the end",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The stream can't be made now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
       }
     },
     "/api/v1/works/{id}/artwork/{kind}": {
@@ -1057,6 +1347,13 @@
           }
         }
       },
+      "AskedMethod": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "stream"
+        ]
+      },
       "ConnectionList": {
         "type": "object",
         "required": [
@@ -1124,6 +1421,69 @@
           }
         }
       },
+      "Decision": {
+        "type": "object",
+        "description": "The server's decision, with the session it started.",
+        "required": [
+          "session",
+          "copy",
+          "method",
+          "url",
+          "seekable",
+          "start_ms",
+          "reasons"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio track that plays, by its stream index."
+          },
+          "copy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The copy that plays."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "method": {
+            "$ref": "#/components/schemas/PlayMethod"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts`, `no_streams`,\n`asked_direct`, `asked_stream`."
+          },
+          "seekable": {
+            "type": "boolean",
+            "description": "Whether the player may seek."
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The playback session: its reports go to `/playback/{session}/report`."
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where to start, in milliseconds: as asked, or the resume point."
+          },
+          "url": {
+            "type": "string",
+            "description": "Where the stream is: the file for `direct`, else an HLS multivariant\nplaylist. On this server, and keyed for this session alone: it takes\nno cookie or token, and answers `gone` once the session ends."
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "description": "An answer that isn't a success: its code, a message for people, and\nwhat the code says `details` holds.",
@@ -1166,6 +1526,8 @@
           "too_large",
           "too_many_requests",
           "internal",
+          "not_playable",
+          "limit_reached",
           "unavailable"
         ]
       },
@@ -1246,6 +1608,24 @@
           "state": {
             "type": "string",
             "description": "`online`, `degraded` or `offline`."
+          }
+        }
+      },
+      "HlsBody": {
+        "type": "object",
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`ts`, `fmp4`.",
+            "default": []
+          },
+          "variants": {
+            "type": "boolean",
+            "description": "It moves between sizes by itself.",
+            "default": false
           }
         }
       },
@@ -1493,6 +1873,175 @@
           }
         }
       },
+      "PlayBody": {
+        "type": "object",
+        "description": "A request to play a work on a device.",
+        "required": [
+          "work",
+          "device",
+          "profile"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio track, by its stream index; left out, the server chooses."
+          },
+          "copy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The copy to play; left out, the server chooses."
+          },
+          "device": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The player's own id for the device it runs on, the same each time:\na device plays one session at a time."
+          },
+          "method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AskedMethod",
+                "description": "`direct` to play the file as it is whatever the decision, `stream`\nnever to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileBody",
+            "description": "What the device plays."
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The session this one takes over from."
+          },
+          "start_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where to start, in milliseconds; left out, the resume point."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PlayMethod": {
+        "type": "string",
+        "description": "How a copy plays.",
+        "enum": [
+          "direct",
+          "remux",
+          "audio",
+          "transcode"
+        ]
+      },
+      "ProfileBody": {
+        "type": "object",
+        "description": "What a device plays (playback.md#device-profiles). Names the server\ndoesn't know are dropped; lists past 64 entries are cut.",
+        "properties": {
+          "audio_channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most channels its output takes; 2 if left out.",
+            "default": null,
+            "minimum": 0
+          },
+          "audio_decode": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Audio decoded on the device, by FFprobe's names: `aac`, `opus`…",
+            "default": []
+          },
+          "audio_passthrough": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Audio sent as it is to a receiver: `ac3`, `eac3`, `truehd`, `dts`.",
+            "default": []
+          },
+          "audio_track_switching": {
+            "type": "boolean",
+            "description": "It switches a file's audio tracks itself.",
+            "default": false
+          },
+          "containers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`mp4`, `mkv`, `webm`, `ts`…",
+            "default": []
+          },
+          "hdr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`hdr10`, `hdr10plus`, `hlg`, `dolby_vision`: what the screen shows.",
+            "default": []
+          },
+          "hls": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HlsBody",
+                "description": "The HLS it plays; left out or null, none."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "screen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Subtitles the player shows itself.",
+            "default": []
+          },
+          "video": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoDecoderBody"
+            },
+            "description": "Every decoder: a video plays when one of them takes it.",
+            "default": []
+          }
+        }
+      },
       "ProfileInfo": {
         "type": "object",
         "required": [
@@ -1530,6 +2079,37 @@
           }
         }
       },
+      "ReportAnswer": {
+        "type": "object",
+        "description": "The answer to a report. Steps of Automatic quality and stops from a\nremote come in it later."
+      },
+      "ReportBody": {
+        "type": "object",
+        "description": "Where a player is.",
+        "required": [
+          "position_ms",
+          "state"
+        ],
+        "properties": {
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its position, in milliseconds."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReportState"
+          }
+        }
+      },
+      "ReportState": {
+        "type": "string",
+        "enum": [
+          "playing",
+          "paused",
+          "buffering",
+          "stopped"
+        ]
+      },
       "RoleName": {
         "type": "string",
         "description": "A profile's role.",
@@ -1538,6 +2118,23 @@
           "administrator",
           "member"
         ]
+      },
+      "ScreenBody": {
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "ServerInfo": {
         "type": "object",
@@ -1612,6 +2209,73 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "VideoDecoderBody": {
+        "type": "object",
+        "properties": {
+          "codec": {
+            "type": "string",
+            "description": "FFprobe's name: `h264`, `hevc`, `vp9`, `av1`…",
+            "default": ""
+          },
+          "max_bit_depth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "max_bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bits a second.",
+            "default": null
+          },
+          "max_fps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "default": null
+          },
+          "max_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "max_level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "max_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`Main`, `Main 10`, `High`…; empty, every profile.",
+            "default": []
           }
         }
       },
@@ -1742,6 +2406,10 @@
     {
       "name": "connections",
       "description": "Connections to what's outside the server"
+    },
+    {
+      "name": "playback",
+      "description": "Playing works: decisions, sessions and their streams"
     }
   ]
 }

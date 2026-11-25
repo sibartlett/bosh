@@ -1,0 +1,324 @@
+//! What playing reads and writes (playback.md#progress-and-markers): a
+//! work's copies with their files, for playback to choose one and decide
+//! how it plays, and a profile's progress on a work, with its watched state
+//! (catalog.md#peoples-data).
+//!
+//! The rules of people's data are the catalog's: a resume point after the
+//! first minute, watched at 90 % of the duration, a position carried to
+//! another copy of the same edition. Playback reports where a session is;
+//! the catalog decides what that means.
+
+use uuid::Uuid;
+
+use crate::{Catalog, CatalogError, now_ms};
+
+/// A resume point is kept only past the first minute.
+pub const RESUME_AFTER_MS: i64 = 60_000;
+/// Watched at this share of the duration.
+pub const WATCHED_AT: f64 = 0.9;
+/// Copies whose durations differ by less than this share are resumed at
+/// the same position; others at the same share, taken back.
+const SAME_LENGTH: f64 = 0.02;
+/// How far a position carried by share is taken back.
+const CARRIED_BACK_MS: i64 = 10_000;
+
+/// A work, with its copies, to play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkToPlay {
+    pub id: Uuid,
+    pub kind: String,
+    pub title: String,
+    pub year: Option<i64>,
+    /// Newest first.
+    pub copies: Vec<CopyToPlay>,
+}
+
+/// A copy of a work, with its parts in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyToPlay {
+    pub id: Uuid,
+    pub edition: Option<String>,
+    /// Progress is kept per edition key ('' for none).
+    pub edition_key: String,
+    /// Milliseconds, from its parts.
+    pub duration: Option<i64>,
+    pub added: i64,
+    pub parts: Vec<PartToPlay>,
+}
+
+impl CopyToPlay {
+    /// Whether every part can be read now: its location reachable, its
+    /// file there.
+    pub fn reachable(&self) -> bool {
+        !self.parts.is_empty() && self.parts.iter().all(|p| p.reachable)
+    }
+}
+
+/// A file a copy plays, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartToPlay {
+    pub file: Uuid,
+    pub connection: Uuid,
+    pub root: String,
+    pub path: String,
+    pub size: i64,
+    /// Its location is reachable and the file isn't missing.
+    pub reachable: bool,
+    pub container: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// The transcoder's probe, whole, as JSON; none until probed.
+    pub probe: Option<String>,
+    /// Where in the file the part starts and ends, in milliseconds.
+    pub start: Option<i64>,
+    pub end: Option<i64>,
+}
+
+/// Where a profile was in a work's edition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub position: i64,
+    /// The copy it was in, if it's still there, and its duration then.
+    pub copy: Option<Uuid>,
+    pub duration: Option<i64>,
+}
+
+impl Progress {
+    /// Where to resume in `copy`, `duration` long (catalog.md#peoples-data,
+    /// resuming on another copy): the same position in the same copy, or
+    /// one whose duration differs by less than 2 %; otherwise the same
+    /// share of the duration, taken back by up to 10 seconds.
+    pub fn position_in(&self, copy: Uuid, duration: Option<i64>) -> i64 {
+        let (Some(was), Some(now)) = (self.duration.filter(|d| *d > 0), duration.filter(|d| *d > 0)) else {
+            return self.position;
+        };
+        if self.copy == Some(copy) || ((now - was).abs() as f64) < was as f64 * SAME_LENGTH {
+            return self.position;
+        }
+        let share = self.position as f64 / was as f64;
+        let carried = (share * now as f64) as i64;
+        (carried - CARRIED_BACK_MS).max(0)
+    }
+}
+
+/// Where a profile got to in a copy of a work, for the catalog to keep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayedTo {
+    pub profile: Uuid,
+    pub work: Uuid,
+    pub copy: Uuid,
+    pub edition_key: String,
+    pub position: i64,
+    /// The copy's duration, as played.
+    pub duration: Option<i64>,
+}
+
+/// What the catalog made of a position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Kept as the resume point.
+    Resume,
+    /// Within the first minute: no resume point, and an earlier one for
+    /// the edition goes (the person started over).
+    TooEarly,
+    /// Past 90 %: the work is marked watched and the edition's resume
+    /// point goes.
+    Watched,
+    /// The work is gone: nothing kept.
+    Gone,
+}
+
+impl Catalog {
+    /// A work and its copies, newest first, each with its parts; `None`
+    /// if there's no such work. Which copies a profile may see comes with
+    /// profiles' limits (phase 1b).
+    pub async fn work_to_play(&self, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        // One snapshot, so a copy isn't read without its parts.
+        let mut read = self.db.read().begin().await?;
+        let Some(row) = sqlx::query!(r#"SELECT id AS "id!: Uuid", kind, title, year FROM works WHERE id = ?1"#, work)
+            .fetch_optional(&mut *read)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let parts = sqlx::query!(
+            r#"SELECT c.id AS "copy!: Uuid", c.edition, c.edition_key, c.duration AS "copy_duration?: i64",
+                      c.added AS "added!: i64", f.id AS "file!: Uuid", l.connection_id AS "connection!: Uuid",
+                      l.root, f.path, f.size, l.reachable AS "location_reachable!: bool", f.missing_since,
+                      f.container, f.width, f.height, f.probe, p.start, p."end" AS "end_at"
+               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+               JOIN locations l ON l.id = f.location_id
+               WHERE c.work_id = ?1
+               ORDER BY c.added DESC, c.id DESC, p.position"#,
+            work
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        let mut copies: Vec<CopyToPlay> = Vec::new();
+        for part in parts {
+            if copies.last().is_none_or(|c| c.id != part.copy) {
+                copies.push(CopyToPlay {
+                    id: part.copy,
+                    edition: part.edition,
+                    edition_key: part.edition_key,
+                    duration: part.copy_duration,
+                    added: part.added,
+                    parts: Vec::new(),
+                });
+            }
+            if let Some(copy) = copies.last_mut() {
+                copy.parts.push(PartToPlay {
+                    file: part.file,
+                    connection: part.connection,
+                    root: part.root,
+                    path: part.path,
+                    size: part.size,
+                    reachable: part.location_reachable && part.missing_since.is_none(),
+                    container: part.container,
+                    width: part.width,
+                    height: part.height,
+                    probe: part.probe,
+                    start: part.start,
+                    end: part.end_at,
+                });
+            }
+        }
+        Ok(Some(WorkToPlay { id: row.id, kind: row.kind, title: row.title, year: row.year, copies }))
+    }
+
+    /// Where `profile` was in `work`'s edition `edition_key`, if anywhere.
+    pub async fn progress(
+        &self,
+        profile: Uuid,
+        work: Uuid,
+        edition_key: &str,
+    ) -> Result<Option<Progress>, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT position, copy_id AS "copy?: Uuid", duration FROM progress
+               WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3"#,
+            profile,
+            work,
+            edition_key
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| Progress { position: r.position, copy: r.copy, duration: r.duration }))
+    }
+
+    /// Keeps where a profile got to (catalog.md#peoples-data): a resume
+    /// point past the first minute; watched at 90 % of the duration. A
+    /// work played again is no longer hidden from Continue Watching.
+    pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
+        let now = now_ms(&self.context);
+        let watched = played.duration.is_some_and(|d| d > 0 && played.position as f64 >= d as f64 * WATCHED_AT);
+        let mut tx = self.db.write().await?;
+        let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+        if !exists {
+            return Ok(Kept::Gone);
+        }
+        let seq = sqlx::query_scalar!(
+            r#"INSERT INTO profile_seq (profile_id, value) VALUES (?1, 1)
+               ON CONFLICT (profile_id) DO UPDATE SET value = value + 1 RETURNING value AS "v!: i64""#,
+            played.profile
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let rewatch = sqlx::query_scalar!(
+            r#"SELECT watched AS "w!: bool" FROM work_states WHERE profile_id = ?1 AND work_id = ?2"#,
+            played.profile,
+            played.work
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(false);
+        let kept = if watched {
+            Kept::Watched
+        } else if played.position < RESUME_AFTER_MS {
+            Kept::TooEarly
+        } else {
+            Kept::Resume
+        };
+        let (marks, times) = match kept {
+            Kept::Watched => (true, 1),
+            _ => (false, 0),
+        };
+        let last_watched = marks.then_some(now);
+        sqlx::query!(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (profile_id, work_id) DO UPDATE SET
+                 watched = MAX(watched, excluded.watched),
+                 times_watched = times_watched + excluded.times_watched,
+                 last_watched = COALESCE(excluded.last_watched, last_watched),
+                 hidden = 0,
+                 seq = excluded.seq",
+            played.profile,
+            played.work,
+            marks,
+            times,
+            last_watched,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        if kept == Kept::Resume {
+            // The copy may have gone since it started: kept without it.
+            sqlx::query!(
+                "INSERT INTO progress (profile_id, work_id, edition_key, position, copy_id, duration, rewatch,
+                     updated, seq)
+                 VALUES (?1, ?2, ?3, ?4, (SELECT id FROM copies WHERE id = ?5), ?6, ?7, ?8, ?9)
+                 ON CONFLICT (profile_id, work_id, edition_key) DO UPDATE SET
+                     position = excluded.position, copy_id = excluded.copy_id, duration = excluded.duration,
+                     rewatch = excluded.rewatch, updated = excluded.updated, seq = excluded.seq",
+                played.profile,
+                played.work,
+                played.edition_key,
+                played.position,
+                played.copy,
+                played.duration,
+                rewatch,
+                now,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query!(
+                "DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+                played.profile,
+                played.work,
+                played.edition_key
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(kept)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COPY: Uuid = Uuid::from_u128(1);
+    const OTHER: Uuid = Uuid::from_u128(2);
+
+    #[test]
+    fn a_position_carries_to_a_copy_of_about_the_same_length() {
+        let progress = Progress { position: 3_000_000, copy: Some(COPY), duration: Some(6_000_000) };
+        assert_eq!(progress.position_in(COPY, Some(5_000_000)), 3_000_000, "the same copy");
+        assert_eq!(progress.position_in(OTHER, Some(6_100_000)), 3_000_000, "under 2 % longer");
+        assert_eq!(progress.position_in(OTHER, Some(7_200_000)), 3_600_000 - 10_000, "by share, taken back");
+        assert_eq!(progress.position_in(OTHER, None), 3_000_000, "no duration to go by");
+    }
+
+    #[test]
+    fn a_share_near_the_start_is_never_before_it() {
+        let progress = Progress { position: 5_000, copy: None, duration: Some(100_000) };
+        assert_eq!(progress.position_in(OTHER, Some(200_000)), 0);
+    }
+}

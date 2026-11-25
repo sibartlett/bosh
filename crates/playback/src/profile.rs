@@ -1,0 +1,216 @@
+//! Device profiles (playback.md#device-profiles): what a device says it
+//! plays, the only input about the device. A profile is bounded and checked
+//! as it comes in: 64 entries per list at most, known names only, unknown
+//! ones dropped rather than refused, so a newer client's profile still
+//! plays on an older server.
+
+/// Entries per list at most.
+pub const LIST_AT_MOST: usize = 64;
+
+/// Containers a profile may name.
+const CONTAINERS: &[&str] =
+    &["mp4", "m4v", "mov", "mkv", "webm", "ts", "avi", "mpeg", "wmv", "flv", "ogg", "mp3", "flac", "aac", "wav"];
+/// Video codecs, as FFprobe names them.
+const VIDEO_CODECS: &[&str] = &["h264", "hevc", "vp8", "vp9", "av1", "mpeg2video", "mpeg4", "vc1"];
+/// Audio codecs, as FFprobe names them.
+const AUDIO_CODECS: &[&str] =
+    &["aac", "mp3", "opus", "vorbis", "flac", "alac", "ac3", "eac3", "truehd", "dts", "pcm_s16le", "pcm_s24le", "mp2"];
+/// Subtitle formats, as FFprobe names them.
+const SUBTITLES: &[&str] = &["webvtt", "subrip", "ass", "ssa", "mov_text", "hdmv_pgs_subtitle", "dvd_subtitle"];
+/// Video profiles' names are free text, but short.
+const NAME_AT_MOST: usize = 32;
+
+/// What a device plays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeviceProfile {
+    /// `mp4`, `mkv`, `webm`…: the container names the transcoder's probe
+    /// gives.
+    pub containers: Vec<String>,
+    /// Every decoder: a stream plays when one entry takes it.
+    pub video: Vec<VideoDecoder>,
+    /// What the screen shows besides SDR.
+    pub hdr: Vec<Hdr>,
+    /// Audio decoded on the device.
+    pub audio_decode: Vec<String>,
+    /// Audio sent as it is to a receiver.
+    pub audio_passthrough: Vec<String>,
+    /// The most channels its output takes.
+    pub audio_channels: u32,
+    /// Subtitles the player shows itself.
+    pub subtitles: Vec<String>,
+    /// It switches a file's audio tracks itself.
+    pub audio_track_switching: bool,
+    /// The HLS it plays; `None` for none.
+    pub hls: Option<Hls>,
+    pub screen: Option<Screen>,
+}
+
+/// A video decoder and its limits; a limit left out is no limit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VideoDecoder {
+    pub codec: String,
+    /// `Main`, `Main 10`, `High`…; none: every profile.
+    pub profiles: Vec<String>,
+    pub max_width: Option<i64>,
+    pub max_height: Option<i64>,
+    pub max_fps: Option<f64>,
+    pub max_bit_depth: Option<i64>,
+    pub max_level: Option<i64>,
+    /// Bits a second.
+    pub max_bitrate: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Hdr {
+    Hdr10,
+    Hdr10Plus,
+    Hlg,
+    DolbyVision,
+}
+
+impl Hdr {
+    /// By its name in a profile; `None` for one this server doesn't know.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "hdr10" => Some(Self::Hdr10),
+            "hdr10plus" => Some(Self::Hdr10Plus),
+            "hlg" => Some(Self::Hlg),
+            "dolby_vision" => Some(Self::DolbyVision),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Segments {
+    Ts,
+    Fmp4,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Hls {
+    pub segments: Vec<Segments>,
+    /// It moves between sizes by itself.
+    pub variants: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    pub width: i64,
+    pub height: i64,
+}
+
+impl DeviceProfile {
+    /// The profile as it can be used: unknown names dropped, names in
+    /// lower case, lists cut to [`LIST_AT_MOST`] without repeats, limits
+    /// that can't be (zero, negative) left out.
+    pub fn bounded(mut self) -> Self {
+        self.containers = known(self.containers, CONTAINERS);
+        self.audio_decode = known(self.audio_decode, AUDIO_CODECS);
+        self.audio_passthrough = known(self.audio_passthrough, AUDIO_CODECS);
+        self.subtitles = known(self.subtitles, SUBTITLES);
+        self.video.retain(|v| VIDEO_CODECS.contains(&v.codec.to_ascii_lowercase().as_str()));
+        self.video.truncate(LIST_AT_MOST);
+        for video in &mut self.video {
+            video.codec = video.codec.to_ascii_lowercase();
+            video.profiles.retain(|p| !p.is_empty() && p.len() <= NAME_AT_MOST);
+            video.profiles.truncate(LIST_AT_MOST);
+            video.max_width = video.max_width.filter(|n| *n > 0);
+            video.max_height = video.max_height.filter(|n| *n > 0);
+            video.max_fps = video.max_fps.filter(|n| n.is_finite() && *n > 0.0);
+            video.max_bit_depth = video.max_bit_depth.filter(|n| *n > 0);
+            video.max_level = video.max_level.filter(|n| *n > 0);
+            video.max_bitrate = video.max_bitrate.filter(|n| *n > 0);
+        }
+        self.hdr = dedup(self.hdr);
+        self.audio_channels = self.audio_channels.clamp(1, 16);
+        if let Some(hls) = &mut self.hls {
+            hls.segments = dedup(std::mem::take(&mut hls.segments));
+            if hls.segments.is_empty() {
+                hls.segments.push(Segments::Ts);
+            }
+        }
+        self.screen = self.screen.filter(|s| s.width > 0 && s.height > 0);
+        self
+    }
+
+    /// Whether it decodes or passes through `codec`.
+    pub fn plays_audio(&self, codec: &str) -> bool {
+        self.audio_decode.iter().chain(&self.audio_passthrough).any(|c| c == codec)
+    }
+
+    /// Whether it passes `codec` through to a receiver.
+    pub fn passes_through(&self, codec: &str) -> bool {
+        self.audio_passthrough.iter().any(|c| c == codec)
+    }
+
+    pub fn shows(&self, hdr: Hdr) -> bool {
+        self.hdr.contains(&hdr)
+    }
+
+    pub fn plays_container(&self, container: &str) -> bool {
+        self.containers.iter().any(|c| c == container)
+    }
+}
+
+fn known(names: Vec<String>, among: &[&str]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.to_ascii_lowercase();
+        if among.contains(&name.as_str()) && !kept.contains(&name) {
+            kept.push(name);
+            if kept.len() == LIST_AT_MOST {
+                break;
+            }
+        }
+    }
+    kept
+}
+
+fn dedup<T: PartialEq>(items: Vec<T>) -> Vec<T> {
+    let mut kept = Vec::new();
+    for item in items {
+        if !kept.contains(&item) {
+            kept.push(item);
+        }
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_names_are_dropped_and_lists_bounded() {
+        let profile = DeviceProfile {
+            containers: vec!["MP4".into(), "mp4".into(), "betamax".into()],
+            audio_decode: (0..200).map(|_| "aac".to_owned()).chain(["mp3".to_owned()]).collect(),
+            video: vec![
+                VideoDecoder { codec: "H264".into(), max_width: Some(0), ..VideoDecoder::default() },
+                VideoDecoder { codec: "smell-o-vision".into(), ..VideoDecoder::default() },
+            ],
+            hls: Some(Hls { segments: vec![], variants: false }),
+            audio_channels: 0,
+            ..DeviceProfile::default()
+        }
+        .bounded();
+        assert_eq!(profile.containers, ["mp4"]);
+        assert_eq!(profile.audio_decode, ["aac", "mp3"]);
+        assert_eq!(profile.video.len(), 1);
+        assert_eq!(profile.video[0].codec, "h264");
+        assert_eq!(profile.video[0].max_width, None, "a width of 0 is no limit");
+        assert_eq!(profile.hls.unwrap().segments, [Segments::Ts], "HLS without a format is MPEG-TS");
+        assert_eq!(profile.audio_channels, 1);
+    }
+
+    #[test]
+    fn many_decoders_are_cut_to_the_limit() {
+        let profile = DeviceProfile {
+            video: (0..100).map(|_| VideoDecoder { codec: "h264".into(), ..VideoDecoder::default() }).collect(),
+            ..DeviceProfile::default()
+        }
+        .bounded();
+        assert_eq!(profile.video.len(), LIST_AT_MOST);
+    }
+}

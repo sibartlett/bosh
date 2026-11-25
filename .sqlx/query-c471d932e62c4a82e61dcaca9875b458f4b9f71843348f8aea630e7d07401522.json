@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position, copy_id AS \"copy?: Uuid\", duration FROM progress\n               WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c471d932e62c4a82e61dcaca9875b458f4b9f71843348f8aea630e7d07401522"
+}

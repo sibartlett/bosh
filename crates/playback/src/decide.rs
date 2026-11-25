@@ -1,0 +1,863 @@
+//! The decision (playback.md#how-a-copy-plays): how a copy plays on a
+//! device, from the copy's probe and the device's profile alone, so every
+//! player plays by the same rules. The first of these that works:
+//!
+//! - `direct`: the device plays the container, the video, its dynamic
+//!   range and the chosen audio, which is the file's default or one the
+//!   player switches to itself;
+//! - `remux`: it plays the video and audio but not the container, or
+//!   needs a track it can't switch to: both copied into HLS;
+//! - `audio`: it plays the video but not the audio: the video copied, the
+//!   audio converted;
+//! - `transcode`: anything else.
+//!
+//! So far at the Original quality only, with no subtitles; a file not yet
+//! probed plays as a transcode.
+
+use transcoder_api::{
+    AudioCodec, AudioMode, AudioRequest, DolbyVisionMode, DynamicRange, MediaInfo, MediaStream, OutputRange,
+    SegmentFormat, StreamKind, VideoCodec, VideoMode, VideoRequest,
+};
+
+use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
+
+/// How a copy plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Method {
+    /// The file as it is.
+    Direct,
+    /// Video and audio copied into a stream.
+    Remux,
+    /// Video copied, audio converted.
+    Audio,
+    /// Video converted.
+    Transcode,
+}
+
+impl Method {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Remux => "remux",
+            Self::Audio => "audio",
+            Self::Transcode => "transcode",
+        }
+    }
+
+    /// Whether the transcoder makes its stream.
+    pub fn is_stream(self) -> bool {
+        self != Self::Direct
+    }
+
+    /// Whether its video is converted.
+    pub fn converts_video(self) -> bool {
+        self == Self::Transcode
+    }
+}
+
+/// A player asking for a method over the decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// The file as it is, whatever the decision: a browser that plays more
+    /// than it reports.
+    Direct,
+    /// Never the file as it is: a player whose direct play failed.
+    Stream,
+}
+
+/// Why it plays as it does, as keys a client translates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reason {
+    /// The device doesn't play the container.
+    Container,
+    VideoCodec,
+    VideoProfile,
+    VideoSize,
+    FrameRate,
+    BitDepth,
+    VideoLevel,
+    VideoBitrate,
+    /// The device doesn't show the video's HDR: it's tone mapped.
+    DynamicRange,
+    AudioCodec,
+    /// The audio chosen isn't the file's default, and the device doesn't
+    /// switch tracks itself.
+    AudioTrack,
+    /// The file hasn't been probed yet.
+    NotProbed,
+    /// The copy is several files, which don't play yet.
+    SeveralParts,
+    /// The device plays no HLS, and the file doesn't play as it is.
+    NoStreams,
+    /// The player asked for the file as it is.
+    AskedDirect,
+    /// The player asked for a stream.
+    AskedStream,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Container => "container",
+            Self::VideoCodec => "video_codec",
+            Self::VideoProfile => "video_profile",
+            Self::VideoSize => "video_size",
+            Self::FrameRate => "frame_rate",
+            Self::BitDepth => "bit_depth",
+            Self::VideoLevel => "video_level",
+            Self::VideoBitrate => "video_bitrate",
+            Self::DynamicRange => "dynamic_range",
+            Self::AudioCodec => "audio_codec",
+            Self::AudioTrack => "audio_track",
+            Self::NotProbed => "not_probed",
+            Self::SeveralParts => "several_parts",
+            Self::NoStreams => "no_streams",
+            Self::AskedDirect => "asked_direct",
+            Self::AskedStream => "asked_stream",
+        }
+    }
+}
+
+/// What the transcoder can do that the decision depends on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Converter {
+    /// It encodes HEVC in hardware: converted video may be HEVC.
+    pub hevc_hardware: bool,
+    /// It makes fragmented MP4 segments.
+    pub fmp4_segments: bool,
+    /// Its hardware HEVC encoder makes Main 10, and it keeps HDR in
+    /// transcodes.
+    pub hdr_hevc: bool,
+}
+
+/// What a decision is made from.
+#[derive(Debug, Clone, Copy)]
+pub struct Input<'a> {
+    /// The copy's probe; `None` until it's probed.
+    pub media: Option<&'a MediaInfo>,
+    /// Its container, as the probe names it.
+    pub container: Option<&'a str>,
+    pub profile: &'a DeviceProfile,
+    /// The audio track asked for, by stream index.
+    pub audio: Option<i64>,
+    pub asked: Option<Asked>,
+    pub converter: Converter,
+}
+
+/// The decision: how it plays, which audio, and for a stream what the
+/// transcoder is asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub method: Method,
+    /// The audio track played, by stream index.
+    pub audio: Option<i64>,
+    /// What the transcoder makes, for every method but `direct`.
+    pub stream: Option<StreamPlan>,
+    pub reasons: Vec<Reason>,
+}
+
+/// A stream's video, audio and segments.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamPlan {
+    pub video: Option<VideoRequest>,
+    pub audio: Option<AudioRequest>,
+    pub segments: SegmentFormat,
+}
+
+/// The copy doesn't play on this device, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotPlayable(pub Vec<Reason>);
+
+/// Decides how a copy plays (the module's rules).
+pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
+    let profile = input.profile;
+    let Some(media) = input.media else {
+        return not_probed(input);
+    };
+    let video = media.video();
+    let audio = choose_audio(media, profile, input.audio);
+    let mut reasons = Vec::new();
+
+    // As it is?
+    let container_ok = input.container.is_some_and(|c| profile.plays_container(c));
+    if !container_ok {
+        reasons.push(Reason::Container);
+    }
+    let video_fits = video.map_or(Ok(()), |v| video_fits(v, media, profile));
+    let range_ok = video.is_none_or(|v| shows_range(v, profile));
+    let audio_plays = audio.is_none_or(|a| profile.plays_audio(&a.codec));
+    let track_ok = audio.is_none_or(|a| profile.audio_track_switching || is_default_audio(media, a.index));
+    if let Err(reason) = video_fits {
+        reasons.push(reason);
+    }
+    if !range_ok {
+        reasons.push(Reason::DynamicRange);
+    }
+    if !audio_plays {
+        reasons.push(Reason::AudioCodec);
+    }
+    if !track_ok {
+        reasons.push(Reason::AudioTrack);
+    }
+    let audio_index = audio.map(|a| a.index);
+    let direct = Decision { method: Method::Direct, audio: audio_index, stream: None, reasons: Vec::new() };
+    match input.asked {
+        Some(Asked::Direct) => return Ok(Decision { reasons: vec![Reason::AskedDirect], ..direct }),
+        None if reasons.is_empty() => return Ok(direct),
+        Some(Asked::Stream) if reasons.is_empty() => reasons.push(Reason::AskedStream),
+        _ => {}
+    }
+    let Some(hls) = &profile.hls else {
+        reasons.push(Reason::NoStreams);
+        return Err(NotPlayable(reasons));
+    };
+    let fmp4 = hls.segments.contains(&Segments::Fmp4) && input.converter.fmp4_segments;
+    let ts = hls.segments.contains(&Segments::Ts);
+    if !fmp4 && !ts {
+        // It takes only fMP4, and the transcoder doesn't make it.
+        reasons.push(Reason::NoStreams);
+        return Err(NotPlayable(dedup(reasons)));
+    }
+
+    // Video copied?
+    let copied = video.filter(|_| video_fits.is_ok() && range_ok).and_then(|v| copy_segments(&v.codec, ts, fmp4));
+    let (method, video_request, segments) = match (video, copied) {
+        (None, _) => (None, None, if ts { SegmentFormat::Ts } else { SegmentFormat::Fmp4 }),
+        (Some(v), Some(segments)) => (None, Some(copy_video(v, profile)), segments),
+        (Some(v), None) => {
+            // Copyable but not into the segments the device takes.
+            if video_fits.is_ok() && range_ok {
+                reasons.push(Reason::VideoCodec);
+            }
+            let (request, segments) = transcode_video(v, profile, input.converter, ts, fmp4);
+            (Some(Method::Transcode), Some(request), segments)
+        }
+    };
+    let audio_copied = audio.is_some_and(|a| audio_plays && carries_audio(&a.codec, segments));
+    let audio_request = audio.map(|a| {
+        if audio_copied {
+            AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
+        } else {
+            convert_audio(a, profile)
+        }
+    });
+    let method = method.unwrap_or(if audio_copied || audio.is_none() { Method::Remux } else { Method::Audio });
+    if method == Method::Audio && audio_plays {
+        // It plays the codec, but not inside these segments.
+        reasons.push(Reason::AudioCodec);
+    }
+    Ok(Decision {
+        method,
+        audio: audio_index,
+        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments }),
+        reasons: dedup(reasons),
+    })
+}
+
+/// A file not probed yet: a transcode, the transcoder probing it, unless
+/// the player asked for it as it is.
+fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
+    if input.asked == Some(Asked::Direct) {
+        return Ok(Decision { method: Method::Direct, audio: None, stream: None, reasons: vec![Reason::AskedDirect] });
+    }
+    let Some(hls) = &input.profile.hls else {
+        return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
+    };
+    let Some(segments) = any_segments(hls, input.converter) else {
+        return Err(NotPlayable(vec![Reason::NotProbed, Reason::NoStreams]));
+    };
+    let video = VideoRequest { mode: VideoMode::Transcode, codec: VideoCodec::H264, ..VideoRequest::default() };
+    let audio = AudioRequest { channels: Some(input.profile.audio_channels.min(2)), ..AudioRequest::default() };
+    Ok(Decision {
+        method: Method::Transcode,
+        audio: None,
+        stream: Some(StreamPlan { video: Some(video), audio: Some(audio), segments }),
+        reasons: vec![Reason::NotProbed],
+    })
+}
+
+/// Segments the device takes that the transcoder makes, MPEG-TS first.
+fn any_segments(hls: &Hls, converter: Converter) -> Option<SegmentFormat> {
+    if hls.segments.contains(&Segments::Ts) {
+        Some(SegmentFormat::Ts)
+    } else if hls.segments.contains(&Segments::Fmp4) && converter.fmp4_segments {
+        Some(SegmentFormat::Fmp4)
+    } else {
+        None
+    }
+}
+
+/// Whether one of the device's decoders takes the video; else why the
+/// nearest one doesn't (the codec, when none decodes it).
+fn video_fits(v: &MediaStream, media: &MediaInfo, profile: &DeviceProfile) -> Result<(), Reason> {
+    let mut why = Reason::VideoCodec;
+    for decoder in profile.video.iter().filter(|d| d.codec == v.codec) {
+        match fits(v, media, decoder) {
+            Ok(()) => return Ok(()),
+            Err(reason) => why = reason,
+        }
+    }
+    Err(why)
+}
+
+fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reason> {
+    let over = |value: Option<i64>, max: Option<i64>| matches!((value, max), (Some(v), Some(m)) if v > m);
+    if let Some(profile) = &v.profile
+        && !d.profiles.is_empty()
+        && !d.profiles.iter().any(|p| p.eq_ignore_ascii_case(profile))
+    {
+        return Err(Reason::VideoProfile);
+    }
+    if over(v.width, d.max_width) || over(v.height, d.max_height) {
+        return Err(Reason::VideoSize);
+    }
+    if let (Some(fps), Some(max)) = (v.frame_rate, d.max_fps)
+        && fps > max + 0.01
+    {
+        return Err(Reason::FrameRate);
+    }
+    if over(v.bit_depth, d.max_bit_depth) {
+        return Err(Reason::BitDepth);
+    }
+    if over(v.level, d.max_level) {
+        return Err(Reason::VideoLevel);
+    }
+    if over(v.bitrate.or(media.bitrate), d.max_bitrate) {
+        return Err(Reason::VideoBitrate);
+    }
+    Ok(())
+}
+
+/// Whether the device shows the video's dynamic range: SDR everywhere;
+/// HDR10+ and Dolby Vision with an HDR10 base layer where HDR10 shows; an
+/// HLG base layer where HLG does; a Dolby Vision SDR base anywhere.
+fn shows_range(v: &MediaStream, profile: &DeviceProfile) -> bool {
+    match v.dynamic_range() {
+        DynamicRange::Sdr => true,
+        DynamicRange::Hdr10 => profile.shows(Hdr::Hdr10),
+        DynamicRange::Hdr10plus => profile.shows(Hdr::Hdr10Plus) || profile.shows(Hdr::Hdr10),
+        DynamicRange::Hlg => profile.shows(Hdr::Hlg),
+        DynamicRange::DolbyVision => {
+            profile.shows(Hdr::DolbyVision)
+                || (v.has_hdr10_base() && profile.shows(Hdr::Hdr10))
+                || (v.dv_bl_compat == Some(4) && profile.shows(Hdr::Hlg))
+                || v.dv_bl_compat == Some(2)
+        }
+    }
+}
+
+/// The segments copied video goes into, if any the device takes carry it:
+/// H.264 in MPEG-TS first, as every HLS player takes it; HEVC, AV1 and
+/// VP9 in fMP4, HEVC in MPEG-TS where fMP4 isn't taken.
+fn copy_segments(codec: &str, ts: bool, fmp4: bool) -> Option<SegmentFormat> {
+    match codec {
+        "h264" if ts => Some(SegmentFormat::Ts),
+        "h264" | "hevc" | "av1" | "vp9" if fmp4 => Some(SegmentFormat::Fmp4),
+        "hevc" if ts => Some(SegmentFormat::Ts),
+        _ => None,
+    }
+}
+
+/// Whether segments of `format` carry the audio codec as it is.
+fn carries_audio(codec: &str, format: SegmentFormat) -> bool {
+    match format {
+        SegmentFormat::Ts => matches!(codec, "aac" | "mp3" | "ac3" | "eac3"),
+        SegmentFormat::Fmp4 => matches!(codec, "aac" | "mp3" | "ac3" | "eac3" | "flac" | "opus" | "alac"),
+    }
+}
+
+fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
+    let dolby_vision = if v.dynamic_range() == DynamicRange::DolbyVision && profile.shows(Hdr::DolbyVision) {
+        DolbyVisionMode::Signal
+    } else {
+        DolbyVisionMode::Copy
+    };
+    VideoRequest { stream_index: Some(v.index), mode: VideoMode::Copy, dolby_vision, ..VideoRequest::default() }
+}
+
+/// Converted video: HEVC where the transcoder encodes it in hardware and
+/// the device plays it, else H.264; at the file's size, within the
+/// device's decoder; HDR kept only in HEVC, where the device shows it.
+fn transcode_video(
+    v: &MediaStream,
+    profile: &DeviceProfile,
+    converter: Converter,
+    ts: bool,
+    fmp4: bool,
+) -> (VideoRequest, SegmentFormat) {
+    let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
+    let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
+    // HDR is kept only as HEVC Main 10, which the transcoder must make and
+    // one of the device's HEVC decoders take: that decoder's limits then.
+    let main10 = profile.video.iter().find(|d| {
+        hevc && converter.hdr_hevc
+            && d.codec == "hevc"
+            && (d.profiles.is_empty() || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main 10")))
+            && d.max_bit_depth.is_none_or(|b| b >= 10)
+    });
+    let dynamic_range = match v.dynamic_range() {
+        _ if main10.is_none() => OutputRange::Sdr,
+        DynamicRange::Hlg if profile.shows(Hdr::Hlg) => OutputRange::Hlg,
+        range if range.is_hdr() && profile.shows(Hdr::Hdr10) => OutputRange::Hdr10,
+        _ => OutputRange::Sdr,
+    };
+    let decoder = match dynamic_range {
+        // For 8-bit HEVC, a decoder that takes Main.
+        OutputRange::Sdr => profile
+            .video
+            .iter()
+            .find(|d| {
+                d.codec == name
+                    && (name != "hevc"
+                        || d.profiles.is_empty()
+                        || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main")))
+            })
+            .or_else(|| profile.video.iter().find(|d| d.codec == name)),
+        _ => main10,
+    };
+    let segments = match codec {
+        VideoCodec::H264 if ts => SegmentFormat::Ts,
+        _ if fmp4 => SegmentFormat::Fmp4,
+        _ => SegmentFormat::Ts,
+    };
+    let request = VideoRequest {
+        stream_index: Some(v.index),
+        mode: VideoMode::Transcode,
+        codec,
+        max_width: decoder.and_then(|d| d.max_width).and_then(|w| u32::try_from(w).ok()),
+        max_height: decoder.and_then(|d| d.max_height).and_then(|h| u32::try_from(h).ok()),
+        max_bitrate_kbps: decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok()),
+        dynamic_range,
+        ..VideoRequest::default()
+    };
+    (request, segments)
+}
+
+/// Converted audio: AAC at the device's channels up to 5.1; AC-3 or E-AC-3
+/// where it passes them through and the source has more than two.
+fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRequest {
+    let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
+    let (codec, channels) = if source > 2 && profile.passes_through("eac3") {
+        (AudioCodec::Eac3, source.min(6))
+    } else if source > 2 && profile.passes_through("ac3") {
+        (AudioCodec::Ac3, source.min(6))
+    } else {
+        (AudioCodec::Aac, source.min(profile.audio_channels).min(6))
+    };
+    AudioRequest {
+        stream_index: Some(a.index),
+        mode: AudioMode::Transcode,
+        codec,
+        channels: Some(channels.max(1)),
+        bitrate_kbps: None,
+    }
+}
+
+/// The audio track played (playback.md#audio): the one asked for; else of
+/// the default track's language, the main sound (not commentary), the one
+/// the device plays as it is, at no more channels than it takes, then the
+/// most channels, then the default.
+fn choose_audio<'a>(media: &'a MediaInfo, profile: &DeviceProfile, asked: Option<i64>) -> Option<&'a MediaStream> {
+    let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
+    if let Some(asked) = asked.and_then(|i| tracks.iter().find(|s| s.index == i)) {
+        return Some(asked);
+    }
+    let default = default_audio(media)?;
+    let language = default.language.as_deref();
+    let same: Vec<&MediaStream> = tracks.iter().copied().filter(|s| s.language.as_deref() == language).collect();
+    let main: Vec<&MediaStream> = same.iter().copied().filter(|s| !is_extra(s)).collect();
+    let candidates = if main.is_empty() { same } else { main };
+    let channels = |s: &MediaStream| s.channels.unwrap_or(2);
+    candidates
+        .into_iter()
+        .max_by_key(|s| {
+            let plays = profile.plays_audio(&s.codec);
+            let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
+            (plays, fits, channels(s).min(i64::from(profile.audio_channels)), s.index == default.index, -s.index)
+        })
+        .or(Some(default))
+}
+
+/// The track a player plays when it doesn't choose: the one marked
+/// default, else the first.
+fn default_audio(media: &MediaInfo) -> Option<&MediaStream> {
+    let mut audio = media.streams.iter().filter(|s| s.kind == StreamKind::Audio);
+    media.streams.iter().find(|s| s.kind == StreamKind::Audio && s.default).or_else(|| audio.next())
+}
+
+fn is_default_audio(media: &MediaInfo, index: i64) -> bool {
+    default_audio(media).is_some_and(|d| d.index == index)
+}
+
+/// Commentary or audio description, by its title.
+fn is_extra(s: &MediaStream) -> bool {
+    let title = s.title.as_deref().unwrap_or_default().to_lowercase();
+    title.contains("commentary") || title.contains("description")
+}
+
+fn dedup(reasons: Vec<Reason>) -> Vec<Reason> {
+    let mut kept = Vec::new();
+    for reason in reasons {
+        if !kept.contains(&reason) {
+            kept.push(reason);
+        }
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn video(codec: &str, width: i64, height: i64) -> MediaStream {
+        MediaStream {
+            index: 0,
+            kind: StreamKind::Video,
+            codec: codec.into(),
+            width: Some(width),
+            height: Some(height),
+            ..MediaStream::default()
+        }
+    }
+
+    fn audio(index: i64, codec: &str, channels: i64, language: &str) -> MediaStream {
+        MediaStream {
+            index,
+            kind: StreamKind::Audio,
+            codec: codec.into(),
+            channels: Some(channels),
+            language: Some(language.into()),
+            ..MediaStream::default()
+        }
+    }
+
+    fn media(streams: Vec<MediaStream>) -> MediaInfo {
+        MediaInfo { container: Some("mkv".into()), duration_ms: Some(60_000), streams, ..MediaInfo::default() }
+    }
+
+    /// A browser: MP4 and WebM, H.264 and VP9 up to 4K, AAC and Opus in
+    /// stereo, HLS by MPEG-TS and fMP4.
+    fn browser() -> DeviceProfile {
+        DeviceProfile {
+            containers: vec!["mp4".into(), "webm".into()],
+            video: vec![
+                VideoDecoder { codec: "h264".into(), max_width: Some(3840), ..VideoDecoder::default() },
+                VideoDecoder { codec: "vp9".into(), ..VideoDecoder::default() },
+            ],
+            audio_decode: vec!["aac".into(), "opus".into(), "mp3".into()],
+            audio_channels: 2,
+            hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true }),
+            ..DeviceProfile::default()
+        }
+    }
+
+    fn decided(media: &MediaInfo, container: &str, profile: &DeviceProfile) -> Result<Decision, NotPlayable> {
+        decide(&Input {
+            media: Some(media),
+            container: Some(container),
+            profile,
+            audio: None,
+            asked: None,
+            converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false },
+        })
+    }
+
+    #[test]
+    fn an_mp4_the_browser_plays_plays_as_it_is() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mp4", &browser()).unwrap();
+        assert_eq!(d.method, Method::Direct);
+        assert_eq!(d.audio, Some(1));
+        assert!(d.stream.is_none() && d.reasons.is_empty());
+    }
+
+    #[test]
+    fn matroska_is_remuxed_into_mpeg_ts() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        assert_eq!(d.method, Method::Remux);
+        assert_eq!(d.reasons, [Reason::Container]);
+        let stream = d.stream.unwrap();
+        assert_eq!(stream.segments, SegmentFormat::Ts);
+        assert_eq!(stream.video.unwrap().mode, VideoMode::Copy);
+        assert_eq!(stream.audio.unwrap().mode, AudioMode::Copy);
+    }
+
+    #[test]
+    fn audio_the_device_lacks_is_converted_alone() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "dts", 6, "eng")]);
+        let d = decided(&m, "mp4", &browser()).unwrap();
+        assert_eq!(d.method, Method::Audio);
+        assert_eq!(d.reasons, [Reason::AudioCodec]);
+        let audio = d.stream.unwrap().audio.unwrap();
+        assert_eq!((audio.mode, audio.codec, audio.channels), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+    }
+
+    #[test]
+    fn a_receiver_gets_e_ac_3_for_more_than_two_channels() {
+        let mut tv = browser();
+        tv.audio_passthrough = vec!["eac3".into()];
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "truehd", 8, "eng")]);
+        let audio = decided(&m, "mkv", &tv).unwrap().stream.unwrap().audio.unwrap();
+        assert_eq!((audio.codec, audio.channels), (AudioCodec::Eac3, Some(6)));
+    }
+
+    #[test]
+    fn hevc_the_browser_lacks_is_transcoded_to_h264() {
+        let m = media(vec![video("hevc", 3840, 2160), audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        assert_eq!(d.method, Method::Transcode);
+        assert!(d.reasons.contains(&Reason::VideoCodec));
+        let stream = d.stream.unwrap();
+        let video = stream.video.unwrap();
+        assert_eq!((video.mode, video.codec, video.max_width), (VideoMode::Transcode, VideoCodec::H264, Some(3840)));
+        assert_eq!(video.dynamic_range, OutputRange::Sdr);
+        assert_eq!(stream.audio.unwrap().mode, AudioMode::Copy, "AAC is copied beside converted video");
+        assert_eq!(stream.segments, SegmentFormat::Ts);
+    }
+
+    #[test]
+    fn hdr_the_screen_doesnt_show_is_tone_mapped() {
+        let mut v = video("h264", 1920, 1080);
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mp4", &browser()).unwrap();
+        assert_eq!(d.method, Method::Transcode);
+        assert_eq!(d.reasons, [Reason::DynamicRange]);
+        let mut hdr = browser();
+        hdr.hdr = vec![Hdr::Hdr10];
+        assert_eq!(decided(&m, "mp4", &hdr).unwrap().method, Method::Direct);
+    }
+
+    #[test]
+    fn dolby_vision_with_an_hdr10_base_plays_where_hdr10_shows() {
+        let mut v = video("hevc", 3840, 2160);
+        v.dynamic_range = Some(DynamicRange::DolbyVision);
+        v.dv_profile = Some(8);
+        v.dv_bl_compat = Some(1);
+        let mut tv = browser();
+        tv.containers.push("mkv".into());
+        tv.video.push(VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() });
+        tv.hdr = vec![Hdr::Hdr10];
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&m, "mkv", &tv).unwrap().method, Method::Direct);
+        tv.hdr.clear();
+        assert_eq!(decided(&m, "mkv", &tv).unwrap().method, Method::Transcode);
+    }
+
+    #[test]
+    fn a_decoders_limits_count() {
+        let mut v = video("h264", 1920, 1080);
+        v.profile = Some("High 10".into());
+        let mut p = browser();
+        p.video[0].profiles = vec!["High".into(), "Main".into()];
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        assert!(decided(&m, "mp4", &p).unwrap().reasons.contains(&Reason::VideoProfile));
+        let m = media(vec![video("h264", 7680, 4320), audio(1, "aac", 2, "eng")]);
+        assert!(decided(&m, "mp4", &browser()).unwrap().reasons.contains(&Reason::VideoSize));
+    }
+
+    #[test]
+    fn hevc_in_fmp4_is_copied_where_the_device_decodes_it() {
+        let mut p = browser();
+        p.video.push(VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() });
+        let m = media(vec![video("hevc", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decided(&m, "mkv", &p).unwrap();
+        assert_eq!(d.method, Method::Remux);
+        assert_eq!(d.stream.unwrap().segments, SegmentFormat::Fmp4);
+    }
+
+    #[test]
+    fn the_main_sound_in_the_default_language_is_chosen() {
+        let mut commentary = audio(1, "aac", 2, "eng");
+        commentary.title = Some("Director's commentary".into());
+        let mut main = audio(2, "dts", 6, "eng");
+        main.default = true;
+        let stereo = audio(3, "aac", 2, "eng");
+        let french = audio(4, "aac", 2, "fre");
+        let m = media(vec![video("h264", 1920, 1080), commentary, main, stereo, french]);
+        let d = decided(&m, "mp4", &browser()).unwrap();
+        assert_eq!(d.audio, Some(3), "the main sound the browser plays as it is");
+        assert_eq!(d.method, Method::Remux, "not the default track, and a browser doesn't switch: remuxed");
+        assert_eq!(d.reasons, [Reason::AudioTrack]);
+    }
+
+    #[test]
+    fn a_track_asked_for_is_played() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), audio(2, "aac", 2, "fre")]);
+        let profile = browser();
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mp4"),
+            profile: &profile,
+            audio: Some(2),
+            asked: None,
+            converter: Converter::default(),
+        })
+        .unwrap();
+        assert_eq!((d.audio, d.method), (Some(2), Method::Remux));
+    }
+
+    #[test]
+    fn players_can_ask_over_the_decision() {
+        let m = media(vec![video("hevc", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let profile = browser();
+        let input = |asked| Input {
+            media: Some(&m),
+            container: Some("mkv"),
+            profile: &profile,
+            audio: None,
+            asked: Some(asked),
+            converter: Converter::default(),
+        };
+        let direct = decide(&input(Asked::Direct)).unwrap();
+        assert_eq!((direct.method, direct.reasons), (Method::Direct, vec![Reason::AskedDirect]));
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decide(&Input { media: Some(&m), container: Some("mp4"), ..input(Asked::Stream) }).unwrap();
+        assert_eq!((d.method, d.reasons), (Method::Remux, vec![Reason::AskedStream]));
+    }
+
+    #[test]
+    fn a_device_without_hls_plays_only_what_it_plays_as_it_is() {
+        let mut p = browser();
+        p.hls = None;
+        let m = media(vec![video("hevc", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let NotPlayable(reasons) = decided(&m, "mkv", &p).unwrap_err();
+        assert!(reasons.contains(&Reason::NoStreams) && reasons.contains(&Reason::VideoCodec), "{reasons:?}");
+    }
+
+    #[test]
+    fn a_file_not_yet_probed_is_transcoded() {
+        let profile = browser();
+        let d = decide(&Input {
+            media: None,
+            container: None,
+            profile: &profile,
+            audio: None,
+            asked: None,
+            converter: Converter::default(),
+        })
+        .unwrap();
+        assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::NotProbed]));
+    }
+
+    #[test]
+    fn hevc_is_encoded_only_with_hardware_and_keeps_hdr_where_shown() {
+        let mut v = video("hevc", 3840, 2160);
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        v.profile = Some("Main 10".into());
+        let mut p = browser();
+        p.video.push(VideoDecoder { codec: "hevc".into(), profiles: vec!["Main".into()], ..VideoDecoder::default() });
+        p.hdr = vec![Hdr::Hdr10];
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        let hardware = Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true };
+        let decided = |p: &DeviceProfile, converter| {
+            let d = decide(&Input {
+                media: Some(&m),
+                container: Some("mkv"),
+                profile: p,
+                audio: None,
+                asked: None,
+                converter,
+            })
+            .unwrap();
+            let stream = d.stream.unwrap();
+            let video = stream.video.unwrap();
+            (video.codec, video.dynamic_range, stream.segments)
+        };
+        assert_eq!(
+            decided(&p, hardware),
+            (VideoCodec::Hevc, OutputRange::Sdr, SegmentFormat::Fmp4),
+            "its decoder takes Main only: no HDR"
+        );
+        // Main 10 decoded, but not at 4K: still converted.
+        p.video[2].profiles.push("Main 10".into());
+        p.video[2].max_width = Some(1920);
+        assert_eq!(decided(&p, hardware), (VideoCodec::Hevc, OutputRange::Hdr10, SegmentFormat::Fmp4));
+        let eight_bit = Converter { hdr_hevc: false, ..hardware };
+        assert_eq!(decided(&p, eight_bit).1, OutputRange::Sdr, "the encoder doesn't make Main 10");
+    }
+
+    #[test]
+    fn sdr_hevc_takes_the_limits_of_a_decoder_of_main() {
+        let mut p = browser();
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main 10".into()],
+            max_width: Some(3840),
+            ..VideoDecoder::default()
+        });
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main".into()],
+            max_width: Some(1280),
+            ..VideoDecoder::default()
+        });
+        let m = media(vec![video("mpeg4", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("avi"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+        })
+        .unwrap();
+        let video = d.stream.unwrap().video.unwrap();
+        assert_eq!((video.codec, video.max_width), (VideoCodec::Hevc, Some(1280)));
+    }
+
+    #[test]
+    fn hdr_kept_takes_the_limits_of_the_decoder_that_plays_it() {
+        let mut v = video("hevc", 3840, 2160);
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        v.profile = Some("Main 10".into());
+        let mut p = browser();
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main".into()],
+            max_width: Some(1280),
+            ..VideoDecoder::default()
+        });
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main 10".into()],
+            max_width: Some(1920),
+            ..VideoDecoder::default()
+        });
+        p.hdr = vec![Hdr::Hdr10];
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mkv"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+        })
+        .unwrap();
+        let video = d.stream.unwrap().video.unwrap();
+        assert_eq!((video.dynamic_range, video.max_width), (OutputRange::Hdr10, Some(1920)));
+    }
+
+    #[test]
+    fn a_device_taking_only_fmp4_gets_no_mpeg_ts() {
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true });
+        let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
+        let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false };
+        let input = Input {
+            media: Some(&m),
+            container: Some("avi"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: without,
+        };
+        assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
+        assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
+        let with = Converter { fmp4_segments: true, ..without };
+        let d = decide(&Input { converter: with, ..input }).unwrap();
+        assert_eq!(d.stream.unwrap().segments, SegmentFormat::Fmp4);
+    }
+}

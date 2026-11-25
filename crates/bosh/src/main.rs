@@ -188,6 +188,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
+        let playback =
+            playback::Playback::new(context.clone(), catalog.clone(), connections.clone(), transcoders.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
@@ -208,7 +210,12 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             jobs.clone(),
             auth,
         )
-        .with_blobs(blobs);
+        .with_blobs(blobs)
+        .with_playback(playback.clone());
+        // Sessions' progress is written every 10 seconds, and all of it at
+        // the stop, before the transcoder and the database go.
+        let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
+        let mut playing = tokio::spawn(playback.run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         let mut working = tokio::spawn({
@@ -263,6 +270,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
             opening.abort();
+            stop_playback_sessions(&stop_playback, &mut playing).await;
             stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;
             db.close().await;
@@ -297,6 +305,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         opening.abort();
+        // Before the transcoder, whose jobs the sessions end.
+        stop_playback_sessions(&stop_playback, &mut playing).await;
         // After the jobs, which may be waiting on a probe.
         stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
         close_connections(&connections).await;
@@ -328,6 +338,15 @@ fn managed_transcoder(config: &Config, data: &std::path::Path) -> playback::Mana
         }
     }
     managed
+}
+
+/// Ends the playback sessions, writing their progress, waiting no longer
+/// than [`CLOSE_WAIT`].
+async fn stop_playback_sessions(stop: &tokio::sync::watch::Sender<bool>, running: &mut tokio::task::JoinHandle<()>) {
+    stop.send_replace(true);
+    if tokio::time::timeout(CLOSE_WAIT, running).await.is_err() {
+        tracing::warn!("playback sessions still ending after {} s are left", CLOSE_WAIT.as_secs());
+    }
 }
 
 /// Stops the managed transcoder, waiting no longer than

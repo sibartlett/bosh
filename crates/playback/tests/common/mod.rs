@@ -1,6 +1,6 @@
-//! A fake transcoder: it answers `GET /v1/info` and `POST /v1/probe` as the
-//! real one does, to its token alone, and remembers what it was asked to
-//! probe.
+//! A fake transcoder: it answers `GET /v1/info`, `POST /v1/probe`, HLS jobs
+//! (`POST /v1/jobs`, their files, `DELETE`) and `POST /v1/hold` as the real
+//! one does, to its token alone, and remembers what it was asked.
 
 #![allow(clippy::unwrap_used, dead_code)]
 
@@ -9,12 +9,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
-    API_VERSION, Capabilities, ErrorBody, MediaInfo, MediaStream, ProbeRequest, StreamKind, TranscoderInfo,
+    API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, MediaInfo, MediaStream, ProbeRequest,
+    StreamKind, TranscoderInfo,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -31,11 +32,28 @@ pub struct Fake {
     pub probe_version: u32,
     pub ffprobe: bool,
     pub asked: Arc<Mutex<Vec<String>>>,
+    /// Jobs made, by id, and those still running.
+    pub jobs: Arc<Mutex<Vec<(String, JobRequest)>>>,
+    pub running: Arc<Mutex<Vec<String>>>,
+    pub holds: Arc<Mutex<u32>>,
+    pub touches: Arc<Mutex<u32>>,
+    /// The most jobs it runs at once.
+    pub max_jobs: u32,
 }
 
 impl Fake {
     pub fn new(token: &str) -> Self {
-        Self { token: Token::Is(token.into()), probe_version: 1, ffprobe: true, asked: Arc::default() }
+        Self {
+            token: Token::Is(token.into()),
+            probe_version: 1,
+            ffprobe: true,
+            asked: Arc::default(),
+            jobs: Arc::default(),
+            running: Arc::default(),
+            holds: Arc::default(),
+            touches: Arc::default(),
+            max_jobs: 8,
+        }
     }
 
     pub fn asked(&self) -> Vec<String> {
@@ -46,7 +64,15 @@ impl Fake {
     pub async fn serve(self) -> SocketAddr {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let router = axum::Router::new().route("/v1/info", get(info)).route("/v1/probe", post(probe)).with_state(self);
+        let router = axum::Router::new()
+            .route("/v1/info", get(info))
+            .route("/v1/probe", post(probe))
+            .route("/v1/jobs", post(create_job))
+            .route("/v1/jobs/{id}", axum::routing::delete(delete_job))
+            .route("/v1/jobs/{id}/touch", post(touch_job))
+            .route("/v1/jobs/{id}/{file}", get(job_file))
+            .route("/v1/hold", post(hold))
+            .with_state(self);
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         addr
     }
@@ -76,8 +102,10 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
         capabilities: Capabilities {
             ffprobe_available: fake.ffprobe,
             probe_version: fake.probe_version,
+            fmp4_segments: true,
             ..Capabilities::default()
         },
+        limits: Limits { max_jobs: fake.max_jobs, max_hw_jobs: 0 },
         ..TranscoderInfo::default()
     })
     .into_response()
@@ -121,4 +149,76 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
         ..MediaInfo::default()
     })
     .into_response()
+}
+
+/// A job for any input but one named `broken`.
+async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<JobRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if request.input.contains("broken") {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
+    }
+    let mut jobs = fake.jobs.lock().unwrap();
+    let id = format!("job{}", jobs.len() + 1);
+    jobs.push((id.clone(), request.clone()));
+    fake.running.lock().unwrap().push(id.clone());
+    let created = JobCreated {
+        id,
+        duration_ms: request.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(3_600_000),
+        segment_seconds: request.segment_seconds.unwrap_or(4.0),
+        segment_count: 600,
+        segment_format: request.segment_format,
+        ..JobCreated::default()
+    };
+    (StatusCode::CREATED, Json(created)).into_response()
+}
+
+async fn delete_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let mut running = fake.running.lock().unwrap();
+    match running.iter().position(|j| *j == id) {
+        Some(i) => {
+            running.remove(i);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        None => error(StatusCode::NOT_FOUND, "job_not_found"),
+    }
+}
+
+/// A playlist names its segments; a segment is its name's bytes.
+async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file)): Path<(String, String)>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if !fake.running.lock().unwrap().contains(&id) {
+        return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    match file.as_str() {
+        "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
+        "index.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\n0.ts\n").into_response(),
+        name if name.ends_with(".ts") => ([("content-type", "video/mp2t")], format!("segment {name}")).into_response(),
+        _ => error(StatusCode::NOT_FOUND, "not_found"),
+    }
+}
+
+async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if !fake.running.lock().unwrap().contains(&id) {
+        return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    *fake.touches.lock().unwrap() += 1;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    *fake.holds.lock().unwrap() += 1;
+    StatusCode::NO_CONTENT.into_response()
 }

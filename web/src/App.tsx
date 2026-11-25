@@ -1,11 +1,13 @@
 // A thin web client: first-start setup, signing in and out, and the
-// libraries with their works and posters, which administrators can add and scan. Just enough to prove the path from the generated client to a
+// libraries with their works and posters, which administrators can add and
+// scan, and play. Just enough to prove the path from the generated client to a
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router";
 import { api, call, Failure, type Me } from "./api";
+import { PlayerPage } from "./Player";
 
 const setupQuery = { queryKey: ["setup"], queryFn: () => call(api.GET("/api/v1/auth/setup")) };
 const meQuery = { queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false };
@@ -17,6 +19,7 @@ export function App() {
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/sign-in" element={<SignInPage />} />
         <Route path="/" element={<SignedIn>{(me) => <LibrariesPage me={me} />}</SignedIn>} />
+        <Route path="/play/:work" element={<SignedIn>{() => <PlayerPage />}</SignedIn>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </main>
@@ -259,23 +262,35 @@ function Library({ library, admin }: { library: { id: string; name: string; kind
                   {works.data.total} {works.data.total === 1 ? "title" : "titles"}
                 </p>
                 <ul>
-                  {works.data.items.map((work) => (
-                    <li key={work.id}>
-                      {work.poster && (
-                        // The title beside it says what it is.
-                        <img
-                          className="poster"
-                          src={work.poster.address}
-                          alt=""
-                          loading="lazy"
-                          width={posterWidth}
-                          height={posterHeight(work.poster)}
-                        />
-                      )}
-                      {work.year == null ? work.title : `${work.title} (${work.year})`}
-                      {!work.available && " — unavailable"}
-                    </li>
-                  ))}
+                  {works.data.items.map((work) => {
+                    const title = work.year == null ? work.title : `${work.title} (${work.year})`;
+                    return (
+                      <li key={work.id}>
+                        {work.poster && (
+                          // The title beside it says what it is.
+                          <img
+                            className="poster"
+                            src={work.poster.address}
+                            alt=""
+                            loading="lazy"
+                            width={posterWidth}
+                            height={posterHeight(work.poster)}
+                          />
+                        )}
+                        {title}
+                        {work.available ? (
+                          <>
+                            {" "}
+                            <Link to={`/play/${work.id}`} state={{ title }} aria-label={`Play ${title}`}>
+                              Play
+                            </Link>
+                          </>
+                        ) : (
+                          " — unavailable"
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ))}
