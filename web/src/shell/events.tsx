@@ -7,7 +7,9 @@
 // The client opens the stream again itself whenever it drops, from the
 // last event seen, and gets what it missed, or `reset`, which reloads
 // what's shown. It waits longer each time it fails in a row, and asks who's
-// signed in, so an ended session goes to sign-in rather than asking on.
+// signed in, so an ended session goes to sign-in rather than asking on;
+// once the server answers again (the server bar's check, or the browser
+// back online), it tries at once.
 // A hidden page lets its stream go and opens it again when it's shown:
 // browsers allow a server only a few connections at once over HTTP/1.1,
 // and a stream held by each tab left open would use them up.
@@ -18,7 +20,7 @@ import type { components } from "../schema";
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
 /** How long at most between tries, failing in a row. */
-export const reopenAtMost = 60_000;
+export const reopenAtMost = 30_000;
 
 /** The event types the server sends (crates/api/openapi.json). */
 type EventName = components["schemas"]["EventType"];
@@ -51,6 +53,8 @@ export function Events({ children }: { children: ReactNode }) {
     let reopen: ReturnType<typeof setTimeout> | undefined;
     // How long the next try waits; back to the first wait once one opens.
     let wait = reopenAfter;
+    // When the next try is due, while one waits.
+    let due: number | null = null;
     const handle = (name: EventName, data: Record<string, unknown>) => {
       const { library, location } = data;
       switch (name) {
@@ -92,6 +96,7 @@ export function Events({ children }: { children: ReactNode }) {
     };
     const open = () => {
       close();
+      due = null;
       // A stream that starts afresh begins with the scans running.
       if (last === null) setScans(new Map());
       const stream = new EventSource(last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`);
@@ -121,21 +126,41 @@ export function Events({ children }: { children: ReactNode }) {
         close();
         // Refused rather than dropped: perhaps the session ended.
         if (!opened) void client.invalidateQueries({ queryKey: ["me"] });
-        reopen = setTimeout(open, wait);
+        later(wait);
         wait = Math.min(wait * 2, reopenAtMost);
       };
     };
-    const shown = () => {
-      if (document.visibilityState === "hidden") close();
-      else if (!source) {
-        wait = reopenAfter;
-        open();
-      }
+    const later = (after: number) => {
+      clearTimeout(reopen);
+      due = Date.now() + after;
+      reopen = setTimeout(open, after);
     };
+    // Shown again: a try that was waiting keeps its time.
+    const shown = () => {
+      if (document.visibilityState === "hidden") {
+        close();
+        return;
+      }
+      if (source) return;
+      if (due !== null && due > Date.now()) later(due - Date.now());
+      else open();
+    };
+    // The server answering again, while a try waits: now, from the start.
+    const back = () => {
+      if (source || due === null || document.visibilityState === "hidden") return;
+      wait = reopenAfter;
+      open();
+    };
+    const answered = client.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "server") back();
+    });
     document.addEventListener("visibilitychange", shown);
+    globalThis.addEventListener("online", back);
     if (document.visibilityState !== "hidden") open();
     return () => {
+      answered();
       document.removeEventListener("visibilitychange", shown);
+      globalThis.removeEventListener("online", back);
       close();
     };
   }, [client]);

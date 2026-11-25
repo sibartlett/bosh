@@ -23,15 +23,20 @@ type Page = Awaited<ReturnType<typeof worksPage>>;
 /**
  * The first page as it is now, put in place of `pages[0]` with the pages
  * after it kept: with none after it, as it is; else with what the first
- * page had that's been pushed out of it by what's arrived, and where the
- * first page used to end, so the next page still follows on from it and
- * nothing falls between them.
+ * page had after the last work the two share (what's been pushed out of
+ * it by what's arrived), and where the first page used to end, so the
+ * next page still follows on from it and nothing falls between them.
+ * What went from before that work is gone at once; from after it, at the
+ * scan's end.
  */
 export function withFirst(first: Page, pages: Page[]): Page {
   const old = pages[0];
   if (!old || pages.length === 1) return first;
+  const was = new Map(old.items.map((work, at) => [work.id, at]));
+  const shared = [...first.items].reverse().find((work) => was.has(work.id));
+  const from = shared ? (was.get(shared.id) ?? -1) + 1 : 0;
   const now = new Set(first.items.map((work) => work.id));
-  return { ...first, items: [...first.items, ...old.items.filter((work) => !now.has(work.id))], next: old.next };
+  return { ...first, items: [...first.items, ...old.items.slice(from).filter((work) => !now.has(work.id))], next: old.next };
 }
 
 function worksPage(id: string, after: string) {
@@ -60,19 +65,21 @@ function Library({ id, me }: { id: string; me: Me }) {
   // first render of a round asks for its own.
   const [round, setRound] = useState({ scanning, n: 0 });
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
-  // A scan asked for here is queued until one that starts after the ask
-  // has ended (one running when it was asked isn't it).
-  const was = useRef({ scanning: false, startedSinceAsked: false });
-  const { reset: forgetScan, isSuccess: asked } = scan;
+  // A scan asked for here is queued until one that starts after the last
+  // ask has ended: one running when it was asked isn't it. Asks are counted
+  // as they're made, as the scan may start before the answer comes.
+  const was = useRef({ scanning: false, asks: 0, startedAfter: 0 });
+  const askScan = () => {
+    was.current.asks += 1;
+    scan.mutate();
+  };
+  const { reset: forgetScan } = scan;
   useEffect(() => {
     const before = was.current;
-    if (!before.scanning && scanning) before.startedSinceAsked = asked;
-    if (before.scanning && !scanning && before.startedSinceAsked) {
-      before.startedSinceAsked = false;
-      forgetScan();
-    }
+    if (!before.scanning && scanning) before.startedAfter = before.asks;
+    if (before.scanning && !scanning && before.asks > 0 && before.startedAfter === before.asks) forgetScan();
     before.scanning = scanning;
-  }, [scanning, asked, forgetScan]);
+  }, [scanning, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) => worksPage(id, pageParam),
@@ -141,7 +148,7 @@ function Library({ id, me }: { id: string; me: Me }) {
         </div>
         {/* Only films are read for now. */}
         {isAdmin(me) && library?.kind === "movies" && (
-          <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && "Asking for a scan…"}>
+          <Button icon="refresh" onClick={askScan} busy={scan.isPending && "Asking for a scan…"}>
             Scan now
           </Button>
         )}

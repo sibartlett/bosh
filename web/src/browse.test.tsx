@@ -607,6 +607,67 @@ test("a scan asked for while another ran stays queued until one that starts afte
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
+test("a scan that starts and ends before the ask's answer comes isn't left queued", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => {
+      // The job runs at once: the stream says so before the answer.
+      stream.send("scan_started", { library: "l1", location: "o1" });
+      stream.send("scan_finished", { library: "l1", location: "o1" });
+      return { status: 202, body: {} };
+    },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Scan now" }).getAttribute("aria-busy")).not.toBe("true"));
+  expect(screen.queryByText(/A scan is queued/)).toBeNull();
+});
+
+test("a second ask while the first's scan runs stays queued after it", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a stream waiting to be tried again is tried at once when the server answers, and keeps its time over a hidden spell", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let hidden = false;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+  signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+  const { client } = start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  // Refused twice: the next try waits 10 seconds.
+  stream.giveUp();
+  await vi.advanceTimersByTimeAsync(reopenAfter);
+  stream.giveUp();
+  expect(stream.opened).toHaveLength(2);
+  // Hidden and shown again meanwhile: still waiting.
+  hidden = true;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden = false;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(stream.opened).toHaveLength(2);
+  // The server bar's check answers: tried now.
+  await client.refetchQueries({ queryKey: ["server"] });
+  expect(stream.opened).toHaveLength(3);
+});
+
 test("a first page that failed while a library was scanned isn't held against it once the scan has ended", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();

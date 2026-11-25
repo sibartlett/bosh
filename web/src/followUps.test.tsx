@@ -145,4 +145,8 @@ test("the first page put in place keeps what it pushed out, and where it ended, 
   const merged = withFirst(now, [old, after]);
   expect(merged.items.map((w) => w.id)).toEqual(["n1", "a1", "a2", "a3"]);
   expect(merged.next).toBe("a3");
+  // Asked again, it stays the same size.
+  expect(withFirst(now, [merged, after]).items.map((w) => w.id)).toEqual(["n1", "a1", "a2", "a3"]);
+  // One gone from before the last work they share is gone at once.
+  expect(withFirst(page(["n1", "a2", "a3"], "a3"), [old, after]).items.map((w) => w.id)).toEqual(["n1", "a2", "a3"]);
 });
