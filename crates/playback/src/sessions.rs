@@ -20,7 +20,8 @@
 //!
 //! Its subtitles (playback.md#subtitles) are the ones asked for, else the
 //! profile's choice for the show or movie, else what the file's flags
-//! show; a choice asked for is kept as the profile's. Text subtitles
+//! show; a choice asked for is kept as the profile's. A session that
+//! replaces another on the same copy keeps its track exactly. Text subtitles
 //! beside the stream come from the transcoder as WebVTT, at the session's
 //! address too (`subtitles.vtt`).
 
@@ -148,6 +149,9 @@ struct Session {
     played: bool,
     /// The subtitles it shows.
     subtitles: Option<Subtitles>,
+    /// The subtitles asked for by name on its copy (a track, or `None`:
+    /// off), not by the profile's choice: a retry on the copy asks again.
+    subtitles_asked: Option<Option<i64>>,
     /// The file as the transcoder reads it, for subtitles beside the
     /// stream; `None` where it can't.
     input: Option<String>,
@@ -497,6 +501,7 @@ impl Playback {
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
         let wanted = self.subtitles_wanted(who, &request).await;
+        let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         let can_convert = self.inner.transcoders.current().is_some();
         let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
         self.check_streams(who, request.replaces)?;
@@ -611,6 +616,34 @@ impl Playback {
                 }
             },
         }
+    }
+
+    /// What the session a request replaces had on its copy, when the
+    /// request names no subtitles and the profile hasn't chosen Off: the
+    /// subtitles it was asked for by name, else the track it showed. On
+    /// that copy they show again, rather than another track as like the
+    /// choice (two untitled English SubRip tracks); another copy gets the
+    /// one most like the choice. A session kept while another of the work
+    /// gets ready gave its place to that one, whose track it is (the person
+    /// may just have picked it).
+    fn replaced_subtitles(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<Replaced> {
+        if !matches!(wanted, Wanted::Like(_) | Wanted::Unchosen) {
+            return None;
+        }
+        let state = self.state();
+        let ours = |s: &&Session| s.profile == who.profile && s.work == request.work;
+        let replaced = state.sessions.get(&request.replaces?).filter(ours)?;
+        let replaced = replaced
+            .kept
+            .and_then(|(by, _)| state.sessions.get(&by))
+            .filter(|by| by.ended.is_none() && ours(by))
+            .unwrap_or(replaced);
+        let had = match replaced.subtitles_asked {
+            Some(Some(track)) => Wanted::Track(track),
+            Some(None) => Wanted::Off,
+            None => Wanted::Track(replaced.subtitles.as_ref()?.track),
+        };
+        Some(Replaced { copy: replaced.copy, had, asked: replaced.subtitles_asked })
     }
 
     /// Once its session starts: subtitles the person asked for are kept as
@@ -902,6 +935,7 @@ impl Playback {
             played: false,
             // Beside the stream only where the transcoder can read them.
             subtitles: decision.subtitles.filter(|s| s.delivery != Delivery::Beside || input.is_some()),
+            subtitles_asked: candidate.asked,
             input,
         };
         Ok((session, adaptive))
@@ -1467,6 +1501,22 @@ fn hold_background(transcoder: Transcoder) {
     });
 }
 
+/// The subtitles a request wants, and what the session it replaces had
+/// on its copy, which that copy shows again.
+struct Subtitled {
+    wanted: Wanted,
+    replaced: Option<Replaced>,
+}
+
+/// What a replaced session had on its copy: the subtitles it shows again,
+/// and what of them was asked for by name (`Session::subtitles_asked`),
+/// carried on as it was, so a track only shown isn't taken for one asked.
+struct Replaced {
+    copy: Uuid,
+    had: Wanted,
+    asked: Option<Option<i64>>,
+}
+
 /// A copy that plays here, with its decision.
 struct Candidate<'a> {
     copy: &'a CopyToPlay,
@@ -1480,6 +1530,8 @@ struct Candidate<'a> {
     /// video, and the bitrate the Original plays at.
     original_at: Option<QualityId>,
     original_kbps: Option<u32>,
+    /// The subtitles asked for by name on the copy (`Session::subtitles_asked`).
+    asked: Option<Option<i64>>,
 }
 
 /// The copies to try, in order (playback.md#choosing-a-copy): the one
@@ -1493,7 +1545,7 @@ fn candidates<'a>(
     converter: Converter,
     can_convert: bool,
     asking: &Asking,
-    wanted: &Wanted,
+    subtitled: &Subtitled,
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
     let mut reachable = false;
@@ -1514,6 +1566,22 @@ fn candidates<'a>(
             width: video.and_then(|v| v.width).or(part.width),
             height: video.and_then(|v| v.height).or(part.height),
             bitrate: media.as_ref().and_then(|m| m.bitrate),
+        };
+        // What the replaced session had on its copy, a track it still
+        // has; else what's asked for, or the choice. Asked for by name on
+        // this copy, a retry here asks again; a choice kept, even Off,
+        // isn't.
+        let has = |track: i64| media.as_ref().is_some_and(|m| subtitles::tracks(m).any(|t| t.index == track));
+        let (wanted, asked) = match &subtitled.replaced {
+            Some(r) if r.copy == copy.id && !matches!(r.had, Wanted::Track(t) if !has(t)) => (&r.had, r.asked),
+            _ => {
+                let asked = match request.subtitles {
+                    SubtitlesAsked::Track(track) => Some(Some(track)),
+                    SubtitlesAsked::Off => Some(None),
+                    SubtitlesAsked::Unasked => None,
+                };
+                (&subtitled.wanted, asked)
+            }
         };
         // A file not probed offers none: what it is isn't known.
         let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };
@@ -1573,13 +1641,16 @@ fn candidates<'a>(
                 quality: None,
                 original_at: None,
                 original_kbps: size.kbps(),
+                asked,
             });
         }
-        let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
-        // Its shorter side, as the screen's: a portrait copy's width.
+        let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps, asked };
+        // Its shorter side, as the screen's: a portrait copy's width. Its
+        // size is known only by both sides, as it's named (`CopySize::lines`):
+        // one alone ranks it as a copy of unknown size.
         let lines = match (size.width, size.height) {
-            (Some(width), Some(height)) if width > 0 => width.min(height),
-            (_, height) => height.unwrap_or(0),
+            (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
+            _ => 0,
         };
         found.push((candidate, lines));
     }

@@ -29,6 +29,7 @@ use transcoder_api::{
     SegmentFormat, StreamKind, SubtitleBurnRequest, VariantRequest, VideoCodec, VideoMode, VideoRequest,
 };
 
+use crate::language;
 use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use crate::quality::{self, CopySize, QualityId};
 use crate::subtitles::{self, Wanted};
@@ -538,7 +539,7 @@ fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reas
     {
         return Err(Reason::VideoProfile);
     }
-    if over(v.width, d.max_width) || over(v.height, d.max_height) {
+    if !fits_size((v.width, v.height), (d.max_width, d.max_height)) {
         return Err(Reason::VideoSize);
     }
     if let (Some(fps), Some(max)) = (v.frame_rate, d.max_fps)
@@ -556,6 +557,23 @@ fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reas
         return Err(Reason::VideoBitrate);
     }
     Ok(())
+}
+
+/// Whether a video's size is within a decoder's limits: either way round
+/// where both the size and the limits are known (1920×1080 takes a
+/// 1080×1920 portrait video, upright or stored sideways), its long side
+/// within the limits' long one and its short side within their short one.
+/// A limit alone, or a side not known, is taken as it's declared, against
+/// the picture as it's stored, which is what the decoder decodes.
+fn fits_size(
+    (width, height): (Option<i64>, Option<i64>),
+    (most_width, most_height): (Option<i64>, Option<i64>),
+) -> bool {
+    if let (Some(w), Some(h), Some(mw), Some(mh)) = (width, height, most_width, most_height) {
+        return w.max(h) <= mw.max(mh) && w.min(h) <= mw.min(mh);
+    }
+    let over = |value: Option<i64>, max: Option<i64>| matches!((value, max), (Some(v), Some(m)) if v > m);
+    !over(width, most_width) && !over(height, most_height)
 }
 
 /// Whether the device shows the video's dynamic range: SDR everywhere;
@@ -657,19 +675,25 @@ fn transcode_video(
         _ if fmp4 => SegmentFormat::Fmp4,
         _ => SegmentFormat::Ts,
     };
-    // The decoder's own limits, and the lines they allow.
+    // The box stands as the picture is shown: a portrait video's on its
+    // side.
+    let (width, height) = shown_size(v);
+    // Portrait only when both sides say so: one alone says nothing.
+    let portrait = matches!((width, height), (Some(w), Some(h)) if h > w);
+    // The decoder's own limits, and the lines they allow; both given, they
+    // stand as the picture does (fits_size).
     let most_width = decoder.and_then(|d| d.max_width).and_then(|w| u32::try_from(w).ok());
     let most_height = decoder.and_then(|d| d.max_height).and_then(|h| u32::try_from(h).ok());
+    let (most_width, most_height) = match (most_width, most_height) {
+        (Some(w), Some(h)) if portrait != (h > w) => (Some(h), Some(w)),
+        limits => limits,
+    };
     let most_lines = (most_width.is_some() || most_height.is_some())
         .then(|| quality::lines(most_width.map(i64::from), most_height.map(i64::from)));
     let at = asked.unwrap_or_else(|| quality::server_choice(copy, most_lines));
     let lines = at.lines();
     let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
-    // The box stands as the picture is shown: a portrait video's on its
-    // side.
-    let (width, height) = shown_size(v);
-    let (box_width, box_height) =
-        if height.unwrap_or(0) > width.unwrap_or(0) { (lines, box_width) } else { (box_width, lines) };
+    let (box_width, box_height) = if portrait { (lines, box_width) } else { (box_width, lines) };
     let kbps = quality::video_kbps(at, copy);
     let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
     let request = VideoRequest {
@@ -713,27 +737,32 @@ fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRequest {
 }
 
 /// The audio track played (playback.md#audio): the one asked for; else of
-/// the default track's language, the main sound (not commentary), the one
-/// the device plays as it is, at no more channels than it takes, then the
-/// most channels, then the default.
+/// the default track's language, compared as subtitles' are (`eng` is
+/// `en`) and the closest to its tag by RFC 4647 lookup
+/// ([`language::closeness`]), the main sound (not commentary), the one the
+/// device plays as it is, at no more channels than it takes, then the most
+/// channels, then the default.
 fn choose_audio<'a>(media: &'a MediaInfo, profile: &DeviceProfile, asked: Option<i64>) -> Option<&'a MediaStream> {
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
     if let Some(asked) = asked.and_then(|i| tracks.iter().find(|s| s.index == i)) {
         return Some(asked);
     }
     let default = default_audio(media)?;
-    let language = default.language.as_deref();
-    let same: Vec<&MediaStream> = tracks.iter().copied().filter(|s| s.language.as_deref() == language).collect();
-    let main: Vec<&MediaStream> = same.iter().copied().filter(|s| !is_extra(s)).collect();
+    let wanted = default.language.as_deref();
+    let same: Vec<(&MediaStream, usize)> =
+        tracks.iter().filter_map(|s| Some((*s, language::closeness(wanted, s.language.as_deref())?))).collect();
+    let main: Vec<(&MediaStream, usize)> = same.iter().copied().filter(|(s, _)| !is_extra(s)).collect();
     let candidates = if main.is_empty() { same } else { main };
     let channels = |s: &MediaStream| s.channels.unwrap_or(2);
     candidates
         .into_iter()
-        .max_by_key(|s| {
+        .max_by_key(|(s, close)| {
             let plays = profile.plays_audio(&s.codec);
             let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
-            (plays, fits, channels(s).min(i64::from(profile.audio_channels)), s.index == default.index, -s.index)
+            let most = channels(s).min(i64::from(profile.audio_channels));
+            (*close, plays, fits, most, s.index == default.index, -s.index)
         })
+        .map(|(s, _)| s)
         .or(Some(default))
 }
 
@@ -918,6 +947,66 @@ mod tests {
         assert!(decided(&m, "mp4", &browser()).unwrap().reasons.contains(&Reason::VideoSize));
     }
 
+    /// A device whose H.264 decoder declares 1920×1080.
+    fn full_hd() -> DeviceProfile {
+        let mut p = browser();
+        p.video[0].max_width = Some(1920);
+        p.video[0].max_height = Some(1080);
+        p
+    }
+
+    #[test]
+    fn a_decoders_size_fits_either_way_round() {
+        let portrait = media(vec![video("h264", 1080, 1920), audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&portrait, "mp4", &full_hd()).unwrap().method, Method::Direct, "a phone's video");
+        let mut sideways = video("h264", 1920, 1080);
+        sideways.rotation = Some(270);
+        let m = media(vec![sideways, audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&m, "mp4", &full_hd()).unwrap().method, Method::Direct, "stored sideways");
+        // Its long side over the limits' long one, or its short over their
+        // short one.
+        for (w, h) in [(1080, 2400), (1200, 1920), (2400, 1080)] {
+            let m = media(vec![video("h264", w, h), audio(1, "aac", 2, "eng")]);
+            assert!(decided(&m, "mp4", &full_hd()).unwrap().reasons.contains(&Reason::VideoSize), "{w}×{h}");
+        }
+        // A limit alone is its own side's.
+        let mut wide_only = browser();
+        wide_only.video[0].max_width = Some(1920);
+        let m = media(vec![video("h264", 1080, 2400), audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&m, "mp4", &wide_only).unwrap().method, Method::Direct);
+        // Against the picture as stored, which the decoder decodes.
+        let mut short_only = browser();
+        short_only.video[0].max_height = Some(1080);
+        let mut sideways = video("h264", 1920, 1080);
+        sideways.rotation = Some(90);
+        let m = media(vec![sideways, audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&m, "mp4", &short_only).unwrap().method, Method::Direct);
+    }
+
+    #[test]
+    fn a_video_of_one_side_known_isnt_taken_for_portrait() {
+        let mut v = video("hevc", 1920, 1080);
+        v.width = None;
+        let mut m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(10_000_000);
+        let v = decided(&m, "mkv", &browser()).unwrap().stream.unwrap().video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1920), Some(1080)));
+    }
+
+    #[test]
+    fn a_portrait_conversion_is_kept_to_a_decoders_limits_turned() {
+        let mut m = media(vec![video("hevc", 2160, 3840), audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(40_000_000);
+        let d = decided(&m, "mkv", &full_hd()).unwrap();
+        let v = d.stream.unwrap().video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1080), Some(1920)), "not 1080 lines tall");
+        assert_eq!(d.converted_at, Some(QualityId::M20), "the decoder's 1080p");
+        let mut m = media(vec![video("hevc", 3840, 2160), audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(40_000_000);
+        let v = decided(&m, "mkv", &full_hd()).unwrap().stream.unwrap().video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1920), Some(1080)), "landscape as before");
+    }
+
     #[test]
     fn hevc_in_fmp4_is_copied_where_the_device_decodes_it() {
         let mut p = browser();
@@ -941,6 +1030,23 @@ mod tests {
         assert_eq!(d.audio, Some(3), "the main sound the browser plays as it is");
         assert_eq!(d.method, Method::Remux, "not the default track, and a browser doesn't switch: remuxed");
         assert_eq!(d.reasons, [Reason::AudioTrack]);
+    }
+
+    #[test]
+    fn the_default_audios_language_is_one_whichever_code_tracks_give() {
+        let mut main = audio(1, "dts", 6, "eng");
+        main.default = true;
+        let stereo = audio(2, "aac", 2, "en");
+        let french = audio(3, "aac", 2, "fr");
+        let m = media(vec![video("h264", 1920, 1080), main, stereo, french]);
+        assert_eq!(decided(&m, "mp4", &browser()).unwrap().audio, Some(2), "en is eng");
+        // The closest tag first: Brazilian before European Portuguese.
+        let mut brazil = audio(1, "dts", 6, "pt-BR");
+        brazil.default = true;
+        let portugal = audio(2, "aac", 2, "por-PT");
+        let brazil_stereo = audio(3, "aac", 2, "pt_BR");
+        let m = media(vec![video("h264", 1920, 1080), brazil, portugal, brazil_stereo]);
+        assert_eq!(decided(&m, "mp4", &browser()).unwrap().audio, Some(3));
     }
 
     #[test]

@@ -18,10 +18,11 @@ const named: Record<QualityName, string> = {
   "2m": "2 Mbps 480p",
 };
 
-/** A quality's name for a copy: "8 Mbps 720p" for a 720p copy's 8 Mbps. */
+/** A quality's name for a copy: "8 Mbps 720p" for a 720p copy's 8 Mbps; "8 Mbps" for a copy whose size isn't known. */
 export function qualityLabel(id: QualityName, offered: Offered[]): string {
   const at = offered.find((o) => o.id === id);
   if (!at) return named[id];
-  const lines = at.lines >= 2160 ? "4K" : `${at.lines}p`;
-  return `${at.kbps / 1000} Mbps ${lines}`;
+  const mbps = `${at.kbps / 1000} Mbps`;
+  if (at.lines == null) return mbps;
+  return `${mbps} ${at.lines >= 2160 ? "4K" : `${at.lines}p`}`;
 }

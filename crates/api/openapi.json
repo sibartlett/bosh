@@ -1971,8 +1971,7 @@
         "description": "A quality a copy offers.",
         "required": [
           "id",
-          "kbps",
-          "lines"
+          "kbps"
         ],
         "properties": {
           "id": {
@@ -1985,9 +1984,12 @@
             "minimum": 0
           },
           "lines": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
-            "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter.",
+            "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter. Null when the copy's size isn't known: the quality is\nnamed by its bitrate alone.",
             "minimum": 0
           }
         }

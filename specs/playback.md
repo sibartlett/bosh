@@ -131,6 +131,14 @@ Where profiles come from:
 - A profile is bounded (64 entries per list, known names only; unknown
   names are dropped, not refused) and kept as sent, so the decision can be
   explained later.
+- **A decoder's size** (`max_width`, `max_height`) holds either way
+  round: a video fits when its long side is within the limits' long one
+  and its short side within their short one, upright or stored sideways.
+  So a decoder that declares 1920×1080 takes a phone's 1080×1920 portrait
+  video as it is, and a conversion for it is kept to 1080×1920. A limit
+  declared alone is that side's, against the picture as it's stored. A
+  decoder that declares a size but fails on it turned is left to failing
+  decoders (next), which aren't built yet: until then it fails each time.
 - **When a device fails** what its profile claimed (a decoder error at
   start, a stream it refuses), the player reports it and the server marks
   that codec, profile or format as failing on that device, for that
@@ -170,7 +178,7 @@ The answer is the **decision**:
   seekable: boolean;              // false for an address without ranges (Copies at an address)
   start_ms: number;
   quality: { chosen: "original" | "auto" | QualityId; playing: QualityId | "original";
-             offered: { id: QualityId; kbps: number; lines: number }[]; // named by the copy's lines
+             offered: { id: QualityId; kbps: number; lines: number | null }[]; // named by the copy's lines
              server_choice: QualityId | "original" };
   audio: TrackId | null;
   subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
@@ -209,7 +217,10 @@ A work with several copies plays the first of them, in this order:
 5. **Best for the device**: the highest resolution and dynamic range the
    device shows, not more (a 4K copy for a 4K TV, the 1080p copy for a
    phone when both exist); then the bitrate that fits the network's
-   memory; then the most audio channels the device takes.
+   memory; then the most audio channels the device takes. A copy's
+   resolution is known only by both its width and its height: one alone
+   may be a portrait copy's long side, so the copy ranks as one whose
+   size isn't known.
 6. The **newest** copy.
 
 - A copy that fails to start (its source refuses a grant, its file is gone)
@@ -250,7 +261,10 @@ Without a track asked for, the server chooses, as Pley does:
 
 - **Language**: the one the profile chose for this show or movie, else its
   preferred audio language, else the file's default track's. Undetermined
-  languages are never swapped for one another.
+  languages are never swapped for one another. Languages are compared as
+  subtitles' are: one code whichever the file gives (`eng`, `en`), and a
+  region or script looked up a subtag at a time
+  ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description unless chosen); then the one this device plays best: as it is
   rather than converted; the channels its output takes, a mix made for no
@@ -303,13 +317,23 @@ Without a track asked for, the server chooses, as Pley does:
 - A track is named by its stream index, which is its copy's: a request
   naming one names the copy too, or the track isn't kept as the choice.
   A player asking again after a stream failed names neither, so another
-  copy may play, with the track most like the choice kept. A track asked
+  copy may play. If the same copy plays, it has what the replaced
+  session had: the subtitles asked for by name (a track, or Off), else
+  the track it showed, though another may be just like it (two untitled
+  English SubRip tracks). A profile's choice of Off still wins. A session
+  kept while its replacement got ready counts as that replacement.
+  Another copy gets the track most like the choice kept. A track asked
   for is kept as the choice even where it's left out: the choice is the
   person's, and another player may show it.
 - Languages are compared as one code, whichever the file gives
-  (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant`) is kept
-  with the choice: a track of the same one comes first, else one of the
+  (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant-TW`) is
+  kept with the choice and looked up as RFC 4647 does: the whole tag
+  first, then with one subtag dropped from its end at a time
+  (`zh-Hant-TW`, then `zh-Hant`, then `zh`), then any track of the
   language. The menu lists each language as the file names it.
+- Subtitles read beside the stream reuse the copy's `Locator::Url` and
+  its expiry. A source whose addresses expire (none yet) must renew it,
+  or the subtitles stop mid-play.
 - **Added subtitles**: profiles with the Subtitles limit may upload a subtitle file
   (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
   blob store, not written next to the file. Subtitle files that tools such
@@ -379,8 +403,10 @@ Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-
 
 - **Offered** (`quality.offered`): Original and Automatic always; another
   only if it makes the copy smaller (fewer lines, or at most 80 % of its
-  bitrate), named with the copy's lines when it is shorter. The server
-  makes this list, so every client shows the same.
+  bitrate), named with the copy's lines when it is shorter. A copy whose
+  size isn't known (its width and height both) names no lines: "8 Mbps",
+  not "8 Mbps 1080p" (`lines: null`). The server makes this list, so
+  every client shows the same.
 - **Original** plays the file as it is, converting only what the device
   can't play, at the server's own quality for the copy
   (`quality.server_choice`). It never lowers for the network: a slow

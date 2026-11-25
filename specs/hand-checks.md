@@ -371,6 +371,18 @@ Against the Synology unless the results say otherwise.
 - Covers: [playback.md: subtitles](playback.md#subtitles),
   [web.md: the player](web.md#the-player).
 
+**CLI-6 · Portrait video and retries**
+- Set up: a phone's portrait video (1080×1920, H.264 in MP4); a device
+  whose profile declares an H.264 decoder of 1920×1080; a movie with two
+  English SubRip tracks alike, the second chosen.
+- Do: play the portrait video on that device. Then play the movie, stop
+  the server's transcoder for a moment so the stream fails, and let the
+  player ask again.
+- Pass: the portrait video plays directly, upright and full size. After
+  the retry the second English track shows, not the first.
+- Covers: [playback.md: device profiles](playback.md#device-profiles),
+  [playback.md: subtitles](playback.md#subtitles).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it

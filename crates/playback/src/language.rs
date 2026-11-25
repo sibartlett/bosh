@@ -1,0 +1,209 @@
+//! Track languages, for audio and subtitles alike (playback.md#tracks):
+//! one code whichever a file gives, and how close one track's tag is to
+//! the one wanted, by RFC 4647 lookup.
+
+/// A language code as one code whichever a file gives: ISO 639-2's
+/// terminology code (`fra`, `deu`), for its bibliographic one (`fre`,
+/// `ger`, as Matroska has them) or a two-letter one (`fr`, as MP4 often
+/// has), in lower case; the language alone, any region or script after it
+/// left off. `None` when undetermined.
+pub fn normalized(code: &str) -> Option<String> {
+    tagged(code).map(|(language, _)| language)
+}
+
+/// A language code as [`normalized`] gives it, with any region or script
+/// after it in lower case (`por-br`, `zho-hant`).
+pub fn tag(code: &str) -> Option<String> {
+    let (language, rest) = tagged(code)?;
+    Some(if rest.is_empty() { language } else { format!("{language}-{rest}") })
+}
+
+/// How close a track's language is to the one wanted, by RFC 4647 lookup:
+/// the wanted tag whole, then with a subtag dropped from its end at a time
+/// (`zh-Hant-TW`, then `zh-Hant`, then `zh`), the more subtags it keeps
+/// when it's the track's own tag, the closer. Another track of the
+/// language (`zh-Hans`) is the least close, and one of another language,
+/// or of none where one is wanted (or of one where none is), not close at
+/// all (`None`). Codes are compared as [`tag`] gives them.
+pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
+    match (wanted.and_then(tag), code.and_then(tag)) {
+        (None, None) => Some(0),
+        (Some(wanted), Some(found)) => {
+            let mut range: Vec<&str> = wanted.split('-').collect();
+            if found.split('-').next() != range.first().copied() {
+                return None;
+            }
+            while !range.is_empty() {
+                if range.join("-") == found {
+                    return Some(range.len());
+                }
+                range.pop();
+                // A one-letter subtag left at the end (`x` of a private
+                // use) goes with what followed it.
+                if range.last().is_some_and(|s| s.len() == 1) {
+                    range.pop();
+                }
+            }
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+/// A code's language, as [`normalized`] gives it, and the rest of it in
+/// lower case.
+fn tagged(code: &str) -> Option<(String, String)> {
+    let code = code.trim().to_ascii_lowercase().replace('_', "-");
+    let (code, rest) = code.split_once('-').unwrap_or((&code, ""));
+    if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
+        return None;
+    }
+    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
+    Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
+}
+
+/// Languages by their two-letter code, ISO 639-2 bibliographic code where
+/// it differs (else the terminology code again), and terminology code.
+const LANGUAGES: &[(&str, &str, &str)] = &[
+    ("af", "afr", "afr"),
+    ("am", "amh", "amh"),
+    ("ar", "ara", "ara"),
+    ("as", "asm", "asm"),
+    ("az", "aze", "aze"),
+    ("be", "bel", "bel"),
+    ("bg", "bul", "bul"),
+    ("bn", "ben", "ben"),
+    ("bo", "tib", "bod"),
+    ("br", "bre", "bre"),
+    ("bs", "bos", "bos"),
+    ("ca", "cat", "cat"),
+    ("cs", "cze", "ces"),
+    ("cy", "wel", "cym"),
+    ("da", "dan", "dan"),
+    ("de", "ger", "deu"),
+    ("el", "gre", "ell"),
+    ("en", "eng", "eng"),
+    ("eo", "epo", "epo"),
+    ("es", "spa", "spa"),
+    ("et", "est", "est"),
+    ("eu", "baq", "eus"),
+    ("fa", "per", "fas"),
+    ("fi", "fin", "fin"),
+    ("fo", "fao", "fao"),
+    ("fr", "fre", "fra"),
+    ("ga", "gle", "gle"),
+    ("gd", "gla", "gla"),
+    ("gl", "glg", "glg"),
+    ("gu", "guj", "guj"),
+    ("ha", "hau", "hau"),
+    ("he", "heb", "heb"),
+    ("hi", "hin", "hin"),
+    ("hr", "hrv", "hrv"),
+    ("hu", "hun", "hun"),
+    ("hy", "arm", "hye"),
+    ("id", "ind", "ind"),
+    ("ig", "ibo", "ibo"),
+    ("is", "ice", "isl"),
+    ("it", "ita", "ita"),
+    ("ja", "jpn", "jpn"),
+    ("jv", "jav", "jav"),
+    ("ka", "geo", "kat"),
+    ("kk", "kaz", "kaz"),
+    ("km", "khm", "khm"),
+    ("kn", "kan", "kan"),
+    ("ko", "kor", "kor"),
+    ("ku", "kur", "kur"),
+    ("ky", "kir", "kir"),
+    ("la", "lat", "lat"),
+    ("lb", "ltz", "ltz"),
+    ("lo", "lao", "lao"),
+    ("lt", "lit", "lit"),
+    ("lv", "lav", "lav"),
+    ("mi", "mao", "mri"),
+    ("mk", "mac", "mkd"),
+    ("ml", "mal", "mal"),
+    ("mn", "mon", "mon"),
+    ("mr", "mar", "mar"),
+    ("ms", "may", "msa"),
+    ("mt", "mlt", "mlt"),
+    ("my", "bur", "mya"),
+    ("nb", "nob", "nob"),
+    ("ne", "nep", "nep"),
+    ("nl", "dut", "nld"),
+    ("nn", "nno", "nno"),
+    ("no", "nor", "nor"),
+    ("oc", "oci", "oci"),
+    ("or", "ori", "ori"),
+    ("pa", "pan", "pan"),
+    ("pl", "pol", "pol"),
+    ("ps", "pus", "pus"),
+    ("pt", "por", "por"),
+    ("ro", "rum", "ron"),
+    ("ru", "rus", "rus"),
+    ("sa", "san", "san"),
+    ("sd", "snd", "snd"),
+    ("si", "sin", "sin"),
+    ("sk", "slo", "slk"),
+    ("sl", "slv", "slv"),
+    ("so", "som", "som"),
+    ("sq", "alb", "sqi"),
+    ("sr", "srp", "srp"),
+    ("su", "sun", "sun"),
+    ("sv", "swe", "swe"),
+    ("sw", "swa", "swa"),
+    ("ta", "tam", "tam"),
+    ("te", "tel", "tel"),
+    ("tg", "tgk", "tgk"),
+    ("th", "tha", "tha"),
+    ("tk", "tuk", "tuk"),
+    ("tl", "tgl", "tgl"),
+    ("tr", "tur", "tur"),
+    ("tt", "tat", "tat"),
+    ("ug", "uig", "uig"),
+    ("uk", "ukr", "ukr"),
+    ("ur", "urd", "urd"),
+    ("uz", "uzb", "uzb"),
+    ("vi", "vie", "vie"),
+    ("xh", "xho", "xho"),
+    ("yi", "yid", "yid"),
+    ("yo", "yor", "yor"),
+    ("zh", "chi", "zho"),
+    ("zu", "zul", "zul"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_language_is_one_whichever_code_the_file_gives() {
+        for code in ["fre", "fra", "fr", "FR", "fr-CA"] {
+            assert_eq!(normalized(code).as_deref(), Some("fra"), "{code}");
+        }
+        assert_eq!(normalized("und"), None);
+        assert_eq!(normalized("tlh").as_deref(), Some("tlh"), "one it doesn't know, as it is");
+        assert_eq!(tag("pt_BR").as_deref(), Some("por-br"));
+        assert_eq!(tag("zh-Hant-TW").as_deref(), Some("zho-hant-tw"));
+        assert_eq!(normalized("bn"), normalized("ben"));
+        for (two, _, terminology) in LANGUAGES {
+            assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
+        }
+    }
+
+    #[test]
+    fn a_tag_is_looked_up_dropping_a_subtag_at_a_time() {
+        let wanted = Some("zh-Hant-TW");
+        assert_eq!(closeness(wanted, Some("zh-Hant-TW")), Some(3));
+        assert_eq!(closeness(wanted, Some("chi-hant")), Some(2));
+        assert_eq!(closeness(wanted, Some("zho")), Some(1));
+        assert_eq!(closeness(wanted, Some("zh-Hans")), Some(0), "another of the language");
+        assert_eq!(closeness(wanted, Some("zh-Hant-HK")), Some(0));
+        assert_eq!(closeness(wanted, Some("jpn")), None);
+        assert_eq!(closeness(wanted, None), None, "undetermined");
+        assert_eq!(closeness(Some("zh"), Some("zh-Hant")), Some(0), "more than wanted isn't looked up");
+        assert_eq!(closeness(None, Some("und")), Some(0), "undetermined for undetermined");
+        assert_eq!(closeness(None, Some("eng")), None);
+        assert_eq!(closeness(Some("en-x-sdh-a"), Some("en")), Some(1), "a private use goes whole");
+        assert_eq!(closeness(Some("en-x-sdh"), Some("en-x")), Some(0));
+    }
+}
