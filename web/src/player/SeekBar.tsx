@@ -86,6 +86,13 @@ export function SeekBar(props: {
     setHover(null);
     props.onDragging(false);
   };
+  // Cancelled (a system gesture, a rotation): the drag ends where it began.
+  const cancel = () => {
+    if (drag === null) return;
+    setDrag(null);
+    setHover(null);
+    props.onDragging(false);
+  };
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!props.seekable || length <= 0) return;
     let to: number | null = null;
@@ -120,7 +127,7 @@ export function SeekBar(props: {
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={up}
+        onPointerCancel={cancel}
         onPointerLeave={() => drag === null && setHover(null)}
         onKeyDown={key}
         onFocus={() => setFocused(true)}

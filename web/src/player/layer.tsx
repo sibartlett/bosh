@@ -34,13 +34,19 @@ export function PlayerLayer() {
   useEffect(() => {
     if (!at) cameFrom.current = true;
   }, [at]);
-  // A test, or signing out, takes the layer away: what played stops.
+  // Signing out, or a session that ends, leads to sign-in: what played
+  // there stops, and isn't left for whoever signs in next.
+  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup";
+  useEffect(() => {
+    if (signedOut) closePlayer();
+  }, [signedOut]);
+  // A test takes the layer away: what played stops.
   useEffect(() => () => closePlayer(), []);
   useEffect(() => {
     document.body.classList.toggle("has-mini", !!playing && !full);
     return () => document.body.classList.remove("has-mini");
   }, [playing, full]);
-  if (!playing) return null;
+  if (!playing || signedOut) return null;
   // Back where the player was opened from; else the work's page.
   const back = () => {
     if (cameFrom.current) navigate(-1);
@@ -51,7 +57,7 @@ export function PlayerLayer() {
       <Suspense
         fallback={
           full && (
-            <p className="player-loading" aria-busy="true">
+            <p className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft" aria-busy="true">
               <Spinner />
               Starting…
             </p>

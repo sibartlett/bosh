@@ -31,12 +31,19 @@ function set(next: Playing | null) {
   for (const listener of listeners) listener();
 }
 
+/** Whether `opened` chose what to play: where to start, a copy, audio or subtitles. */
+function chooses(opened: Opened | null): boolean {
+  return !!opened && (typeof opened.start_ms === "number" || opened.copy !== undefined || opened.audio !== undefined || opened.subtitles !== undefined);
+}
+
 /**
  * Opens `work`. The one playing already plays on, brought back from the
- * corner, unless a place to start from was chosen; another starts afresh.
+ * corner (Resume, or the corner's own button), unless something else was
+ * chosen: a place, a copy or tracks. Another work starts afresh.
  */
 export function openPlayer(work: string, opened: Opened | null) {
-  if (playing?.work === work && typeof opened?.start_ms !== "number") return;
+  // The same opening again (an effect run twice) is the one playing.
+  if (playing?.work === work && (playing.opened === opened || !chooses(opened))) return;
   openings += 1;
   set({ work, opened, key: openings });
 }

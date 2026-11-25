@@ -281,8 +281,6 @@ body.has-mini main{padding-bottom:calc(var(--space-gutter) + 260px)}
 .p-link{padding:0;border:0;background:none;color:var(--color-spring);font:500 var(--text-sm)/1.4 var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .p-link:hover{color:var(--color-on-night)}
 
-/* While the player's code comes */
-.player-loading{position:fixed;inset:0;z-index:35;display:flex;align-items:center;justify-content:center;gap:12px;background:var(--color-night);color:var(--color-on-night-soft)}
 .p-card a.p-link{display:inline}
 .p-button:disabled{opacity:.5;cursor:default}
 .p-button:disabled:hover{background:transparent}

@@ -1,7 +1,7 @@
 // The video that plays, as the controls see it: where it is in the copy's
 // timeline (across a copy's parts), whether it plays, waits or is paused,
 // and how far it's loaded.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** The stream playing now, as the controls drive it. */
 export interface Handle {
@@ -63,15 +63,21 @@ function stateOf(handle: Handle, waiting: boolean): MediaState {
   };
 }
 
-/** The state of `handle`'s video, kept as its events come. */
-export function useMedia(handle: Handle | null): MediaState {
+/**
+ * The state of `handle`'s video, kept as its events come; `refresh` reads
+ * it again, for a seek made before the video can say where it is.
+ */
+export function useMedia(handle: Handle | null): MediaState & { refresh: () => void } {
   const [state, setState] = useState<MediaState>(still);
+  const refresh = useRef(() => {});
   useEffect(() => {
     if (!handle) {
       setState(still);
+      refresh.current = () => {};
       return;
     }
     let waiting = false;
+    refresh.current = () => setState(stateOf(handle, waiting));
     const update = (event?: Event) => {
       if (event?.type === "waiting") waiting = true;
       else if (event && ["playing", "pause", "seeked", "canplay", "ended"].includes(event.type)) waiting = false;
@@ -83,5 +89,5 @@ export function useMedia(handle: Handle | null): MediaState {
       for (const name of EVENTS) handle.video.removeEventListener(name, update);
     };
   }, [handle]);
-  return state;
+  return { ...state, refresh: () => refresh.current() };
 }

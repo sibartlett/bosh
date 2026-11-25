@@ -127,8 +127,9 @@ export function PlayerPage(props: {
   // coming Back here, asks again where to start.
   const [opened] = useState(() => props.opened);
   useEffect(() => {
+    if (location.pathname !== `/play/${work}`) return;
     if (opened && Object.keys(opened).some((key) => key !== "title")) {
-      navigate(location.pathname + location.search, { replace: true, state: opened.title ? { title: opened.title } : null });
+      navigate(location.pathname + location.search + location.hash, { replace: true, state: opened.title ? { title: opened.title } : null });
     }
     // Once, as the player opens.
   }, []);
@@ -140,6 +141,8 @@ export function PlayerPage(props: {
     queryKey: ["work", work],
     queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id: work } } })),
     retry: false,
+    // The place as it is now, not as a page had it before this played.
+    refetchOnMount: "always",
   });
   const title = opened?.title ?? info.data?.title ?? null;
 
@@ -164,8 +167,13 @@ export function PlayerPage(props: {
   const [handoff, setHandoff] = useState<number | null>(null);
   // The stream playing replaced another outright (a retry): it carries on muted where sound is refused.
   const [replaced, setReplaced] = useState(false);
-  // A change of stream under way: others wait for it.
+  // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (on: boolean) => {
+    changing.current = on;
+    setBusyState(on);
+  };
   // The subtitles the person picked here (track null: Off) and the copy
   // they're of, once the server took them: asked for again when the same
   // copy plays at another quality, so the same track plays rather than one
@@ -176,14 +184,16 @@ export function PlayerPage(props: {
 
   // Not told where to start: the place, if there is one, is asked about.
   useEffect(() => {
-    if (ask !== null || prompt || info.isPending) return;
-    const resume = info.data?.resume;
+    if (ask !== null || prompt || !(info.isFetchedAfterMount || info.isError)) return;
+    const resume = info.isFetchedAfterMount ? info.data?.resume : null;
     if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
     else setAsk(firstAsk(opened));
-  }, [ask, prompt, info.isPending, info.data]);
+  }, [ask, prompt, info.isFetchedAfterMount, info.isError, info.data]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
+  // Of a copy of several parts played as it is, the part playing.
+  const [part, setPart] = useState<{ index: number; of: number } | null>(null);
   const media = useMedia(handle);
 
   useEffect(() => {
@@ -196,6 +206,7 @@ export function PlayerPage(props: {
       setEnded(null);
       setHandoff(null);
       setHandle(null);
+      setPart(null);
     }
     askToPlay(
       api.POST("/api/v1/play", {
@@ -223,14 +234,14 @@ export function PlayerPage(props: {
           audioPicked.current = { track: ask.audio, copy: decided.copy };
         if (ask.beside) setNext(decided);
         else {
-          changing.current = false;
+          setBusy(false);
           setReplaced(!!ask.replaces);
           setDecision(decided);
         }
       },
       (failed: Error) => {
         if (cancelled) return;
-        changing.current = false;
+        setBusy(false);
         // The one playing plays on.
         if (ask.beside) setNotice(`That can't change now: ${failed.message}`);
         else setError(failed);
@@ -266,16 +277,21 @@ export function PlayerPage(props: {
     }
   };
 
-  /** Plays at another quality, or with other audio or subtitles, from where it is, the new stream made ready beside this one. */
-  const change = (to: { quality?: QualityName; subtitles?: number | null; audio?: number }) => {
-    if (!decision || changing.current) return;
-    changing.current = true;
+  /**
+   * Plays at another quality, or with other audio or subtitles, from where
+   * it is, the new stream made ready beside this one. False when it can't
+   * now: another change is under way.
+   */
+  const change = (to: { quality?: QualityName; subtitles?: number | null; audio?: number }): boolean => {
+    if (!decision || changing.current) return false;
+    setBusy(true);
     setNotice(null);
     // The same copy: a quality or tracks change the stream, not what's played.
     const kept = picked.current?.copy === decision.copy ? { subtitles: picked.current.track } : {};
     const audio = audioPicked.current?.copy === decision.copy ? { audio: audioPicked.current.track } : {};
     const chosenAudio = to.audio === undefined ? {} : { audioPicked: true };
     setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...audio, ...to, ...chosenAudio, copy: decision.copy, beside: true });
+    return true;
   };
   const changeTo = (quality: QualityName) => change({ quality });
   const changeSubtitles = (subtitles: number | null) => change({ subtitles });
@@ -298,7 +314,7 @@ export function PlayerPage(props: {
     setHandoff(position.current());
     setDecision(next);
     setNext(null);
-    changing.current = false;
+    setBusy(false);
   };
 
   /** The next stream didn't get ready: it's asked for again, at the quality it was asked at, replacing this one outright. */
@@ -310,6 +326,7 @@ export function PlayerPage(props: {
       replaces: decision.session,
       quality: ask.quality,
       audio: ask.audio,
+      audioPicked: ask.audioPicked,
       subtitles: ask.subtitles,
       copy: ask.copy,
     });
@@ -335,6 +352,7 @@ export function PlayerPage(props: {
     if (!handle) return;
     handle.video.volume = volume.level / 100;
     handle.video.muted = volume.muted || volume.level === 0;
+    handle.video.defaultPlaybackRate = rate;
     handle.video.playbackRate = rate;
   }, [handle, volume, rate]);
 
@@ -438,7 +456,7 @@ export function PlayerPage(props: {
     );
   } else if (!decision) {
     card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
-  } else if (decision.method === "transcode" && firstStream && !media.loaded && media.paused) {
+  } else if (decision.method === "transcode" && firstStream && !media.loaded && !media.paused) {
     card = <StartingCard title={title} converting onBack={props.onClose} />;
   }
   const blocked = card !== null || !decision;
@@ -476,8 +494,9 @@ export function PlayerPage(props: {
   };
   const seekTo = (ms: number, announce = false) => {
     if (!handle || !decision?.seekable || blocked) return;
-    const to = Math.max(0, Math.min(ms, Math.max(0, length - 1000)));
+    const to = Math.max(0, length > 0 ? Math.min(ms, length - 1000) : ms);
     handle.seek(to);
+    media.refresh();
     if (announce) say(clock(to));
   };
   const seekBy = (ms: number) => handle && seekTo(handle.position() + ms, true);
@@ -533,8 +552,9 @@ export function PlayerPage(props: {
   const toggleSubtitles = () => {
     if (!decision) return;
     if (decision.subtitles) {
-      lastSubtitles.current = decision.subtitles.track;
-      changeSubtitles(null);
+      const was = decision.subtitles.track;
+      if (!changeSubtitles(null)) return;
+      lastSubtitles.current = was;
       say("Subtitles: Off");
       return;
     }
@@ -544,8 +564,7 @@ export function PlayerPage(props: {
       say("This has no subtitles");
       return;
     }
-    changeSubtitles(track.id);
-    say(`Subtitles: ${subtitleLabel(track)}`);
+    if (changeSubtitles(track.id)) say(`Subtitles: ${subtitleLabel(track)}`);
   };
   const run = (command: Command) => {
     if (typeof command === "object") return seekTo((length * command.jump) / 10, true);
@@ -614,9 +633,11 @@ export function PlayerPage(props: {
 
   // ---- The system's media controls (the Media Session API) ----
   const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
+  const seekToRef = useRef(seekTo);
+  seekToRef.current = seekTo;
   sessionActions.current = {
-    play: () => void handle?.video.play()?.catch(() => undefined),
-    pause: () => handle?.video.pause(),
+    play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
+    pause: () => !blocked && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
   };
@@ -643,7 +664,7 @@ export function PlayerPage(props: {
     }
     try {
       session.setActionHandler("seekto", (details) => {
-        if (typeof details.seekTime === "number") seekTo(details.seekTime * 1000);
+        if (typeof details.seekTime === "number") seekToRef.current(details.seekTime * 1000);
       });
     } catch {
       // An action the browser doesn't have.
@@ -677,7 +698,6 @@ export function PlayerPage(props: {
     if (!mini && !card && decision) playButton.current?.focus({ preventScroll: true });
   }, [mini, card === null, decision === null]);
 
-  const [part, setPart] = useState<{ index: number; of: number } | null>(null);
   const copy = info.data?.copies.find((c) => c.id === decision?.copy);
   const audioTracks = (copy?.audio_tracks ?? []).map((t) => ({ id: t.id, label: audioLabel(t) }));
   const audioPlaying = decision?.audio ?? copy?.audio ?? null;
@@ -735,7 +755,7 @@ export function PlayerPage(props: {
               offset={offset}
               poster={artwork}
               onActive={setHandle}
-              onPart={(index) => setPart(d.parts.length > 1 ? { index, of: d.parts.length } : null)}
+              onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why) => {
                 endedOn.current = d.copy;
                 setEnded({ at, why });
@@ -956,17 +976,17 @@ export function PlayerPage(props: {
               audio={audioTracks}
               audioPlaying={audioPlaying}
               onAudio={(track) => {
-                change({ audio: track });
-                say(`Audio: ${audioTracks.find((t) => t.id === track)?.label ?? track}`);
+                if (change({ audio: track })) say(`Audio: ${audioTracks.find((t) => t.id === track)?.label ?? track}`);
               }}
               subtitles={subtitleTracks}
               subtitlesShown={decision.subtitles?.track ?? null}
               onSubtitles={(track) => {
-                if (decision.subtitles) lastSubtitles.current = decision.subtitles.track;
-                changeSubtitles(track);
+                const was = decision.subtitles?.track;
+                if (!changeSubtitles(track)) return;
+                if (was !== undefined) lastSubtitles.current = was;
                 say(`Subtitles: ${track === null ? "Off" : (subtitleTracks.find((t) => t.id === track)?.label ?? track)}`);
               }}
-              changing={next !== null}
+              changing={busy || next !== null}
               style={style}
               onStyle={setStyle}
               timing={decision.subtitles?.delivery === "beside"}
@@ -984,9 +1004,9 @@ export function PlayerPage(props: {
               onClose={() => closePanel()}
               decision={decision}
               copy={copy}
-              changing={next !== null}
+              changing={busy || next !== null}
               onQuality={(quality) => {
-                changeTo(quality);
+                if (!changeTo(quality)) return;
                 say(`Quality: ${quality === "original" ? "Original" : quality === "auto" ? "Automatic" : qualityLabel(quality, decision.quality.offered)}`);
               }}
               rate={rate}
@@ -1142,8 +1162,8 @@ function Playing(props: {
   poster: string | null;
   /** It's the one playing now: what the controls drive. */
   onActive: (handle: Handle) => void;
-  /** The part of several that plays, played as it is. */
-  onPart: (index: number) => void;
+  /** The part of several that plays, played as it is; null for a stream of one. */
+  onPart: (index: number | null) => void;
   /** Played to its end, or ended by the server. */
   onEnded: (position: number, why: "end" | "gone") => void;
   onFailed: (position: number) => void;
@@ -1179,7 +1199,7 @@ function Playing(props: {
   on.current = props;
 
   useEffect(() => {
-    if (active && list) on.current.onPart(part);
+    if (active) on.current.onPart(list ? part : null);
   }, [active, part]);
 
   useEffect(() => {
@@ -1197,9 +1217,12 @@ function Playing(props: {
     // Where in a part just opened it goes once its file is read, in ms: its time until then.
     let pending: number | null = null;
     let opened = 0;
+    // A seek made before the stream could take one (its file not read
+    // yet), in ms: it starts there instead, once read.
+    let early: number | null = null;
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
     const position = () =>
-      started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms;
+      early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
     where.current = position;
     /** Plays part `index` from `offset` ms into it. */
     const openPart = (index: number, offset: number) => {
@@ -1222,6 +1245,10 @@ function Playing(props: {
       );
     };
     seekTo.current = (ms: number) => {
+      if (!parts && video.readyState < HTMLMediaElement.HAVE_METADATA) {
+        early = ms;
+        return;
+      }
       // Moved before it played, it plays from there.
       started = true;
       if (!parts) {
@@ -1267,7 +1294,6 @@ function Playing(props: {
     } else if (native) {
       video.src = url;
       setTracksReady(true);
-      if (start > 0) video.addEventListener("loadedmetadata", () => (video.currentTime = start), { once: true });
     } else {
       let cancelled = false;
       destroy = () => {
@@ -1311,6 +1337,22 @@ function Playing(props: {
         hls.attachMedia(video);
         destroy = () => hls.destroy();
       });
+    }
+
+    // Read: it goes where it was sought to meanwhile, else where it starts
+    // (hls.js starts there itself).
+    if (!parts) {
+      video.addEventListener(
+        "loadedmetadata",
+        () => {
+          if (early !== null) {
+            video.currentTime = early / 1000;
+            started = true;
+            early = null;
+          } else if (native && start > 0) video.currentTime = start;
+        },
+        { once: true },
+      );
     }
 
     // Made ready beside another: say when it can play, or that it didn't get there.
@@ -1439,6 +1481,8 @@ function Playing(props: {
     on.current.position.current = () => where.current();
     const prefs = on.current.prefs.current;
     video.volume = prefs.level / 100;
+    // The default too: a part's new file starts at it.
+    video.defaultPlaybackRate = prefs.rate;
     video.playbackRate = prefs.rate;
     on.current.onActive({ video, position: () => where.current(), seek: (ms) => seekTo.current(ms) });
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { commandFor } from "./keys";
+import { closePlayer, openPlayer, usePlaying } from "./store";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads.
@@ -529,6 +530,8 @@ test("the speed and the subtitles' look are set from their menus, and the look i
   await user.click(screen.getByRole("button", { name: /^Playback speed/ }));
   await user.click(screen.getByRole("radio", { name: "1.5×" }));
   expect(video().playbackRate).toBe(1.5);
+  // A part's next file starts at it too.
+  expect(video().defaultPlaybackRate).toBe(1.5);
   await user.click(screen.getByRole("button", { name: "Back to settings" }));
   expect(screen.getByRole("button", { name: /^Playback speed/ }).textContent).toMatch(/1\.5×/);
 
@@ -610,9 +613,33 @@ test("the seek bar seeks by its keys, and says where it is", async () => {
   expect(bar.getAttribute("aria-valuetext")).toBe("2 minutes 5 seconds of 1 hour 40 minutes");
   bar.focus();
   await user.keyboard("{PageUp}");
-  expect(video().currentTime).toBe(185);
+  expect(bar.getAttribute("aria-valuenow")).toBe("185");
   await user.keyboard("{Home}");
-  expect(video().currentTime).toBe(0);
+  expect(bar.getAttribute("aria-valuenow")).toBe("0");
+  await user.keyboard("{PageUp}{PageUp}");
+  // Sought before the file was read, it starts there once it is.
+  video().dispatchEvent(new Event("loadedmetadata"));
+  expect(video().currentTime).toBe(120);
+});
+
+test("a cancelled drag on the seek bar doesn't seek; one let go seeks there", async () => {
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
+  start("/play/w1");
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  const bar = screen.getByRole("slider", { name: "Seek" });
+  vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  const pointer = (type: string, clientX: number) =>
+    act(() => void bar.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1 })));
+  // jsdom has no pointer capture.
+  bar.setPointerCapture = () => undefined;
+  pointer("pointerdown", 500);
+  expect(bar.getAttribute("aria-valuenow")).toBe("3000");
+  pointer("pointercancel", 0);
+  expect(bar.getAttribute("aria-valuenow")).toBe("125");
+  pointer("pointerdown", 500);
+  pointer("pointermove", 250);
+  pointer("pointerup", 250);
+  expect(bar.getAttribute("aria-valuenow")).toBe("1500");
 });
 
 test("keys are pressed as their fields keep them", () => {
@@ -646,7 +673,13 @@ test("the system's media controls get the title and drive the player", async () 
   act(() => handlers.get("seekforward")?.({}));
   expect(said()).toBe("2:15");
   act(() => handlers.get("seekto")?.({ seekTime: 600 }));
-  expect(video().currentTime).toBe(600);
+  expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("600");
+  // Played to its end, the system's Play doesn't start it again behind the card.
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  video().dispatchEvent(new Event("ended"));
+  await screen.findByRole("heading", { name: "You've finished Heat" });
+  act(() => handlers.get("play")?.({}));
+  expect(play).not.toHaveBeenCalled();
   cleanup();
   expect(handlers.get("play")).toBeNull();
 });
@@ -798,4 +831,169 @@ test("Up Next's card plays now or stays, and Skip intro shows in the intro", asy
   expect(inIntro(credits, 60_000)).toBe(true);
   expect(inIntro(credits, 129_500)).toBe(false);
   expect(inIntro(NO_MARKERS, 60_000)).toBe(false);
+});
+
+test("signing out stops what plays in the corner", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/auth/sign-out": () => ({ status: 204 }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
+  expect(screen.queryByLabelText("Video")).toBeNull();
+  await vi.waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }));
+});
+
+test("a converted stream says so until its first picture comes, and not while its play waits for a tap", async () => {
+  const converted = { ...decision, method: "transcode", url: "/api/v1/streams/k3y/master.m3u8" };
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: converted }) });
+  // Playing is asked for, and nothing has come yet.
+  let paused = false;
+  let readyState = 0;
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(() => paused);
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => readyState);
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  expect(await screen.findByText("Converting the video for this browser. This takes a few seconds.")).toBeTruthy();
+  readyState = 2;
+  act(() => void video().dispatchEvent(new Event("loadeddata")));
+  expect(screen.queryByText(/Converting the video/)).toBeNull();
+  cleanup();
+
+  // Refused without a tap (an iPhone): the card goes, so Play can be pressed.
+  paused = true;
+  readyState = 0;
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: converted }) });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  expect((await screen.findAllByRole("button", { name: "Play" })).length).toBeGreaterThan(0);
+  await screen.findByLabelText("Video");
+  expect(screen.queryByText(/Converting the video/)).toBeNull();
+});
+
+test("the place offered is the one the server has now, not what a page had before", async () => {
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const { MemoryRouter } = await import("react-router");
+  const { App } = await import("../App");
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, resume: { position_ms: 2_400_000, duration_ms: 6_000_000 } } }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The work's page had it at 10:00, before it was watched to 40:00.
+  client.setQueryData(["work", "w1"], { ...heat, resume: { position_ms: 600_000, duration_ms: 6_000_000 } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/play/w1"]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("button", { name: "Resume from 40:00" })).toBeTruthy();
+  expect(plays(sent)).toHaveLength(0);
+});
+
+test("a length the server doesn't know doesn't send seeks to the start", async () => {
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, duration_ms: null } }) });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Play"));
+  await user.keyboard("l");
+  expect(said()).toBe("2:15");
+});
+
+test("a copy of several parts says which plays, until a stream of one takes over", async () => {
+  const parts = [
+    { url: "/api/v1/streams/k3y/part1.mkv", start_ms: 0, duration_ms: 3_000_000 },
+    { url: "/api/v1/streams/k3y/part2.mkv", start_ms: 3_000_000, duration_ms: 3_000_000 },
+  ];
+  let n = 0;
+  signedIn({
+    "POST /api/v1/play": () => {
+      n += 1;
+      if (n === 1) return { status: 200, body: { ...direct, start_ms: 3_500_000, parts } };
+      return { status: 200, body: { ...decision, session: "s2", method: "transcode", parts: [{ start_ms: 0, duration_ms: 6_000_000 }] } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  expect(await screen.findByText("Part 2 of 2")).toBeTruthy();
+  await pickQuality(user, /^4 Mbps 720p/);
+  await takeOver();
+  expect(screen.queryByText(/Part \d of/)).toBeNull();
+});
+
+test("audio picked whose stream didn't get ready is asked for again, and kept once it plays", async () => {
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": (body) => {
+      n += 1;
+      const audio = (body as { audio: number | null }).audio ?? 1;
+      return { status: 200, body: { ...direct, session: `s${n}`, audio } };
+    },
+    "POST /api/v1/playback/s3/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
+  await user.click(await screen.findByRole("radio", { name: "English Stereo · Commentary" }));
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  // The stream beside fails: it's asked for again, outright.
+  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+  beside.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  expect(plays(sent)[2]).toMatchObject({ audio: 2, keep_previous: false });
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  await user.keyboard("{Escape}");
+  await pickQuality(user, /^4 Mbps 720p/);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(4));
+  expect(plays(sent)[3]).toMatchObject({ quality: "4m", audio: 2 });
+});
+
+test("the menus wait while a change is asked for, and say only what was done", async () => {
+  let release = () => {};
+  const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, subtitle_tracks: subtitleTracks } }) });
+  const served = globalThis.fetch;
+  let n = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/play" && ++n === 2) {
+      await new Promise<void>((resolve) => (release = resolve));
+    }
+    return served(request);
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await pickQuality(user, /^4 Mbps 720p/);
+  // Asked, not yet answered: the choices wait.
+  expect((screen.getByRole("radio", { name: /^2 Mbps/ }) as HTMLInputElement).disabled).toBe(true);
+  await user.keyboard("c");
+  expect(said()).not.toMatch(/Subtitles/);
+  release();
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+});
+
+test("the same work opened again plays on, unless something else was chosen", () => {
+  const { result } = renderHook(() => usePlaying());
+  const first = { title: "Heat", start_ms: 0 };
+  act(() => openPlayer("w1", first));
+  const key = result.current?.key;
+  // The same opening again (an effect run twice), Resume, or the corner's button: it plays on.
+  act(() => openPlayer("w1", first));
+  act(() => openPlayer("w1", { title: "Heat", resume: true }));
+  act(() => openPlayer("w1", { title: "Heat" }));
+  expect(result.current?.key).toBe(key);
+  // Other audio, or from the start: afresh.
+  act(() => openPlayer("w1", { title: "Heat", resume: true, audio: 2 }));
+  expect(result.current?.key).not.toBe(key);
+  act(() => closePlayer());
+  expect(result.current).toBeNull();
 });
