@@ -1985,6 +1985,23 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
 }
 
 #[tokio::test]
+async fn a_listener_far_behind_misses_no_scans_end() {
+    let s = setup().await;
+    let mut changes = s.scanner.changes();
+    let mut gone = s.scanner.changes();
+    gone.close();
+    for _ in 0..600 {
+        s.scan().await;
+    }
+    let mut told = 0;
+    while let Ok(change) = changes.try_recv() {
+        assert_eq!(change.running, told % 2 == 0);
+        told += 1;
+    }
+    assert_eq!(told, 1200);
+}
+
+#[tokio::test]
 async fn a_scan_of_a_location_that_isnt_there_says_nothing() {
     let s = setup().await;
     let mut changes = s.scanner.changes();

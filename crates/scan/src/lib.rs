@@ -102,10 +102,6 @@ pub struct Scanned {
     pub stopped: bool,
 }
 
-/// How many scans' starts and ends a slow listener may fall behind by
-/// before it misses some.
-const CHANGES_KEPT: usize = 256;
-
 /// A scan starting or ending, by its location and the location's library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanChange {
@@ -115,25 +111,38 @@ pub struct ScanChange {
     pub running: bool,
 }
 
+/// Who's told of scans' starts and ends. Each listener has its own queue,
+/// without a limit, so none misses an end however far behind it falls:
+/// a missed end would leave a scan running for good.
+#[derive(Default)]
+struct Listeners(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<ScanChange>>>);
+
+impl Listeners {
+    fn send(&self, change: ScanChange) {
+        let mut listeners = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // One that's gone is let go.
+        listeners.retain(|listener| listener.send(change).is_ok());
+    }
+}
+
 /// Says a scan ended when it's dropped, so a scan that fails, stops or
 /// panics still says so.
 struct Running<'a> {
-    changes: &'a tokio::sync::broadcast::Sender<ScanChange>,
+    listeners: &'a Listeners,
     change: ScanChange,
 }
 
 impl<'a> Running<'a> {
-    fn start(changes: &'a tokio::sync::broadcast::Sender<ScanChange>, library: Uuid, location: Uuid) -> Self {
+    fn start(listeners: &'a Listeners, library: Uuid, location: Uuid) -> Self {
         let change = ScanChange { library, location, running: true };
-        // No one listening is no one to tell.
-        let _ = changes.send(change);
-        Self { changes, change }
+        listeners.send(change);
+        Self { listeners, change }
     }
 }
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        let _ = self.changes.send(ScanChange { running: false, ..self.change });
+        self.listeners.send(ScanChange { running: false, ..self.change });
     }
 }
 
@@ -158,7 +167,7 @@ pub struct Scanner {
     /// Where pictures beside files are stored; without it, they aren't
     /// read.
     blobs: Option<metadata::Blobs>,
-    changes: tokio::sync::broadcast::Sender<ScanChange>,
+    listeners: Listeners,
 }
 
 impl Scanner {
@@ -176,14 +185,15 @@ impl Scanner {
         follow_ups: Vec<FollowUp>,
         blobs: Option<metadata::Blobs>,
     ) -> Arc<Self> {
-        let (changes, _) = tokio::sync::broadcast::channel(CHANGES_KEPT);
-        Arc::new(Self { context, catalog, connections, follow_ups, blobs, changes })
+        Arc::new(Self { context, catalog, connections, follow_ups, blobs, listeners: Listeners::default() })
     }
 
     /// Each scan's start and end from now on, of the kinds of library
-    /// scanned.
-    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<ScanChange> {
-        self.changes.subscribe()
+    /// scanned, in order, none missed.
+    pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<ScanChange> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.listeners.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
+        receiver
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work:
@@ -225,7 +235,7 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
-        let _running = Running::start(&self.changes, target.library, location);
+        let _running = Running::start(&self.listeners, target.library, location);
         // The next walk counts from this one's start, whatever it finds.
         self.catalog.set_walked(location, self.now_ms()).await?;
         let Some(open) = self.connections.get(target.connection) else {

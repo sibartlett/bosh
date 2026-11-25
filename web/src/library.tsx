@@ -20,6 +20,20 @@ const PAGE = 100;
 
 type Page = Awaited<ReturnType<typeof worksPage>>;
 
+/**
+ * The first page as it is now, put in place of `pages[0]` with the pages
+ * after it kept: with none after it, as it is; else with what the first
+ * page had that's been pushed out of it by what's arrived, and where the
+ * first page used to end, so the next page still follows on from it and
+ * nothing falls between them.
+ */
+export function withFirst(first: Page, pages: Page[]): Page {
+  const old = pages[0];
+  if (!old || pages.length === 1) return first;
+  const now = new Set(first.items.map((work) => work.id));
+  return { ...first, items: [...first.items, ...old.items.filter((work) => !now.has(work.id))], next: old.next };
+}
+
 function worksPage(id: string, after: string) {
   return call(
     api.GET("/api/v1/libraries/{id}/works", {
@@ -41,14 +55,24 @@ function Library({ id, me }: { id: string; me: Me }) {
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
   });
   const scanning = useScanning().has(id);
-  // A scan asked for here is queued until it starts; once one has ended,
-  // there's nothing more to say about it.
-  const wasScanning = useRef(false);
-  const { reset: forgetScan } = scan;
+  // Each scan seen here is a round of its own: what the first page said in
+  // one isn't put in place in the next. Counted as it renders, so the
+  // first render of a round asks for its own.
+  const [round, setRound] = useState({ scanning, n: 0 });
+  if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
+  // A scan asked for here is queued until one that starts after the ask
+  // has ended (one running when it was asked isn't it).
+  const was = useRef({ scanning: false, startedSinceAsked: false });
+  const { reset: forgetScan, isSuccess: asked } = scan;
   useEffect(() => {
-    if (wasScanning.current && !scanning) forgetScan();
-    wasScanning.current = scanning;
-  }, [scanning, forgetScan]);
+    const before = was.current;
+    if (!before.scanning && scanning) before.startedSinceAsked = asked;
+    if (before.scanning && !scanning && before.startedSinceAsked) {
+      before.startedSinceAsked = false;
+      forgetScan();
+    }
+    before.scanning = scanning;
+  }, [scanning, asked, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) => worksPage(id, pageParam),
@@ -56,21 +80,22 @@ function Library({ id, me }: { id: string; me: Me }) {
     getNextPageParam: (page) => page.next ?? undefined,
   });
   // While it's scanned, its first page alone, put in place of the one
-  // shown; the pages after it wait for the scan's end.
+  // shown; the pages after it wait for the scan's end. Only while it's
+  // scanned, and only one newer than what's shown: an answer that comes
+  // after the end's refresh is older than it.
   const client = useQueryClient();
   const head = useQuery({
-    queryKey: ["works", id, "head"],
+    queryKey: ["works", id, "head", round.n],
     queryFn: () => worksPage(id, ""),
     enabled: scanning && works.data !== undefined,
     refetchInterval: scanning ? fillEvery : false,
   });
-  // Only one newer than what's shown: one kept from an earlier scan isn't.
-  const headNewer = head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
+  const headNewer = scanning && head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
   useEffect(() => {
     if (!headNewer || !head.data) return;
     const first = head.data;
     client.setQueryData<InfiniteData<Page, string>>(["works", id], (was) =>
-      was && was.pages[0] !== first ? { ...was, pages: [first, ...was.pages.slice(1)] } : was,
+      was && was.pages[0] !== first ? { ...was, pages: [withFirst(first, was.pages), ...was.pages.slice(1)] } : was,
     );
   }, [client, id, head.data, headNewer]);
   // The next page loads as the end of the grid comes near. After one
@@ -123,7 +148,7 @@ function Library({ id, me }: { id: string; me: Me }) {
       </div>
       <Stale
         className="mb-4"
-        error={works.isRefetchError ? works.error : head.isError ? head.error : null}
+        error={works.isRefetchError ? works.error : scanning && head.isError ? head.error : null}
         retry={() => void (works.isRefetchError ? works.refetch() : head.refetch())}
       />
       <p className="tools" role="status">

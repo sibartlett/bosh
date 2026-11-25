@@ -24,12 +24,14 @@ export function Notice(props: {
   action?: ReactNode;
   /** An error the person caused, announced at once; else said politely. */
   alert?: boolean;
+  /** False when it's put in a live region already in the page, which says it. */
+  live?: boolean;
   className?: string;
 }) {
   const [look, icon] = tones[props.tone];
   return (
     <div
-      role={props.alert ? "alert" : "status"}
+      role={props.live === false ? undefined : props.alert ? "alert" : "status"}
       className={cx("flex items-start gap-3 rounded-md px-4 py-3 text-base", look, props.className)}
     >
       <Icon name={icon} className={cx("mt-0.5 size-5", props.tone === "problem" && "text-danger")} />
@@ -63,23 +65,28 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
 
 /**
  * A page left as it was when asking the server again failed: a quiet
- * notice above it, with Retry. Nothing when the server is out of reach:
- * the server bar says so, and asks again once it's back.
+ * notice above it, with Retry, in a live region that's always in the page
+ * so it's heard. Nothing when the server is out of reach: the server bar
+ * says so, and asks again once it's back.
  */
 export function Stale({ error, retry, className }: { error: Error | null; retry: () => void; className?: string }) {
-  if (!error || (error instanceof Failure && error.status === 0)) return null;
+  const shown = error !== null && !(error instanceof Failure && error.status === 0);
   return (
-    <Notice
-      tone="trouble"
-      title="This page couldn't be brought up to date."
-      className={className}
-      action={
-        <Button kind="secondary" icon="refresh" onClick={retry}>
-          Retry
-        </Button>
-      }
-    >
-      {error.message}
-    </Notice>
+    <div role="status" className={shown ? className : undefined}>
+      {shown && (
+        <Notice
+          tone="trouble"
+          live={false}
+          title="This page couldn't be brought up to date."
+          action={
+            <Button kind="secondary" icon="refresh" onClick={retry}>
+              Retry
+            </Button>
+          }
+        >
+          {error.message}
+        </Notice>
+      )}
+    </div>
   );
 }

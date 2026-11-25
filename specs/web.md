@@ -19,11 +19,15 @@ titles only, with the recent searches (kept in the browser for now) and
 the libraries to browse; the event stream, for libraries changed and
 scans' starts and ends (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
-refreshes it once); a page that can't be brought up to date stays as it
-was, under a notice with Retry. The player is the plain one of phase 0,
+refreshes it once; the client opens the stream again itself from the
+last event seen, waiting longer each time it's refused, and a hidden page
+lets it go until it's shown, as HTTP/1.1 allows a server only a few
+connections per browser); a page that can't be brought up to date stays
+as it was, under a notice with Retry. The player is the plain one of phase 0,
 loaded on demand.
 Not yet: i18next (the words are still in the code); the event stream's
-other live updates; Continue Watching's remove; My List, ratings, marks, cast
+other live updates (matching's and fetching's changes to works after a
+scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
 and crew, seasons and episodes, people, collections, playlists; sorts,
 filters and the alphabet bar; virtualized grids; casting; profiles'
 switching; the administrator's indicator; the player's design; end-to-end

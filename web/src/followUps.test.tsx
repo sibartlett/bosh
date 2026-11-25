@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure } from "./api";
 import { forgetShellShown } from "./shell";
 import { me, serve, start } from "./testing";
+import { withFirst } from "./library";
 import { FolderPicker, Logo, Stale } from "./ui";
 
 // Settings stood in for: an area that fails, beside ones that don't.
@@ -120,8 +121,28 @@ test("a page that couldn't be brought up to date says so quietly, with Retry", a
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(retry).toHaveBeenCalled();
   // Out of reach is the server bar's to say; nothing failed is nothing.
+  // The region stays in the page, empty, so what fills it is heard.
   rerender(<Stale error={new Failure(0, "Can't reach the server.")} retry={retry} />);
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
   rerender(<Stale error={null} retry={retry} />);
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
+  rerender(<Stale error={new Failure(500, "Again.")} retry={retry} />);
+  expect(screen.getByRole("status").textContent).toContain("Again.");
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+});
+
+test("the first page put in place keeps what it pushed out, and where it ended, when more pages follow", () => {
+  const page = (ids: string[], next: string | null) => ({
+    total: 9,
+    next,
+    items: ids.map((id) => ({ id, kind: "movie", title: id, year: null, copies: 1, available: true, origin: "provider", ids: [], watched: false })),
+  });
+  const old = page(["a1", "a2", "a3"], "a3");
+  const after = page(["a4", "a5"], null);
+  const now = page(["n1", "a1", "a2"], "a2");
+  // Alone, it's as it is now.
+  expect(withFirst(now, [old])).toBe(now);
+  const merged = withFirst(now, [old, after]);
+  expect(merged.items.map((w) => w.id)).toEqual(["n1", "a1", "a2", "a3"]);
+  expect(merged.next).toBe("a3");
 });

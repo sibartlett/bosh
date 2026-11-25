@@ -440,18 +440,9 @@ async fn send_health_changes(mut changes: tokio::sync::broadcast::Receiver<integ
 }
 
 /// Sends each scan's start and end on the event stream, to everyone.
-async fn send_scan_changes(mut changes: tokio::sync::broadcast::Receiver<scan::ScanChange>, hub: api::Hub) {
-    use tokio::sync::broadcast::error::RecvError;
-    loop {
-        match changes.recv().await {
-            Ok(change) => {
-                hub.publish(api::Event::scan(change));
-            }
-            // Missed in a burst: a later scan's end refreshes what clients
-            // show. Rare, as scans take turns.
-            Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} scans' starts and ends weren't sent to clients"),
-            Err(RecvError::Closed) => return,
-        }
+async fn send_scan_changes(mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>, hub: api::Hub) {
+    while let Some(change) = changes.recv().await {
+        hub.publish(api::Event::scan(change));
     }
 }
 
