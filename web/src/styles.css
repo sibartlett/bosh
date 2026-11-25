@@ -9,10 +9,12 @@ main {
   padding: 0 1rem;
 }
 label,
-input {
+input,
+select {
   display: block;
 }
-input {
+input,
+select {
   width: 100%;
   font: inherit;
   padding: 0.25rem;

@@ -1,5 +1,5 @@
 // A thin web client: first-start setup, signing in and out, and the
-// libraries. Just enough to prove the path from the generated client to a
+// libraries, which administrators can add. Just enough to prove the path from the generated client to a
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -219,6 +219,123 @@ function LibrariesPage({ me }: { me: Me }) {
             ))}
           </ul>
         ))}
+      {me.profile.role !== "member" && <AddLibrary />}
     </>
+  );
+}
+
+const kinds = [
+  ["movies", "Movies"],
+  ["shows", "TV shows"],
+  ["music", "Music"],
+  ["audiobooks", "Audiobooks"],
+  ["podcasts", "Podcasts"],
+  ["videos", "Home videos"],
+] as const;
+
+/** A name, a kind and a folder on the server's computer, chosen by browsing it. */
+function AddLibrary() {
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [folder, setFolder] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: (fields: Record<string, string>) =>
+      call(
+        api.POST("/api/v1/libraries", {
+          body: { name: fields.name ?? "", kind: fields.kind ?? "movies", locations: [{ root: folder ?? "" }] },
+        }),
+      ),
+    onSuccess: () => {
+      setOpen(false);
+      setFolder(null);
+      void client.invalidateQueries({ queryKey: ["libraries"] });
+    },
+  });
+  if (!open) {
+    return (
+      <p>
+        <button type="button" onClick={() => setOpen(true)}>
+          Add a library
+        </button>
+      </p>
+    );
+  }
+  const fields = add.error instanceof Failure ? add.error.fields : {};
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    add.mutate(fieldsOf(event));
+  };
+  return (
+    <form onSubmit={submit} aria-label="Add a library">
+      <h2>Add a library</h2>
+      <fieldset disabled={add.isPending}>
+        <Field label="Name" name="name" autoComplete="off" error={fields.name} />
+        <p>
+          <label htmlFor="library-kind">Kind</label>
+          <select id="library-kind" name="kind" defaultValue="movies">
+            {kinds.map(([kind, label]) => (
+              <option key={kind} value={kind}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </p>
+        <Folders chosen={folder} onChoose={setFolder} />
+        {fields.locations && <small role="alert">{fields.locations}</small>}
+        {add.error && !(add.error instanceof Failure && Object.keys(add.error.fields).length > 0) && (
+          <Problem error={add.error} />
+        )}
+        <p>
+          <button type="submit" disabled={!folder}>
+            Add
+          </button>{" "}
+          <button type="button" onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </p>
+      </fieldset>
+    </form>
+  );
+}
+
+/** The server's folders, one level at a time, to choose one from. */
+function Folders({ chosen, onChoose }: { chosen: string | null; onChoose: (path: string) => void }) {
+  const [path, setPath] = useState<string | undefined>(undefined);
+  const folders = useQuery({
+    queryKey: ["folders", path ?? ""],
+    queryFn: () => call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } })),
+  });
+  return (
+    <section aria-label="Folder">
+      <p>
+        Folder: <strong>{chosen ?? "none chosen yet"}</strong>
+      </p>
+      <p>
+        Looking in {folders.data?.path ?? "the top"}{" "}
+        {folders.data?.path && (
+          <button type="button" onClick={() => onChoose(folders.data?.path ?? "")}>
+            Use this folder
+          </button>
+        )}
+      </p>
+      {folders.error && <Problem error={folders.error} />}
+      <ul>
+        {folders.data && folders.data.path !== null && (
+          <li>
+            <button type="button" onClick={() => setPath(folders.data?.parent ?? undefined)}>
+              Up
+            </button>
+          </li>
+        )}
+        {folders.data?.items.map((folder) => (
+          <li key={folder.path}>
+            <button type="button" onClick={() => setPath(folder.path)}>
+              {folder.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {folders.data?.more && <p>There are more folders than are shown here.</p>}
+    </section>
   );
 }

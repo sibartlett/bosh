@@ -22,14 +22,29 @@ async fn api() -> (tempfile::TempDir, Api, Accounts) {
     db.migrate().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = Accounts::new(context.clone(), db.clone());
+    let connections = connections(&context, &db, &dir);
     let api = Api::new(
-        context,
+        context.clone(),
         db.clone(),
         accounts.clone(),
-        catalog::Catalog::new(db),
+        catalog::Catalog::new(context, db),
+        connections,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
     (dir, api, accounts)
+}
+
+/// The server's connections, with this computer's integration.
+fn connections(context: &Context, db: &db::Db, dir: &tempfile::TempDir) -> integrations::Connections {
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    )
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.

@@ -145,9 +145,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let listen = listener.local_addr().unwrap_or(config.listen);
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
-        let catalog = catalog::Catalog::new(db.clone());
-        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), catalog, auth);
-        let mut serving = tokio::spawn(api.serve(listener));
+        let catalog = catalog::Catalog::new(context.clone(), db.clone());
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
         if let Err(err) = registry.register(Arc::new(sources_local::Local)) {
@@ -160,6 +158,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             secret_key,
             folder.path().join("cache").join("connections"),
         );
+        let api = api::Api::new(context.clone(), db.clone(), accounts.clone(), catalog, connections.clone(), auth);
+        let mut serving = tokio::spawn(api.serve(listener));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         // The parts register their jobs' handlers and schedules here as
         // they're built.
@@ -190,6 +190,11 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             async move {
                 if let Err(err) = connections.open_all().await {
                     tracing::error!("can't read the saved connections: {err}");
+                }
+                // Saved the first time, so this computer's folders can be
+                // a library's.
+                if let Err(err) = sources_local::this_computer(&connections).await {
+                    tracing::error!("this computer's connection can't be opened: {err}");
                 }
             }
         });

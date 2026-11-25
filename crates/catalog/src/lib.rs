@@ -1,34 +1,92 @@
 //! The catalog ([catalog.md](../../../specs/catalog.md)): works, copies,
-//! libraries and people's data. So far, only reading the libraries, for
-//! the web client's first screen; the rest comes with scanning in phase 1a.
+//! libraries and people's data. So far, libraries and their locations; the
+//! rest comes with scanning in phase 1a.
 
+use context::Context;
 use db::Db;
 use uuid::Uuid;
+
+/// The kinds a library can be (catalog.md#libraries).
+pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
+/// A library's name, in characters.
+pub const NAME_AT_MOST: usize = 100;
+/// A location's root, in bytes.
+pub const ROOT_AT_MOST: usize = 4096;
+/// Locations in one library.
+pub const LOCATIONS_AT_MOST: usize = 64;
 
 /// A library, as a list shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Library {
     pub id: Uuid,
     pub name: String,
-    /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
+    /// One of [`KINDS`].
     pub kind: String,
+}
+
+/// A library with its settings and locations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryDetail {
+    pub library: Library,
+    /// BCP 47 language and ISO 3166 country its metadata is fetched in.
+    pub language: String,
+    pub country: String,
+    pub locations: Vec<Location>,
+}
+
+/// A place a library's files are: a connection's `Source` and a root in it
+/// (sources.md#backends).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub id: Uuid,
+    pub connection: Uuid,
+    pub root: String,
+    /// Whether its files can be read now.
+    pub reachable: bool,
+}
+
+/// What a new library is made of. Its locations are checked by the caller
+/// first: the catalog doesn't reach sources.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLibrary {
+    pub name: String,
+    pub kind: String,
+    pub language: String,
+    pub country: String,
+    pub locations: Vec<NewLocation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLocation {
+    pub connection: Uuid,
+    pub root: String,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
     #[error(transparent)]
     Db(#[from] sqlx::Error),
+    #[error(transparent)]
+    Write(#[from] db::DbError),
+    /// A field that can't be used: which, and why.
+    #[error("{field} can't be used: {why}")]
+    Invalid { field: &'static str, why: &'static str },
+}
+
+fn invalid(field: &'static str, why: &'static str) -> CatalogError {
+    CatalogError::Invalid { field, why }
 }
 
 /// The catalog's interface. Cheap to clone.
 #[derive(Clone)]
 pub struct Catalog {
+    context: Context,
     db: Db,
 }
 
 impl Catalog {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(context: Context, db: Db) -> Self {
+        Self { context, db }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,
@@ -39,4 +97,152 @@ impl Catalog {
             .await?;
         Ok(rows.into_iter().map(|row| Library { id: row.id, name: row.name, kind: row.kind }).collect())
     }
+
+    /// One library, with its locations in order.
+    pub async fn library(&self, id: Uuid) -> Result<Option<LibraryDetail>, CatalogError> {
+        let Some(row) =
+            sqlx::query!(r#"SELECT id AS "id!: Uuid", name, kind, language, country FROM libraries WHERE id = ?1"#, id)
+                .fetch_optional(self.db.read())
+                .await?
+        else {
+            return Ok(None);
+        };
+        let locations = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", connection_id AS "connection!: Uuid", root, reachable AS "reachable!: bool"
+               FROM locations WHERE library_id = ?1 ORDER BY position"#,
+            id
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|row| Location { id: row.id, connection: row.connection, root: row.root, reachable: row.reachable })
+        .collect();
+        Ok(Some(LibraryDetail {
+            library: Library { id: row.id, name: row.name, kind: row.kind },
+            language: row.language,
+            country: row.country,
+            locations,
+        }))
+    }
+
+    /// Adds a library, last in the shared order.
+    pub async fn add_library(&self, new: NewLibrary) -> Result<LibraryDetail, CatalogError> {
+        let name = new.name.trim();
+        if name.is_empty() {
+            return Err(invalid("name", "it's empty"));
+        }
+        if name.chars().count() > NAME_AT_MOST {
+            return Err(invalid("name", "it's too long"));
+        }
+        if !KINDS.contains(&new.kind.as_str()) {
+            return Err(invalid("kind", "there's no such kind"));
+        }
+        if !is_language(&new.language) {
+            return Err(invalid("language", "it isn't a language tag"));
+        }
+        if new.country.len() != 2 || !new.country.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err(invalid("country", "it isn't a two-letter country code"));
+        }
+        if new.locations.is_empty() {
+            return Err(invalid("locations", "a library needs at least one"));
+        }
+        if new.locations.len() > LOCATIONS_AT_MOST {
+            return Err(invalid("locations", "there are too many"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for location in &new.locations {
+            if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
+                return Err(invalid("locations", "a root is empty, too long, or has a NUL"));
+            }
+            if !seen.insert((location.connection, location.root.as_str())) {
+                return Err(invalid("locations", "a location is there twice"));
+            }
+        }
+
+        let id = self.context.new_id();
+        let created = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let position = sqlx::query_scalar!(r#"SELECT COALESCE(MAX(position), 0) + 1 AS "p!: i64" FROM libraries"#)
+            .fetch_one(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            id,
+            name,
+            new.kind,
+            position,
+            new.language,
+            new.country,
+            created,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        let mut locations = Vec::new();
+        for (n, location) in new.locations.into_iter().enumerate() {
+            let location_id = self.context.new_id();
+            let position = i64::try_from(n).unwrap_or(i64::MAX);
+            sqlx::query!(
+                "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?2, ?3, ?4, ?5)",
+                location_id,
+                id,
+                location.connection,
+                location.root,
+                position
+            )
+            .execute(&mut *tx)
+            .await?;
+            locations.push(Location {
+                id: location_id,
+                connection: location.connection,
+                root: location.root,
+                reachable: true,
+            });
+        }
+        tx.commit().await?;
+        Ok(LibraryDetail {
+            library: Library { id, name: name.to_owned(), kind: new.kind },
+            language: new.language,
+            country: new.country,
+            locations,
+        })
+    }
+
+    /// Removes a library and its locations, and their files with them.
+    /// Works no other library has go when the scanner next tidies
+    /// (catalog.md#when-works-go). Whether it was there.
+    pub async fn remove_library(&self, id: Uuid) -> Result<bool, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let removed = sqlx::query!("DELETE FROM libraries WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
+        if removed > 0 {
+            next_seq(&mut tx).await?;
+        }
+        tx.commit().await?;
+        Ok(removed > 0)
+    }
+}
+
+/// Moves the catalog's change counter on (catalog.md#changes).
+async fn next_seq(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(r#"UPDATE catalog_seq SET value = value + 1 WHERE id = 1 RETURNING value AS "value!: i64""#)
+        .fetch_one(&mut **tx)
+        .await
+}
+
+fn now_ms(context: &Context) -> i64 {
+    let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A BCP 47 tag, loosely: a two- or three-letter language, then subtags of
+/// letters and digits.
+fn is_language(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let first_ok =
+        parts.next().is_some_and(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()));
+    tag.len() <= 35
+        && first_ok
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }

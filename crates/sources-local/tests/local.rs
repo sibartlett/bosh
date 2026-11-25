@@ -281,3 +281,49 @@ async fn leaves_out_what_isnt_a_file_or_folder() {
     assert_eq!(walked(&*source).await, ["Movies", "Movies/Heat.mkv"]);
     assert!(matches!(source.read(&path("Movies/pipe.mkv"), None).await, Err(SourceError::NotFound)));
 }
+
+#[tokio::test]
+async fn browses_folders_for_choosing_a_root() {
+    let folder = Folder::new();
+    folder.put("Movies/Heat.mkv", b"heat").await;
+    folder.put("shows/x.mkv", b"x").await;
+    folder.put(".hidden/x", b"x").await;
+    folder.put("@eaDir/x", b"x").await;
+    folder.put("a file.txt", b"x").await;
+    let listed = sources_local::browse(Some(folder.root())).await.unwrap();
+    let names: Vec<_> = listed.folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Movies", "shows"], "folders only, in order, without the system's");
+    assert_eq!(listed.folders[0].path, folder.root().join("Movies"));
+    assert_eq!(listed.path.as_deref(), Some(folder.root()));
+    assert_eq!(listed.parent.as_deref(), folder.root().parent());
+    assert!(!listed.more);
+
+    assert!(sources_local::browse(Some(Path::new("relative"))).await.is_err());
+    assert!(sources_local::browse(Some(&folder.root().join("nothing"))).await.is_err());
+    let top = sources_local::browse(None).await.unwrap();
+    assert_eq!(top.path, None);
+    assert_eq!(top.parent, None);
+    assert!(!top.folders.is_empty());
+}
+
+#[tokio::test]
+async fn this_computer_is_saved_once() {
+    use context::{Context, ManualClock, SeededRandom};
+    use integrations::{Connections, Registry, SecretKey};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
+    let mut registry = Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections =
+        Connections::new(context, db, registry, SecretKey::derive(&[1; 32]), dir.path().join("cache/connections"));
+
+    let id = sources_local::this_computer(&connections).await.unwrap();
+    assert!(connections.get(id).is_some(), "it's open");
+    assert_eq!(sources_local::this_computer(&connections).await.unwrap(), id);
+    let saved = connections.store().list().await.unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].name, sources_local::THIS_COMPUTER);
+}

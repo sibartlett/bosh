@@ -1,7 +1,8 @@
 # Catalog
 
-Status: **draft**. Expect changes. Built so far, in `crates/catalog`: listing
-the libraries (everyone sees all of them until profiles' limits).
+Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
+libraries and their locations, added, read and removed (everyone sees all
+of them until profiles' limits).
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 

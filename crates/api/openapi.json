@@ -239,6 +239,69 @@
         "x-access": "session"
       }
     },
+    "/api/v1/folders": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The folders on the server's computer, for choosing a location's root.\nHidden folders and a NAS's or disk's own are left out.",
+        "operationId": "list_folders",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The folder to list, by its whole path; the top (`/`, or the drives\non Windows) if not sent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "That folder isn't there, or can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "tags": [
@@ -259,6 +322,185 @@
           },
           "401": {
             "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Adds a library, last in the shared order. Each location's root must be\na folder the server can read now.",
+        "operationId": "add_library",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLibraryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDetailInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or a folder can't be read; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "One library.",
+        "operationId": "get_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDetailInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Removes a library. Its files leave the catalog; nothing is deleted\nfrom where they are.",
+        "operationId": "remove_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
             "content": {
               "application/json": {
                 "schema": {
@@ -451,8 +693,101 @@
         "enum": [
           "reset",
           "server_stopping",
-          "connection_health"
+          "connection_health",
+          "library_changed"
         ]
+      },
+      "FolderInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "path"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its whole path, to list it or to use as a location's root."
+          }
+        }
+      },
+      "FolderList": {
+        "type": "object",
+        "description": "A folder's folders on the server's computer.",
+        "required": [
+          "items",
+          "more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderInfo"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More folders were there than are listed."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder above, where there is one."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder listed; none for the top."
+          }
+        }
+      },
+      "LibraryDetailInfo": {
+        "type": "object",
+        "description": "A library with its settings, and for administrators its locations.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "language",
+          "country"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "The ISO 3166 country its ratings and providers' regions follow."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`."
+          },
+          "language": {
+            "type": "string",
+            "description": "The BCP 47 language its titles and summaries are fetched in."
+          },
+          "locations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LocationInfo"
+            },
+            "description": "Where its files are; for administrators only."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "LibraryInfo": {
         "type": "object",
@@ -491,6 +826,34 @@
           }
         }
       },
+      "LocationInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "connection",
+          "root",
+          "reachable"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The connection whose files these are: this computer, for a folder."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether its files can be read now."
+          },
+          "root": {
+            "type": "string",
+            "description": "A folder on this computer, or a root in the connection's store."
+          }
+        }
+      },
       "MeInfo": {
         "type": "object",
         "description": "Who is signed in: the account, and the profile watching.",
@@ -504,6 +867,64 @@
           },
           "profile": {
             "$ref": "#/components/schemas/ProfileInfo"
+          }
+        }
+      },
+      "NewLibraryRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "locations"
+        ],
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ISO 3166 country for ratings and providers' regions; `US` if not\nsent."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The BCP 47 language for titles and summaries; `en` if not sent."
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewLocationRequest"
+            },
+            "description": "At least one."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "NewLocationRequest": {
+        "type": "object",
+        "required": [
+          "root"
+        ],
+        "properties": {
+          "connection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The connection whose files these are; this computer if not sent."
+          },
+          "root": {
+            "type": "string",
+            "description": "A folder on this computer, as `/folders` gives it, or a root in the\nconnection's store."
           }
         }
       },
@@ -629,7 +1050,7 @@
     },
     {
       "name": "libraries",
-      "description": "Libraries"
+      "description": "Libraries, and the folders to make them from"
     }
   ]
 }

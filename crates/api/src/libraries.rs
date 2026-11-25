@@ -1,15 +1,23 @@
-//! The libraries a profile sees ([catalog.md](../../../specs/catalog.md#libraries)).
+//! Libraries ([catalog.md](../../../specs/catalog.md#libraries)): listing
+//! them, and for administrators adding and removing them, with the folders
+//! on the server's computer to choose from.
+
+use std::path::PathBuf;
 
 use axum::Json;
-use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
-use utoipa::ToSchema;
+use catalog::{CatalogError, LibraryDetail, NewLibrary, NewLocation};
+use serde::{Deserialize, Serialize};
+use sources_api::{EntryKind, SourceError, SourcePath};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
+use crate::events::{Audience, Event, EventType};
+use crate::{AppState, Viewer};
 
 /// A library, as a list shows it.
 #[derive(Serialize, ToSchema)]
@@ -24,6 +32,53 @@ pub(crate) struct LibraryInfo {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct LibraryList {
     items: Vec<LibraryInfo>,
+}
+
+/// A library with its settings, and for administrators its locations.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LibraryDetailInfo {
+    id: Uuid,
+    name: String,
+    /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
+    kind: String,
+    /// The BCP 47 language its titles and summaries are fetched in.
+    language: String,
+    /// The ISO 3166 country its ratings and providers' regions follow.
+    country: String,
+    /// Where its files are; for administrators only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locations: Option<Vec<LocationInfo>>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LocationInfo {
+    id: Uuid,
+    /// The connection whose files these are: this computer, for a folder.
+    connection: Uuid,
+    /// A folder on this computer, or a root in the connection's store.
+    root: String,
+    /// Whether its files can be read now.
+    reachable: bool,
+}
+
+impl LibraryDetailInfo {
+    fn new(detail: LibraryDetail, viewer: Viewer) -> Self {
+        let locations = viewer.admin.then(|| {
+            detail
+                .locations
+                .into_iter()
+                .map(|l| LocationInfo { id: l.id, connection: l.connection, root: l.root, reachable: l.reachable })
+                .collect()
+        });
+        Self {
+            id: detail.library.id,
+            name: detail.library.name,
+            kind: detail.library.kind,
+            language: detail.language,
+            country: detail.country,
+            locations,
+        }
+    }
 }
 
 /// The libraries the profile sees, in its order. Until profiles' limits
@@ -51,9 +106,288 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
                 .collect();
             Json(LibraryList { items }).into_response()
         }
-        Err(err) => {
-            tracing::error!("can't list the libraries: {err}");
-            ApiError::new(ErrorCode::Internal, "The libraries couldn't be read.").into_response()
+        Err(err) => internal(&err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewLibraryRequest {
+    name: String,
+    /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
+    kind: String,
+    /// The BCP 47 language for titles and summaries; `en` if not sent.
+    language: Option<String>,
+    /// The ISO 3166 country for ratings and providers' regions; `US` if not
+    /// sent.
+    country: Option<String>,
+    /// At least one.
+    locations: Vec<NewLocationRequest>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewLocationRequest {
+    /// A folder on this computer, as `/folders` gives it, or a root in the
+    /// connection's store.
+    root: String,
+    /// The connection whose files these are; this computer if not sent.
+    connection: Option<Uuid>,
+}
+
+/// Adds a library, last in the shared order. Each location's root must be
+/// a folder the server can read now.
+#[utoipa::path(
+    post,
+    path = "/libraries",
+    operation_id = "add_library",
+    tag = "libraries",
+    request_body = NewLibraryRequest,
+    responses(
+        (status = 201, description = "Added", body = LibraryDetailInfo),
+        (status = 400, description = "The body isn't a library", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A field can't be used, or a folder can't be read; `details.fields` says which", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<NewLibraryRequest>, JsonRejection>,
+) -> Response {
+    let viewer = match admin(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a library.").into_response();
+    };
+    let mut locations = Vec::with_capacity(request.locations.len());
+    for location in request.locations.into_iter().take(catalog::LOCATIONS_AT_MOST + 1) {
+        match checked_location(&state, location).await {
+            Ok(location) => locations.push(location),
+            Err(response) => return *response,
         }
     }
+    let new = NewLibrary {
+        name: request.name,
+        kind: request.kind,
+        language: request.language.unwrap_or_else(|| "en".into()),
+        country: request.country.unwrap_or_else(|| "US".into()),
+        locations,
+    };
+    match state.catalog.add_library(new).await {
+        Ok(detail) => {
+            publish(&state, detail.library.id);
+            (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
+        }
+        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(err) => internal(&err),
+    }
+}
+
+/// A location with its connection decided, once its root is a folder that
+/// can be read.
+async fn checked_location(state: &AppState, location: NewLocationRequest) -> Result<NewLocation, Box<Response>> {
+    let connection = match location.connection {
+        Some(id) => id,
+        None => sources_local::this_computer(&state.connections).await.map_err(|err| {
+            tracing::error!("this computer's connection can't be opened: {err}");
+            Box::new(ApiError::new(ErrorCode::Internal, "This computer's folders can't be reached.").into_response())
+        })?,
+    };
+    let backend = state
+        .connections
+        .get(connection)
+        .and_then(|open| sources_api::source_of(open.as_ref()))
+        .ok_or_else(|| Box::new(invalid("locations", "That connection isn't one whose files can be read.")))?;
+    let root = location.root.trim().to_owned();
+    let source = backend.at(&root).map_err(|_| Box::new(invalid("locations", "Choose a folder by its whole path.")))?;
+    match source.stat(&SourcePath::root()).await {
+        Ok(Some(entry)) if entry.kind == EntryKind::Folder => Ok(NewLocation { connection, root }),
+        Ok(_) | Err(SourceError::Offline(_)) => {
+            Err(Box::new(invalid("locations", "That folder isn't there, or can't be read.")))
+        }
+        Err(err) => {
+            tracing::warn!("a new location can't be read: {err}");
+            Err(Box::new(invalid("locations", "That folder can't be read.")))
+        }
+    }
+}
+
+/// One library.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}",
+    operation_id = "get_library",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "The library", body = LibraryDetailInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(detail)) => Json(LibraryDetailInfo::new(detail, viewer)).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Removes a library. Its files leave the catalog; nothing is deleted
+/// from where they are.
+#[utoipa::path(
+    delete,
+    path = "/libraries/{id}",
+    operation_id = "remove_library",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.remove_library(id).await {
+        Ok(true) => {
+            publish(&state, id);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct FoldersQuery {
+    /// The folder to list, by its whole path; the top (`/`, or the drives
+    /// on Windows) if not sent.
+    path: Option<String>,
+}
+
+/// A folder's folders on the server's computer.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FolderList {
+    /// The folder listed; none for the top.
+    path: Option<String>,
+    /// The folder above, where there is one.
+    parent: Option<String>,
+    items: Vec<FolderInfo>,
+    /// More folders were there than are listed.
+    more: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FolderInfo {
+    name: String,
+    /// Its whole path, to list it or to use as a location's root.
+    path: String,
+}
+
+/// The folders on the server's computer, for choosing a location's root.
+/// Hidden folders and a NAS's or disk's own are left out.
+#[utoipa::path(
+    get,
+    path = "/folders",
+    operation_id = "list_folders",
+    tag = "libraries",
+    params(FoldersQuery),
+    responses(
+        (status = 200, description = "The folders", body = FolderList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "That folder isn't there, or can't be read", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn folders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<FoldersQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "`path` must be a folder's whole path.").into_response();
+    };
+    let path = query.path.map(PathBuf::from);
+    match sources_local::browse(path.as_deref()).await {
+        Ok(listed) => {
+            let text = |path: PathBuf| path.to_string_lossy().into_owned();
+            Json(FolderList {
+                path: listed.path.map(text),
+                parent: listed.parent.map(text),
+                items: listed
+                    .folders
+                    .into_iter()
+                    .map(|folder| FolderInfo { name: folder.name, path: text(folder.path) })
+                    .collect(),
+                more: listed.more,
+            })
+            .into_response()
+        }
+        Err(_) => ApiError::new(ErrorCode::NotFound, "That folder isn't there, or can't be read.").into_response(),
+    }
+}
+
+async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
+    match state.auth.viewer(headers).await {
+        None => Err(Box::new(ApiError::unauthorized().into_response())),
+        Some(viewer) if !viewer.admin => {
+            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "Only administrators can do that.").into_response()))
+        }
+        Some(viewer) => Ok(viewer),
+    }
+}
+
+fn invalid(field: &str, message: &str) -> Response {
+    ApiError::new(ErrorCode::Invalid, format!("Check the {field}: {message}"))
+        .with_details(serde_json::json!({ "fields": { field: message } }))
+        .into_response()
+}
+
+/// "it's empty" as "It's empty."
+fn sentence(why: &str) -> String {
+    let mut chars = why.chars();
+    chars.next().map_or_else(String::new, |first| format!("{}{}.", first.to_uppercase(), chars.as_str()))
+}
+
+fn internal(err: &CatalogError) -> Response {
+    tracing::error!("the libraries can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The libraries couldn't be read or written.").into_response()
+}
+
+/// Tells clients a library was added, changed or removed.
+fn publish(state: &AppState, library: Uuid) {
+    let mut data = serde_json::Map::new();
+    data.insert("library".into(), library.to_string().into());
+    state.hub.publish(Event::new(EventType::LibraryChanged, Audience::Everyone, data));
 }
