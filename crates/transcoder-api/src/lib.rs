@@ -1178,6 +1178,11 @@ pub struct AudioRequest {
     /// AC-3 and E-AC-3 above stereo.
     #[serde(default)]
     pub bitrate_kbps: Option<u32>,
+    /// The sample rate when transcoding, in Hz: 8 000 to 96 000 for AAC;
+    /// 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none
+    /// (default: the source's where it's 44.1 or 48 kHz, else 48 kHz).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

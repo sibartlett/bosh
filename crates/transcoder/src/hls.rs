@@ -433,7 +433,7 @@ mod tests {
             codec,
             channels: 6,
             bitrate_kbps: 640,
-            resample: false,
+            resample: None,
             partial_decode: None,
             downmix: None,
         }

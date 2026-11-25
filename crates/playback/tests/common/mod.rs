@@ -17,7 +17,7 @@ use axum::routing::{get, post};
 use transcoder_api::{
     API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
     MediaInfo, MediaStream, ProbeRequest, SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
-    VideoCodec,
+    VideoCodec, VideoMode, VideoPlan,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -27,6 +27,10 @@ pub enum Token {
     Is(String),
     InFile(PathBuf),
 }
+
+/// A file's sound, by the end of its path: (end, codec, channels, sample
+/// rate).
+pub type Audio = (String, String, i64, Option<i64>);
 
 /// A file's video, by the end of its path: (end, codec, width, height); a
 /// codec `hevc-hdr10` is HEVC Main 10 in HDR10.
@@ -48,6 +52,14 @@ pub struct Fake {
     /// Files, by the end of their path, whose video is another codec and
     /// size: (end, codec, width, height).
     pub videos: Arc<Mutex<Vec<Video>>>,
+    /// Files, by the end of their path, whose sound is another: its codec
+    /// (`none`, no sound), channels and sample rate.
+    pub audios: Arc<Mutex<Vec<Audio>>>,
+    /// A copy of video asked for is converted: its keyframes aren't read
+    /// yet, say.
+    pub copies_converted: Arc<Mutex<bool>>,
+    /// Jobs are made in another number of segments.
+    pub segment_count: Arc<Mutex<u32>>,
     /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
     pub hdr_hardware: bool,
     /// Files, by the end of their path, whose subtitles it can't read now.
@@ -71,6 +83,9 @@ impl Fake {
             touches: Arc::default(),
             touched: Arc::default(),
             videos: Arc::default(),
+            audios: Arc::default(),
+            copies_converted: Arc::default(),
+            segment_count: Arc::new(Mutex::new(600)),
             unreadable_subtitles: Arc::default(),
             hdr_hardware: false,
             max_jobs: 8,
@@ -170,9 +185,16 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
         .iter()
         .find(|(end, ..)| request.path.ends_with(end.as_str()))
         .map_or(("hevc".to_owned(), 1920, 1080), |(_, codec, w, h)| (codec.clone(), *w, *h));
+    let (audio, channels, sample_rate) = fake
+        .audios
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(end, ..)| request.path.ends_with(end.as_str()))
+        .map_or(("aac".to_owned(), 2, None), |(_, codec, channels, rate)| (codec.clone(), *channels, *rate));
     let hdr = codec == "hevc-hdr10";
     let codec = if hdr { "hevc".to_owned() } else { codec };
-    Json(MediaInfo {
+    let mut info = MediaInfo {
         container: Some("mkv".into()),
         duration_ms: Some(3_600_000),
         bitrate: Some(8_000_000),
@@ -191,9 +213,10 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
             MediaStream {
                 index: 1,
                 kind: StreamKind::Audio,
-                codec: "aac".into(),
+                codec: audio.clone(),
                 language: Some("eng".into()),
-                channels: Some(2),
+                channels: Some(channels),
+                sample_rate,
                 ..MediaStream::default()
             },
             MediaStream {
@@ -215,8 +238,11 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
             },
         ],
         ..MediaInfo::default()
-    })
-    .into_response()
+    };
+    if audio == "none" {
+        info.streams.retain(|s| s.kind != StreamKind::Audio);
+    }
+    Json(info).into_response()
 }
 
 /// A job for any input but one named `broken`.
@@ -235,8 +261,12 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
         id,
         duration_ms: request.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(3_600_000),
         segment_seconds: request.segment_seconds.unwrap_or(4.0),
-        segment_count: 600,
+        segment_count: *fake.segment_count.lock().unwrap(),
         segment_format: request.segment_format,
+        video: request.video.as_ref().map(|v| VideoPlan {
+            mode: if *fake.copies_converted.lock().unwrap() { VideoMode::Transcode } else { v.mode },
+            ..VideoPlan::default()
+        }),
         variants: u32::try_from(request.variants.len()).unwrap(),
         ..JobCreated::default()
     };
@@ -274,6 +304,9 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
         )
             .into_response(),
         name if name.ends_with(".ts") => ([("content-type", "video/mp2t")], format!("segment {name}")).into_response(),
+        name if name.ends_with(".m4s") => {
+            ([("content-type", "video/iso.segment")], format!("segment {name}")).into_response()
+        }
         _ => error(StatusCode::NOT_FOUND, "not_found"),
     }
 }

@@ -81,6 +81,10 @@ const STARTED_AFTER: u32 = 3;
 /// ahead of the picture. What is made beyond goes to waste when the player
 /// stops or seeks, and takes the processor from other playbacks meanwhile.
 const PAUSE_AHEAD: Duration = Duration::from_secs(90);
+
+/// How long after a deferred job is made its init is made ahead
+/// ([`JobManager::init_ahead`]).
+const INIT_AHEAD_AFTER: Duration = Duration::from_secs(2);
 /// The lowest video bitrate a player may ask a job for as it plays (kbps).
 pub const MIN_BITRATE_KBPS: u32 = 1_000;
 /// Segments past the one its player asked for last that a new bitrate
@@ -218,6 +222,9 @@ pub struct Job {
     pub created_at_ms: i64,
     last_access_ms: AtomicI64,
     last_requested: AtomicU32,
+    /// A segment has been asked of it: a process making a deferred job's
+    /// init ahead then carries on (see [`JobManager::init_ahead`]).
+    asked: AtomicBool,
     /// Where each segment made is: `None` until it is.
     ready: Mutex<Vec<Option<Place>>>,
     ready_count: AtomicU32,
@@ -848,6 +855,12 @@ impl JobManager {
         unmade.made();
         Metrics::inc(&self.metrics.jobs_created);
 
+        // A deferred fMP4 job of copied video makes its init ahead (see
+        // `init_ahead`).
+        if job.request.deferred && job.fmp4() && job.plan.video.as_ref().is_some_and(|v| v.copy) {
+            let (this, job) = (self.clone(), job.clone());
+            tokio::spawn(async move { this.init_ahead(&job).await });
+        }
         // Start producing right away so the first segment request is fast,
         // unless the job is for later.
         if !job.request.deferred
@@ -936,6 +949,8 @@ impl JobManager {
             job.touch();
             return Ok((rendition.clone(), rendition.init_path()));
         }
+        // Asked: a process making it ahead carries on for this player.
+        rendition.asked.store(true, Relaxed);
         let (rendition, before) = job.activate(k)?;
         // Where the player is, in whichever rendition it took last.
         let n = job.rendition(before)?.last_requested.load(Relaxed).min(rendition.plan.segment_count() - 1);
@@ -965,6 +980,53 @@ impl JobManager {
             park(rendition.clone());
         }
         Ok((rendition, made?))
+    }
+
+    /// Makes a deferred fMP4 job's init ahead, from a process at its first
+    /// segment that stops once the init is made, unless the init or a
+    /// segment has been asked meanwhile. A player crossing into the job
+    /// asks its init before any segment: made then, from where the player
+    /// was last (its start, for a job not yet asked anything), a seek into
+    /// it would start FFmpeg twice, there and at the segment; made ahead,
+    /// only at the segment. Only for copied video: an encoder's init holds
+    /// the encoder, preset and hardware session of the time it's made,
+    /// which every later process must keep. After [`INIT_AHEAD_AFTER`],
+    /// leaving the transcoder to the stream starting meanwhile.
+    async fn init_ahead(self: &Arc<Self>, job: &Arc<Job>) {
+        tokio::time::sleep(INIT_AHEAD_AFTER).await;
+        if job.asked.load(Relaxed) || job.closed.load(Relaxed) {
+            return;
+        }
+        if let Err(err) = self.ensure_producing(job, 0).await {
+            tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
+            return;
+        }
+        let deadline = Instant::now() + SEGMENT_WAIT;
+        loop {
+            let notified = job.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if job.has_init() || job.closed.load(Relaxed) || job.asked.load(Relaxed) {
+                break;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                tracing::debug!(job = %job.id, "a deferred job's init wasn't made ahead in time");
+                break;
+            }
+            tokio::select! {
+                _ = &mut notified => {}
+                _ = tokio::time::sleep((deadline - now).min(Duration::from_secs(1))) => {}
+            }
+        }
+        // Checked under the process lock, which a segment asked takes
+        // before it starts one.
+        let mut guard = job.process.lock().await;
+        if !job.asked.load(Relaxed)
+            && let Some(process) = guard.take()
+        {
+            process.stop().await;
+        }
     }
 
     /// Changes the video bitrate of `job` as it is sent (docs/QUALITY.md,
@@ -1019,6 +1081,7 @@ impl JobManager {
         }
         job.touch();
         job.last_requested.store(n, Relaxed);
+        job.asked.store(true, Relaxed);
         let _waiting = Waiting::register(job, n);
         let deadline = Instant::now() + SEGMENT_WAIT;
         loop {
@@ -1876,6 +1939,7 @@ impl Job {
             created_at_ms: now_ms(),
             last_access_ms: AtomicI64::new(now_ms()),
             last_requested: AtomicU32::new(start_segment),
+            asked: AtomicBool::new(false),
             ready: Mutex::new(vec![None; count]),
             ready_count: AtomicU32::new(0),
             waiting: Mutex::default(),
@@ -3441,6 +3505,132 @@ mod tests {
         jobs.segment(&job, 1).await.unwrap();
         assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1);
         jobs.remove(&created.id).await;
+    }
+
+    /// A deferred fMP4 job makes its init ahead, from a process that stops
+    /// once it's made: a player crossing into it mid-way (a seek) asks the
+    /// init first, then a segment, and only that segment starts FFmpeg.
+    /// Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_deferred_fmp4_jobs_init_is_made_ahead_and_its_segment_starts_it() {
+        use transcoder_api::{SegmentFormat, VideoMode, VideoRequest};
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let input = dir.path().join("clip.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=160x90:rate=10:duration=240")
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "10"])
+            .arg(&input)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let ff = Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: transcoder_api::Capabilities {
+                ffmpeg_available: true,
+                ffprobe_available: true,
+                fmp4_segments: true,
+                ..Default::default()
+            },
+            segment_times_relative: true,
+        };
+        let jobs = manager_with(dir.path(), ff);
+        let created = jobs
+            .create(JobRequest {
+                input: input.to_string_lossy().into_owned(),
+                video: Some(VideoRequest { mode: VideoMode::Copy, ..Default::default() }),
+                segment_seconds: Some(2.0),
+                segment_format: SegmentFormat::Fmp4,
+                deferred: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let job = jobs.get(&created.id).unwrap();
+        // Made ahead, and its process gone.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !job.has_init() || job.process.lock().await.as_ref().is_some_and(Proc::running) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1);
+        // A seek into it: the init is there, and the segment starts FFmpeg
+        // where it is, once.
+        jobs.rendition_init(&job, 0).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1, "the init starts nothing");
+        jobs.segment(&job, 100).await.unwrap();
+        jobs.segment(&job, 101).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 2);
+        jobs.remove(&created.id).await;
+    }
+
+    /// A deferred fMP4 job's init asked while it's made ahead keeps its
+    /// process for that player; one that converts makes nothing ahead, its
+    /// init the encoder's of when it's asked. Needs FFmpeg on the PATH
+    /// (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_deferred_init_asked_keeps_its_process_and_a_conversions_isnt_made_ahead() {
+        use transcoder_api::{SegmentFormat, VideoMode, VideoRequest};
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let input = dir.path().join("clip.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=160x90:rate=10:duration=60")
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "10"])
+            .arg(&input)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let ff = Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: transcoder_api::Capabilities {
+                ffmpeg_available: true,
+                ffprobe_available: true,
+                fmp4_segments: true,
+                encoders: vec![transcoder_api::EncoderInfo {
+                    name: "libx264".into(),
+                    codec: transcoder_api::VideoCodec::H264,
+                    hardware: false,
+                    accel: transcoder_api::HwAccel::None,
+                    main10: false,
+                    low_power: false,
+                }],
+                ..Default::default()
+            },
+            segment_times_relative: true,
+        };
+        let jobs = manager_with(dir.path(), ff);
+        let request = |mode| JobRequest {
+            input: input.to_string_lossy().into_owned(),
+            video: Some(VideoRequest { mode, ..Default::default() }),
+            segment_seconds: Some(2.0),
+            segment_format: SegmentFormat::Fmp4,
+            deferred: true,
+            ..Default::default()
+        };
+        let copied = jobs.create(request(VideoMode::Copy)).await.unwrap();
+        let job = jobs.get(&copied.id).unwrap();
+        jobs.rendition_init(&job, 0).await.unwrap();
+        tokio::time::sleep(INIT_AHEAD_AFTER + Duration::from_secs(1)).await;
+        assert!(job.process.lock().await.is_some(), "kept for the player, not stopped");
+        jobs.segment(&job, 1).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1);
+        jobs.remove(&copied.id).await;
+
+        let converted = jobs.create(request(VideoMode::Transcode)).await.unwrap();
+        tokio::time::sleep(INIT_AHEAD_AFTER + Duration::from_secs(1)).await;
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 1, "nothing made ahead");
+        jobs.remove(&converted.id).await;
     }
 
     /// A hardware encoder that fails before its first segment hands the job

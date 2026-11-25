@@ -545,7 +545,7 @@ mod tests {
             codec: transcoder_api::AudioCodec::Aac,
             channels: 2,
             bitrate_kbps: 192,
-            resample: false,
+            resample: None,
             partial_decode: None,
             downmix: None,
         };

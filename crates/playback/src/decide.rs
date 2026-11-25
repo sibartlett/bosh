@@ -730,7 +730,7 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 
 /// Converted audio: AAC at the device's channels up to 5.1; AC-3 or E-AC-3
 /// where it passes them through and the source has more than two.
-fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRequest {
+pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
     let (codec, channels) = if source > 2 && profile.passes_through("eac3") {
         (AudioCodec::Eac3, source.min(6))
@@ -745,6 +745,7 @@ fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRequest {
         codec,
         channels: Some(channels.max(1)),
         bitrate_kbps: None,
+        sample_rate: None,
     }
 }
 

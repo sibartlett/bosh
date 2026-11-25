@@ -624,7 +624,8 @@ pub struct AudioOut {
     pub codec: AudioCodec,
     pub channels: u32,
     pub bitrate_kbps: u32,
-    pub resample: bool,
+    /// The sample rate it's resampled to, when it is.
+    pub resample: Option<u32>,
     /// A decoder option that decodes only what the conversion keeps (see
     /// [`partial_decode`]), as its name and value.
     pub partial_decode: Option<(&'static str, &'static str)>,
@@ -1109,7 +1110,17 @@ impl Plan {
                 };
                 let bitrate = areq.bitrate_kbps.unwrap_or(default_bitrate).clamp(64, 640);
                 // FFmpeg's AC-3 encoders take 32, 44.1 and 48 kHz only.
-                let resample = !matches!(src.sample_rate, Some(44_100) | Some(48_000));
+                // A rate it can't make is as none asked: AC-3's encoders take
+                // 32, 44.1 and 48 kHz; AAC's, 8 to 96 kHz.
+                let asked = areq.sample_rate.filter(|r| match codec {
+                    AudioCodec::Aac => (8_000..=96_000).contains(r),
+                    AudioCodec::Ac3 | AudioCodec::Eac3 => matches!(r, 32_000 | 44_100 | 48_000),
+                });
+                let rate = asked.unwrap_or(48_000);
+                let resample = match asked {
+                    Some(_) => src.sample_rate != Some(i64::from(rate)),
+                    None => !matches!(src.sample_rate, Some(44_100) | Some(48_000)),
+                };
                 let partial_decode = (!copy).then(|| partial_decode(src, channels)).flatten();
                 let downmix = (!copy).then(|| stereo_downmix(src, channels, partial_decode)).flatten();
                 Some(AudioOut {
@@ -1119,7 +1130,7 @@ impl Plan {
                     codec,
                     channels,
                     bitrate_kbps: bitrate,
-                    resample,
+                    resample: resample.then_some(rate),
                     partial_decode,
                     downmix,
                 })
@@ -1833,8 +1844,8 @@ impl Plan {
                         "-b:a",
                         &format!("{}k", au.bitrate_kbps),
                     ]);
-                    if au.resample {
-                        a.push_all(["-ar", "48000"]);
+                    if let Some(rate) = au.resample {
+                        a.push_all(["-ar", &rate.to_string()]);
                     }
                 }
             }
@@ -5197,6 +5208,32 @@ mod tests {
         let plan = Plan::build(&req, source, &ff, None).unwrap();
         let args = args_string(&plan, 0, 2);
         (plan, args)
+    }
+
+    #[test]
+    fn audio_is_resampled_to_the_rate_asked_for() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let cd = with_audio("aac", 2, 44_100);
+        let mut req = request();
+        req.audio = Some(AudioRequest { sample_rate: Some(48_000), ..Default::default() });
+        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+        assert!(args.contains("-ar 48000"), "{args}");
+        // At that rate already, or not asked: as it is.
+        let dvd = with_audio("aac", 2, 48_000);
+        let args = args_string(&Plan::build(&req, &dvd, &ff, None).unwrap(), 0, 2);
+        assert!(!args.contains("-ar "), "{args}");
+        for asked in [None, Some(4_000)] {
+            req.audio = Some(AudioRequest { sample_rate: asked, ..Default::default() });
+            let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+            assert!(!args.contains("-ar "), "{asked:?}: {args}");
+        }
+        // AAC takes 96 kHz; AC-3 doesn't.
+        req.audio = Some(AudioRequest { sample_rate: Some(96_000), ..Default::default() });
+        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+        assert!(args.contains("-ar 96000"), "{args}");
+        req.audio = Some(AudioRequest { codec: AudioCodec::Ac3, sample_rate: Some(96_000), ..Default::default() });
+        let args = args_string(&Plan::build(&req, &cd, &ff, None).unwrap(), 0, 2);
+        assert!(!args.contains("-ar "), "{args}");
     }
 
     #[test]
