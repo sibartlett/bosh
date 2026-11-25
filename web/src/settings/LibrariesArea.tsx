@@ -1,0 +1,540 @@
+// Settings → Libraries, whole for phase 1a: the libraries in their shared
+// order, each with its folders and Scan now; adding one; and a library's
+// page, where its name, language and country save as they change, folders
+// are added (and scanned at once) or taken away, and the library removed.
+// Taking a folder away and removing a library ask first; nothing on disk
+// is ever touched.
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import { api, call, Failure, type Library } from "../api";
+import type { components } from "../schema";
+import { librariesQuery } from "../shell";
+import { Badge, Button, buttonClass, EmptyState, Field, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useFlash, useSay } from "./common";
+import { FolderPicker } from "./FolderPicker";
+import { countryChoices, languageChoices } from "./places";
+import { serverSettingsQuery } from "./ServerArea";
+
+type Detail = components["schemas"]["LibraryDetailInfo"];
+
+function libraryQuery(id: string) {
+  return {
+    queryKey: ["settings", "library", id],
+    queryFn: () => call(api.GET("/api/v1/libraries/{id}", { params: { path: { id } } })),
+  };
+}
+
+const kinds: { kind: string; label: string }[] = [
+  { kind: "movies", label: "Movies" },
+  { kind: "shows", label: "TV shows" },
+  { kind: "music", label: "Music" },
+  { kind: "audiobooks", label: "Audiobooks" },
+  { kind: "podcasts", label: "Podcasts" },
+  { kind: "videos", label: "Home videos" },
+];
+
+function kindLabel(kind: string): string {
+  return kinds.find((k) => k.kind === kind)?.label ?? kind;
+}
+
+export function LibrariesArea() {
+  const client = useQueryClient();
+  const say = useSay();
+  const flash = useFlash();
+  const libraries = useQuery(librariesQuery);
+  const items = libraries.data?.items ?? [];
+  const details = useQueries({ queries: items.map((l) => libraryQuery(l.id)) });
+  const [orderSaved, setOrderSaved] = useState(false);
+  const order = useMutation({
+    scope: { id: "library-order" },
+    mutationFn: (ids: string[]) => call(api.PUT("/api/v1/libraries/order", { body: { libraries: ids } })),
+    onMutate: async (ids) => {
+      // Moved at once; put back if the server says no.
+      await client.cancelQueries({ queryKey: librariesQuery.queryKey });
+      const before = client.getQueryData(librariesQuery.queryKey);
+      const moved = ids.map((id) => items.find((l) => l.id === id)).filter((l): l is Library => Boolean(l));
+      client.setQueryData(librariesQuery.queryKey, { items: moved });
+      return { before };
+    },
+    onError: (_error, _ids, context) => client.setQueryData(librariesQuery.queryKey, context?.before),
+    onSuccess: (answer) => {
+      client.setQueryData(librariesQuery.queryKey, answer);
+      setOrderSaved(true);
+      say("Order saved.");
+    },
+  });
+  const move = (index: number, by: number) => {
+    const ids = items.map((l) => l.id);
+    const [moved] = ids.splice(index, 1);
+    if (moved === undefined) return;
+    ids.splice(index + by, 0, moved);
+    order.mutate(ids);
+  };
+
+  return (
+    <div className="flex flex-col gap-section" aria-busy={libraries.isPending || undefined}>
+      <AreaHead
+        area="libraries"
+        action={
+          <Link className={buttonClass("primary")} to="/settings/libraries/new">
+            <Icon name="plus" className="size-5" />
+            Add a library
+          </Link>
+        }
+      />
+      {flash && <Notice tone="good" title={flash} />}
+      {libraries.error && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
+      {order.error && <Problem error={asError(order.error)} />}
+      {libraries.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}
+      {libraries.data && items.length === 0 && (
+        <EmptyState icon="libraries" title="No libraries yet">
+          A library is a kind of media and the folders it's in. Bosh scans them as soon as you add it.
+        </EmptyState>
+      )}
+      {items.length > 0 && (
+        <div className="flex max-w-[52rem] flex-col gap-stack">
+          <p className="flex flex-wrap items-center gap-2 text-base text-ink-soft">
+            People see libraries in this order. Use a library's arrows to move it.
+            {orderSaved && (
+              <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
+                <Icon name="check" className="size-4" />
+                Order saved
+              </span>
+            )}
+          </p>
+          <ol className="flex flex-col gap-stack">
+            {items.map((library, n) => (
+              <LibraryCard
+                key={library.id}
+                library={library}
+                detail={details[n]?.data}
+                first={n === 0}
+                last={n === items.length - 1}
+                moving={order.isPending}
+                onMove={(by) => move(n, by)}
+              />
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LibraryCard(props: {
+  library: Library;
+  detail?: Detail;
+  first: boolean;
+  last: boolean;
+  moving: boolean;
+  onMove: (by: number) => void;
+}) {
+  const { library, detail } = props;
+  const say = useSay();
+  const scan = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
+    onSuccess: () => say(`Scanning ${library.name}.`),
+  });
+  const folders = detail?.locations ?? [];
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="grid size-10 place-items-center rounded-full bg-tint-soft text-primary-soft">
+          <Icon name={kindIcon(library.kind)} className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-subheading">{library.name}</h2>
+          <p className="text-sm text-muted">
+            {kindLabel(library.kind)}
+            {detail && ` · ${folders.length} ${folders.length === 1 ? "folder" : "folders"}`}
+          </p>
+        </div>
+        <div role="group" aria-label={`${library.name}'s place`} className="flex gap-1">
+          <IconButton
+            icon="up"
+            label={`Move ${library.name} up`}
+            disabled={props.first || props.moving}
+            onClick={() => props.onMove(-1)}
+          />
+          <IconButton
+            icon="down"
+            label={`Move ${library.name} down`}
+            disabled={props.last || props.moving}
+            onClick={() => props.onMove(1)}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button kind="secondary" icon="refresh" busy={scan.isPending && "Starting…"} onClick={() => scan.mutate()}>
+            {scan.isSuccess ? "Scan started" : "Scan now"}
+          </Button>
+          <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={`Edit ${library.name}`}>
+            Edit
+          </Link>
+        </div>
+      </div>
+      {scan.error && <Problem error={scan.error} />}
+      {folders.length > 0 && (
+        <ul aria-label={`${library.name}'s folders`} className="flex flex-col gap-1">
+          {folders.map((folder) => (
+            <FolderRow key={folder.id} root={folder.root} reachable={folder.reachable} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function FolderRow({ root, reachable, children }: { root: string; reachable?: boolean; children?: ReactNode }) {
+  return (
+    <li className="flex min-h-11 flex-wrap items-center gap-3 rounded-sm bg-sunken px-3 py-1">
+      <Icon name="libraries" className="size-5 text-muted" />
+      <span className="min-w-0 flex-1 font-mono text-sm break-all">{root}</span>
+      {reachable !== undefined && <Badge tone={reachable ? "state" : "danger"}>{reachable ? "Online" : "Offline"}</Badge>}
+      {children}
+    </li>
+  );
+}
+
+/** A library's page: `null` to add one. */
+export function LibraryPage({ id }: { id: string | null }) {
+  const detail = useQuery({ ...libraryQuery(id ?? ""), enabled: id !== null });
+  const back = { to: "/settings/libraries", label: "Libraries" };
+  if (id === null) {
+    return (
+      <div className="flex flex-col gap-section">
+        <AreaHead
+          area="libraries"
+          title="Add a library"
+          back={back}
+          line="Choose what kind it is and the folders it reads. Bosh scans them as soon as you add it."
+        />
+        <NewLibrary />
+      </div>
+    );
+  }
+  if (detail.error instanceof Failure && detail.error.status === 404) {
+    return (
+      <div className="flex flex-col gap-section">
+        <AreaHead area="libraries" title="No such library" back={back} line="That library isn't on this server any more." />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-section" aria-busy={detail.isPending || undefined}>
+      <AreaHead
+        area="libraries"
+        title={detail.data?.name ?? "Library"}
+        back={back}
+        line="Its name, language and folders. A folder added is scanned at once; one taken away takes its copies with it."
+      />
+      {detail.error && <Problem error={detail.error} retry={() => void detail.refetch()} />}
+      {detail.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
+      {detail.data && <EditLibrary library={detail.data} />}
+    </div>
+  );
+}
+
+function NewLibrary() {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const server = useQuery(serverSettingsQuery);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("movies");
+  const [language, setLanguage] = useState<string | null>(null);
+  const [country, setCountry] = useState<string | null>(null);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [tried, setTried] = useState(false);
+  // What's shown is what's sent: the server's own until another is chosen.
+  const shownLanguage = language ?? server.data?.language;
+  const shownCountry = country ?? server.data?.country;
+  const add = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/libraries", {
+          body: {
+            name: name.trim(),
+            kind,
+            language: shownLanguage,
+            country: shownCountry,
+            locations: folders.map((root) => ({ root })),
+          },
+        }),
+      ),
+    onSuccess: (added) => {
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      navigate("/settings/libraries", {
+        state: { flash: `Added ${added.name}. Its first scan has started; works appear as they're found.` },
+      });
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    if (name.trim() && folders.length > 0 && shownLanguage && shownCountry && !add.isPending) add.mutate();
+  };
+  const nameError = tried && !name.trim() ? "Enter a name. People see it in their libraries." : fieldError(add.error, "name");
+  const foldersError = tried && folders.length === 0 ? "Choose at least one folder." : fieldError(add.error, "locations");
+  return (
+    <form onSubmit={submit} noValidate aria-label="Add a library" className="flex max-w-[44rem] flex-col gap-5">
+      <Field label="Name" value={name} maxLength={100} autoComplete="off" error={nameError} onChange={(e) => setName(e.target.value)} />
+      <Choose
+        label="Kind"
+        value={kind}
+        choices={kinds.map((k) => ({ value: k.kind, label: k.label }))}
+        hint="A library's kind stays what it's made as."
+        onChange={setKind}
+      />
+      {server.error && <Problem error={server.error} retry={() => void server.refetch()} />}
+      {shownLanguage && shownCountry ? (
+        <div className="flex flex-wrap gap-4">
+          <Choose
+            label="Language for titles and summaries"
+            value={shownLanguage}
+            choices={languageChoices(shownLanguage)}
+            error={fieldError(add.error, "language")}
+            onChange={setLanguage}
+          />
+          <Choose
+            label="Country"
+            value={shownCountry}
+            choices={countryChoices(shownCountry)}
+            error={fieldError(add.error, "country")}
+            onChange={setCountry}
+          />
+        </div>
+      ) : (
+        !server.error && <Skeleton className="h-20 w-full" />
+      )}
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-2 text-sm font-semibold text-ink-soft">Folders</legend>
+        {folders.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {folders.map((root) => (
+              <FolderRow key={root} root={root}>
+                <Button kind="quiet" onClick={() => setFolders(folders.filter((f) => f !== root))} aria-label={`Leave out ${root}`}>
+                  Leave out
+                </Button>
+              </FolderRow>
+            ))}
+          </ul>
+        )}
+        {foldersError && (
+          <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+            <Icon name="alert" className="mt-px size-4" />
+            {foldersError}
+          </p>
+        )}
+        <FolderPicker onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))} />
+      </fieldset>
+      {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" kind="primary" busy={add.isPending && "Adding…"}>
+          Add library
+        </Button>
+        <Link className={buttonClass("quiet")} to="/settings/libraries">
+          Cancel
+        </Link>
+      </div>
+    </form>
+  );
+}
+
+function EditLibrary({ library }: { library: Detail }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const say = useSay();
+  const [name, setName] = useState(library.name);
+  const [empty, setEmpty] = useState(false);
+  const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
+  const [adding, setAdding] = useState(false);
+  const [takingAway, setTakingAway] = useState<{ id: string; root: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
+  useEffect(() => setName(library.name), [library.name]);
+  const key = libraryQuery(library.id).queryKey;
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: key });
+    void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+  };
+
+  const change = useMutation({
+    scope: { id: `library-${library.id}` },
+    mutationFn: (body: components["schemas"]["LibraryChangeRequest"]) =>
+      call(api.PATCH("/api/v1/libraries/{id}", { params: { path: { id: library.id } }, body })),
+    onSuccess: (answer, body) => {
+      client.setQueryData(key, answer);
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      setSaved((s) => ({ ...s, [body.name !== undefined ? "name" : "place"]: true }));
+      say(body.name !== undefined ? "Saved." : "Saved. Works waiting for a match are looked up again in the background.");
+    },
+  });
+  const addFolder = useMutation({
+    mutationFn: (root: string) =>
+      call(api.POST("/api/v1/libraries/{id}/locations", { params: { path: { id: library.id } }, body: { root } })),
+    onSuccess: (added) => {
+      setAdding(false);
+      setSaved((s) => ({ ...s, folders: true }));
+      refresh();
+      say(`Added ${added.root}. Scanning it now.`);
+    },
+  });
+  const takeAway = useMutation({
+    mutationFn: (location: string) =>
+      call(api.DELETE("/api/v1/libraries/{id}/locations/{location}", { params: { path: { id: library.id, location } } })),
+    onSuccess: () => {
+      setTakingAway(null);
+      setSaved((s) => ({ ...s, folders: true }));
+      refresh();
+      say("The folder is taken away. Its files on disk are untouched.");
+    },
+  });
+  const remove = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/libraries/{id}", { params: { path: { id: library.id } } })),
+    onSuccess: () => {
+      client.removeQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      navigate("/settings/libraries", { state: { flash: `Removed ${library.name}. Its files on disk are untouched.` } });
+    },
+  });
+
+  const saveName = (event?: FormEvent) => {
+    event?.preventDefault();
+    const trimmed = name.trim();
+    if (trimmed === library.name) {
+      setEmpty(false);
+      return;
+    }
+    setEmpty(!trimmed);
+    if (trimmed) change.mutate({ name: trimmed });
+  };
+  const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(change.error, "name");
+  const placeError = fieldError(change.error, "language") ?? fieldError(change.error, "country");
+  const folders = library.locations ?? [];
+
+  return (
+    <>
+      <Section id="library-name" title="Name and kind" saved={Boolean(saved.name) && !nameError}>
+        <form onSubmit={saveName} noValidate>
+          <Field
+            label="Name"
+            value={name}
+            maxLength={100}
+            autoComplete="off"
+            error={nameError}
+            hint={`${kindLabel(library.kind)}. A library's kind stays what it was made as.`}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => saveName()}
+          />
+        </form>
+      </Section>
+      <Section id="library-place" title="Language and country" saved={Boolean(saved.place) && !placeError}>
+        <p className="text-base text-ink-soft">
+          What its titles and summaries are fetched in, and the country for age ratings. The same as the server's, it
+          follows the server's when that changes.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Choose
+            label="Language for titles and summaries"
+            value={library.language}
+            choices={languageChoices(library.language)}
+            error={fieldError(change.error, "language")}
+            onChange={(language) => change.mutate({ language })}
+          />
+          <Choose
+            label="Country"
+            value={library.country}
+            choices={countryChoices(library.country)}
+            error={fieldError(change.error, "country")}
+            onChange={(country) => change.mutate({ country })}
+          />
+        </div>
+      </Section>
+      {change.error && !aboutFields(change.error) && <Problem error={asError(change.error)} />}
+      <Section id="library-folders" title="Folders" saved={saved.folders}>
+        <ul aria-label="Folders" className="flex flex-col gap-1">
+          {folders.map((folder) => (
+            <FolderRow key={folder.id} root={folder.root} reachable={folder.reachable}>
+              {folders.length > 1 && (
+                <Button
+                  kind="quiet"
+                  className="text-danger hover:text-danger"
+                  aria-label={`Take ${folder.root} away…`}
+                  onClick={() => setTakingAway({ id: folder.id, root: folder.root })}
+                >
+                  Take away…
+                </Button>
+              )}
+            </FolderRow>
+          ))}
+        </ul>
+        {adding ? (
+          <>
+            <FolderPicker onChoose={(root) => addFolder.mutate(root)} busy={addFolder.isPending && "Adding…"} />
+            {addFolder.error && <Problem error={asError(addFolder.error)} />}
+            <Button
+              kind="quiet"
+              className="self-start"
+              onClick={() => {
+                setAdding(false);
+                addFolder.reset();
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <Button kind="secondary" icon="plus" className="self-start" onClick={() => setAdding(true)}>
+            Add a folder
+          </Button>
+        )}
+      </Section>
+      <section aria-labelledby="library-remove" className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4">
+        <h2 id="library-remove" className="font-display text-subheading">
+          Remove this library
+        </h2>
+        <p className="text-base text-ink-soft">
+          Removes {library.name} and its works from Bosh. The files on disk stay as they are. Watch history and ratings
+          for works in no other library go too.
+        </p>
+        <Button kind="danger" className="self-start" onClick={() => setRemoving(true)}>
+          Remove {library.name}…
+        </Button>
+      </section>
+      {takingAway && (
+        <AskFirst
+          title={`Take this folder away from ${library.name}?`}
+          confirm="Take the folder away"
+          busy={takeAway.isPending && "Taking it away…"}
+          error={takeAway.error}
+          onConfirm={() => takeAway.mutate(takingAway.id)}
+          onCancel={() => {
+            setTakingAway(null);
+            takeAway.reset();
+          }}
+        >
+          <p>Nothing on disk is touched: Bosh only reads.</p>
+          <p>
+            The files in <span className="font-mono">{takingAway.root}</span> leave {library.name}, with the copies they
+            are. Works with no copy left go from the library.
+          </p>
+        </AskFirst>
+      )}
+      {removing && (
+        <AskFirst
+          title={`Remove ${library.name}?`}
+          confirm="Remove the library"
+          busy={remove.isPending && "Removing…"}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => {
+            setRemoving(false);
+            remove.reset();
+          }}
+        >
+          <p>Nothing on disk is touched: Bosh only reads.</p>
+          <p>{library.name} and its works leave Bosh. Watch history and ratings for works in no other library go too.</p>
+        </AskFirst>
+      )}
+    </>
+  );
+}

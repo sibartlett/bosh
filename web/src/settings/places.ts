@@ -1,0 +1,51 @@
+// The languages and countries offered for titles, summaries and ratings:
+// the same lists as setup's "Your server" step (mockups/web/signin.html),
+// with whatever the server has already kept, so it's never hidden.
+
+/** BCP 47 tags, each named in its own language. */
+const languages = ["de", "en", "es", "fr", "it", "nl", "pt", "sv", "ja"];
+/** ISO 3166 codes, named in English, the interface's language until version 1. */
+const countries = ["AU", "CA", "FR", "DE", "IE", "NL", "NZ", "ES", "GB", "US"];
+
+function named(type: "language" | "region", code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames([locale], { type }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** A language's name in itself ("Français"), first letter up. */
+export function languageName(tag: string): string {
+  const name = named("language", tag, tag);
+  let first: string;
+  try {
+    first = name.charAt(0).toLocaleUpperCase(tag);
+  } catch {
+    // A tag the browser doesn't know as a locale: never a reason to fail.
+    first = name.charAt(0).toUpperCase();
+  }
+  return first + name.slice(1);
+}
+
+/** A language's name in the interface's language ("French"). */
+export function languageNameInEnglish(tag: string): string {
+  return named("language", tag, "en");
+}
+
+/** A country's name in the interface's language. */
+export function countryName(code: string): string {
+  return named("region", code, "en");
+}
+
+/** The languages to choose from, by name, with `current` among them. */
+export function languageChoices(current: string): { value: string; label: string }[] {
+  const tags = languages.includes(current) ? languages : [...languages, current];
+  return tags.map((tag) => ({ value: tag, label: languageName(tag) })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The countries to choose from, by name, with `current` among them. */
+export function countryChoices(current: string): { value: string; label: string }[] {
+  const codes = countries.includes(current) ? countries : [...countries, current];
+  return codes.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label));
+}

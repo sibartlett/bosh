@@ -2,14 +2,17 @@
 // the shell (DESIGN.md#the-shell) around Home, the libraries and search;
 // the player covers the whole window.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 import logoUrl from "./brand/logo.svg";
-import { HomePage, LibraryPage, SearchPage, SettingsPlaceholder } from "./pages";
+import { HomePage, LibraryPage, SearchPage } from "./pages";
 import { PlayerPage } from "./Player";
 import { Shell } from "./shell";
 import { Button, Field, fieldsOf, Problem, Spinner } from "./ui";
+
+// Settings load on demand (DESIGN.md#mapping-to-the-stack).
+const SettingsPage = lazy(() => import("./settings/SettingsPage"));
 
 const setupQuery = { queryKey: ["setup"], queryFn: () => call(api.GET("/api/v1/auth/setup")) };
 const meQuery = { queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false };
@@ -36,8 +39,7 @@ export function App() {
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />
         <Route path="/search" element={<SearchPage />} />
-        {/* Settings (web/src/settings) replaces this placeholder, in the shell. */}
-        <Route path="/settings/*" element={<SettingsPlaceholder />} />
+        <Route path="/settings/*" element={<WithMe>{(me) => <Suspense fallback={<Spinner />}><SettingsPage me={me} /></Suspense>}</WithMe>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
