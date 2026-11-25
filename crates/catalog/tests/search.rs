@@ -309,6 +309,23 @@ async fn slips_are_found_once_the_index_is_built_and_come_after_what_is_typed() 
 }
 
 #[tokio::test]
+async fn a_name_gone_finds_nothing_though_the_index_still_has_it() {
+    let mut f = fixture().await;
+    let id = f.movie("The Matrix Reloaded", None, 2003).await;
+    f.sql("INSERT INTO work_aliases (work_id, title, language, source) VALUES (?1, 'Matrix 2', 'en', 'provider')", id)
+        .await;
+    assert!(f.search.build().await.unwrap());
+    f.sql("DELETE FROM work_aliases WHERE work_id = ?1", id).await;
+    // The index, built with the alias, isn't due again: the clock hasn't
+    // moved.
+    assert!(f.titles("matrix 2").await.is_empty());
+    assert!(f.titles("matrx2").await.is_empty(), "not as a name alike either");
+    f.clock.advance(catalog::BUILD_EVERY);
+    assert!(f.search.build().await.unwrap());
+    assert!(f.titles("matrix 2").await.is_empty());
+}
+
+#[tokio::test]
 async fn the_index_is_built_in_the_background_at_most_every_30_seconds() {
     let mut f = fixture().await;
     f.movie("The Matrix", None, 1999).await;

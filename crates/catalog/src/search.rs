@@ -208,13 +208,26 @@ impl Search {
             return Ok(Vec::new());
         };
         let asked = words.concat();
+        let ours: Vec<char> = asked.chars().collect();
         let alike = self.inner.cpu.run(move || index.alike(&asked)).await?;
         let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
-        let mut rows = self.inner.catalog.works_by_id(&ids, year, profile).await?;
-        let order: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
-        rows.sort_by_key(|row| order.get(&row.work).copied().unwrap_or(usize::MAX));
+        // The index may be older than the names: each work is kept only if
+        // a name it has now is alike enough, so a name gone finds nothing.
+        let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
+        for row in self.inner.catalog.names_of(&ids, year, profile).await? {
+            let theirs: Vec<char> =
+                fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
+            let Some(share) = alike_share(&ours, &theirs) else {
+                continue;
+            };
+            if best.get(&row.work).is_none_or(|(had, _)| *had < share) {
+                best.insert(row.work, (share, row));
+            }
+        }
+        let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
+        rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
         rows.truncate(limit);
-        Ok(rows.into_iter().map(NameRow::found).collect())
+        Ok(rows.into_iter().map(|(_, row)| row.found()).collect())
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -456,18 +469,18 @@ impl Catalog {
         Ok(rows)
     }
 
-    /// Works of `ids` the profile may see, each with its title as its name.
-    async fn works_by_id(&self, ids: &[Uuid], year: Option<i64>, profile: Uuid) -> Result<Vec<NameRow>, CatalogError> {
+    /// The names now of works of `ids` the profile may see.
+    async fn names_of(&self, ids: &[Uuid], year: Option<i64>, profile: Uuid) -> Result<Vec<NameRow>, CatalogError> {
         let wanted = Value::Array(ids.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         let rows = sqlx::query_as!(
             NameRow,
-            r#"SELECT w.id AS "work!: Uuid", w.title AS name, w.kind, w.title, w.sort_title, w.original_title, w.year,
+            r#"SELECT w.id AS "work!: Uuid", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
-               FROM works w
-               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
+               FROM search_names sn JOIN works w ON w.id = sn.id
+               WHERE sn.kind = 'work' AND sn.id IN (SELECT unhex(value) FROM json_each(?1))
                  AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)"#,
             wanted,
@@ -609,6 +622,18 @@ fn in_order(a: &[char], b: &[char]) -> usize {
         }
     }
     row[b.len()]
+}
+
+/// How alike a name's letters are to the query's, in thousandths of the
+/// longer, if they're alike enough: three letters in four at least, in
+/// the same order.
+fn alike_share(ours: &[char], theirs: &[char]) -> Option<usize> {
+    if ours.len() < 4 || theirs.len() * 4 < ours.len() * 3 || ours.len() * 4 < theirs.len() * 3 {
+        return None;
+    }
+    let longer = ours.len().max(theirs.len());
+    let shared = in_order(ours, theirs);
+    (shared * 4 >= longer * 3).then(|| shared * 1000 / longer)
 }
 
 /// How many slips a word of `len` letters may have.
@@ -782,16 +807,8 @@ impl Words {
         }
         let mut found: Vec<(Reverse<usize>, Uuid)> = Vec::new();
         for (work, theirs) in &self.names {
-            let longer = ours.len().max(theirs.len());
-            // Three letters in four at least: a name far longer or shorter
-            // can't be.
-            if theirs.len() * 4 < ours.len() * 3 || ours.len() * 4 < theirs.len() * 3 {
-                continue;
-            }
-            let shared = in_order(&ours, theirs);
-            if shared * 4 >= longer * 3 {
-                // As a share of the longer, in thousandths.
-                found.push((Reverse(shared * 1000 / longer), *work));
+            if let Some(share) = alike_share(&ours, theirs) {
+                found.push((Reverse(share), *work));
             }
         }
         found.sort();

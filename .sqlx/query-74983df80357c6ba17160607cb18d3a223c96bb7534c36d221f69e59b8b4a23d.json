@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"work!: Uuid\", w.title AS name, w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM works w\n               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)",
+  "query": "SELECT w.id AS \"work!: Uuid\", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM search_names sn JOIN works w ON w.id = sn.id\n               WHERE sn.kind = 'work' AND sn.id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)",
   "describe": {
     "columns": [
       {
@@ -20,8 +20,8 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "title"
+            "table": "search_names",
+            "name": "name"
           }
         }
       },
@@ -108,5 +108,5 @@
       false
     ]
   },
-  "hash": "4f5720de0e1f45a140ea5f89d01325e27e95ed79671b6e0559d5530fc3e1323d"
+  "hash": "74983df80357c6ba17160607cb18d3a223c96bb7534c36d221f69e59b8b4a23d"
 }
