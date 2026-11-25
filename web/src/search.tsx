@@ -76,7 +76,7 @@ export function SearchPage({ me }: { me: Me }) {
   });
 
   if (typed === "") return <Start recent={recent} />;
-  if (found.error) return <Problem error={found.error} retry={() => void found.refetch()} />;
+  if (found.error && !found.data) return <Problem error={found.error} retry={() => void found.refetch()} />;
   if (!found.data || query !== typed) {
     return (
       <div className="search" aria-busy="true">
@@ -105,7 +105,7 @@ export function SearchPage({ me }: { me: Me }) {
       </div>
       <section className="search-kind" aria-label="Titles">
         <h2>Titles</h2>
-        <ul className="grid" role="list">
+        <ul className="poster-grid" role="list">
           {titles.map((work) => (
             // Opening a result keeps the search.
             <li key={work.id} onClickCapture={() => recent.keep(query)}>

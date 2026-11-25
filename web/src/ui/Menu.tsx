@@ -63,7 +63,7 @@ function drawn(element: HTMLElement): boolean {
 }
 
 /** Where focus starts in a menu: the chosen choice, else the first thing to press. */
-const starts = ["input:checked", "[aria-checked=true]", "[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+const starts = ["input:checked", "[aria-checked=true]", "[aria-current]:not([aria-current=false])", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
 
 export function Menu(props: {
   label: string;
@@ -126,4 +126,4 @@ export function Menu(props: {
 
 /** A row in a menu: a link or a button, `tint` where you are. */
 export const menuItemClass =
-  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left text-base text-ink no-underline hover:bg-well aria-[current=page]:bg-tint aria-[current=page]:text-primary-strong";
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left text-base text-ink no-underline hover:bg-well [&[aria-current]]:bg-tint [&[aria-current]]:text-primary-strong";

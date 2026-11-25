@@ -1,4 +1,6 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "./testing";
@@ -14,6 +16,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
@@ -173,8 +177,8 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   expect(await screen.findByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();
   expect(screen.getByText("A thief and a detective.")).toBeTruthy();
   expect(screen.getByText("8 min left")).toBeTruthy();
-  // Its library is where it goes back to, and current in the sidebar.
-  expect(screen.getByRole("link", { name: "Movies", current: "page" }).getAttribute("href")).toBe("/libraries/l1");
+  // Its library is where it goes back to, and current in the sidebar, as the page of something in it.
+  expect(screen.getByRole("link", { name: "Movies", current: true }).getAttribute("href")).toBe("/libraries/l1");
   const line = screen.getByRole("button", { name: "1080p · English 5.1 · English · Forced subtitles" });
 
   await user.click(line);
@@ -329,7 +333,86 @@ test("a library filling shows what arrives, and a page that failed isn't asked f
   expect(await screen.findByText("The second page broke.")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(2000);
   expect(asked).toBe(1);
-  vi.useRealTimers();
+});
+
+test("a library stops asking after a while, and a scan asked for starts it again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => {
+      asked += 1;
+      return { status: 200, body: { total: 0, items: [] } };
+    },
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  start("/libraries/l1");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(11 * 60_000);
+  const after = asked;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toBe(after);
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  await vi.advanceTimersByTimeAsync(5000);
+  await vi.waitFor(() => expect(asked).toBeGreaterThan(after));
+});
+
+test("Home doesn't keep asking with no libraries", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => {
+      asked += 1;
+      return { status: 200, body: { rows: [] } };
+    },
+  });
+  start("/");
+  expect(await screen.findByText("No libraries yet")).toBeTruthy();
+  const first = asked;
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked).toBe(first);
+});
+
+test("an administrator can add another library from Home", async () => {
+  signedIn({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } }) });
+  start("/");
+  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add a library" })).toBeTruthy();
+});
+
+test("a work's page stays shown when asking again fails", async () => {
+  let fail = false;
+  signedIn({
+    "GET /api/v1/works/w1": () =>
+      fail ? { status: 500, body: { code: "internal", message: "Broke." } } : { status: 200, body: { ...heat, library: movies, copies: [] } },
+  });
+  const { client } = start("/works/w1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();
+  fail = true;
+  await client.refetchQueries({ queryKey: ["work", "w1"] });
+  expect(screen.getByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();
+  expect(screen.queryByText("Broke.")).toBeNull();
+});
+
+test("a shelf offers its arrows once what arrives makes it overflow", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.children.length * 200;
+  });
+  const shelf = (n: number) => (
+    <MemoryRouter>
+      <Shelf title="Row">
+        {Array.from({ length: n }, (_, i) => (
+          <span key={i} />
+        ))}
+      </Shelf>
+    </MemoryRouter>
+  );
+  const { rerender } = render(shelf(1));
+  expect(screen.queryByRole("button", { name: "On in Row" })).toBeNull();
+  rerender(shelf(3));
+  expect(screen.getByRole("button", { name: "On in Row" })).toBeTruthy();
 });
 
 test("Home says when its libraries can't be listed", async () => {

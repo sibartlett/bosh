@@ -45,7 +45,8 @@ pub(crate) struct HomeRow {
     /// list is that library.
     #[serde(skip_serializing_if = "Option::is_none")]
     library: Option<Uuid>,
-    /// Its first works, each with its backdrop where it has one.
+    /// Its first works; Continue Watching's with their backdrops, where
+    /// they have one, as the hero shows the first.
     items: Vec<WorkInfo>,
 }
 
@@ -178,7 +179,9 @@ pub(crate) struct CopyInfo {
     audio_tracks: Vec<AudioTrackInfo>,
     /// Its subtitle tracks, in the file and beside it.
     subtitle_tracks: Vec<SubtitleTrackInfo>,
-    /// The audio that plays unless another is asked for, by stream index.
+    /// The file's default audio, by stream index: what plays unless
+    /// another is asked for, where the device plays it (one that can't
+    /// may get another as it plays).
     #[serde(skip_serializing_if = "Option::is_none")]
     audio: Option<i64>,
     /// The subtitles that show unless others are asked for: the profile's

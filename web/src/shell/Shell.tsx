@@ -34,9 +34,18 @@ export function useSetCurrentLibrary(library: string | null) {
 
 /** The library the page is in: the one open, or the one whose work is shown. */
 export function useCurrentLibrary(): string | null {
+  return useLibraryCurrent().id;
+}
+
+/**
+ * The library the page is in, and how a link to it is current: the page
+ * itself ("page"), or the library a work's page belongs to ("true").
+ */
+function useLibraryCurrent(): { id: string | null; current: (id: string) => "page" | "true" | undefined } {
   const library = useMatch("/libraries/:id")?.params.id;
   const [ofPage] = useContext(PageLibrary);
-  return library ?? ofPage;
+  const id = library ?? ofPage;
+  return { id, current: (of) => (of !== id ? undefined : library ? "page" : "true") };
 }
 
 /** Whether the shell was shown since the page loaded. */
@@ -139,7 +148,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
 }
 
 const navItem =
-  "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink aria-[current=page]:bg-tint aria-[current=page]:font-semibold aria-[current=page]:text-primary-strong";
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 function Sidebar({ libraries }: { libraries: Library[] }) {
   return (
@@ -170,9 +179,9 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
 
 /** A library in the sidebar: current on its page, and on its works' pages. */
 function LibraryLink({ library }: { library: Library }) {
-  const current = useCurrentLibrary() === library.id;
+  const { current } = useLibraryCurrent();
   return (
-    <Link to={`/libraries/${library.id}`} aria-current={current ? "page" : undefined} className={navItem}>
+    <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
       <span className="truncate">{library.name}</span>
     </Link>
@@ -188,8 +197,8 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
-  const current = useCurrentLibrary();
-  const name = libraries.find((l) => l.id === current)?.name ?? "Libraries";
+  const { id: currentId, current } = useLibraryCurrent();
+  const name = libraries.find((l) => l.id === currentId)?.name ?? "Libraries";
   return (
     <nav
       aria-label="Main navigation on phones"
@@ -216,7 +225,7 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
             <Link
               key={library.id}
               to={`/libraries/${library.id}`}
-              aria-current={library.id === current ? "page" : undefined}
+              aria-current={current(library.id)}
               className={menuItemClass}
             >
               <Icon name={kindIcon(library.kind)} className="size-5" />

@@ -205,12 +205,13 @@ function PlayerFor({ work }: { work: string }) {
     };
   }, [work, ask]);
 
-  // Any copy may play: the one that failed may be the trouble. The
-  // subtitles kept as chosen are found on whichever plays.
   // Again, as it was: the copy and the audio the person chose stay.
+  // Unchosen, any copy may play: the one that failed may be the trouble.
+  // The subtitles kept as chosen are found on whichever plays.
   const again = (position: number, replaces?: string) => {
+    const copy = typeof opened?.copy === "string" ? { copy: opened.copy } : {};
     const audio = audioPicked.current ? { copy: audioPicked.current.copy, audio: audioPicked.current.track } : {};
-    setAsk({ start_ms: position, replaces, ...audio });
+    setAsk({ start_ms: position, replaces, ...copy, ...audio });
   };
   const failed = (position: number, session: string) => {
     failures.current += 1;

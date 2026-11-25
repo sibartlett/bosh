@@ -2389,7 +2389,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The audio that plays unless another is asked for, by stream index."
+            "description": "The file's default audio, by stream index: what plays unless\nanother is asked for, where the device plays it (one that can't\nmay get another as it plays)."
           },
           "audio_tracks": {
             "type": "array",
@@ -2764,7 +2764,7 @@
             "items": {
               "$ref": "#/components/schemas/WorkInfo"
             },
-            "description": "Its first works, each with its backdrop where it has one."
+            "description": "Its first works; Continue Watching's with their backdrops, where\nthey have one, as the hero shows the first."
           },
           "kind": {
             "$ref": "#/components/schemas/RowKind",

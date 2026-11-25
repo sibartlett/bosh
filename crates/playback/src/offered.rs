@@ -22,7 +22,8 @@ pub struct Offer {
     pub audio: Vec<AudioTrack>,
     pub subtitles: Vec<SubtitleTrack>,
     /// The audio that plays unless another is asked for: the one the file
-    /// marks default, else the first.
+    /// marks default, else the first. A device that can't play it may get
+    /// another as it plays.
     pub audio_plays: Option<i64>,
     /// The subtitles that show unless others are asked for.
     pub subtitles_show: Option<i64>,
@@ -43,14 +44,12 @@ pub struct AudioTrack {
 }
 
 /// What `copy` offers, with `chosen` the profile's kept subtitle choice for
-/// the work. A copy of several files, or one not yet read, offers its size
-/// as the scan found it and no tracks.
+/// the work. A copy of several files offers its first file's, whose track
+/// numbers a play request names (the parts are made alike, as
+/// [`crate::parts::same_track`] matches them). A copy not yet read offers
+/// its size as the scan found it and no tracks.
 pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>) -> Offer {
-    let [part] = copy.parts.as_slice() else {
-        // Several files: the first one's size, as the scan found it.
-        let first = copy.parts.first();
-        return Offer { width: first.and_then(|p| p.width), height: first.and_then(|p| p.height), ..Offer::default() };
-    };
+    let Some(part) = copy.parts.first() else { return Offer::default() };
     let Some(mut media) = part.probe.as_deref().and_then(|probe| serde_json::from_str::<MediaInfo>(probe).ok()) else {
         return Offer { width: part.width, height: part.height, ..Offer::default() };
     };
@@ -176,12 +175,17 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_not_read_or_of_several_files_offers_no_tracks() {
+    fn a_copy_not_read_offers_no_tracks() {
         let unread = offer(&copy(None, Vec::new(), 1), None);
         assert_eq!((unread.width, unread.height), (Some(1920), Some(800)), "as the scan found it");
         assert!(unread.audio.is_empty() && unread.subtitles.is_empty());
+    }
+
+    #[test]
+    fn a_copy_of_several_files_offers_the_firsts_tracks() {
+        let one = offer(&copy(Some(&media()), Vec::new(), 1), None);
         let parts = offer(&copy(Some(&media()), Vec::new(), 2), None);
-        assert_eq!((parts.width, parts.height), (Some(1920), Some(800)), "the first file's, as the scan found it");
-        assert!(parts.audio.is_empty() && parts.subtitles.is_empty());
+        assert_eq!(parts, one);
+        assert!(!parts.audio.is_empty());
     }
 }

@@ -34,7 +34,8 @@ function Work({ id }: { id: string }) {
       </EmptyState>
     );
   }
-  if (work.error) return <Problem error={work.error} retry={() => void work.refetch()} />;
+  // A failure after it's shown leaves it shown.
+  if (work.error && !work.data) return <Problem error={work.error} retry={() => void work.refetch()} />;
   if (!work.data) {
     return (
       <div className="title" aria-busy="true">

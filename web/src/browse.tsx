@@ -1,9 +1,31 @@
 // The browsing pieces (DESIGN.md#poster, #shelf-and-grid): posters and
 // the rows and grids they sit in, and skeletons in their shapes.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { WorkSummary } from "./api";
 import { Icon, kindIcon, Skeleton } from "./ui";
+
+/** How often a page filling is asked again. */
+export const fillEvery = 5000;
+/** How long a page goes on asking: a scan that finds nothing more ends unseen. */
+export const fillFor = 10 * 60_000;
+
+/**
+ * A query's refetchInterval while a page fills: every `fillEvery` while
+ * it's `wanted`, for at most `fillFor` from when it began, or from when
+ * `restart` last changed (another scan asked for).
+ */
+export function useFilling(restart?: unknown) {
+  const since = useRef<{ at: number; restart: unknown } | null>(null);
+  return (wanted: boolean): number | false => {
+    if (!wanted) {
+      since.current = null;
+      return false;
+    }
+    if (!since.current || since.current.restart !== restart) since.current = { at: Date.now(), restart };
+    return Date.now() - since.current.at < fillFor ? fillEvery : false;
+  };
+}
 
 /** The library kind a work's kind belongs to, for its placeholder's icon. */
 function libraryKindOf(kind: string): string {
@@ -90,6 +112,8 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const [can, setCan] = useState({ back: false, on: false });
+  // More works arriving may make it overflow, as a resize may.
+  const count = Children.count(props.children);
   useEffect(() => {
     const element = row.current;
     if (!element) return;
@@ -103,7 +127,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
       element.removeEventListener("scroll", look);
       resized?.disconnect();
     };
-  }, []);
+  }, [count]);
   const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: "smooth" });
   return (
     <section className="shelf" aria-labelledby={id}>
@@ -131,7 +155,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
 /** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid). */
 export function PosterGrid({ works }: { works: WorkSummary[] }) {
   return (
-    <ul className="grid" role="list">
+    <ul className="poster-grid" role="list">
       {works.map((work) => (
         <li key={work.id}>
           <PosterCard work={work} />
@@ -163,7 +187,7 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
 /** Skeletons in the shape of a grid of posters. */
 export function GridSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <div className="grid skeleton" aria-hidden="true">
+    <div className="poster-grid skeleton" aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <span key={i} className="entry">
           <Skeleton className="cover" />

@@ -249,7 +249,7 @@ test("a work plays from its page, and its player reports where it is", async () 
   expect(await screen.findByRole("heading", { name: "Heat" })).toBeTruthy();
   expect(await screen.findByText("Plays as it is.")).toBeTruthy();
   const video = screen.getByLabelText("Player") as HTMLVideoElement;
-  expect(video.src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
+  await vi.waitFor(() => expect(video.src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`));
 
   const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as {
     work: string;
@@ -317,6 +317,23 @@ test("a work played to its end reports a stop and offers to play again, as it wa
   expect(first).toMatchObject({ start_ms: 0, copy: "c1", audio: 2 });
   // The audio chosen stays with its copy.
   expect(second).toMatchObject({ copy: "c1", audio: 2 });
+});
+
+test("a copy chosen without audio stays when it plays again", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", copy: "c2" } });
+  expect(await screen.findByText("Plays as it is.")).toBeTruthy();
+  (screen.getByLabelText("Player") as HTMLVideoElement).dispatchEvent(new Event("ended"));
+  await user.click(await screen.findByRole("button", { name: "Play again" }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  const [, second] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  expect(second).toMatchObject({ copy: "c2", audio: null });
 });
 
 test("the quality menu lists what the copy offers, and a pick takes over once its stream is ready", async () => {

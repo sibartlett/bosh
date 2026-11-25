@@ -7,13 +7,11 @@ import { useEffect, useRef } from "react";
 import { useParams } from "react-router";
 import { api, call, type Me } from "./api";
 import { isAdmin, librariesQuery } from "./shell";
-import { GridSkeleton, PosterGrid } from "./browse";
+import { GridSkeleton, PosterGrid, useFilling } from "./browse";
 import { Button, EmptyState, Icon, kindIcon, Problem } from "./ui";
 
 /** How many works a page asks for. */
 const PAGE = 100;
-/** How often a library filling is asked again. */
-export const fillEvery = 5000;
 
 export function LibraryPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
@@ -27,6 +25,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
   });
+  const filling = useFilling(scan.submittedAt);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) =>
@@ -38,9 +37,8 @@ function Library({ id, me }: { id: string; me: Me }) {
     initialPageParam: "",
     getNextPageParam: (page) => page.next ?? undefined,
     // While a scan asked for here runs, or nothing's here yet, what it
-    // finds arrives as it goes.
-    refetchInterval: (query) =>
-      scan.isSuccess || query.state.data?.pages[0]?.items.length === 0 ? fillEvery : false,
+    // finds arrives as it goes, for a while.
+    refetchInterval: (query) => filling(scan.isSuccess || query.state.data?.pages[0]?.items.length === 0),
   });
   // The next page loads as the end of the grid comes near.
   const end = useRef<HTMLDivElement>(null);

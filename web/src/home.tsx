@@ -9,26 +9,30 @@ import { AddLibrary } from "./addLibrary";
 import { duration } from "./format";
 import { PlayButton } from "./play";
 import { isAdmin, librariesQuery } from "./shell";
-import { Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import { Picture, PosterCard, Shelf, ShelfSkeleton, useFilling } from "./browse";
 import { EmptyState, Problem, Skeleton } from "./ui";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
-
-/** How often an empty Home is asked again, while its libraries are first read. */
-export const fillEvery = 5000;
 
 /** The row kinds this client draws. */
 const known = new Set<string>(["continue_watching", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
+  const libraries = useQuery(librariesQuery);
+  const filling = useFilling();
   const home = useQuery({
     ...homeQuery,
-    // Nothing yet: what the first reading finds arrives as it goes.
-    refetchInterval: (query) => (query.state.data?.rows.every((row) => row.items.length === 0) ? fillEvery : false),
+    // Libraries but nothing of them yet: what the first reading finds
+    // arrives as it goes.
+    refetchInterval: (query) =>
+      filling(
+        (libraries.data?.items.length ?? 0) > 0 &&
+          query.state.data?.rows.every((row) => !known.has(row.kind) || row.items.length === 0) === true,
+      ),
   });
-  const libraries = useQuery(librariesQuery);
-  if (home.error) return <Problem error={home.error} retry={() => void home.refetch()} />;
-  if (libraries.error) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
+  // A failure after they're shown leaves them shown.
+  if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
+  if (libraries.error && !libraries.data) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
     return (
       <div className="home" aria-busy="true">
@@ -55,7 +59,7 @@ export function HomePage({ me }: { me: Me }) {
     return (
       <div className="home">
         <h1 className="sr-only">Home</h1>
-        <EmptyState icon="movie" title="Nothing here yet">
+        <EmptyState icon="movie" title="Nothing here yet" action={isAdmin(me) && <AddLibrary />}>
           Works arrive here as their libraries are read. A first look takes a few minutes.
         </EmptyState>
       </div>
@@ -72,6 +76,11 @@ export function HomePage({ me }: { me: Me }) {
         if (items.length === 0) return null;
         return <Row key={`${row.kind}-${row.library ?? ""}`} row={row} items={items} />;
       })}
+      {isAdmin(me) && (
+        <div className="add-library">
+          <AddLibrary />
+        </div>
+      )}
     </div>
   );
 }

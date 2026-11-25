@@ -42,9 +42,10 @@ function Where() {
  */
 export function start(path = "/", { strict = false, state }: { strict?: boolean; state?: unknown } = {}) {
   const Wrap = strict ? StrictMode : Fragment;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <Wrap>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[{ pathname: new URL(path, "http://x").pathname, search: new URL(path, "http://x").search, state }]}>
           <App />
           <Where />
@@ -52,6 +53,7 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
       </QueryClientProvider>
     </Wrap>,
   );
+  return { client };
 }
 
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };

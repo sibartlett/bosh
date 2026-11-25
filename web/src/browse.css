@@ -242,7 +242,7 @@
 .poster-row .entry {
   scroll-snap-align: start;
 }
-.grid {
+.poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(162px, 100%), 1fr));
   gap: 24px var(--space-grid);
@@ -251,7 +251,7 @@
   padding: 0;
 }
 @media (min-width: 1310px) {
-  .grid {
+  .poster-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
@@ -333,8 +333,9 @@
   outline-color: var(--color-spring);
 }
 .add-library {
-  margin-top: var(--space-stack);
-  text-align: center;
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-section);
 }
 
 /* ---- Play ---- */
@@ -854,7 +855,7 @@ progress::-moz-progress-bar {
   .shelf-controls {
     display: none;
   }
-  .grid {
+  .poster-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .film-sheet {
