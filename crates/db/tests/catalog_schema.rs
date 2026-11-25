@@ -230,3 +230,45 @@ async fn accents_are_found_without_them() {
     assert_eq!(found, 1);
     db.close().await;
 }
+
+#[tokio::test]
+async fn titles_from_names_scanned_as_local_become_generated() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    for (n, origin, sources) in [
+        (1, "unidentified", r#"{"title":"local","year":"local"}"#),
+        (2, "unidentified", r#"{"title":"local"}"#),
+        (3, "provider", r#"{"title":"local","year":"local"}"#),
+        (4, "unidentified", r#"{"title":"owner","year":"local"}"#),
+    ] {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, field_sources, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'Heat', 'Heat', ?2, ?3, 1)",
+        )
+        .bind(id(n))
+        .bind(origin)
+        .bind(sources)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    // As an older server's database meets it.
+    let mut tx = db.write().await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/20261203000000_catalog_name_sources.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let sources: Vec<String> =
+        sqlx::query_scalar("SELECT field_sources FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(
+        sources,
+        [
+            r#"{"title":"generated","year":"generated"}"#,
+            r#"{"title":"generated"}"#,
+            r#"{"title":"local","year":"local"}"#,
+            r#"{"title":"owner","year":"generated"}"#,
+        ]
+    );
+}
