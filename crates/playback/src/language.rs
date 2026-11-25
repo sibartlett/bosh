@@ -169,6 +169,14 @@ const LANGUAGES: &[(&str, &str, &str)] = &[
     ("yo", "yor", "yor"),
     ("zh", "chi", "zho"),
     ("zu", "zul", "zul"),
+    // Codes withdrawn that files still have, as the code they became
+    // (`iw`, as YouTube writes Hebrew), and downloaders' Brazilian
+    // Portuguese.
+    ("iw", "heb", "heb"),
+    ("ji", "yid", "yid"),
+    ("jw", "jav", "jav"),
+    ("mo", "mol", "ron"),
+    ("pb", "pob", "por"),
 ];
 
 #[cfg(test)]
@@ -185,6 +193,9 @@ mod tests {
         assert_eq!(tag("pt_BR").as_deref(), Some("por-br"));
         assert_eq!(tag("zh-Hant-TW").as_deref(), Some("zho-hant-tw"));
         assert_eq!(normalized("bn"), normalized("ben"));
+        for (old, new) in [("iw", "he"), ("ji", "yi"), ("jw", "jv"), ("mo", "ro"), ("mol", "ro"), ("pob", "pt")] {
+            assert_eq!(normalized(old), normalized(new), "{old}");
+        }
         for (two, _, terminology) in LANGUAGES {
             assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
         }
