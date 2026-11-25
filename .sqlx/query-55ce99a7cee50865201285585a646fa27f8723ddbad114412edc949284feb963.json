@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT title, original_title, summary, tagline, date, year, content_rating, rating_country,\n                  audience_rating, field_sources\n           FROM works WHERE id = ?1",
+  "query": "SELECT origin, title, original_title, summary, tagline, date, year, content_rating, rating_country,\n                  field_sources\n           FROM works WHERE id = ?1",
   "describe": {
     "columns": [
       {
-        "name": "title",
+        "name": "origin",
         "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "original_title",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "summary",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "tagline",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "date",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "year",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "content_rating",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,23 +93,12 @@
       },
       {
         "name": "rating_country",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "works",
             "name": "rating_country"
-          }
-        }
-      },
-      {
-        "name": "audience_rating",
-        "ordinal": 8,
-        "type_info": "Float",
-        "origin": {
-          "Table": {
-            "table": "works",
-            "name": "audience_rating"
           }
         }
       },
@@ -119,7 +119,7 @@
     },
     "nullable": [
       false,
-      true,
+      false,
       true,
       true,
       true,
@@ -130,5 +130,5 @@
       false
     ]
   },
-  "hash": "6e34eb0505b57acc9b7bf2cf663826d78328246f080760e5de45a6147c2c2ae9"
+  "hash": "55ce99a7cee50865201285585a646fa27f8723ddbad114412edc949284feb963"
 }
