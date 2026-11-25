@@ -1,6 +1,18 @@
 # Jellyfin-compatible API
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/jellyfin`: the
+first slice, for [the early resume check](#the-early-resume-check), served
+in front of the server's own API on its port. Signing in with a password
+(Jellyfin tokens, kept by accounts, hashed, ended by signing out or after
+180 days unused), system info, the movie libraries as views and their
+movies (listed, sorted, filtered by played, searched by name), a movie
+opened with its media source and streams, resume rows, and artwork from
+the blob store. `PlaybackInfo` as the server's decision for the app's
+device profile, starting a playback session; the file played as it is,
+with ranges, or the session's HLS stream; and the players' reports,
+which keep progress by playback's rules, so it's shared with the web
+client both ways. Not yet: Quick Connect, sessions and remote control,
+discovery, shows, music, Live TV, and the rest of phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,

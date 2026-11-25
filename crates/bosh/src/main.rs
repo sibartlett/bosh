@@ -201,6 +201,16 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             .handler(prober)
             .schedule(playback::Prober::schedule())
             .build();
+        // The Jellyfin-compatible API answers its apps' requests in front
+        // of the server's own (jellyfin.md).
+        let jellyfin = jellyfin::Jellyfin::new(
+            context.clone(),
+            accounts.clone(),
+            catalog.clone(),
+            playback.clone(),
+            Some(blobs.clone()),
+            keys.secret.bytes(),
+        );
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -211,7 +221,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             auth,
         )
         .with_blobs(blobs)
-        .with_playback(playback.clone());
+        .with_playback(playback.clone())
+        .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);

@@ -1,0 +1,264 @@
+//! What a request carries, read as Jellyfin reads it: the app's
+//! `Authorization` header, query parameters and JSON bodies with their
+//! names in any case, lists repeated or joined by commas, numbers sent as
+//! text.
+
+use axum::extract::{FromRequest, FromRequestParts, Request};
+use axum::http::HeaderMap;
+use axum::http::request::Parts;
+use serde_json::Value;
+
+use crate::JfError;
+
+/// The longest value taken from the header: apps send short names.
+const HEADER_VALUE_AT_MOST: usize = 256;
+/// The most query parameters a request is read with, and the longest.
+const PARAMS_AT_MOST: usize = 100;
+const PARAM_AT_MOST: usize = 4096;
+
+/// What an app says of itself in `Authorization: MediaBrowser Client="…",
+/// Device="…", DeviceId="…", Version="…", Token="…"` (also written `Emby`,
+/// and sent as `X-Emby-Authorization`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Client {
+    pub app: Option<String>,
+    pub device: Option<String>,
+    pub device_id: Option<String>,
+    pub version: Option<String>,
+    pub token: Option<String>,
+}
+
+impl Client {
+    /// Reads the header's value; `None` when it isn't one of these.
+    pub fn parse(value: &str) -> Option<Self> {
+        let (scheme, rest) = value.trim().split_once(char::is_whitespace)?;
+        if !scheme.eq_ignore_ascii_case("MediaBrowser") && !scheme.eq_ignore_ascii_case("Emby") {
+            return None;
+        }
+        let mut client = Self::default();
+        for part in split_params(rest) {
+            let Some((key, value)) = part.split_once('=') else { continue };
+            let value = value.trim().trim_matches('"');
+            // Apps percent-encode values (names with commas and quotes),
+            // some with `+` for spaces.
+            let value = percent_decode(value).trim().to_owned();
+            if value.is_empty() || value.chars().count() > HEADER_VALUE_AT_MOST || value.chars().any(char::is_control) {
+                continue;
+            }
+            let slot = match key.trim().to_ascii_lowercase().as_str() {
+                "client" => &mut client.app,
+                "device" => &mut client.device,
+                "deviceid" => &mut client.device_id,
+                "version" => &mut client.version,
+                "token" => &mut client.token,
+                _ => continue,
+            };
+            *slot = Some(value);
+        }
+        Some(client)
+    }
+
+    /// From a request's headers: the authorization header, then the token
+    /// headers apps send it in.
+    pub fn of(headers: &HeaderMap) -> Self {
+        let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+        let mut client = [header("authorization"), header("x-emby-authorization")]
+            .into_iter()
+            .flatten()
+            .find_map(Self::parse)
+            .unwrap_or_default();
+        if client.token.is_none() {
+            client.token = [header("x-emby-token"), header("x-mediabrowser-token")]
+                .into_iter()
+                .flatten()
+                .map(str::trim)
+                .find(|t| !t.is_empty())
+                .map(str::to_owned);
+        }
+        client
+    }
+}
+
+/// `a="1", b="x, y"`: the parameters, commas inside quotes kept.
+fn split_params(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut start, mut quoted) = (0, false);
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                parts.push(text.get(start..i).unwrap_or_default());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(text.get(start..).unwrap_or_default());
+    parts
+}
+
+/// `%41+b` as `A b`; a `%` not followed by two hex digits is kept.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        let hex = |at: usize| bytes.get(at).and_then(|c| char::from(*c).to_digit(16));
+        match (b, hex(i + 1), hex(i + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push(u8::try_from(high * 16 + low).unwrap_or(b'?'));
+                i += 3;
+            }
+            (b'+', ..) => {
+                out.push(b' ');
+                i += 1;
+            }
+            _ => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The first of `names` in a query string, matched in any case.
+pub(crate) fn query_value(query: Option<&str>, names: &[&str]) -> Option<String> {
+    query?.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        names.iter().any(|name| key.eq_ignore_ascii_case(name)).then(|| percent_decode(value)).filter(|v| !v.is_empty())
+    })
+}
+
+/// Query parameters, their names in any case (`parentId`, `ParentId`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Q(Vec<(String, String)>);
+
+impl Q {
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
+        self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+    }
+
+    /// A list: values joined by commas or `|`, or the parameter repeated.
+    pub(crate) fn list(&self, name: &str) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .flat_map(|(_, v)| v.split([',', '|']))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+        self.get(name).map(|v| v.eq_ignore_ascii_case("true") || v == "1")
+    }
+
+    pub(crate) fn number(&self, name: &str) -> Option<i64> {
+        self.get(name).and_then(|v| v.trim().parse().ok())
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Q {
+    type Rejection = JfError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let pairs = axum::extract::Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
+            .map_err(|_| JfError::BadRequest("The query can't be read."))?
+            .0;
+        if pairs.len() > PARAMS_AT_MOST || pairs.iter().any(|(k, v)| k.len() + v.len() > PARAM_AT_MOST) {
+            return Err(JfError::BadRequest("Too many or too long parameters."));
+        }
+        Ok(Self(pairs))
+    }
+}
+
+/// A request's JSON body, its keys read in any case. An empty or broken
+/// body is an empty object.
+pub(crate) struct Body(pub(crate) Value);
+
+impl Body {
+    pub(crate) fn get(&self, name: &str) -> Option<&Value> {
+        field(&self.0, name)
+    }
+
+    pub(crate) fn str(&self, name: &str) -> Option<&str> {
+        self.get(name).and_then(Value::as_str)
+    }
+
+    /// A number, sent as one or as text.
+    pub(crate) fn number(&self, name: &str) -> Option<i64> {
+        self.get(name).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    }
+
+    /// A boolean, sent as one or as text (`"True"`).
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+        self.get(name).and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true"))))
+    }
+}
+
+/// A key of a JSON object, in any case; `null` is no value.
+pub(crate) fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    value.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v).filter(|v| !v.is_null())
+}
+
+impl<S: Send + Sync> FromRequest<S> for Body {
+    type Rejection = JfError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = axum::body::Bytes::from_request(request, state)
+            .await
+            .map_err(|_| JfError::BadRequest("The body is too large."))?;
+        Ok(Self(serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::Object(serde_json::Map::new()))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+
+    use super::*;
+
+    #[test]
+    fn reads_what_apps_say_of_themselves() {
+        let client = Client::parse(
+            r#"MediaBrowser Client="Swiftfin%20tvOS", Device="Living room, upstairs", DeviceId="abc", Version="1.2", Token="t""#,
+        )
+        .unwrap();
+        assert_eq!(client.app.as_deref(), Some("Swiftfin tvOS"));
+        assert_eq!(client.device.as_deref(), Some("Living room, upstairs"), "commas inside quotes");
+        assert_eq!(client.device_id.as_deref(), Some("abc"));
+        assert_eq!(client.version.as_deref(), Some("1.2"));
+        assert_eq!(client.token.as_deref(), Some("t"));
+
+        let emby = Client::parse(r#"Emby UserId="", Client="Infuse", Device="Apple TV", DeviceId="1", Version="8""#);
+        assert_eq!(emby.unwrap().app.as_deref(), Some("Infuse"));
+        assert!(Client::parse("Bearer abc").is_none());
+        let long = format!("MediaBrowser Client=\"{}\"", "x".repeat(HEADER_VALUE_AT_MOST + 1));
+        assert_eq!(Client::parse(&long).unwrap().app, None, "too long: left out");
+
+        let mut headers = HeaderMap::new();
+        headers.insert("x-emby-token", HeaderValue::from_static("u"));
+        assert_eq!(Client::of(&headers).token.as_deref(), Some("u"));
+        assert_eq!(query_value(Some("a=1&ApiKey=v"), &["api_key", "apikey"]).as_deref(), Some("v"));
+        assert_eq!(query_value(Some("api_key="), &["api_key"]), None);
+    }
+
+    #[test]
+    fn percent_signs_decode_where_they_can() {
+        assert_eq!(percent_decode("a%20b+c%zz%4"), "a b c%zz%4");
+        assert_eq!(percent_decode("%C3%A9"), "é");
+    }
+
+    #[test]
+    fn bodies_and_queries_are_read_in_any_case() {
+        let body = Body(serde_json::json!({ "username": "sam", "PositionTicks": "42", "IsPaused": "True" }));
+        assert_eq!(body.str("Username"), Some("sam"));
+        assert_eq!(body.number("positionticks"), Some(42));
+        assert_eq!(body.flag("isPaused"), Some(true));
+        let q = Q(vec![("ids".into(), "a,b".into()), ("Ids".into(), "c".into()), ("Limit".into(), "5".into())]);
+        assert_eq!(q.list("IDS"), ["a", "b", "c"]);
+        assert_eq!(q.number("limit"), Some(5));
+    }
+}

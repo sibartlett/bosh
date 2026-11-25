@@ -1,0 +1,391 @@
+//! The Jellyfin-compatible API ([jellyfin.md](../../../specs/jellyfin.md)):
+//! Jellyfin's apps, and the apps built for Jellyfin, sign in to the server
+//! and play from it as from a Jellyfin server.
+//!
+//! So far, the first slice of phase 1c that phase 1a takes early, to prove
+//! its riskiest path ([the early resume
+//! check](../../../specs/jellyfin.md#the-early-resume-check)): signing in
+//! with a name and password, what the server is, the movie libraries and
+//! their movies, a movie's details and pictures, `PlaybackInfo` as the
+//! server's own decision, its streams (the file as it is, or HLS from the
+//! transcoder), and the players' reports, which keep the same progress as
+//! the server's own players. The rest of the API comes with phase 1c.
+//!
+//! It is built on the parts' interfaces (`accounts`, `catalog`,
+//! `playback`), never on the `api` crate: a route translates Jellyfin's
+//! request into the server's terms and the answer back. It answers on the
+//! server's own port, in front of the server's API and web client
+//! ([`Jellyfin::in_front_of`]), for the paths only Jellyfin's API has.
+
+mod client;
+mod ids;
+mod items;
+mod play;
+mod profile;
+mod users;
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use accounts::{Accounts, TokenViewer};
+use axum::Router;
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use catalog::Catalog;
+use context::Context;
+use playback::Playback;
+use tower::ServiceExt;
+use tracing::Instrument;
+
+pub use client::Client;
+use client::query_value;
+use ids::Keys;
+
+/// The Jellyfin version apps are told. They check it: some take no server
+/// older than a recent version, and read three or four numbers only.
+pub const VERSION: &str = "12.4.0";
+/// The product apps are told, by which they tell Jellyfin from Emby.
+pub const PRODUCT: &str = "Jellyfin Server";
+/// The name apps show for the server, until the server has a name of its
+/// own (first-run setup).
+const SERVER_NAME: &str = "Bosh";
+/// Request bodies' limit: sign-ins, reports and device profiles are small.
+const BODY_LIMIT: usize = 256 * 1024;
+
+/// The first segments of the paths only Jellyfin's API has, lowercase:
+/// every family of its API, those answered and those not yet. Requests
+/// for them go to this API whatever they carry (a player fetching a stream
+/// or a picture sends no header). The web client's own addresses are words
+/// Jellyfin has none of (`/setup`, `/sign-in`, `/play/…`), and the
+/// server's API is under `/api`.
+const ONLY_JELLYFIN: &[&str] = &[
+    "albums",
+    "artists",
+    "audio",
+    "auth",
+    "backup",
+    "branding",
+    "channels",
+    "clientlog",
+    "collections",
+    "devices",
+    "displaypreferences",
+    "environment",
+    "fallbackfont",
+    "genres",
+    "getutctime",
+    "items",
+    "libraries",
+    "livestreams",
+    "livetv",
+    "localization",
+    "mediasegments",
+    "movies",
+    "musicgenres",
+    "packages",
+    "persons",
+    "playback",
+    "plugins",
+    "providers",
+    "quickconnect",
+    "repositories",
+    "scheduledtasks",
+    "sessions",
+    "shows",
+    "socket",
+    "songs",
+    "startup",
+    "studios",
+    "syncplay",
+    "system",
+    "tags",
+    "trailers",
+    "userfavoriteitems",
+    "userimage",
+    "useritems",
+    "userplayeditems",
+    "users",
+    "userviews",
+    "videos",
+    "web",
+    "years",
+];
+
+/// Paths the web client may one day use too (`/library/…`, `/search`,
+/// `/playlists`): Jellyfin's only with a Jellyfin app's header or token.
+const SHARED: &[&str] = &["library", "playlists", "search"];
+
+/// The Jellyfin-compatible API. Cheap to clone.
+#[derive(Clone)]
+pub struct Jellyfin {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    context: Context,
+    accounts: Accounts,
+    catalog: Catalog,
+    playback: Playback,
+    blobs: Option<metadata::Blobs>,
+    keys: Keys,
+    plays: Mutex<play::Plays>,
+}
+
+impl Jellyfin {
+    /// The API over the server's parts. Its ids are keyed with a key
+    /// derived from the server's secret key, so they stay the same across
+    /// restarts and differ between servers.
+    pub fn new(
+        context: Context,
+        accounts: Accounts,
+        catalog: Catalog,
+        playback: Playback,
+        blobs: Option<metadata::Blobs>,
+        secret_key: &[u8; 32],
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                context,
+                accounts,
+                catalog,
+                playback,
+                blobs,
+                keys: Keys::new(secret_key),
+                plays: Mutex::default(),
+            }),
+        }
+    }
+
+    fn plays(&self) -> MutexGuard<'_, play::Plays> {
+        self.inner.plays.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The server's id, as Jellyfin writes ids.
+    fn server_id(&self) -> String {
+        self.inner.keys.server_id()
+    }
+
+    /// Every route of this API, with what every answer gets. Paths are
+    /// routed in lowercase, as Jellyfin reads them in any case.
+    pub fn router(&self) -> Router {
+        let routes = Router::new()
+            .merge(users::routes())
+            .merge(items::routes())
+            .merge(play::routes())
+            .fallback(|| async { JfError::NotFound })
+            .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
+            .layer(middleware::from_fn_with_state(self.clone(), every_answer))
+            .with_state(self.clone());
+        Router::new().fallback(move |request: Request| {
+            let routes = routes.clone();
+            async move {
+                let Ok(response) = routes.oneshot(lowercase_path(request)).await;
+                response
+            }
+        })
+    }
+
+    /// `other` (the server's own API and web client) with this API in front
+    /// of it, on the same port: a request for a path only Jellyfin's API
+    /// has, or for a path both may have with a Jellyfin app's header or
+    /// token, comes here; everything else goes on to `other`.
+    pub fn in_front_of(&self, other: Router) -> Router {
+        let mine = self.router();
+        Router::new().fallback(move |request: Request| {
+            let (mine, other) = (mine.clone(), other.clone());
+            async move {
+                let to = if is_jellyfin_request(&request) { mine } else { other };
+                let Ok(response) = to.oneshot(request).await;
+                response
+            }
+        })
+    }
+}
+
+fn first_segment(path: &str) -> String {
+    path.trim_start_matches('/').split('/').next().unwrap_or_default().to_ascii_lowercase()
+}
+
+/// Whether a request on the server's port is this API's.
+fn is_jellyfin_request(request: &Request) -> bool {
+    let segment = first_segment(request.uri().path());
+    if ONLY_JELLYFIN.contains(&segment.as_str()) {
+        return true;
+    }
+    if !SHARED.contains(&segment.as_str()) {
+        return false;
+    }
+    let client = Client::of(request.headers());
+    client.app.is_some()
+        || client.token.is_some()
+        || query_value(request.uri().query(), &["api_key", "apikey"]).is_some()
+}
+
+/// The request with its path in lowercase, a trailing slash left out.
+fn lowercase_path(mut request: Request) -> Request {
+    let path = request.uri().path();
+    let mut fixed = path.to_ascii_lowercase();
+    while fixed.len() > 1 && fixed.ends_with('/') {
+        fixed.pop();
+    }
+    if fixed == path {
+        return request;
+    }
+    let path_and_query = match request.uri().query() {
+        Some(query) => format!("{fixed}?{query}"),
+        None => fixed,
+    };
+    if let Ok(path_and_query) = axum::http::uri::PathAndQuery::try_from(path_and_query) {
+        let mut parts = request.uri().clone().into_parts();
+        parts.path_and_query = Some(path_and_query);
+        if let Ok(uri) = Uri::from_parts(parts) {
+            *request.uri_mut() = uri;
+        }
+    }
+    request
+}
+
+/// Each request's id and log span, and what every answer carries: it is
+/// data or media, never a page (jellyfin.md#reaching-it).
+async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: Next) -> Response {
+    let id = jellyfin.inner.context.new_request_id();
+    // Never the path: media addresses and queries carry keys and tokens.
+    let span = tracing::info_span!("jellyfin", %id, method = %request.method());
+    let mut response = next.run(request).instrument(span.clone()).await;
+    span.in_scope(|| tracing::debug!(status = response.status().as_u16(), "answered"));
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'; sandbox"),
+    );
+    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+    if let Ok(id) = HeaderValue::from_str(&id.to_string()) {
+        headers.insert(header::HeaderName::from_static("x-request-id"), id);
+    }
+    response
+}
+
+/// An answer that isn't a success, as Jellyfin gives them: a status, and
+/// at most a line of text.
+#[derive(Debug)]
+pub(crate) enum JfError {
+    Unauthorized,
+    NotFound,
+    BadRequest(&'static str),
+    /// Too many attempts: try again after this many seconds.
+    TooMany(u64),
+    Unavailable(String),
+    Internal,
+}
+
+impl IntoResponse for JfError {
+    fn into_response(self) -> Response {
+        let (status, text) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, String::new()),
+            Self::NotFound => (StatusCode::NOT_FOUND, String::new()),
+            Self::BadRequest(why) => (StatusCode::BAD_REQUEST, why.to_owned()),
+            Self::TooMany(seconds) => {
+                let mut response =
+                    (StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Try again later.").into_response();
+                response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+                return response;
+            }
+            Self::Unavailable(why) => (StatusCode::SERVICE_UNAVAILABLE, why),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+        };
+        (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
+    }
+}
+
+impl From<catalog::CatalogError> for JfError {
+    fn from(err: catalog::CatalogError) -> Self {
+        tracing::error!("the Jellyfin-compatible API can't read the catalog: {err}");
+        Self::Internal
+    }
+}
+
+impl From<accounts::AccountsError> for JfError {
+    fn from(err: accounts::AccountsError) -> Self {
+        tracing::error!("the Jellyfin-compatible API can't read the accounts: {err}");
+        Self::Internal
+    }
+}
+
+pub(crate) type JfResult<T> = Result<T, JfError>;
+
+/// The caller: a Jellyfin token, which is the only kind this API takes,
+/// wherever the app put it (its `Authorization` header, `X-Emby-Token`,
+/// `X-MediaBrowser-Token`, or `api_key` in the query).
+pub(crate) struct Caller {
+    pub(crate) token: TokenViewer,
+}
+
+impl FromRequestParts<Jellyfin> for Caller {
+    type Rejection = JfError;
+
+    async fn from_request_parts(parts: &mut Parts, jellyfin: &Jellyfin) -> Result<Self, Self::Rejection> {
+        let client = Client::of(&parts.headers);
+        let token = request_token(parts, &client).ok_or(JfError::Unauthorized)?;
+        let token = jellyfin.inner.accounts.jellyfin_token(&token).await?.ok_or(JfError::Unauthorized)?;
+        Ok(Self { token })
+    }
+}
+
+/// The token of a request, wherever its app put it.
+fn request_token(parts: &Parts, client: &Client) -> Option<String> {
+    client.token.clone().or_else(|| query_value(parts.uri.query(), &["api_key", "apikey"]))
+}
+
+/// The caller of a request that may also come without a token (a stream):
+/// `None` without one, `401` for one that doesn't work.
+pub(crate) struct MaybeCaller(pub(crate) Option<Caller>);
+
+impl FromRequestParts<Jellyfin> for MaybeCaller {
+    type Rejection = JfError;
+
+    async fn from_request_parts(parts: &mut Parts, jellyfin: &Jellyfin) -> Result<Self, Self::Rejection> {
+        let client = Client::of(&parts.headers);
+        if request_token(parts, &client).is_none() {
+            return Ok(Self(None));
+        }
+        Caller::from_request_parts(parts, jellyfin).await.map(|caller| Self(Some(caller)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(uri: &str, headers: &[(&str, &str)]) -> Request {
+        let mut builder = Request::builder().uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        builder.body(axum::body::Body::empty()).unwrap()
+    }
+
+    #[test]
+    fn its_requests_are_told_from_the_servers_own() {
+        for uri in ["/System/Info/Public", "/Items/abc/Images/Primary", "/videos/abc/stream", "/socket", "/Users/Me"] {
+            assert!(is_jellyfin_request(&request(uri, &[])), "{uri}");
+        }
+        for uri in ["/", "/play/12", "/sign-in", "/setup?code=x", "/api/v1/server", "/health/ready", "/assets/x.js"] {
+            assert!(!is_jellyfin_request(&request(uri, &[])), "{uri}: the server's own");
+        }
+        let auth = [("Authorization", r#"MediaBrowser Client="Swiftfin", Token="t""#)];
+        assert!(is_jellyfin_request(&request("/Search/Hints?searchTerm=x", &auth)));
+        assert!(is_jellyfin_request(&request("/Playlists/abc/Items?api_key=t", &[])));
+        assert!(!is_jellyfin_request(&request("/search", &[])), "the web client's, without a Jellyfin header");
+        assert!(!is_jellyfin_request(&request("/api/v1/libraries", &auth)), "the server's API, whatever it carries");
+    }
+
+    #[test]
+    fn paths_are_routed_in_lowercase() {
+        let fixed = lowercase_path(request("/Users/AuthenticateByName/?x=Y", &[]));
+        assert_eq!(fixed.uri(), "/users/authenticatebyname?x=Y");
+    }
+}

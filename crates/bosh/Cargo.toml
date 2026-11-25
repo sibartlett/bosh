@@ -20,6 +20,7 @@ context.workspace = true
 db.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+jellyfin.workspace = true
 metadata.workspace = true
 metadata-tmdb.workspace = true
 playback.workspace = true

@@ -93,6 +93,10 @@ pub struct Api {
 #[derive(Clone)]
 pub(crate) struct AppState(Arc<Inner>);
 
+/// What answers in front of the API, given its router: see
+/// [`Api::with_front`].
+pub type Front = Arc<dyn Fn(Router) -> Router + Send + Sync>;
+
 pub(crate) struct Inner {
     pub(crate) context: Context,
     db: Db,
@@ -106,6 +110,8 @@ pub(crate) struct Inner {
     pub(crate) blobs: OnceLock<metadata::Blobs>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
+    /// What answers in front of the API: set by [`Api::with_front`].
+    front: OnceLock<Front>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -140,6 +146,7 @@ impl Api {
             jobs,
             blobs: OnceLock::new(),
             playback: OnceLock::new(),
+            front: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -161,6 +168,15 @@ impl Api {
         self
     }
 
+    /// Puts `front` in front of the API: it's given the API's router and
+    /// gives back the one that's served (the Jellyfin-compatible API, which
+    /// answers its own requests and passes the rest on).
+    pub fn with_front(self, front: Front) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.front.set(front);
+        self
+    }
+
     /// Where the server's parts publish events.
     pub fn hub(&self) -> &Hub {
         &self.state.hub
@@ -169,9 +185,13 @@ impl Api {
     /// Every route, with what every answer gets.
     pub fn router(&self) -> Router {
         let (router, _) = routes().split_for_parts();
-        layers::around(router, self.state.clone())
+        let router = layers::around(router, self.state.clone())
             .layer(DefaultBodyLimit::max(BODY_LIMIT))
-            .with_state(self.state.clone())
+            .with_state(self.state.clone());
+        match self.state.front.get() {
+            Some(front) => front(router),
+            None => router,
+        }
     }
 
     /// Serves the API on `listener` until [`Api::stop`]; requests already
