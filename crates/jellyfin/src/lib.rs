@@ -131,6 +131,8 @@ struct Inner {
     blobs: Option<metadata::Blobs>,
     keys: Keys,
     plays: Mutex<play::Plays>,
+    /// Held while a stream starts a play, so requests at once start one.
+    starting: tokio::sync::Mutex<()>,
 }
 
 impl Jellyfin {
@@ -154,6 +156,7 @@ impl Jellyfin {
                 blobs,
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
+                starting: tokio::sync::Mutex::new(()),
             }),
         }
     }

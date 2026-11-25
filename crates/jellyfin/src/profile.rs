@@ -112,19 +112,24 @@ pub(crate) struct Asked {
 
 /// The app's `DeviceProfile` as the server's; `None` when it sent none, or
 /// one that says nothing of what it plays (no direct-play profiles and no
-/// HLS profile): it plays files as they are. One with an HLS profile and
-/// no direct-play profiles plays nothing as it is (apps send it to have
-/// everything converted), and decodes what its HLS profile names.
+/// transcoding profiles): it plays files as they are. One with
+/// transcoding profiles and no direct-play profiles plays nothing as it is
+/// (apps send it to have everything converted), and decodes what its HLS
+/// profile names.
 pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<DeviceProfile> {
     let profile = profile?;
     let direct = array(field(profile, "DirectPlayProfiles"));
     let mut out = DeviceProfile { audio_channels: CHANNELS_UNSAID, audio_track_switching: true, ..Default::default() };
     let mut video_codecs: Vec<String> = Vec::new();
     if direct.is_empty() {
-        // Nor any HLS profile: it says nothing of what it plays.
-        let hls = hls_profile(profile)?;
-        names(field(hls, "VideoCodec")).iter().for_each(|c| push_new(&mut video_codecs, codec(c)));
-        names(field(hls, "AudioCodec")).iter().for_each(|c| push_new(&mut out.audio_decode, codec(c)));
+        // Nor any transcoding profile: it says nothing of what it plays.
+        if array(field(profile, "TranscodingProfiles")).is_empty() {
+            return None;
+        }
+        if let Some(hls) = hls_profile(profile) {
+            names(field(hls, "VideoCodec")).iter().for_each(|c| push_new(&mut video_codecs, codec(c)));
+            names(field(hls, "AudioCodec")).iter().for_each(|c| push_new(&mut out.audio_decode, codec(c)));
+        }
     }
     for p in direct {
         let kind = text(field(p, "Type")).unwrap_or_else(|| "Video".into());
@@ -334,6 +339,10 @@ mod tests {
     fn no_profile_plays_files_as_they_are() {
         assert!(device_profile(None, Asked::default()).is_none());
         assert!(device_profile(Some(&json!({})), Asked::default()).is_none(), "says nothing");
+        let progressive =
+            json!({ "DirectPlayProfiles": [], "TranscodingProfiles": [{ "Type": "Video", "Protocol": "http" }] });
+        let progressive = device_profile(Some(&progressive), Asked::default()).unwrap();
+        assert!(!progressive.plays_container("mp4") && progressive.hls.is_none(), "nothing it takes");
         let converted = json!({
             "DirectPlayProfiles": [],
             "TranscodingProfiles": [{ "Type": "Video", "Protocol": "hls", "Container": "ts", "VideoCodec": "h264", "AudioCodec": "aac" }]

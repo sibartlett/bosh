@@ -11,8 +11,8 @@ the blob store. `PlaybackInfo` as the server's decision for the app's
 device profile, starting a playback session; the file played as it is,
 with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
-client both ways. Not yet: `AllowVideoStreamCopy=false` and
-`AllowAudioStreamCopy=false` only rule out playing the file as it is
+client both ways. Not yet: `AllowVideoStreamCopy=false` only rules out
+playing the file as it is, and `AllowAudioStreamCopy=false` isn't taken
 (converting what would be copied needs playback to take them); Quick
 Connect, sessions and remote control, discovery, shows, music, Live TV,
 and the rest of phase 1c.

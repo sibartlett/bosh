@@ -310,12 +310,13 @@ impl Listed {
 async fn walk(jellyfin: &Jellyfin, library: Uuid, at_least: usize, into: &mut Vec<Listed>) -> JfResult<usize> {
     let mut after = None;
     let mut total = None;
+    let before = into.len();
     loop {
         let page = jellyfin.inner.catalog.library_works(library, after, PAGE).await?;
         let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0).min(WALK_AT_MOST));
         into.extend(page.items.into_iter().map(|w| Listed::of(w, library)));
         match page.next {
-            Some(next) if into.len() < at_least.min(WALK_AT_MOST) => after = Some(next),
+            Some(next) if into.len() - before < at_least.min(WALK_AT_MOST) => after = Some(next),
             _ => return Ok(total),
         }
     }
@@ -366,11 +367,15 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
                 let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
                 let limit = page_limit(&q);
                 let total = walk(&jellyfin, library.id, start.saturating_add(limit), &mut works).await?;
-                let page: Vec<Listed> =
-                    works.into_iter().filter(|w| w.kind == "movie").skip(start).take(limit).collect();
-                let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
-                let items = build(&jellyfin, &caller, page, with_sources).await?;
-                return Ok(Json(QueryResult { items, total_record_count: total, start_index: start.min(total) }));
+                // Movies alone, the library's count is theirs; otherwise
+                // the library is walked and counted below.
+                if works.iter().all(|w| w.kind == "movie") {
+                    let page: Vec<Listed> = works.into_iter().skip(start).take(limit).collect();
+                    let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
+                    let items = build(&jellyfin, &caller, page, with_sources).await?;
+                    return Ok(Json(QueryResult { items, total_record_count: total, start_index: start.min(total) }));
+                }
+                works.clear();
             }
             walk(&jellyfin, library.id, usize::MAX, &mut works).await?;
         }

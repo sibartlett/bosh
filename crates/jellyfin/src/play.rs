@@ -105,10 +105,12 @@ pub(crate) struct Plays {
 }
 
 impl Plays {
+    /// Remembers a play, as the newest: one played on goes to the back.
     fn insert(&mut self, play: Play) {
-        if !self.plays.contains_key(&play.id) {
-            self.order.push_back(play.id.clone());
+        if self.plays.contains_key(&play.id) {
+            self.order.retain(|id| *id != play.id);
         }
+        self.order.push_back(play.id.clone());
         self.plays.insert(play.id.clone(), play);
         while self.order.len() > PLAYS_AT_MOST {
             if let Some(old) = self.order.pop_front() {
@@ -257,8 +259,9 @@ async fn copy_named(jellyfin: &Jellyfin, token: Uuid, work: Uuid, id: &str) -> J
 /// it chose comes back as the one media source, played as it is
 /// (`SupportsDirectPlay`), or with a `TranscodingUrl` to the session's HLS
 /// stream. `MaxStreamingBitrate`, `MaxWidth`, `MaxHeight`, `StartTimeTicks`,
-/// `AudioStreamIndex`, `MediaSourceId` and `EnableDirectPlay=false` apply,
-/// from the body or the query.
+/// `AudioStreamIndex`, `MediaSourceId`, and `EnableDirectPlay=false` and
+/// `AllowVideoStreamCopy=false` (a converted stream) apply, from the body
+/// or the query.
 async fn playback_info(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -283,10 +286,7 @@ async fn playback_info(
         max_height: number("MaxHeight").filter(|n| *n > 0),
     };
     let profile = device_profile(device_profile_body, asked);
-    let how = if flag("EnableDirectPlay") == Some(false)
-        || flag("AllowVideoStreamCopy") == Some(false)
-        || flag("AllowAudioStreamCopy") == Some(false)
-    {
+    let how = if flag("EnableDirectPlay") == Some(false) || flag("AllowVideoStreamCopy") == Some(false) {
         Some(Asked::Stream)
     } else if profile.is_none() {
         Some(Asked::Direct)
@@ -401,27 +401,24 @@ async fn direct_file(
 ) -> JfResult<Response> {
     let work = parse(id).ok_or(JfError::NotFound)?;
     let (token, copy) = stream_caller(jellyfin, caller, q, work).await?;
-    let named = q.get("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
-    let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, true));
-    let alive = alive.filter(|p| copy.is_none_or(|c| c == p.copy));
-    if let Some(play) = &alive {
-        match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
-            Ok(answer) => return serve(answer, method, headers).await,
-            Err(StreamError::Gone | StreamError::NotFound) => {}
-            Err(StreamError::Unavailable(why)) => {
-                tracing::warn!("a stream can't be made: {why}");
-                return Err(JfError::Unavailable("The stream can't be made now. Try again.".into()));
-            }
-        }
+    let named_id = q.get("PlaySessionId");
+    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+        return answer;
+    }
+    // One request at a time starts a play; another may have meanwhile.
+    let _starting = jellyfin.inner.starting.lock().await;
+    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+        return answer;
     }
     // None alive: the app plays on after a pause that ended its session
-    // (the play goes on from where it was, under its id), or never asked
-    // `PlaybackInfo`.
-    let request = match &alive {
-        Some(play) => direct_request(work, Some(play.copy), Some(play.position_ms)),
+    // (the play it names goes on from where it was, under its id), or
+    // never asked `PlaybackInfo`.
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let request = match &named {
+        Some(play) => direct_request(work, copy.or(Some(play.copy)), Some(play.position_ms)),
         None => direct_request(work, copy, None),
     };
-    let (play, _) = start(jellyfin, &token, request, alive.as_ref()).await.map_err(stream_error)?;
+    let (play, _) = start(jellyfin, &token, request, named.as_ref()).await.map_err(stream_error)?;
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => serve(answer, method, headers).await,
         Err(StreamError::Unavailable(why)) => {
@@ -429,6 +426,30 @@ async fn direct_file(
             Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
         }
         Err(_) => Err(JfError::NotFound),
+    }
+}
+
+/// The file from a direct play alive for it: the one named, or the
+/// token's latest of the work; `None` if there's none.
+async fn alive_stream(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Uuid,
+    copy: Option<Uuid>,
+    named_id: Option<&str>,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Option<JfResult<Response>> {
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, true));
+    let play = alive.filter(|p| copy.is_none_or(|c| c == p.copy))?;
+    match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
+        Ok(answer) => Some(serve(answer, method, headers).await),
+        Err(StreamError::Gone | StreamError::NotFound) => None,
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a stream can't be made: {why}");
+            Some(Err(JfError::Unavailable("The stream can't be made now. Try again.".into())))
+        }
     }
 }
 
@@ -654,12 +675,13 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     };
     let copy = named.or(play.as_ref().map(|p| p.copy));
     match keep(jellyfin, token.profile, work, copy, position, play.as_ref()).await {
-        // Kept: the play is where it was written to.
-        Ok(()) => {
+        // Written: the play is where it was written to.
+        Ok(true) => {
             if let Some(play) = &play {
                 jellyfin.plays().reported(&play.id, position, state == PlayState::Paused);
             }
         }
+        Ok(false) => {}
         Err(err) => tracing::warn!("a Jellyfin app's report can't be kept: {err}"),
     }
     Ok(StatusCode::NO_CONTENT)
@@ -670,7 +692,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
 const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
 
 /// Writes where a profile got to in `work` with no session alive, by the
-/// catalog's rules: not marked watched again for the same viewing.
+/// catalog's rules: not marked watched again for the same viewing. Whether
+/// it was written.
 async fn keep(
     jellyfin: &Jellyfin,
     profile: Uuid,
@@ -678,13 +701,13 @@ async fn keep(
     copy: Option<Uuid>,
     position: i64,
     play: Option<&Play>,
-) -> Result<(), catalog::CatalogError> {
-    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(()) };
+) -> Result<bool, catalog::CatalogError> {
+    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
     let copy = match copy {
         Some(id) => found.copies.iter().find(|c| c.id == id),
         None => found.copies.first(),
     };
-    let Some(copy) = copy else { return Ok(()) };
+    let Some(copy) = copy else { return Ok(false) };
     let past = past_watched(position, copy.duration);
     if past {
         let seen = match play {
@@ -698,7 +721,7 @@ async fn keep(
             }
         };
         if seen {
-            return Ok(());
+            return Ok(false);
         }
     }
     let played = catalog::PlayedTo {
@@ -717,7 +740,7 @@ async fn keep(
         // Not written watched: a stop sent again may.
         jellyfin.plays().unclaim_watched(&play.id);
     }
-    kept.map(|_| ())
+    kept.map(|_| true)
 }
 
 /// Whether `position` is past where a work counts as watched.
@@ -813,6 +836,20 @@ mod tests {
         assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), false).unwrap().id, "b");
         assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
         assert_eq!(plays.by_key("KEY-A").map(|p| p.id), Some("a".to_owned()));
+    }
+
+    #[test]
+    fn a_play_played_on_is_the_newest_and_marked_watched_once() {
+        let mut plays = Plays::default();
+        plays.insert(play("a", 1, 2, true));
+        plays.insert(play("b", 1, 2, true));
+        plays.insert(play("a", 1, 2, true));
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
+        assert_eq!(plays.order, ["b", "a"]);
+        assert!(plays.claim_watched("a"));
+        assert!(!plays.claim_watched("a"), "claimed already");
+        plays.unclaim_watched("a");
+        assert!(plays.claim_watched("a"), "a failed write gives it back");
     }
 
     #[test]
