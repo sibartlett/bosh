@@ -133,11 +133,12 @@ Where profiles come from:
   explained later.
 - **A decoder's size** (`max_width`, `max_height`) holds either way
   round: a video fits when its long side is within the limits' long one
-  and its short side within their short one, measured as it's shown
-  (turned upright). So a decoder that declares 1920×1080 takes a phone's
-  1080×1920 portrait video as it is, and a conversion for it is kept to
-  1080×1920. A limit declared alone is that side's. A decoder that
-  declares a size but fails on the size turned is the next point's.
+  and its short side within their short one, upright or stored sideways.
+  So a decoder that declares 1920×1080 takes a phone's 1080×1920 portrait
+  video as it is, and a conversion for it is kept to 1080×1920. A limit
+  declared alone is that side's, against the picture as it's stored. A
+  decoder that declares a size but fails on it turned is left to failing
+  decoders (next), which aren't built yet: until then it fails each time.
 - **When a device fails** what its profile claimed (a decoder error at
   start, a stream it refuses), the player reports it and the server marks
   that codec, profile or format as failing on that device, for that
@@ -318,8 +319,10 @@ Without a track asked for, the server chooses, as Pley does:
   A player asking again after a stream failed names neither, so another
   copy may play. If the same copy plays, the track the replaced session
   showed shows again, though another may be just like it (two untitled
-  English SubRip tracks). Another copy gets the track most like the
-  choice kept. A track asked for is kept as the choice even where it's
+  English SubRip tracks), unless the person has since chosen one unlike
+  it or Off. A session kept while its replacement got ready counts as
+  that replacement. Another copy gets the track most like the choice
+  kept. A track asked for is kept as the choice even where it's
   left out: the choice is the person's, and another player may show it.
 - Languages are compared as one code, whichever the file gives
   (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant-TW`) is

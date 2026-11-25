@@ -539,7 +539,7 @@ fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reas
     {
         return Err(Reason::VideoProfile);
     }
-    if !fits_size(shown_size(v), (d.max_width, d.max_height)) {
+    if !fits_size((v.width, v.height), (d.max_width, d.max_height)) {
         return Err(Reason::VideoSize);
     }
     if let (Some(fps), Some(max)) = (v.frame_rate, d.max_fps)
@@ -559,11 +559,12 @@ fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reas
     Ok(())
 }
 
-/// Whether a video's size as it's shown (upright) is within a decoder's
-/// limits: either way round where both the size and the limits are known
-/// (1920×1080 takes a 1080×1920 portrait video), its long side within the
-/// limits' long one and its short side within their short one. A limit
-/// alone, or a side not known, is taken as it's declared.
+/// Whether a video's size is within a decoder's limits: either way round
+/// where both the size and the limits are known (1920×1080 takes a
+/// 1080×1920 portrait video, upright or stored sideways), its long side
+/// within the limits' long one and its short side within their short one.
+/// A limit alone, or a side not known, is taken as it's declared, against
+/// the picture as it's stored, which is what the decoder decodes.
 fn fits_size(
     (width, height): (Option<i64>, Option<i64>),
     (most_width, most_height): (Option<i64>, Option<i64>),
@@ -677,7 +678,8 @@ fn transcode_video(
     // The box stands as the picture is shown: a portrait video's on its
     // side.
     let (width, height) = shown_size(v);
-    let portrait = height.unwrap_or(0) > width.unwrap_or(0);
+    // Portrait only when both sides say so: one alone says nothing.
+    let portrait = matches!((width, height), (Some(w), Some(h)) if h > w);
     // The decoder's own limits, and the lines they allow; both given, they
     // stand as the picture does (fits_size).
     let most_width = decoder.and_then(|d| d.max_width).and_then(|w| u32::try_from(w).ok());
@@ -972,6 +974,23 @@ mod tests {
         wide_only.video[0].max_width = Some(1920);
         let m = media(vec![video("h264", 1080, 2400), audio(1, "aac", 2, "eng")]);
         assert_eq!(decided(&m, "mp4", &wide_only).unwrap().method, Method::Direct);
+        // Against the picture as stored, which the decoder decodes.
+        let mut short_only = browser();
+        short_only.video[0].max_height = Some(1080);
+        let mut sideways = video("h264", 1920, 1080);
+        sideways.rotation = Some(90);
+        let m = media(vec![sideways, audio(1, "aac", 2, "eng")]);
+        assert_eq!(decided(&m, "mp4", &short_only).unwrap().method, Method::Direct);
+    }
+
+    #[test]
+    fn a_video_of_one_side_known_isnt_taken_for_portrait() {
+        let mut v = video("hevc", 1920, 1080);
+        v.width = None;
+        let mut m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(10_000_000);
+        let v = decided(&m, "mkv", &browser()).unwrap().stream.unwrap().video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1920), Some(1080)));
     }
 
     #[test]

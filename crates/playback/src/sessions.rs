@@ -616,16 +616,23 @@ impl Playback {
     }
 
     /// The track the session a request replaces shows, and its copy, when
-    /// the request wants the profile's choice: on that copy the same track
-    /// shows again, rather than another as like the choice (two untitled
-    /// English SubRip tracks). Another copy gets the one most like it.
+    /// the request names no subtitles and wants none off: on that copy the
+    /// same track shows again, rather than another as like the choice (two
+    /// untitled English SubRip tracks). Another copy gets the one most like
+    /// it. A session kept while another gets ready gave its place to that
+    /// one, whose track it is (the person may just have picked it).
     fn replaced_track(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<(Uuid, i64)> {
-        if !matches!(wanted, Wanted::Like(_)) {
+        if !matches!(wanted, Wanted::Like(_) | Wanted::Unchosen) {
             return None;
         }
         let state = self.state();
-        let replaced = state.sessions.get(&request.replaces?)?;
-        if replaced.profile != who.profile || replaced.work != request.work {
+        let replaced = state.sessions.get(&request.replaces?).filter(|s| s.profile == who.profile)?;
+        let replaced = replaced
+            .kept
+            .and_then(|(by, _)| state.sessions.get(&by))
+            .filter(|by| by.ended.is_none() && by.profile == who.profile)
+            .unwrap_or(replaced);
+        if replaced.work != request.work {
             return None;
         }
         Some((replaced.copy, replaced.subtitles.as_ref()?.track))
@@ -1540,8 +1547,15 @@ fn candidates<'a>(
             height: video.and_then(|v| v.height).or(part.height),
             bitrate: media.as_ref().and_then(|m| m.bitrate),
         };
-        // The replaced session's own track on its copy; else the choice.
-        let same = subtitled.replaced.filter(|(of, _)| *of == copy.id).map(|(_, track)| Wanted::Track(track));
+        // The replaced session's own track on its copy, while it's still
+        // like the choice (one picked since isn't); else the choice.
+        let same = subtitled.replaced.filter(|(of, _)| *of == copy.id).and_then(|(_, index)| {
+            let track = subtitles::tracks(media.as_ref()?).find(|t| t.index == index)?;
+            match &subtitled.wanted {
+                Wanted::Like(like) if subtitles::like(track) != *like => None,
+                _ => Some(Wanted::Track(index)),
+            }
+        });
         let wanted = same.as_ref().unwrap_or(&subtitled.wanted);
         // A file not probed offers none: what it is isn't known.
         let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };

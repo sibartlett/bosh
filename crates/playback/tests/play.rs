@@ -935,14 +935,21 @@ impl Setup {
     /// A second English SubRip track in the movie's file, as the first in
     /// every way a choice keeps, at stream index 4.
     async fn twin_subtitles(&self) {
-        let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(self.db.read()).await.unwrap();
+        let probe: String = sqlx::query_scalar("SELECT probe FROM files WHERE path LIKE '%.mkv'")
+            .fetch_one(self.db.read())
+            .await
+            .unwrap();
         let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
         let streams = probe["streams"].as_array_mut().unwrap();
         let mut twin = streams.iter().find(|s| s["index"] == 2).cloned().unwrap();
         twin["index"] = 4.into();
         streams.push(twin);
         let mut tx = self.db.write().await.unwrap();
-        sqlx::query("UPDATE files SET probe = ?1").bind(probe.to_string()).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE files SET probe = ?1 WHERE path LIKE '%.mkv'")
+            .bind(probe.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
     }
 }
@@ -1011,4 +1018,50 @@ async fn a_copy_with_only_its_height_known_isnt_ranked_by_it() {
     s.later(1);
     let played = s.playback.play(sam_on(TV), asked).await.unwrap();
     assert!(played.quality.offered.iter().all(|o| o.lines.is_none()), "{:?}", played.quality.offered);
+}
+
+#[tokio::test]
+async fn a_retry_keeps_a_track_picked_while_the_old_stream_played_on() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    s.twin_subtitles().await;
+    let first = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    let english = PlayRequest {
+        copy: Some(first.copy),
+        subtitles: SubtitlesAsked::Track(4),
+        choose_subtitles: true,
+        replaces: Some(first.session),
+        ..s.request(shows_webvtt())
+    };
+    let a = s.playback.play(sam_on(TV), english).await.unwrap();
+    // French picked: its stream gets ready beside A, which plays on.
+    s.later(1);
+    let french = PlayRequest {
+        copy: Some(a.copy),
+        subtitles: SubtitlesAsked::Track(3),
+        choose_subtitles: true,
+        replaces: Some(a.session),
+        keep_previous: true,
+        ..s.request(shows_webvtt())
+    };
+    let b = s.playback.play(sam_on(TV), french).await.unwrap();
+    assert_eq!(b.subtitles.map(|s| s.track), Some(3));
+    // A fails before B is ready, and the player asks again for A.
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(a.session), ..s.request(shows_webvtt()) };
+    let retried = s.playback.play(sam_on(TV), retry).await.unwrap();
+    assert_eq!(retried.subtitles.map(|s| s.track), Some(3), "French, as just picked");
+}
+
+#[tokio::test]
+async fn a_retry_keeps_a_track_asked_for_but_not_kept() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let asked = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), asked).await.unwrap();
+    assert_eq!(played.subtitles.as_ref().map(|s| s.track), Some(2));
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(played.session), ..s.request(shows_webvtt()) };
+    let retried = s.playback.play(sam_on(TV), retry).await.unwrap();
+    assert_eq!(retried.subtitles.map(|s| s.track), Some(2), "no choice kept, but the same track");
+    s.later(1);
+    assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None, "a new play: the file's flags");
 }

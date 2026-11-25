@@ -240,7 +240,9 @@ pages.
 - The app's `DeviceProfile` becomes a device profile: `DirectPlayProfiles`
   as what it plays, its first HLS `TranscodingProfile` as what it takes
   converted, its codec profiles as limits (profiles, levels, bit depth,
-  size, dynamic ranges, applied as their conditions say). An app that sends
+  size, dynamic ranges, applied as their conditions say, but a width and
+  height together hold either way round, as
+  [playback.md](playback.md#device-profiles) says). An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
