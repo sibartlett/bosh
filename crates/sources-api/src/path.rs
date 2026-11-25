@@ -81,7 +81,7 @@ impl SourcePath {
 
     /// `name` inside this one. `name` is one name: no `/`.
     pub fn join(&self, name: &str) -> Result<SourcePath, PathError> {
-        if name.contains('/') {
+        if name.is_empty() || name.contains('/') {
             return Err(PathError::BadName);
         }
         if self.is_root() { Self::new(name) } else { Self::new(format!("{}/{name}", self.0)) }
@@ -137,6 +137,8 @@ mod tests {
         assert!(SourcePath::new("a".repeat(MAX_PATH)).is_ok());
         assert_eq!(SourcePath::root().join("a/b"), Err(PathError::BadName));
         assert_eq!(SourcePath::root().join(".."), Err(PathError::BadName));
+        assert_eq!(SourcePath::root().join(""), Err(PathError::BadName));
+        assert_eq!(SourcePath::new("a").unwrap().join(""), Err(PathError::BadName));
     }
 
     #[test]

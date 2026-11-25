@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use integrations::BoxFuture;
 use sources_api::conformance::{self, Fixture};
 use sources_api::{Backend, Entry, Locator, Reader, Source, SourceError, SourcePath};
@@ -121,10 +121,9 @@ async fn follows_links_only_inside_the_root() {
     symlink(root.join("Movies/nothing"), root.join("Movies/dangling.mkv")).unwrap();
 
     let source = folder.source();
-    assert_eq!(
-        walked(&*source).await,
-        ["Movies", "Movies/Heat", "Movies/Heat.mkv", "Movies/Heat/Heat.mkv", "Movies/Heat/loop"]
-    );
+    // The link to a file inside is that file; the links to folders aren't
+    // walked, so nothing is listed twice and nothing loops.
+    assert_eq!(walked(&*source).await, ["Movies", "Movies/Heat", "Movies/Heat.mkv", "Movies/Heat/Heat.mkv"]);
 
     assert_eq!(source.stat(&path("Movies/secret.txt")).await.unwrap(), None);
     assert_eq!(source.stat(&path("Movies/elsewhere/secret.txt")).await.unwrap(), None);
@@ -202,4 +201,83 @@ async fn reaches_its_backend_through_a_saved_connection() {
     let source = backend.at(folder.root().to_str().unwrap()).unwrap();
     assert_eq!(walked(&*source).await, ["Movies", "Movies/Heat.mkv"]);
     assert!(connection.role(Role::Notifier).is_none());
+}
+
+#[tokio::test]
+async fn says_it_cant_write_yet() {
+    let folder = Folder::new();
+    let source = folder.source();
+    assert_eq!(source.capabilities().write, None);
+    assert!(source.writer().is_none());
+}
+
+/// Whether permissions hold here: not when the tests run as root.
+#[cfg(unix)]
+fn permissions_hold(locked: &Path) -> bool {
+    std::fs::read_dir(locked).is_err()
+}
+
+#[cfg(unix)]
+fn chmod(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_root_that_cant_be_listed_is_offline() {
+    let folder = Folder::new();
+    folder.put("Movies/Heat.mkv", b"heat").await;
+    let root = folder.root().join("Movies");
+    let source = LocalBackend.at(root.to_str().unwrap()).unwrap();
+    chmod(&root, 0o311);
+    if permissions_hold(&root) {
+        let start = SourcePath::root();
+        let mut walk = source.walk(&start);
+        assert!(matches!(walk.try_next().await, Err(SourceError::Offline(_))));
+        assert!(matches!(source.changes(None).await, Err(SourceError::Offline(_))));
+    }
+    chmod(&root, 0o755);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_cant_be_read_fails_the_listing() {
+    let folder = Folder::new();
+    folder.put("Movies/Heat.mkv", b"heat").await;
+    folder.put("Shows/Severance/S01E01.mkv", b"pilot").await;
+    let shows = folder.root().join("Shows/Severance");
+    chmod(&shows, 0o000);
+    if permissions_hold(&shows) {
+        let source = folder.source();
+        let root = SourcePath::root();
+        let items: Vec<_> = source.walk(&root).collect::<Vec<_>>().await;
+        let unreadable: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                Err(SourceError::Unreadable { path, .. }) => Some(path.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(unreadable, ["Shows/Severance"]);
+        let mut found: Vec<_> =
+            items.iter().filter_map(|item| item.as_ref().ok()).map(|e| e.path.to_string()).collect();
+        found.sort();
+        assert_eq!(found, ["Movies", "Movies/Heat.mkv", "Shows", "Shows/Severance"], "the walk goes on");
+        assert!(matches!(source.changes(None).await, Err(SourceError::Unreadable { .. })));
+    }
+    chmod(&shows, 0o755);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn leaves_out_what_isnt_a_file_or_folder() {
+    let folder = Folder::new();
+    folder.put("Movies/Heat.mkv", b"heat").await;
+    let made = std::process::Command::new("mkfifo").arg(folder.root().join("Movies/pipe.mkv")).status().unwrap();
+    assert!(made.success());
+    let source = folder.source();
+    assert_eq!(source.stat(&path("Movies/pipe.mkv")).await.unwrap(), None);
+    assert_eq!(walked(&*source).await, ["Movies", "Movies/Heat.mkv"]);
+    assert!(matches!(source.read(&path("Movies/pipe.mkv"), None).await, Err(SourceError::NotFound)));
 }

@@ -443,7 +443,8 @@ Other scanner targets:
 ## Limits
 
 - Paths at most 4,096 bytes; a folder's entries listed in pages; symbolic
-  links followed only within the location.
+  links to files followed only within the location, and links to folders
+  not walked, so each file has one path.
 - NFOs at most 1 MiB, parsed without external entities or DTDs; tags and
   text fields trimmed to the catalog's lengths.
 - Pictures from sidecars or providers at most 20 MiB, checked by content,

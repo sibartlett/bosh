@@ -44,6 +44,14 @@ pub enum SourceError {
     Offline(#[source] io::Error),
     #[error("there's no such file")]
     NotFound,
+    /// Something under the root can't be read: a walk gives this and goes
+    /// on, so its listing is known to be incomplete.
+    #[error("{path:?} can't be read")]
+    Unreadable {
+        path: SourcePath,
+        #[source]
+        err: io::Error,
+    },
     /// It's there but leads outside the root: a link to elsewhere.
     #[error("the path leads outside the location")]
     Outside,
@@ -90,7 +98,8 @@ pub trait Source: Send + Sync {
 
     /// Every file and folder under `under` (the root for a full scan), not
     /// `under` itself, in no set order. A root that can't be read gives
-    /// [`SourceError::Offline`] first.
+    /// [`SourceError::Offline`] first; anything under it that can't be read
+    /// gives an error, and the walk goes on.
     fn walk<'a>(&'a self, under: &'a SourcePath) -> BoxStream<'a, Result<Entry>>;
 
     /// One file or folder; `None` if it isn't there. The root that can't
