@@ -1063,6 +1063,70 @@
         "x-access": "session"
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Finds works by their names, through slips: a word with a letter or two\nwrong, words written together or apart, a name alike enough. Grouped\nby kind, each kind best first: a name that is the whole query, then\nnames that begin with it, then a word of the name onwards, then the\nrest; what slips find comes after what the query finds as typed.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What to find, up to 200 characters: words in any order, each the\nstart of a word of a name; a year at the end keeps titles of that\nyear or one either side.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many of each kind, 1 to 200; 40 if not sent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What it found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`q` is missing or too long, or `limit` isn't 1 to 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/server": {
       "get": {
         "tags": [
@@ -2136,6 +2200,21 @@
           }
         }
       },
+      "SearchResults": {
+        "type": "object",
+        "description": "What a search found, grouped by kind, best first in each. More kinds\nmay come (Live TV, people).",
+        "required": [
+          "titles"
+        ],
+        "properties": {
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleFound"
+            }
+          }
+        }
+      },
       "ServerInfo": {
         "type": "object",
         "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, its name with\nfirst-run setup, what it offers with the features that can be off.",
@@ -2209,6 +2288,63 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "TitleFound": {
+        "type": "object",
+        "description": "A work a search found.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "available",
+          "watched"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether a copy of it plays now."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie` so far; `show`, `episode` and the other kinds of work as\nthey come."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title in its own language, once matched."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its poster, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },

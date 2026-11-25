@@ -1,12 +1,12 @@
-// A thin web client: first-start setup, signing in and out, and the
-// libraries with their works and posters, which administrators can add and
-// scan, and play. Just enough to prove the path from the generated client to a
+// A thin web client: first-start setup, signing in and out, searching, and
+// the libraries with their works and posters, which administrators can add
+// and scan, and play. Just enough to prove the path from the generated client to a
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router";
-import { api, call, Failure, type Me } from "./api";
+import { api, call, Failure, type Me, type WorkSummary } from "./api";
 import { PlayerPage } from "./Player";
 
 const setupQuery = { queryKey: ["setup"], queryFn: () => call(api.GET("/api/v1/auth/setup")) };
@@ -207,6 +207,7 @@ function LibrariesPage({ me }: { me: Me }) {
           </button>
         </p>
         {signOut.error && <Problem error={signOut.error} />}
+        <SearchBox />
       </header>
       <h1>Libraries</h1>
       {libraries.error && !ended && <Problem error={libraries.error} />}
@@ -262,41 +263,86 @@ function Library({ library, admin }: { library: { id: string; name: string; kind
                   {works.data.total} {works.data.total === 1 ? "title" : "titles"}
                 </p>
                 <ul>
-                  {works.data.items.map((work) => {
-                    const title = work.year == null ? work.title : `${work.title} (${work.year})`;
-                    return (
-                      <li key={work.id}>
-                        {work.poster && (
-                          // The title beside it says what it is.
-                          <img
-                            className="poster"
-                            src={work.poster.address}
-                            alt=""
-                            loading="lazy"
-                            width={posterWidth}
-                            height={posterHeight(work.poster)}
-                          />
-                        )}
-                        {title}
-                        {work.available ? (
-                          <>
-                            {" "}
-                            <Link to={`/play/${work.id}`} state={{ title }} aria-label={`Play ${title}`}>
-                              Play
-                            </Link>
-                          </>
-                        ) : (
-                          " — unavailable"
-                        )}
-                      </li>
-                    );
-                  })}
+                  {works.data.items.map((work) => (
+                    <WorkItem key={work.id} work={work} />
+                  ))}
                 </ul>
               </>
             ))}
         </>
       )}
     </li>
+  );
+}
+
+/** A work in a list: its poster, its title and year, and a link to play it. */
+function WorkItem({ work }: { work: WorkSummary }) {
+  const title = work.year == null ? work.title : `${work.title} (${work.year})`;
+  return (
+    <li>
+      {work.poster && (
+        // The title beside it says what it is.
+        <img
+          className="poster"
+          src={work.poster.address}
+          alt=""
+          loading="lazy"
+          width={posterWidth}
+          height={posterHeight(work.poster)}
+        />
+      )}
+      {title}
+      {work.available ? (
+        <>
+          {" "}
+          <Link to={`/play/${work.id}`} state={{ title }} aria-label={`Play ${title}`}>
+            Play
+          </Link>
+        </>
+      ) : (
+        " — unavailable"
+      )}
+    </li>
+  );
+}
+
+/** How long typing pauses before a search is sent. */
+const searchPause = 250;
+
+/** A search box, with what it finds as the person types (specs/web.md#search). */
+function SearchBox() {
+  const [typed, setTyped] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const wait = setTimeout(() => setQuery(typed.trim()), searchPause);
+    return () => clearTimeout(wait);
+  }, [typed]);
+  const found = useQuery({
+    queryKey: ["search", query],
+    queryFn: () => call(api.GET("/api/v1/search", { params: { query: { q: query } } })),
+    enabled: query !== "",
+  });
+  return (
+    <search>
+      <p>
+        <label htmlFor="search">Search</label>{" "}
+        <input id="search" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" maxLength={200} />
+      </p>
+      {query !== "" && found.error && <Problem error={found.error} />}
+      {query !== "" && found.data && (
+        <section aria-label="Titles found">
+          {found.data.titles.length === 0 ? (
+            <p>Nothing found for “{query}”.</p>
+          ) : (
+            <ul>
+              {found.data.titles.map((work) => (
+                <WorkItem key={work.id} work={work} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </search>
   );
 }
 

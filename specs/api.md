@@ -9,8 +9,9 @@ them, and for administrators adding and removing them:
 (`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
-with the session's cookie until keyed addresses come), the folders on the server's computer to make them
-from (`/api/v1/folders`), the `library_changed` event, and serving the web
+with the session's cookie until keyed addresses come), searching works
+by their names (`/api/v1/search`, titles only so far), the folders on the
+server's computer to make them from (`/api/v1/folders`), the `library_changed` event, and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 

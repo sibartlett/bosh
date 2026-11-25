@@ -1,6 +1,6 @@
 [package]
 name = "catalog"
-description = "Works, copies, libraries and people's data: so far, libraries and their locations"
+description = "Works, copies, libraries and people's data, and searching them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,13 @@ publish.workspace = true
 [dependencies]
 context.workspace = true
 db.workspace = true
+jobs.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

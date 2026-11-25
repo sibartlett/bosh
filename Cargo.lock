@@ -512,11 +512,14 @@ version = "0.0.0"
 dependencies = [
  "context",
  "db",
+ "jobs",
  "serde_json",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "unicode-normalization",
  "uuid",
 ]
 

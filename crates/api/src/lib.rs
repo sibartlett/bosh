@@ -16,6 +16,7 @@ pub mod events;
 mod layers;
 mod libraries;
 mod play;
+mod search;
 mod web;
 
 use std::future::Future;
@@ -100,6 +101,8 @@ pub(crate) struct Inner {
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
+    /// Search over the catalog, with its index of slips.
+    pub(crate) search: catalog::Search,
     pub(crate) connections: Connections,
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
@@ -129,6 +132,7 @@ impl Api {
         auth: Arc<dyn Auth>,
     ) -> Self {
         let hub = Hub::new(context.clone());
+        let search = catalog::Search::new(catalog.clone(), jobs.cpu().clone());
         let state = AppState(Arc::new(Inner {
             context,
             db,
@@ -136,6 +140,7 @@ impl Api {
             auth,
             accounts,
             catalog,
+            search,
             connections,
             jobs,
             blobs: OnceLock::new(),
@@ -178,6 +183,10 @@ impl Api {
     /// running then finish.
     pub fn serve(&self, listener: TcpListener) -> impl Future<Output = io::Result<()>> + Send + 'static {
         let mut stopping = self.state.stopping.subscribe();
+        // Search's index of slips is built in the background from the
+        // start, and again from the catalog's changes; until it's ready,
+        // words are found as typed.
+        tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
         // limits.
         let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -197,6 +206,24 @@ impl Api {
         // Published before streams are told to end, so they send it.
         self.state.hub.publish(Event::new(EventType::ServerStopping, Audience::Everyone, serde_json::Map::new()));
         self.state.stopping.send_replace(true);
+    }
+}
+
+/// How often search is asked whether its index of slips is due: it builds
+/// at most every [`catalog::BUILD_EVERY`] itself, so this only has to be
+/// often enough that a due build isn't a tick late.
+const SEARCH_ASKED_EVERY: Duration = Duration::from_secs(1);
+
+/// Builds search's index of slips now, then again from the catalog's
+/// changes, at most every [`catalog::BUILD_EVERY`], until the stop.
+async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool>) {
+    let mut every = tokio::time::interval(SEARCH_ASKED_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = every.tick() => search.refresh(),
+            _ = stopping.wait_for(|&stop| stop) => return,
+        }
     }
 }
 
@@ -233,6 +260,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
         .routes(routes!(artwork::get))
+        .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::remove))
         .routes(routes!(play::report))
