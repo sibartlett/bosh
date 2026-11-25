@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET probe_version = CASE WHEN probe_error IS NULL THEN probe_version END,\n                     probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL\n                 WHERE location_id = ?1 AND (probe_error IS NOT NULL OR probe_retry_at IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b85b345c8be1298470fd2f74605387885f0a8cf94c54c1fca0113686319846f6"
+}

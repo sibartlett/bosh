@@ -353,6 +353,7 @@ pub(crate) async fn scan(
     if let Err(err) = state.catalog.retry_failed_probes(&locations).await {
         tracing::error!(library = %id, "files that couldn't be probed can't be tried again: {err}");
     }
+    // Not the request's failure: the schedule probes them within a minute.
     if let Err(err) = playback::probe::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
         tracing::error!(library = %id, "a library's probes can't be queued: {err}");
     }

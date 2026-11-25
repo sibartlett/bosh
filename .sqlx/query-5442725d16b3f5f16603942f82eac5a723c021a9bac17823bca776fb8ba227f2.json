@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET probe_tries = ?2, probe_retry_at = ?3, probe_retry_seq = change_seq WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5442725d16b3f5f16603942f82eac5a723c021a9bac17823bca776fb8ba227f2"
+}

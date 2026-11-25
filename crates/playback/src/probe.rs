@@ -12,12 +12,10 @@
 //! probed now (gone, a share asleep) is tried again later, waiting longer
 //! each time, so it never holds up the rest.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, Probed, ToProbe, Track, TrackKind};
-use context::Context;
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
@@ -38,35 +36,18 @@ pub const EVERY_LOCATION: &str = "all";
 pub const PROBE_EVERY: Duration = Duration::from_secs(60);
 /// Files read from the catalog at a time.
 const PAGE: u32 = 64;
-/// How long a file that couldn't be probed now waits before it's tried
-/// again; each time after, twice as long, up to [`TRY_AGAIN_AT_MOST`].
-pub const TRY_AGAIN_FIRST: Duration = Duration::from_secs(60);
-pub const TRY_AGAIN_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
-/// The most files remembered as waiting to be tried again; past it, a
-/// file is tried on every pass.
-const WAITING_AT_MOST: usize = 100_000;
 /// Transcoder errors in a row (not about a file) that end a pass: the
 /// transcoder is in trouble, not the files.
 const TROUBLE_IN_A_ROW: u32 = 3;
 
 /// Probes files, and runs [`PROBE`] jobs.
 pub struct Prober {
-    context: Context,
     catalog: Catalog,
     connections: Connections,
     transcoders: Transcoders,
-    /// Files that couldn't be probed now, and when each may be tried again.
-    waiting: Mutex<HashMap<Uuid, Wait>>,
     /// The catalog's change counter when copies' durations were last
     /// brought up to date.
     recounted: Mutex<Option<i64>>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Wait {
-    tries: u32,
-    /// The clock's elapsed time it may be tried again at.
-    until: Duration,
 }
 
 /// A pass's state besides what it reports.
@@ -105,15 +86,8 @@ pub enum ProbeError {
 }
 
 impl Prober {
-    pub fn new(context: Context, catalog: Catalog, connections: Connections, transcoders: Transcoders) -> Arc<Self> {
-        Arc::new(Self {
-            context,
-            catalog,
-            connections,
-            transcoders,
-            waiting: Mutex::default(),
-            recounted: Mutex::default(),
-        })
+    pub fn new(catalog: Catalog, connections: Connections, transcoders: Transcoders) -> Arc<Self> {
+        Arc::new(Self { catalog, connections, transcoders, recounted: Mutex::default() })
     }
 
     /// The schedule that looks through every location for files to probe.
@@ -150,15 +124,18 @@ impl Prober {
         Ok(pass.run)
     }
 
-    /// Brings copies' durations up to date when anything in the catalog
-    /// changed since the last time ([`Catalog::recount_copy_durations`]).
+    /// Brings copies' durations up to date where anything changed since
+    /// the last time: every copy the first time
+    /// ([`Catalog::recount_copy_durations`]).
     pub async fn recount_durations(&self) -> Result<u64, CatalogError> {
+        // Read before: a change made while it recounts is looked at next
+        // time, never taken as seen.
         let seen = self.catalog.changes_seen().await?;
-        if *self.recounted.lock().unwrap_or_else(PoisonError::into_inner) == Some(seen) {
+        let last = *self.recounted.lock().unwrap_or_else(PoisonError::into_inner);
+        if last == Some(seen) {
             return Ok(0);
         }
-        let changed = self.catalog.recount_copy_durations().await?;
-        let seen = self.catalog.changes_seen().await?;
+        let changed = self.catalog.recount_copy_durations(last).await?;
         *self.recounted.lock().unwrap_or_else(PoisonError::into_inner) = Some(seen);
         Ok(changed)
     }
@@ -186,9 +163,6 @@ impl Prober {
                     pass.run.stopped = true;
                     return Ok(());
                 }
-                if self.is_waiting(file.id) {
-                    continue;
-                }
                 self.probe_file(transcoder, file, version, pass).await?;
             }
         }
@@ -202,13 +176,11 @@ impl Prober {
         pass: &mut Pass,
     ) -> Result<(), ProbeError> {
         let Some(input) = self.input(file).await else {
-            self.later(file, "it can't be located for the transcoder now", pass);
-            return Ok(());
+            return self.later(file, "it can't be located for the transcoder now", pass).await;
         };
         match transcoder.probe(&input).await {
             Ok((info, body)) => {
                 pass.trouble = 0;
-                self.done_with(file.id);
                 if body.len() > PROBE_AT_MOST {
                     return self.failed(file, version, "its probe is longer than 64 KiB", pass).await;
                 }
@@ -225,31 +197,30 @@ impl Prober {
             // finds the same, until it changes or a scan is asked for.
             Err(err @ TranscoderError::Refused { status: 400 | 500, .. }) if is_rejection(&err) => {
                 pass.trouble = 0;
-                self.done_with(file.id);
                 self.failed(file, version, &rejection(&err), pass).await
             }
             // An answer that isn't a probe: the same again next time.
             Err(err @ TranscoderError::Unreadable(_)) => {
                 pass.trouble = 0;
-                self.done_with(file.id);
                 self.failed(file, version, &err.to_string(), pass).await
             }
             // Gone since the scan (it notices), or a share asleep, a probe
             // that timed out: tried again later.
             Err(TranscoderError::Refused { status: 404 | 500 | 504, code, message }) => {
                 pass.trouble = 0;
-                self.later(file, &format!("{code}: {message}"), pass);
-                Ok(())
+                self.later(file, &format!("{code}: {message}"), pass).await
             }
             // The transcoder in trouble (it went, it's busy, or this file
             // upset it): the file waits, and a few in a row end the pass,
             // for the job to try again later.
             Err(err) => {
                 pass.trouble += 1;
+                // Put off first, so a file that brings the transcoder down
+                // isn't the first asked about when it's back.
+                self.later(file, &err.to_string(), pass).await?;
                 if pass.trouble >= TROUBLE_IN_A_ROW || self.transcoders.current().is_none() {
                     return Err(err.into());
                 }
-                self.later(file, &err.to_string(), pass);
                 Ok(())
             }
         }
@@ -265,30 +236,15 @@ impl Prober {
         Ok(())
     }
 
-    /// A file that can't be probed now waits, longer each time.
-    fn later(&self, file: &ToProbe, why: &str, pass: &mut Pass) {
+    /// A file that can't be probed now waits, longer each time
+    /// ([`Catalog::probe_later`]).
+    async fn later(&self, file: &ToProbe, why: &str, pass: &mut Pass) -> Result<(), ProbeError> {
         pass.run.skipped += 1;
-        let now = self.context.clock().elapsed();
-        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        let tries = waiting.get(&file.id).map_or(0, |w| w.tries).saturating_add(1);
-        let wait = try_again_after(tries);
-        if tries == 1 {
-            tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed now: {why}");
-        } else {
-            tracing::debug!(file = %file.id, tries, "a file still can't be probed: {why}");
+        match self.catalog.probe_later(file).await? {
+            1 => tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed now: {why}"),
+            tries => tracing::debug!(file = %file.id, tries, "a file still can't be probed: {why}"),
         }
-        if waiting.len() < WAITING_AT_MOST || waiting.contains_key(&file.id) {
-            waiting.insert(file.id, Wait { tries, until: now.saturating_add(wait) });
-        }
-    }
-
-    fn is_waiting(&self, file: Uuid) -> bool {
-        let now = self.context.clock().elapsed();
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).get(&file).is_some_and(|w| w.until > now)
-    }
-
-    fn done_with(&self, file: Uuid) {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&file);
+        Ok(())
     }
 
     /// What the transcoder is given to read the file: its path where its
@@ -318,12 +274,6 @@ impl Prober {
             }
         }
     }
-}
-
-/// How long a file waits after its `tries`th try that couldn't probe it.
-fn try_again_after(tries: u32) -> Duration {
-    let doublings = tries.saturating_sub(1).min(20);
-    TRY_AGAIN_FIRST.saturating_mul(1 << doublings).min(TRY_AGAIN_AT_MOST)
 }
 
 /// Whether the transcoder said the file can't be read, for good.
@@ -516,14 +466,6 @@ mod tests {
         };
         let summary = summary(&info);
         assert_eq!((summary.video_codec, summary.dynamic_range), (None, None));
-    }
-
-    #[test]
-    fn files_wait_longer_each_time_up_to_a_day() {
-        assert_eq!(try_again_after(1), TRY_AGAIN_FIRST);
-        assert_eq!(try_again_after(2), TRY_AGAIN_FIRST * 2);
-        assert_eq!(try_again_after(3), TRY_AGAIN_FIRST * 4);
-        assert_eq!(try_again_after(100), TRY_AGAIN_AT_MOST);
     }
 
     #[test]

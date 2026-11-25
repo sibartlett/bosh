@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 struct Setup {
     _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
     db: db::Db,
     catalog: Catalog,
     location: Uuid,
@@ -21,7 +22,8 @@ async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let catalog = Catalog::new(context, db.clone());
     let added = catalog
         .add_library(NewLibrary {
@@ -33,7 +35,7 @@ async fn setup() -> Setup {
         })
         .await
         .unwrap();
-    Setup { _dir: dir, db, catalog, location: added.locations[0].id }
+    Setup { _dir: dir, clock, db, catalog, location: added.locations[0].id }
 }
 
 fn facts(path: &str) -> FileFacts {
@@ -274,12 +276,44 @@ async fn copies_durations_are_recounted_from_their_parts() {
         .unwrap();
     let files = s.to_probe(1).await;
     s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
-    assert_eq!(s.catalog.recount_copy_durations().await.unwrap(), 0);
+    assert_eq!(s.catalog.recount_copy_durations(None).await.unwrap(), 0);
     let before = s.catalog.changes_seen().await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE copies SET duration = 5").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(s.catalog.recount_copy_durations().await.unwrap(), 1);
+    assert_eq!(s.catalog.recount_copy_durations(None).await.unwrap(), 1);
     assert_eq!(s.copy_duration("Heat").await, Some(10_200_000));
     assert!(s.catalog.changes_seen().await.unwrap() > before, "a change moves the counter on");
+}
+
+#[tokio::test]
+async fn a_file_that_cant_be_probed_now_waits_longer_each_time_until_it_changes() {
+    let s = setup().await;
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 1);
+    assert!(s.to_probe(1).await.is_empty(), "it waits");
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
+    assert_eq!(s.to_probe(1).await.len(), 1);
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 2);
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
+    assert!(s.to_probe(1).await.is_empty(), "twice as long the second time");
+
+    // A change tries it at once; a scan asked for, too.
+    let changed = FileFacts { size: 2000, ..facts("Heat (1995).mkv") };
+    s.catalog.file_changed(files[0].id, &changed, false).await.unwrap();
+    let again = s.to_probe(1).await;
+    assert_eq!(again.len(), 1);
+    assert_eq!(s.catalog.probe_later(&files[0]).await.unwrap(), 0, "not as it was read");
+    assert_eq!(s.catalog.probe_later(&again[0]).await.unwrap(), 3);
+    assert!(s.to_probe(1).await.is_empty());
+    s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
+    assert_eq!(s.to_probe(1).await.len(), 1);
+    // A probe that works starts the count again.
+    s.catalog.probed(&again[0], &probed(Some(5), 1)).await.unwrap();
+    let tries: i64 = sqlx::query_scalar("SELECT probe_tries FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tries, 0);
 }

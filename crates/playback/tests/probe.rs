@@ -19,7 +19,6 @@ const TOKEN: &str = "a-token-long-enough-to-take";
 
 struct Setup {
     _dir: tempfile::TempDir,
-    context: Context,
     clock: Arc<ManualClock>,
     media: tempfile::TempDir,
     db: db::Db,
@@ -58,7 +57,7 @@ async fn setup() -> Setup {
         .await
         .unwrap();
     let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
-    Setup { _dir: dir, context, clock, media, db, catalog, connections, scanner, location: added.locations[0].id }
+    Setup { _dir: dir, clock, media, db, catalog, connections, scanner, location: added.locations[0].id }
 }
 
 impl Setup {
@@ -74,7 +73,7 @@ impl Setup {
     }
 
     fn prober(&self, transcoders: Transcoders) -> Arc<Prober> {
-        Prober::new(self.context.clone(), self.catalog.clone(), self.connections.clone(), transcoders)
+        Prober::new(self.catalog.clone(), self.connections.clone(), transcoders)
     }
 }
 
@@ -153,10 +152,10 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     // Neither is asked about again at once; the one asleep is, after a
     // wait, and then waits twice as long.
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
-    s.clock.advance(playback::probe::TRY_AGAIN_FIRST);
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
     let run = prober.probe(Some(s.location), || false).await.unwrap();
     assert_eq!(run, ProbeRun { skipped: 1, ..ProbeRun::default() });
-    s.clock.advance(playback::probe::TRY_AGAIN_FIRST);
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 1);
     assert_eq!(fake.asked().iter().filter(|p| p.contains("asleep")).count(), 2);
@@ -179,8 +178,11 @@ async fn a_copy_moved_after_its_probe_gets_its_duration_back() {
     // A copy whose duration was left behind, as a file moved to a copy of
     // its own leaves it.
     let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE copies SET duration = NULL").execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE catalog_seq SET value = value + 1").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE copies SET duration = NULL, seq = (SELECT value FROM catalog_seq)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(prober.recount_durations().await.unwrap(), 1);
     let durations: Vec<Option<i64>> =

@@ -11,13 +11,17 @@
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, next_seq};
+use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// The most of a probe kept, as JSON: the transcoder's own limit
 /// (scanning.md#limits).
 pub const PROBE_AT_MOST: usize = 64 * 1024;
 /// The most of a failed probe's reason kept, in bytes.
 pub const PROBE_ERROR_AT_MOST: usize = 1024;
+/// How long a file that couldn't be probed now waits before it's tried
+/// again; each time after, twice as long, up to [`PROBE_AGAIN_AT_MOST`].
+pub const PROBE_AGAIN_FIRST: std::time::Duration = std::time::Duration::from_secs(60);
+pub const PROBE_AGAIN_AT_MOST: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// A file to probe, as it was when it was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +109,8 @@ impl Catalog {
 
     /// Up to `limit` of a location's files to probe by a prober of
     /// `version`, in the order of their ids, after `after`. None while the
-    /// location is offline, and none of the files that are missing.
+    /// location is offline, none of the files that are missing, and none
+    /// waiting to be tried again ([`Catalog::probe_later`]).
     pub async fn files_to_probe(
         &self,
         location: Uuid,
@@ -115,6 +120,7 @@ impl Catalog {
     ) -> Result<Vec<ToProbe>, CatalogError> {
         let version = i64::from(version);
         let limit = i64::from(limit);
+        let now = now_ms(&self.context);
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
                       f.path, f.size, f.version
@@ -122,11 +128,13 @@ impl Catalog {
                WHERE f.location_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL
                  AND (f.probe_version IS NULL OR f.probe_version < ?2)
                  AND (?3 IS NULL OR f.id > ?3)
+                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq)
                ORDER BY f.id LIMIT ?4"#,
             location,
             version,
             after,
-            limit
+            limit,
+            now
         )
         .fetch_all(self.db.read())
         .await?;
@@ -159,7 +167,7 @@ impl Catalog {
         let changed = sqlx::query!(
             "UPDATE files SET probe = ?4, probe_version = ?5, probe_error = NULL, duration = ?6, container = ?7,
                  video_codec = ?8, width = ?9, height = ?10, dynamic_range = ?11, dovi_profile = ?12,
-                 bitrate = ?13, change_seq = ?14
+                 bitrate = ?13, change_seq = ?14, probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL
              WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL
                  AND (probe_version IS NULL OR probe_version < ?5)",
             file.id,
@@ -219,7 +227,7 @@ impl Catalog {
         let changed = sqlx::query!(
             "UPDATE files SET probe = NULL, probe_version = ?4, probe_error = ?5, duration = NULL, container = NULL,
                  video_codec = NULL, width = NULL, height = NULL, dynamic_range = NULL, dovi_profile = NULL,
-                 bitrate = NULL, change_seq = ?6
+                 bitrate = NULL, change_seq = ?6, probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL
              WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL
                  AND (probe_version IS NULL OR probe_version < ?4)",
             file.id,
@@ -241,14 +249,52 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Files of `locations` the transcoder couldn't read are tried again:
-    /// a scan someone asked for (scanning.md#errors), as what failed may
-    /// have been the disk or the file's permissions, not the file.
+    /// A file couldn't be probed now (gone, a share asleep, the transcoder
+    /// upset): it isn't tried again for a minute, then twice as long each
+    /// time up to a day, unless it changes first. Returns how many times
+    /// in a row it couldn't be; 0, writing nothing, when the file changed
+    /// or went since it was read for probing.
+    pub async fn probe_later(&self, file: &ToProbe) -> Result<u32, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let Some(tries) = sqlx::query_scalar!(
+            r#"SELECT probe_tries AS "tries!: i64" FROM files WHERE id = ?1 AND size = ?2 AND version IS ?3"#,
+            file.id,
+            file.size,
+            file.version
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(0);
+        };
+        let tries = u32::try_from(tries).unwrap_or(u32::MAX).saturating_add(1);
+        let wait = probe_again_after(tries);
+        let at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let stored = i64::from(tries);
+        sqlx::query!(
+            "UPDATE files SET probe_tries = ?2, probe_retry_at = ?3, probe_retry_seq = change_seq WHERE id = ?1",
+            file.id,
+            stored,
+            at
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(tries)
+    }
+
+    /// Files of `locations` the transcoder couldn't read, for good or for
+    /// now, are tried again at once: a scan someone asked for
+    /// (scanning.md#errors), as what failed may have been the disk or the
+    /// file's permissions, not the file.
     pub async fn retry_failed_probes(&self, locations: &[Uuid]) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         for location in locations {
             sqlx::query!(
-                "UPDATE files SET probe_version = NULL WHERE location_id = ?1 AND probe_error IS NOT NULL",
+                "UPDATE files SET probe_version = CASE WHEN probe_error IS NULL THEN probe_version END,
+                     probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL
+                 WHERE location_id = ?1 AND (probe_error IS NOT NULL OR probe_retry_at IS NOT NULL)",
                 location
             )
             .execute(&mut *tx)
@@ -266,18 +312,23 @@ impl Catalog {
             .await?)
     }
 
-    /// Brings every copy's duration up to date with its parts' files.
-    /// Probing keeps it so, but other changes to a copy (a file moved to a
-    /// copy of its own, a part added or removed, a file changed) don't yet.
-    /// Returns how many changed.
-    pub async fn recount_copy_durations(&self) -> Result<u64, CatalogError> {
+    /// Brings copies' durations up to date with their parts' files: every
+    /// copy's, or with `since` (a value of [`Catalog::changes_seen`]) those
+    /// of copies, and copies of files, changed after it. Probing keeps them
+    /// so, but other changes to a copy (a file moved to a copy of its own,
+    /// a part added, a file changed) don't yet. Returns how many changed.
+    pub async fn recount_copy_durations(&self, since: Option<i64>) -> Result<u64, CatalogError> {
         // Read first: most of the time nothing is off, and nothing needs
         // the writer.
         let off = sqlx::query_scalar!(
-            r#"SELECT c.id AS "id!: Uuid" FROM copies c WHERE c.duration IS NOT (
+            r#"SELECT c.id AS "id!: Uuid" FROM copies c
+               WHERE (?1 IS NULL OR c.seq > ?1 OR c.id IN (
+                         SELECT p.copy_id FROM files f JOIN copy_parts p ON p.file_id = f.id WHERE f.change_seq > ?1))
+                 AND c.duration IS NOT (
                    SELECT CASE WHEN COUNT(*) = COUNT(COALESCE(p."end", f.duration))
                                THEN SUM(MAX(0, COALESCE(p."end", f.duration) - COALESCE(p.start, 0))) END
-                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = c.id)"#
+                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = c.id)"#,
+            since
         )
         .fetch_all(self.db.read())
         .await?;
@@ -304,6 +355,12 @@ impl Catalog {
         tx.commit().await?;
         Ok(changed)
     }
+}
+
+/// How long a file waits after its `tries`th try that couldn't probe it.
+pub fn probe_again_after(tries: u32) -> std::time::Duration {
+    let doublings = tries.saturating_sub(1).min(20);
+    PROBE_AGAIN_FIRST.saturating_mul(1 << doublings).min(PROBE_AGAIN_AT_MOST)
 }
 
 /// Each copy `file` is a part of takes its duration from its parts: the
@@ -339,6 +396,14 @@ fn truncated(text: &str, most: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_wait_longer_each_time_up_to_a_day() {
+        assert_eq!(probe_again_after(1), PROBE_AGAIN_FIRST);
+        assert_eq!(probe_again_after(2), PROBE_AGAIN_FIRST * 2);
+        assert_eq!(probe_again_after(3), PROBE_AGAIN_FIRST * 4);
+        assert_eq!(probe_again_after(100), PROBE_AGAIN_AT_MOST);
+    }
 
     #[test]
     fn reasons_are_cut_at_a_characters_edge() {

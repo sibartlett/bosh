@@ -173,7 +173,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
         let transcoders = playback::Transcoders::new();
-        let prober = playback::Prober::new(context.clone(), catalog.clone(), connections.clone(), transcoders.clone());
+        let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)

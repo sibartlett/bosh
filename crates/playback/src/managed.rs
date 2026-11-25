@@ -134,7 +134,8 @@ impl Managed {
                 Err(why) => return self.fail(child, stdin, why).await,
             },
             Ok(Ok(None)) => {
-                return self.fail(child, stdin, "its output ended before it said where it listens".into()).await;
+                let why = "its output ended before it said where it listens".to_owned();
+                return self.fail(child, stdin, why).await;
             }
             Ok(Err(err)) => return self.fail(child, stdin, format!("its output can't be read: {err}")).await,
             Err(_) => {
@@ -201,17 +202,30 @@ impl Managed {
 
     /// Closes its input, which tells it to stop, and kills it if it hasn't
     /// within `stop_wait`.
-    async fn stop(&self, mut child: Child, stdin: Option<ChildStdin>) -> Outcome {
-        drop(stdin);
-        if tokio::time::timeout(self.stop_wait, child.wait()).await.is_err() {
-            let _ = child.kill().await;
-        }
+    async fn stop(&self, child: Child, stdin: Option<ChildStdin>) -> Outcome {
+        self.end(child, stdin).await;
         Outcome::Stopped
     }
 
+    /// Stops it, and says why it failed and how it ended.
     async fn fail(&self, child: Child, stdin: Option<ChildStdin>, why: String) -> Outcome {
-        self.stop(child, stdin).await;
-        Outcome::Failed(why)
+        match self.end(child, stdin).await {
+            Some(status) => Outcome::Failed(format!("{why} ({status})")),
+            None => Outcome::Failed(why),
+        }
+    }
+
+    /// Closes its input and waits for it to exit, killing it after
+    /// `stop_wait`: how it exited, if that can be told.
+    async fn end(&self, mut child: Child, stdin: Option<ChildStdin>) -> Option<std::process::ExitStatus> {
+        drop(stdin);
+        match tokio::time::timeout(self.stop_wait, child.wait()).await {
+            Ok(status) => status.ok(),
+            Err(_) => {
+                let _ = child.kill().await;
+                None
+            }
+        }
     }
 }
 
@@ -291,10 +305,18 @@ async fn relay_log(output: impl AsyncRead + Unpin, log: LogSink) {
     }
 }
 
-/// Adds `bytes` to `line`, up to [`LOG_LINE_AT_MOST`].
+/// Adds `bytes` to `line`, up to [`LOG_LINE_AT_MOST`], never cutting a
+/// character of UTF-8 in two.
 fn keep(line: &mut Vec<u8>, bytes: &[u8]) {
     let room = LOG_LINE_AT_MOST.saturating_sub(line.len());
-    line.extend_from_slice(bytes.get(..bytes.len().min(room)).unwrap_or_default());
+    let mut end = bytes.len().min(room);
+    if end < bytes.len() {
+        // Back to the start of the character cut through, if one is.
+        while end > 0 && bytes.get(end).is_some_and(|b| b & 0b1100_0000 == 0b1000_0000) {
+            end -= 1;
+        }
+    }
+    line.extend_from_slice(bytes.get(..end).unwrap_or_default());
 }
 
 #[cfg(test)]
@@ -320,13 +342,14 @@ mod tests {
             let lines = lines.clone();
             Arc::new(move |line: &str| lines.lock().unwrap().push(line.to_owned()))
         };
-        let long = "x".repeat(LOG_LINE_AT_MOST * 3);
+        let long = "é".repeat(LOG_LINE_AT_MOST * 3);
         let output = format!("first\r\n{long}\nlast without an end");
         relay_log(output.as_bytes(), sink).await;
         let lines = lines.lock().unwrap();
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "first");
-        assert_eq!(lines[1].len(), LOG_LINE_AT_MOST);
+        assert!(lines[1].len() <= LOG_LINE_AT_MOST && lines[1].len() > LOG_LINE_AT_MOST - 4);
+        assert!(lines[1].chars().all(|c| c == 'é'), "no character is cut in two");
         assert_eq!(lines[2], "last without an end");
     }
 
