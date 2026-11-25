@@ -2,6 +2,7 @@
 // do. Good news on `tint`; trouble (busy, offline, waiting) on `well`;
 // problems (wrong, refused, unavailable) on `danger-soft`.
 import type { ReactNode } from "react";
+import { Failure } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
@@ -57,5 +58,28 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
         )
       }
     />
+  );
+}
+
+/**
+ * A page left as it was when asking the server again failed: a quiet
+ * notice above it, with Retry. Nothing when the server is out of reach:
+ * the server bar says so, and asks again once it's back.
+ */
+export function Stale({ error, retry, className }: { error: Error | null; retry: () => void; className?: string }) {
+  if (!error || (error instanceof Failure && error.status === 0)) return null;
+  return (
+    <Notice
+      tone="trouble"
+      title="This page couldn't be brought up to date."
+      className={className}
+      action={
+        <Button kind="secondary" icon="refresh" onClick={retry}>
+          Retry
+        </Button>
+      }
+    >
+      {error.message}
+    </Notice>
   );
 }

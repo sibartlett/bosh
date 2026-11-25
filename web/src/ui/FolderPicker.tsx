@@ -1,13 +1,25 @@
-// The server's folders, one level at a time, to choose one from: for a
-// new library's folders and one added to a library.
+// The server's folders, one level at a time, to choose one from
+// (DESIGN.md#mapping-to-the-stack): for a new library's folders, and one
+// added to a library. The one picker in the client.
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, call } from "../api";
-import { Button, Icon, Problem } from "../ui";
+import { Button } from "./Button";
+import { cx } from "./cx";
+import { Icon } from "./Icon";
+import { Problem } from "./Notice";
 
 const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left hover:bg-well";
 
-export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => void; busy?: string | false }) {
+export function FolderPicker(props: {
+  onChoose: (path: string) => void;
+  /** What Use this folder says while the choice is sent. */
+  busy?: string | false;
+  /** The folder chosen so far, when the picker holds the choice. */
+  chosen?: string | null;
+  /** Why the choice was refused. */
+  error?: string;
+}) {
   const [path, setPath] = useState<string | undefined>(undefined);
   // Where it was before: a folder that can't be read is left the way it came.
   const [before, setBefore] = useState<(string | undefined)[]>([]);
@@ -26,13 +38,22 @@ export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => v
   });
   const here = folders.data?.path ?? null;
   return (
-    <section aria-labelledby={`${id}-h`} className="flex flex-col gap-2 rounded-md border border-line-control bg-paper p-3">
+    <section
+      aria-labelledby={`${id}-h`}
+      aria-describedby={props.error ? `${id}-e` : undefined}
+      className={cx("flex flex-col gap-2 rounded-md border bg-paper p-3", props.error ? "border-danger" : "border-line-control")}
+    >
+      {props.chosen !== undefined && (
+        <p className="text-sm font-semibold text-ink-soft">
+          Folder: <strong className="font-mono font-normal text-ink">{props.chosen ?? "none chosen yet"}</strong>
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p id={`${id}-h`} className="text-sm text-ink-soft">
           Folders on the server: <span className="font-mono text-ink">{here ?? "the top"}</span>
         </p>
         {here && (
-          <Button kind="secondary" busy={busy} onClick={() => onChoose(here)}>
+          <Button kind="secondary" busy={props.busy} onClick={() => props.onChoose(here)}>
             Use this folder
           </Button>
         )}
@@ -67,6 +88,12 @@ export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => v
       </ul>
       {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">No folders in here.</p>}
       {folders.data?.more && <p className="text-sm text-muted">There are more folders than are shown here.</p>}
+      {props.error && (
+        <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+          <Icon name="alert" className="mt-px size-4" />
+          {props.error}
+        </span>
+      )}
     </section>
   );
 }

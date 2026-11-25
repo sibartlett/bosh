@@ -1,0 +1,127 @@
+// The web client's follow-ups to #42, #60 and #61: the logo drawn with the
+// tokens, Settings' boundary left behind on moving on, the one folder
+// picker, and a page that couldn't be brought up to date.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Link, useLocation } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Failure } from "./api";
+import { forgetShellShown } from "./shell";
+import { me, serve, start } from "./testing";
+import { FolderPicker, Logo, Stale } from "./ui";
+
+// Settings stood in for: an area that fails, beside ones that don't.
+vi.mock("./settings/SettingsPage", () => ({
+  default: function Areas() {
+    const { pathname } = useLocation();
+    if (pathname === "/settings/playback") throw new Error("Playback broke.");
+    return (
+      <p>
+        Showing {pathname} <Link to="/settings/server">Server</Link>
+      </p>
+    );
+  },
+}));
+
+beforeEach(() => {
+  forgetShellShown();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function signedIn() {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+}
+
+test("the logo is drawn in the page in the tokens' colors, so a pinned Appearance reaches it", async () => {
+  signedIn();
+  start("/");
+  const home = await screen.findByRole("link", { name: "Bosh Home" });
+  const logo = home.querySelector("svg");
+  expect(logo?.getAttribute("aria-hidden")).toBe("true");
+  expect(home.querySelector("img")).toBeNull();
+  expect(logo?.querySelector(".fill-brand")).toBeTruthy();
+  expect(logo?.querySelector(".fill-ink")).toBeTruthy();
+  // No colors of its own, nor a rule of its own for dark.
+  expect(logo?.innerHTML).not.toMatch(/#[0-9a-f]{6}|prefers-color-scheme/i);
+});
+
+test("the logo alone is named", () => {
+  render(<Logo label="Bosh" />);
+  expect(screen.getByRole("img", { name: "Bosh" })).toBeTruthy();
+});
+
+test("Settings' failure is left behind on moving to another area", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  signedIn();
+  const user = userEvent.setup();
+  start("/settings/playback");
+  expect((await screen.findByRole("alert")).textContent).toContain("Something went wrong showing Settings.");
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  expect(await screen.findByText(/Showing \/settings/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+function picker(node: React.ReactNode) {
+  const folders: Record<string, unknown> = {
+    "": { path: null, parent: null, more: false, items: [{ name: "media", path: "/media" }] },
+    "/media": { path: "/media", parent: null, more: false, items: [{ name: "locked", path: "/media/locked" }] },
+  };
+  serve({
+    "GET /api/v1/folders": (_, url) => {
+      const path = url.searchParams.get("path") ?? "";
+      return folders[path] ? { status: 200, body: folders[path] } : { status: 403, body: { code: "forbidden", message: "It can't be read." } };
+    },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+test("the folder picker goes in and back, and chooses where it is", async () => {
+  const chosen = vi.fn();
+  const user = userEvent.setup();
+  picker(<FolderPicker onChoose={chosen} />);
+  await user.click(await screen.findByRole("button", { name: "media" }));
+  await user.click(await screen.findByRole("button", { name: "locked" }));
+  expect(await screen.findByText("It can't be read.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Go back" }));
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  expect(chosen).toHaveBeenCalledWith("/media");
+  // It shows no choice of its own unless it holds one.
+  expect(screen.queryByText(/none chosen yet/)).toBeNull();
+});
+
+test("a folder picker holding the choice shows it, and why it was refused", async () => {
+  picker(<FolderPicker onChoose={() => {}} chosen={null} error="It isn't a folder this server can read." />);
+  expect(await screen.findByText("none chosen yet")).toBeTruthy();
+  const region = screen.getByRole("region");
+  expect(region.className).toContain("border-danger");
+  expect(screen.getByRole("alert").textContent).toBe("It isn't a folder this server can read.");
+  expect(region.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+});
+
+test("a page that couldn't be brought up to date says so quietly, with Retry", async () => {
+  const retry = vi.fn();
+  const { rerender } = render(<Stale error={new Failure(500, "The catalog broke.")} retry={retry} />);
+  const notice = screen.getByRole("status");
+  expect(notice.textContent).toContain("This page couldn't be brought up to date.");
+  expect(notice.textContent).toContain("The catalog broke.");
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalled();
+  // Out of reach is the server bar's to say; nothing failed is nothing.
+  rerender(<Stale error={new Failure(0, "Can't reach the server.")} retry={retry} />);
+  expect(screen.queryByRole("status")).toBeNull();
+  rerender(<Stale error={null} retry={retry} />);
+  expect(screen.queryByRole("status")).toBeNull();
+});

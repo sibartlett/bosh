@@ -188,6 +188,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             ],
             Some(blobs.clone()),
         );
+        // Each scan's start and end goes on the event stream.
+        let scan_changes = scanner.changes();
         // Locations are watched where they can be, and walked on a schedule
         // (scanning.md#finding-changes).
         let watcher = scan::watch::Watcher::new(context.clone(), catalog.clone(), connections.clone());
@@ -251,6 +253,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
+        tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {
@@ -431,6 +434,22 @@ async fn send_health_changes(mut changes: tokio::sync::broadcast::Receiver<integ
             }
             // Changes missed in a burst: the next check sends the latest.
             Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Sends each scan's start and end on the event stream, to everyone.
+async fn send_scan_changes(mut changes: tokio::sync::broadcast::Receiver<scan::ScanChange>, hub: api::Hub) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match changes.recv().await {
+            Ok(change) => {
+                hub.publish(api::Event::scan(change));
+            }
+            // Missed in a burst: a later scan's end refreshes what clients
+            // show. Rare, as scans take turns.
+            Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} scans' starts and ends weren't sent to clients"),
             Err(RecvError::Closed) => return,
         }
     }

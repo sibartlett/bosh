@@ -2,14 +2,14 @@
 // Home and the profile's libraries, Settings at its foot; the top bar with
 // search and the user menu, the server bar under it; on phones, a bottom
 // bar with Home and the library switcher. The same on every page; the page
-// goes in `main`.
+// goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import iconUrl from "../brand/icon.svg";
-import logoUrl from "../brand/logo.svg";
-import { cx, Icon, kindIcon, Menu, menuItemClass, ServerBar } from "../ui";
+import { cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
+import { Events } from "./events";
 import { useServerReach } from "./serverReach";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -110,39 +110,41 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const items = libraries.data?.items ?? [];
   return (
     <PageLibrary.Provider value={pageLibrary}>
-      <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
-        <a
-          href="#content"
-          className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-        >
-          Skip to content
-        </a>
-        <Sidebar libraries={items} />
-        <div className="flex min-w-0 flex-col">
-          <TopBar me={me} />
-          {/* Always in the page, so what fills it is heard. */}
-          <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
-            {reach.state && (
-              <ServerBar
-                state={reach.state}
-                retrying={reach.retrying}
-                onRetry={reach.retry}
-                onReload={() => window.location.reload()}
-                onLater={reach.later}
-              />
-            )}
-          </div>
-          <main
-            id="content"
-            ref={main}
-            tabIndex={-1}
-            className="mx-auto w-full max-w-[1480px] flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28"
+      <Events>
+        <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
+          <a
+            href="#content"
+            className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
           >
-            {children}
-          </main>
+            Skip to content
+          </a>
+          <Sidebar libraries={items} />
+          <div className="flex min-w-0 flex-col">
+            <TopBar me={me} />
+            {/* Always in the page, so what fills it is heard. */}
+            <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+              {reach.state && (
+                <ServerBar
+                  state={reach.state}
+                  retrying={reach.retrying}
+                  onRetry={reach.retry}
+                  onReload={() => window.location.reload()}
+                  onLater={reach.later}
+                />
+              )}
+            </div>
+            <main
+              id="content"
+              ref={main}
+              tabIndex={-1}
+              className="mx-auto w-full max-w-[1480px] flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28"
+            >
+              {children}
+            </main>
+          </div>
+          <BottomBar libraries={items} />
         </div>
-        <BottomBar libraries={items} />
-      </div>
+      </Events>
     </PageLibrary.Provider>
   );
 }
@@ -157,7 +159,7 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
       className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
     >
       <Link to="/" aria-label="Bosh Home" className="px-3">
-        <img className="brand-logo" src={logoUrl} width={291} height={68} alt="" />
+        <Logo />
       </Link>
       <nav aria-label="Main navigation" className="flex flex-col gap-1">
         <NavLink to="/" end className={navItem}>

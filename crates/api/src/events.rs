@@ -10,10 +10,15 @@
 //! put back) does too. They stay below 2^53, JavaScript's largest exact
 //! integer, until the year 2248.
 //!
+//! The hub also keeps which scans are running, from their `scan_started`
+//! and `scan_finished`: a stream that starts afresh, or after `reset`,
+//! begins with a `scan_started` for each, so a client knows what's being
+//! scanned without asking.
+//!
 //! The hub starts here, in `api`, the one part that reads it; it moves to
 //! a crate of its own when the first other part publishes to it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -57,6 +62,13 @@ pub enum EventType {
     ConnectionHealth,
     /// A library was added, changed or removed: its `library` id.
     LibraryChanged,
+    /// A scan of one of a library's locations began: its `library` and
+    /// `location` ids. A stream that starts afresh, or after `reset`,
+    /// begins with one for each scan running then.
+    ScanStarted,
+    /// That scan ended, however it ended: its `library` and `location`
+    /// ids. What it found is in the library by then.
+    ScanFinished,
 }
 
 impl EventType {
@@ -66,6 +78,8 @@ impl EventType {
             Self::ServerStopping => "server_stopping",
             Self::ConnectionHealth => "connection_health",
             Self::LibraryChanged => "library_changed",
+            Self::ScanStarted => "scan_started",
+            Self::ScanFinished => "scan_finished",
         }
     }
 }
@@ -102,6 +116,16 @@ impl Event {
     pub fn new(kind: EventType, audience: Audience, data: Map<String, Value>) -> Self {
         Self { kind, audience, data }
     }
+
+    /// A scan's start or end: `scan_started` or `scan_finished`, with its
+    /// library and location, for everyone, as `library_changed` is.
+    pub fn scan(change: scan::ScanChange) -> Self {
+        let mut data = Map::new();
+        data.insert("library".to_owned(), Value::from(change.library.to_string()));
+        data.insert("location".to_owned(), Value::from(change.location.to_string()));
+        let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
+        Self::new(kind, Audience::Everyone, data)
+    }
 }
 
 /// An event as kept: its number, when, and its data written once for
@@ -118,6 +142,33 @@ struct Kept {
 struct Ring {
     events: VecDeque<Arc<Kept>>,
     next: u64,
+    /// The scans running, by their location: who may see each, and its
+    /// `scan_started`'s data without `seq`.
+    scanning: HashMap<String, (Audience, Map<String, Value>)>,
+}
+
+impl Ring {
+    /// The scans running, as `scan_started` events numbered `seq`, for a
+    /// stream that starts afresh at `seq`.
+    fn scanning(&self, seq: u64) -> Vec<Arc<Kept>> {
+        let mut running: Vec<_> = self.scanning.iter().collect();
+        // In a steady order, which tests rely on.
+        running.sort_by(|a, b| a.0.cmp(b.0));
+        running
+            .into_iter()
+            .map(|(_, (audience, data))| {
+                let mut data = data.clone();
+                data.insert("seq".to_owned(), Value::from(seq));
+                Arc::new(Kept {
+                    seq,
+                    at_ms: 0,
+                    kind: EventType::ScanStarted,
+                    audience: *audience,
+                    data: Value::Object(data).to_string(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// Where the server's parts publish events, and streams read them. Cheap to
@@ -132,8 +183,12 @@ pub struct Hub {
 /// What a client missed since the number it gave.
 enum Since {
     Events(Vec<Arc<Kept>>),
-    /// More than is kept, or a number from a later stream.
-    TooMuch,
+    /// More than is kept, or a number from a later stream: the last
+    /// number, and the scans running.
+    TooMuch {
+        latest: u64,
+        scanning: Vec<Arc<Kept>>,
+    },
 }
 
 impl Hub {
@@ -142,7 +197,7 @@ impl Hub {
         let first = u64::try_from(now).unwrap_or(u64::MAX / 1024).saturating_mul(1024).max(1);
         Self {
             context,
-            ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first })),
+            ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first, scanning: HashMap::new() })),
             latest: Arc::new(watch::Sender::new(first - 1)),
         }
     }
@@ -154,6 +209,18 @@ impl Hub {
         let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
         let seq = ring.next;
         ring.next += 1;
+        let scan = |data: &Map<String, Value>| {
+            data.get("location").or_else(|| data.get("library")).map(Value::to_string).unwrap_or_default()
+        };
+        match event.kind {
+            EventType::ScanStarted => {
+                ring.scanning.insert(scan(&event.data), (event.audience, event.data.clone()));
+            }
+            EventType::ScanFinished => {
+                ring.scanning.remove(&scan(&event.data));
+            }
+            _ => {}
+        }
         let mut data = event.data;
         data.insert("seq".to_owned(), Value::from(seq));
         let data = Value::Object(data).to_string();
@@ -174,14 +241,23 @@ impl Hub {
         self.ring.lock().unwrap_or_else(PoisonError::into_inner).next - 1
     }
 
+    /// The last event's number, and the scans running then, as a stream
+    /// that starts afresh begins with them.
+    fn start(&self) -> (u64, Vec<Arc<Kept>>) {
+        let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = ring.next - 1;
+        (latest, ring.scanning(latest))
+    }
+
     fn since(&self, last: u64) -> Since {
         let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
         let latest = ring.next - 1;
         if last == latest {
             return Since::Events(Vec::new());
         }
+        let too_much = || Since::TooMuch { latest, scanning: ring.scanning(latest) };
         if last > latest {
-            return Since::TooMuch;
+            return too_much();
         }
         // Numbers are kept in order with no gaps, so the first missed is at
         // a known place, if it's still kept.
@@ -190,7 +266,7 @@ impl Hub {
                 let skip = usize::try_from(last + 1 - front.seq).unwrap_or(usize::MAX);
                 Since::Events(ring.events.iter().skip(skip).cloned().collect())
             }
-            _ => Since::TooMuch,
+            _ => too_much(),
         }
     }
 }
@@ -276,8 +352,21 @@ fn events(
     // Subscribed before the first read, so nothing published between the
     // two is missed.
     let latest = hub.latest.subscribe();
-    let last = after.unwrap_or_else(|| hub.latest());
-    let reader = Reader { hub, viewer, last, pending: VecDeque::new(), latest, stopping, told_stopping: false };
+    let mut pending = VecDeque::new();
+    let last = match after {
+        Some(after) => after,
+        None => {
+            let (last, scanning) = hub.start();
+            pending.extend(
+                scanning
+                    .into_iter()
+                    .filter(|e| e.audience.includes(&viewer))
+                    .map(|e| sse(e.seq, e.kind, e.data.clone())),
+            );
+            last
+        }
+    };
+    let reader = Reader { hub, viewer, last, pending, latest, stopping, told_stopping: false };
     futures_util::stream::unfold(reader, |mut r| async move {
         loop {
             if let Some(event) = r.pending.pop_front() {
@@ -293,9 +382,15 @@ fn events(
                         }
                     }
                 }
-                Since::TooMuch => {
-                    r.last = r.hub.latest();
+                Since::TooMuch { latest, scanning } => {
+                    r.last = latest;
                     r.pending.push_back(sse(r.last, EventType::Reset, format!("{{\"seq\":{}}}", r.last)));
+                    r.pending.extend(
+                        scanning
+                            .into_iter()
+                            .filter(|e| e.audience.includes(&r.viewer))
+                            .map(|e| sse(e.seq, e.kind, e.data.clone())),
+                    );
                 }
             }
             if !r.pending.is_empty() {
@@ -353,7 +448,7 @@ mod tests {
     fn seqs(events: Since) -> Option<Vec<u64>> {
         match events {
             Since::Events(events) => Some(events.iter().map(|e| e.seq).collect()),
-            Since::TooMuch => None,
+            Since::TooMuch { .. } => None,
         }
     }
 
@@ -366,7 +461,7 @@ mod tests {
         clock.advance(Duration::from_millis(1));
         let restarted = Hub::new(Context::new(clock, Arc::new(SeededRandom::new(1))));
         assert!(restarted.publish(event(Audience::Everyone)) > a + 1);
-        assert!(matches!(restarted.since(a + 1), Since::TooMuch), "a number from before the restart");
+        assert!(matches!(restarted.since(a + 1), Since::TooMuch { .. }), "a number from before the restart");
     }
 
     #[test]
@@ -437,6 +532,44 @@ mod tests {
         let sent = next(&mut late).await.unwrap_or_default();
         assert!(sent.contains("server_stopping"), "{sent}");
         assert!(next(&mut late).await.is_none());
+    }
+
+    fn scan(location: u128, running: bool) -> Event {
+        Event::scan(scan::ScanChange { library: Uuid::from_u128(7), location: Uuid::from_u128(location), running })
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_starts_afresh_begins_with_the_scans_running() {
+        let (_clock, hub) = hub();
+        hub.publish(scan(1, true));
+        hub.publish(scan(2, true));
+        hub.publish(scan(1, false));
+        let latest = hub.latest();
+        let (_stop, stopping) = stopping();
+        let mut fresh = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone()));
+        let sent = next(&mut fresh).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && sent.contains(&format!("id: {latest}")), "{sent}");
+        assert!(
+            sent.contains(&Uuid::from_u128(2).to_string()) && sent.contains(&format!("\\\"seq\\\":{latest}")),
+            "{sent}"
+        );
+        // Then what comes next, and nothing about the scan that ended.
+        let after = hub.publish(scan(2, false));
+        let sent = next(&mut fresh).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_finished") && sent.contains(&format!("id: {after}")), "{sent}");
+
+        // A client that reconnects in time gets what it missed instead.
+        hub.publish(scan(3, true));
+        let mut back = Box::pin(events(hub.clone(), viewer(false), Some(after), stopping.clone()));
+        let sent = next(&mut back).await.unwrap_or_default();
+        assert!(sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
+        assert!(tokio::time::timeout(Duration::from_millis(50), back.next()).await.is_err(), "nothing more");
+
+        // One that missed too much gets `reset`, then the scans running.
+        let mut reset = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping));
+        assert!(next(&mut reset).await.unwrap_or_default().contains("event: reset"));
+        let sent = next(&mut reset).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
     }
 
     #[tokio::test]

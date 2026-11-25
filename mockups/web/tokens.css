@@ -54,6 +54,7 @@
   --color-primary-strong: light-dark(#183829, #cfe6bf); /* text on tints and raised segments */
   --color-primary-soft: light-dark(#365742, #a9c99d);   /* icons in chips */
   --color-accent: light-dark(#317252, #8ccfa5);         /* link hover, what's coming */
+  --color-brand: light-dark(#294936, #a9c99d);          /* the logo's ticket */
 
   /* Profiles without a picture, beside tint, under primary-strong initials */
   --color-profile-sky: light-dark(#d8e4ef, #22364a);

@@ -62,7 +62,7 @@ new value is a new token, not a one-off.
 | Surfaces, lowest to highest | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint` | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection) |
 | Lines | `line`, `line-strong`, `line-control` | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more) |
 | Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
-| Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming |
+| Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket |
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
 | Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
@@ -586,6 +586,10 @@ enter an id, or Mark as your own.
   (`index.html#play/film-1538251548/resume/state-not-playable`).
 - **Offline**: what's on screen stays; a bar says so and retries
   (`?state=offline#home`).
+- **Out of date**: when asking again for what's shown fails while the
+  server is in reach, what's on screen stays, under a `trouble` notice
+  ("This page couldn't be brought up to date.", the server's message,
+  Retry). Out of reach is the bar's to say.
 - **A rule stops it**: when something can't happen because of a setting
   (the server converts no video, a profile's limits), the message says
   why in plain words, offers what still works (another copy, Play on…,
@@ -708,9 +712,11 @@ What the mockup uses, and the rules for the client:
   an icon. Decorative ones are `aria-hidden`; an icon alone in a button
   takes the button's `aria-label`.
 - **The logo** ([`brand/logo.svg`](mockups/web/brand/logo.svg)): the
-  ticket mark and the italic "bosh" wordmark, `primary` and `ink`, lighter
-  in dark (the SVG switches itself). In the sidebar at 118px wide, 100px on
-  phones.
+  ticket mark and the italic "bosh" wordmark, `brand` and `ink`, lighter
+  in dark. The client draws it in the page (`Logo` in `web/src/ui/`)
+  colored by the tokens, so it follows Appearance as the page does, pinned
+  or not; the mockup's file switches itself by the system's setting only.
+  In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
   on `primary` with rounded corners, for the favicon and the phone's Home
   link. **The app icons** (`app-icon.svg`, 192 and 512 PNGs, and the Apple
@@ -742,7 +748,8 @@ What the mockup uses, and the rules for the client:
      `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
      `SeasonTabs`, `CopiesPicker`, `ScanStatus`.
   4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with
-     `FolderPicker`.
+     `FolderPicker` (one, in `web/src/ui/`, for adding a library and for
+     Settings' folders).
   5. The player, loaded on demand: `Player`, `SeekBar`, `PlayerMenu`,
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
@@ -754,8 +761,5 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **The logo in Safari**: the SVG follows the system's dark setting by
-  itself; a theme pinned against the system may not reach it there. If
-  not, the client inlines the logo and colors it with tokens.
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

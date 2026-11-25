@@ -14,7 +14,7 @@ import { PlayButton } from "./play";
 import { useSetCurrentLibrary } from "./shell";
 import { subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
-import { EmptyState, Icon, kindIcon, Menu, Problem, Skeleton } from "./ui";
+import { EmptyState, Icon, kindIcon, Menu, Problem, Skeleton, Stale } from "./ui";
 
 export function WorkPage() {
   const { id = "" } = useParams();
@@ -34,7 +34,7 @@ function Work({ id }: { id: string }) {
       </EmptyState>
     );
   }
-  // A failure after it's shown leaves it shown.
+  // A failure after it's shown leaves it shown, and says so above.
   if (work.error && !work.data) return <Problem error={work.error} retry={() => void work.refetch()} />;
   if (!work.data) {
     return (
@@ -43,7 +43,12 @@ function Work({ id }: { id: string }) {
       </div>
     );
   }
-  return <Loaded work={work.data} />;
+  return (
+    <>
+      <Stale className="mb-4" error={work.isRefetchError ? work.error : null} retry={() => void work.refetch()} />
+      <Loaded work={work.data} />
+    </>
+  );
 }
 
 function Loaded({ work }: { work: WorkDetail }) {

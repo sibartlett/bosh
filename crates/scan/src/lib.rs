@@ -9,6 +9,9 @@
 //! fingerprints, NFOs ([`nfo`]), pictures ([`artwork`]) and subtitle files
 //! ([`subtitles`]), when a location's watch nudges ([`watch`]), on its
 //! walk's schedule, and when asked. Extras follow.
+//!
+//! Each scan says when it starts and ends ([`Scanner::changes`]), for the
+//! event stream ([api.md](../../../specs/api.md#events)).
 
 pub mod artwork;
 mod fingerprint;
@@ -99,6 +102,41 @@ pub struct Scanned {
     pub stopped: bool,
 }
 
+/// How many scans' starts and ends a slow listener may fall behind by
+/// before it misses some.
+const CHANGES_KEPT: usize = 256;
+
+/// A scan starting or ending, by its location and the location's library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanChange {
+    pub library: Uuid,
+    pub location: Uuid,
+    /// Whether it started (true) or ended (false), however it ended.
+    pub running: bool,
+}
+
+/// Says a scan ended when it's dropped, so a scan that fails, stops or
+/// panics still says so.
+struct Running<'a> {
+    changes: &'a tokio::sync::broadcast::Sender<ScanChange>,
+    change: ScanChange,
+}
+
+impl<'a> Running<'a> {
+    fn start(changes: &'a tokio::sync::broadcast::Sender<ScanChange>, library: Uuid, location: Uuid) -> Self {
+        let change = ScanChange { library, location, running: true };
+        // No one listening is no one to tell.
+        let _ = changes.send(change);
+        Self { changes, change }
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let _ = self.changes.send(ScanChange { running: false, ..self.change });
+    }
+}
+
 /// A job a scan queues when it added or changed files: work it leaves to
 /// other parts (probing, matching), by their job's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +158,7 @@ pub struct Scanner {
     /// Where pictures beside files are stored; without it, they aren't
     /// read.
     blobs: Option<metadata::Blobs>,
+    changes: tokio::sync::broadcast::Sender<ScanChange>,
 }
 
 impl Scanner {
@@ -137,7 +176,14 @@ impl Scanner {
         follow_ups: Vec<FollowUp>,
         blobs: Option<metadata::Blobs>,
     ) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, follow_ups, blobs })
+        let (changes, _) = tokio::sync::broadcast::channel(CHANGES_KEPT);
+        Arc::new(Self { context, catalog, connections, follow_ups, blobs, changes })
+    }
+
+    /// Each scan's start and end from now on, of the kinds of library
+    /// scanned.
+    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<ScanChange> {
+        self.changes.subscribe()
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work:
@@ -179,6 +225,7 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
+        let _running = Running::start(&self.changes, target.library, location);
         // The next walk counts from this one's start, whatever it finds.
         self.catalog.set_walked(location, self.now_ms()).await?;
         let Some(open) = self.connections.get(target.connection) else {

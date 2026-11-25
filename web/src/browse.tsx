@@ -5,32 +5,8 @@ import { Link } from "react-router";
 import type { WorkSummary } from "./api";
 import { Icon, kindIcon, Skeleton } from "./ui";
 
-/** How often a page filling is asked again. */
+/** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
-/** How long a page goes on asking with nothing new arriving: a scan that's done ends unseen. */
-export const fillFor = 10 * 60_000;
-/** How long a page goes on asking at most, from when it began. */
-export const fillAtMost = 60 * 60_000;
-
-/**
- * A query's refetchInterval while a page fills: every `fillEvery` while
- * it's `wanted`, until nothing new has arrived for `fillFor`, and for
- * `fillAtMost` in all. What arrived is `seen` (a count, say); `restart`
- * changing (another scan asked for, another library) starts it afresh.
- */
-export function useFilling(restart?: unknown) {
-  const since = useRef<{ began: number; at: number; restart: unknown; seen: unknown } | null>(null);
-  return (wanted: boolean, seen?: unknown): number | false => {
-    if (!wanted) {
-      since.current = null;
-      return false;
-    }
-    const now = Date.now();
-    if (!since.current || since.current.restart !== restart) since.current = { began: now, at: now, restart, seen };
-    else if (since.current.seen !== seen) since.current = { ...since.current, at: now, seen };
-    return now - since.current.at < fillFor && now - since.current.began < fillAtMost ? fillEvery : false;
-  };
-}
 
 /** The library kind a work's kind belongs to, for its placeholder's icon. */
 function libraryKindOf(kind: string): string {

@@ -2,16 +2,31 @@
 // title, a page at a time as the person scrolls; administrators can scan
 // it. Sorts, filters, the alphabet bar, Recommended and Collections come
 // with the server's browse description.
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+//
+// While the library is scanned, what it finds arrives as it goes: its
+// first page is asked again every few seconds, and only that, however far
+// the grid has gone. The scan's end refreshes every page loaded, once
+// (shell/events.tsx).
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { api, call, type Me } from "./api";
-import { isAdmin, librariesQuery } from "./shell";
-import { GridSkeleton, PosterGrid, useFilling } from "./browse";
-import { Button, EmptyState, Icon, kindIcon, Problem } from "./ui";
+import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How many works a page asks for. */
 const PAGE = 100;
+
+type Page = Awaited<ReturnType<typeof worksPage>>;
+
+function worksPage(id: string, after: string) {
+  return call(
+    api.GET("/api/v1/libraries/{id}/works", {
+      params: { path: { id }, query: { limit: PAGE, ...(after ? { after } : {}) } },
+    }),
+  );
+}
 
 export function LibraryPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
@@ -25,31 +40,55 @@ function Library({ id, me }: { id: string; me: Me }) {
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
   });
-  const filling = useFilling(scan.submittedAt);
+  const scanning = useScanning().has(id);
+  // A scan asked for here is queued until it starts; once one has ended,
+  // there's nothing more to say about it.
+  const wasScanning = useRef(false);
+  const { reset: forgetScan } = scan;
+  useEffect(() => {
+    if (wasScanning.current && !scanning) forgetScan();
+    wasScanning.current = scanning;
+  }, [scanning, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
-    queryFn: ({ pageParam }) =>
-      call(
-        api.GET("/api/v1/libraries/{id}/works", {
-          params: { path: { id }, query: { limit: PAGE, ...(pageParam ? { after: pageParam } : {}) } },
-        }),
-      ),
+    queryFn: ({ pageParam }) => worksPage(id, pageParam),
     initialPageParam: "",
     getNextPageParam: (page) => page.next ?? undefined,
-    // While a scan asked for here runs, or nothing's here yet, what it
-    // finds arrives as it goes, for a while.
-    refetchInterval: (query) => {
-      const first = query.state.data?.pages[0];
-      return filling(scan.isSuccess || first?.items.length === 0, first?.total);
-    },
   });
-  // The next page loads as the end of the grid comes near.
+  // While it's scanned, its first page alone, put in place of the one
+  // shown; the pages after it wait for the scan's end.
+  const client = useQueryClient();
+  const head = useQuery({
+    queryKey: ["works", id, "head"],
+    queryFn: () => worksPage(id, ""),
+    enabled: scanning && works.data !== undefined,
+    refetchInterval: scanning ? fillEvery : false,
+  });
+  // Only one newer than what's shown: one kept from an earlier scan isn't.
+  const headNewer = head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
+  useEffect(() => {
+    if (!headNewer || !head.data) return;
+    const first = head.data;
+    client.setQueryData<InfiniteData<Page, string>>(["works", id], (was) =>
+      was && was.pages[0] !== first ? { ...was, pages: [first, ...was.pages.slice(1)] } : was,
+    );
+  }, [client, id, head.data, headNewer]);
+  // The next page loads as the end of the grid comes near. After one
+  // failed, only Show more asks again: kept here, as the first page put in
+  // place while it's scanned clears the query's own error.
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
+  const [nextFailed, setNextFailed] = useState<Error | null>(null);
+  useEffect(() => {
+    if (isFetchNextPageError && works.error) setNextFailed(works.error);
+  }, [isFetchNextPageError, works.error]);
+  const showMore = () => {
+    setNextFailed(null);
+    void fetchNextPage();
+  };
   useEffect(() => {
     const marker = end.current;
-    // After a page failed, only Show more asks again.
-    if (!marker || !hasNextPage || isFetchNextPageError || typeof IntersectionObserver === "undefined") return;
+    if (!marker || !hasNextPage || nextFailed || typeof IntersectionObserver === "undefined") return;
     const seen = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
@@ -58,12 +97,15 @@ function Library({ id, me }: { id: string; me: Me }) {
     );
     seen.observe(marker);
     return () => seen.disconnect();
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, nextFailed, fetchNextPage]);
 
   if (libraries.data && !library) {
     return <EmptyState icon="libraries" title="There's no such library" level={1} />;
   }
-  const items = works.data?.pages.flatMap((page) => page.items) ?? [];
+  // A work moved from one page to the next while they're refreshed
+  // separately shows once.
+  const seen = new Set<string>();
+  const items = (works.data?.pages.flatMap((page) => page.items) ?? []).filter((work) => !seen.has(work.id) && seen.add(work.id));
   const total = works.data?.pages[0]?.total;
   return (
     <div className="library">
@@ -79,13 +121,20 @@ function Library({ id, me }: { id: string; me: Me }) {
           </Button>
         )}
       </div>
+      <Stale
+        className="mb-4"
+        error={works.isRefetchError ? works.error : head.isError ? head.error : null}
+        retry={() => void (works.isRefetchError ? works.refetch() : head.refetch())}
+      />
       <p className="tools" role="status">
-        {scan.isSuccess && "A scan is queued; works arrive here as it finds them. "}
+        {scanning
+          ? "Scanning; works arrive here as it finds them. "
+          : scan.isSuccess && "A scan is queued; works arrive here as it finds them. "}
         {total !== undefined && (total === 1 ? "1 title" : `${total} titles`)}
       </p>
       {scan.error && <Problem error={scan.error} />}
-      {works.isFetchNextPageError && works.error && <Problem error={works.error} />}
-      {/* A failure after they're shown leaves them shown. */}
+      {nextFailed && <Problem error={nextFailed} />}
+      {/* A failure after they're shown leaves them shown, and says so above. */}
       {works.error && !works.isFetchNextPageError && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
       {works.data &&
@@ -101,7 +150,7 @@ function Library({ id, me }: { id: string; me: Me }) {
       <div ref={end} />
       {hasNextPage && (
         <p className="load-more">
-          <Button busy={isFetchingNextPage && "Loading more…"} onClick={() => void fetchNextPage()}>
+          <Button busy={isFetchingNextPage && "Loading more…"} onClick={showMore}>
             Show more
           </Button>
         </p>
