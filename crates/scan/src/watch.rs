@@ -10,13 +10,14 @@
 //! that are due.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use catalog::{Catalog, WatchTarget};
 use context::Context;
+use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
-use futures_util::{FutureExt, StreamExt};
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Jobs};
 use sources_api::{ChangeSupport, Ignore, Nudge, SourcePath};
@@ -69,8 +70,9 @@ pub struct Watcher {
 struct Watching {
     connection: Uuid,
     root: String,
-    /// Gives whether the watch began.
-    task: JoinHandle<bool>,
+    task: JoinHandle<()>,
+    /// Whether the watch began: set by its task.
+    began: Arc<AtomicBool>,
     /// When it was first seen ended, in milliseconds since 1970.
     ended: Option<i64>,
     /// How many times in a row it ended without beginning.
@@ -153,31 +155,34 @@ impl Watcher {
                 }
                 if watch.ended.is_none() {
                     watch.ended = Some(now);
-                    let began = (&mut watch.task).now_or_never().is_some_and(|began| began.unwrap_or(false));
+                    let began = watch.began.load(Ordering::Relaxed);
                     watch.failures = if began { 0 } else { watch.failures.saturating_add(1) };
                 }
-                // One that keeps failing (a library with more folders than
-                // the system lets be watched) is tried less and less often,
-                // up to every 5 hours and 20 minutes.
-                let wait = WATCH_AGAIN.saturating_mul(1 << watch.failures.saturating_sub(1).min(5));
-                if now.saturating_sub(watch.ended.unwrap_or(now)) < ms(wait) {
+                if now.saturating_sub(watch.ended.unwrap_or(now)) < ms(retry_wait(watch.failures)) {
                     continue;
                 }
                 failures = watch.failures;
             }
             // Its connection not open yet (at start, before connections
-            // open): tried again at the next look.
+            // open): tried again at the next look, keeping its failures.
             let Some(open) = self.connections.get(target.connection) else {
-                watching.remove(&location);
                 continue;
             };
-            let task = self.start(jobs, target, open.as_ref());
+            let began = Arc::new(AtomicBool::new(false));
+            let task = self.start(jobs, target, open.as_ref(), Arc::clone(&began));
             // One that can't be watched has a task that's done: tried
             // again after a while, walked meanwhile.
-            let task = task.unwrap_or_else(|| tokio::spawn(async { false }));
+            let task = task.unwrap_or_else(|| tokio::spawn(async {}));
             watching.insert(
                 location,
-                Watching { connection: target.connection, root: target.root.clone(), task, ended: None, failures },
+                Watching {
+                    connection: target.connection,
+                    root: target.root.clone(),
+                    task,
+                    began,
+                    ended: None,
+                    failures,
+                },
             );
         }
     }
@@ -188,7 +193,8 @@ impl Watcher {
         jobs: &Jobs,
         target: &WatchTarget,
         open: &dyn integrations::Connection,
-    ) -> Option<JoinHandle<bool>> {
+        began: Arc<AtomicBool>,
+    ) -> Option<JoinHandle<()>> {
         let backend = sources_api::source_of(open)?;
         let source = match backend.at(&target.root) {
             Ok(source) => source,
@@ -205,19 +211,16 @@ impl Watcher {
         let watcher = Arc::clone(self);
         let (location, jobs) = (target.location, jobs.clone());
         Some(tokio::spawn(async move {
-            let began = watcher.follow(location, nudges, &jobs).await;
+            watcher.follow(location, nudges, &jobs, &began).await;
             watcher.set_watched(location, false);
-            began
         }))
     }
 
     /// Scans `location` once each burst of nudges has stopped, until they
-    /// end. The first nudge says the watch has begun; returns whether it
-    /// did.
-    async fn follow(&self, location: Uuid, mut nudges: BoxStream<'static, Nudge>, jobs: &Jobs) -> bool {
-        let mut began = false;
+    /// end. The first nudge says the watch has begun, and sets `began`.
+    async fn follow(&self, location: Uuid, mut nudges: BoxStream<'static, Nudge>, jobs: &Jobs, began: &AtomicBool) {
         while nudges.next().await.is_some() {
-            began = true;
+            began.store(true, Ordering::Relaxed);
             self.set_watched(location, true);
             let ended = self.settle(&mut nudges).await;
             if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
@@ -228,7 +231,6 @@ impl Watcher {
             }
         }
         tracing::debug!(%location, "the location's watch ended; it's walked until it's watched again");
-        began
     }
 
     /// Waits for the nudges to stop for [`QUIET`], or for [`LONGEST`].
@@ -274,6 +276,14 @@ impl Watcher {
     }
 }
 
+/// How long after a watch ended it's tried again, after `failures` in a
+/// row that never began: one that keeps failing (a library with more
+/// folders than the system lets be watched) is tried less and less often,
+/// up to every 5 hours and 20 minutes.
+fn retry_wait(failures: u32) -> Duration {
+    WATCH_AGAIN.saturating_mul(1 << failures.saturating_sub(1).min(5))
+}
+
 fn ms(d: Duration) -> i64 {
     i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
@@ -299,4 +309,21 @@ impl Handler for Watcher {
 /// The schedule that runs [`WALKS`].
 pub fn walks_schedule() -> jobs::Schedule {
     jobs::Schedule { name: WALKS.into(), every: WALKS_EVERY, kind: WALKS, subject: String::new(), class: Class::Upkeep }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_watch_that_keeps_failing_is_tried_less_and_less_often() {
+        let minutes = |failures| retry_wait(failures).as_secs() / 60;
+        // One that began and ended, or failed once: 10 minutes.
+        assert_eq!(minutes(0), 10);
+        assert_eq!(minutes(1), 10);
+        assert_eq!(minutes(2), 20);
+        assert_eq!(minutes(3), 40);
+        assert_eq!(minutes(6), 320);
+        assert_eq!(minutes(60), 320);
+    }
 }

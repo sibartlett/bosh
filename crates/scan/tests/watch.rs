@@ -147,9 +147,10 @@ async fn changes_in_a_burst_queue_one_scan() {
 #[tokio::test]
 async fn a_hidden_file_queues_no_scan_but_an_ignore_file_does() {
     let s = setup().await;
-    s.file("Heat (1995)/Heat (1995).mkv");
     let _stop = s.watch();
     s.wait_until_watched().await;
+    s.wait_for_scan().await;
+    s.file("Heat (1995)/Heat (1995).mkv");
     s.wait_for_scan().await;
 
     s.file("Heat (1995)/.DS_Store");

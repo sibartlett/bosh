@@ -13,10 +13,11 @@
 //! for each file it watches, so there nothing is watched.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::time::Duration;
 
-use notify::event::ModifyKind;
+use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Config, ErrorKind, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
 use sources_api::{EntryKind, Ignore, Nudge, SourceError, SourcePath};
 use tokio::sync::mpsc;
@@ -41,14 +42,17 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
     // cause no events; a link out of the root isn't followed.
     let config = Config::default().with_follow_symlinks(false).with_event_kinds(EventKindMask::CORE);
     let mut watcher = RecommendedWatcher::new(events, config).map_err(failed)?;
-    let watching = Watching { real, ignore, nudges };
+    let mut watching = Watching { real, ignore, nudges, held: 0 };
     if PER_FOLDER {
         let folders = watching.folders_under(&watching.real);
         // Taking every watch there is, to fail at the last, would leave
-        // none for other locations and programs.
-        if let Some(limit) = watch_limit().filter(|limit| folders.len() > *limit) {
+        // none for other locations. Other programs' watches aren't known:
+        // some are left for them.
+        let held = HELD.load(Ordering::Relaxed);
+        if let Some(limit) = watch_limit().filter(|limit| folders.len().saturating_add(held) > limit * 9 / 10) {
             return Err(SourceError::Io(std::io::Error::other(format!(
-                "it has {} folders, more than the {limit} inotify allows (fs.inotify.max_user_watches)",
+                "it has {} folders, and other locations hold {held} watches, of the {limit} inotify allows \
+                 (fs.inotify.max_user_watches)",
                 folders.len()
             ))));
         }
@@ -69,11 +73,23 @@ fn failed(err: notify::Error) -> SourceError {
     SourceError::Io(std::io::Error::other(err))
 }
 
+/// The folders watched one by one, by all locations: inotify's limit is
+/// the user's, not each watch's.
+static HELD: AtomicUsize = AtomicUsize::new(0);
+
 struct Watching {
     /// The root, where it really is.
     real: PathBuf,
     ignore: Ignore,
     nudges: mpsc::Sender<Nudge>,
+    /// How many of [`HELD`] are this watch's.
+    held: usize,
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        HELD.fetch_sub(self.held, Ordering::Relaxed);
+    }
 }
 
 impl Watching {
@@ -84,7 +100,7 @@ impl Watching {
 
     /// Turns events into nudges until the stream is dropped or the watch
     /// stops working. Returning drops the sender, which ends the stream.
-    fn run(self, mut watcher: RecommendedWatcher, events: &std_mpsc::Receiver<notify::Result<Event>>) {
+    fn run(mut self, mut watcher: RecommendedWatcher, events: &std_mpsc::Receiver<notify::Result<Event>>) {
         while !self.nudges.is_closed() {
             let event = match events.recv_timeout(LOOK_EVERY) {
                 Ok(event) => event,
@@ -118,7 +134,7 @@ impl Watching {
                 }
             }
             // An event with no paths is events lost.
-            if event.paths.is_empty() || event.paths.iter().any(|path| !self.ignored(path)) {
+            if event.paths.is_empty() || event.paths.iter().any(|path| !self.ignored(path, kind_in(&event))) {
                 self.nudge();
             }
         }
@@ -136,13 +152,19 @@ impl Watching {
 
     /// Whether the caller doesn't read `path`: changes there aren't
     /// nudges, and a folder there isn't watched.
-    /// A path gone is taken as a file's.
-    fn ignored(&self, path: &Path) -> bool {
-        let kind = match std::fs::symlink_metadata(path) {
+    /// `kind` is what the event says is there, if it says: else it's
+    /// looked at, and a path gone is taken as a file's.
+    fn ignored(&self, path: &Path, kind: Option<EntryKind>) -> bool {
+        let Some(rel) = relative(&self.real, path) else { return false };
+        let (as_file, as_folder) = ((self.ignore)(&rel, EntryKind::File), (self.ignore)(&rel, EntryKind::Folder));
+        if as_file == as_folder {
+            return as_file;
+        }
+        let kind = kind.unwrap_or_else(|| match std::fs::symlink_metadata(path) {
             Ok(meta) if meta.is_dir() => EntryKind::Folder,
             _ => EntryKind::File,
-        };
-        relative(&self.real, path).is_some_and(|path| (self.ignore)(&path, kind))
+        });
+        if kind == EntryKind::Folder { as_folder } else { as_file }
     }
 
     /// The folder at `path` and every folder under it, leaving out those
@@ -154,7 +176,7 @@ impl Watching {
         while let Some(folder) = folders.pop() {
             let Ok(meta) = std::fs::symlink_metadata(&folder) else { continue };
             let depth = folder.strip_prefix(&self.real).map_or(usize::MAX, |rel| rel.components().count());
-            if !meta.is_dir() || depth > MAX_DEPTH || (depth > 0 && self.ignored(&folder)) {
+            if !meta.is_dir() || depth > MAX_DEPTH || (depth > 0 && self.ignored(&folder, Some(EntryKind::Folder))) {
                 continue;
             }
             if let Ok(entries) = std::fs::read_dir(&folder) {
@@ -167,15 +189,29 @@ impl Watching {
 
     /// Watches each of `folders` by itself. A folder gone meanwhile is no
     /// failure; reaching the system's limit is.
-    fn watch_all(&self, watcher: &mut RecommendedWatcher, folders: &[PathBuf]) -> Result<(), SourceError> {
+    fn watch_all(&mut self, watcher: &mut RecommendedWatcher, folders: &[PathBuf]) -> Result<(), SourceError> {
         for folder in folders {
             match watcher.watch(folder, RecursiveMode::NonRecursive) {
-                Ok(()) => {}
+                Ok(()) => {
+                    // A folder watched again (renamed in) counts twice, so
+                    // the count errs on the side of leaving watches free.
+                    self.held += 1;
+                    HELD.fetch_add(1, Ordering::Relaxed);
+                }
                 Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(failed(err)),
                 Err(err) => tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}"),
             }
         }
         Ok(())
+    }
+}
+
+/// What `event` says is at its paths, where it says.
+fn kind_in(event: &Event) -> Option<EntryKind> {
+    match event.kind {
+        EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder) => Some(EntryKind::Folder),
+        EventKind::Create(CreateKind::File) | EventKind::Remove(RemoveKind::File) => Some(EntryKind::File),
+        _ => None,
     }
 }
 

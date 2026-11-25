@@ -104,8 +104,9 @@ Each location finds changes by what its backend can do
   no scan reads (`@eaDir`, `#snapshot`, hidden folders), as inotify's
   limit on watches is low (8,192 on a Synology); changes there, to hidden
   files other than `.ignore`, and to downloads still being written nudge
-  nothing. A location with more folders than that limit isn't watched at
-  all, rather than taking every watch there is. A watch that fails or
+  nothing. A location whose folders, with the watches other locations
+  hold, would pass nine tenths of that limit isn't watched at all, rather
+  than taking every watch there is. A watch that fails or
   stops (its root unmounted or renamed) leaves the location walked every
   6 hours, and is tried again after 10 minutes, waiting twice as long
   after each failure in a row, up to 5 hours and 20 minutes; an offline location isn't watched until a scan finds it back.
