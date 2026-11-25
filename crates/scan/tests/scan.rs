@@ -1902,3 +1902,64 @@ async fn a_picture_gone_isnt_kept_for_one_that_cant_be_read() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(s.artwork("Heat").await, ["poster local 500x750*"]);
 }
+
+impl Setup {
+    /// The subtitle files the file at `path` has, as "path language
+    /// flags".
+    async fn subtitle_files(&self, path: &str) -> Vec<String> {
+        let known = self.catalog.location_files(self.location).await.unwrap();
+        let file = known.iter().find(|k| k.path == path).unwrap();
+        file.subtitles
+            .iter()
+            .map(|s| {
+                let flags = [(s.forced, " forced"), (s.hearing_impaired, " sdh")]
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, name)| *name)
+                    .collect::<String>();
+                format!("{} {}{flags} {}", s.path, s.language.as_deref().unwrap_or("-"), s.codec)
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn subtitle_files_beside_a_movie_are_kept_by_name() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995).en.srt", 100);
+    s.file("Heat (1995)/Heat (1995).fr.forced.sup", 100);
+    s.file("Heat (1995)/Heat (1995) 2.en.srt", 100);
+    s.file("Heat (1995)/.Heat (1995).de.srt", 100);
+    let scanned = s.scan().await;
+    assert_eq!(scanned.subtitles, 1);
+    assert_eq!(
+        s.subtitle_files("Heat (1995)/Heat (1995).mkv").await,
+        [
+            "Heat (1995)/Heat (1995).en.srt en subrip",
+            "Heat (1995)/Heat (1995).fr.forced.sup fr forced hdmv_pgs_subtitle"
+        ]
+    );
+    assert_eq!(s.scan().await.subtitles, 0, "unchanged");
+
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).fr.forced.sup")).unwrap();
+    s.file("Heat (1995)/Heat (1995).en.sdh.ass", 100);
+    assert_eq!(s.scan().await.subtitles, 1);
+    assert_eq!(
+        s.subtitle_files("Heat (1995)/Heat (1995).mkv").await,
+        ["Heat (1995)/Heat (1995).en.sdh.ass en sdh ass", "Heat (1995)/Heat (1995).en.srt en subrip"]
+    );
+}
+
+#[tokio::test]
+async fn a_subtitle_file_still_being_written_waits() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.file_at("Heat (1995)/Heat (1995).en.srt", 100, NOW);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.subtitles, scanned.settling), (0, 1));
+    s.clock.advance(Duration::from_secs(120));
+    assert_eq!(s.scan().await.subtitles, 1);
+    assert_eq!(s.subtitle_files("Heat (1995)/Heat (1995).mkv").await, ["Heat (1995)/Heat (1995).en.srt en subrip"]);
+}

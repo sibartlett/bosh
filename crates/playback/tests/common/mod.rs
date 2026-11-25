@@ -249,13 +249,15 @@ async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// A text track's cues, the first of them only when `partial`.
+/// A text track's cues, the first of them only when `partial`; or a
+/// subtitle file's (`stream_index` left out), whole.
 async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<SubtitleRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     fake.subtitles.lock().unwrap().push(request.clone());
-    if request.stream_index != Some(2) {
+    let a_file = request.stream_index.is_none() && request.path.ends_with(".srt");
+    if request.stream_index != Some(2) && !a_file {
         return error(StatusCode::BAD_REQUEST, "bad_request");
     }
     let complete = if request.partial { "0" } else { "1" };

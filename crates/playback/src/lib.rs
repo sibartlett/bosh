@@ -22,6 +22,7 @@ pub mod probe;
 pub mod profile;
 pub mod quality;
 pub mod sessions;
+pub mod sidecars;
 pub mod subtitles;
 pub mod transcoder;
 

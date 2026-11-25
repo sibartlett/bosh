@@ -47,6 +47,7 @@ use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlay
 use crate::network::{NetworkId, NetworkMemory};
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
+use crate::sidecars;
 use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
@@ -155,6 +156,9 @@ struct Session {
     /// The file as the transcoder reads it, for subtitles beside the
     /// stream; `None` where it can't.
     input: Option<String>,
+    /// The subtitle file beside it that shows, as the transcoder reads it;
+    /// `None` for a track of the file's own, or where it can't.
+    subtitle_file: Option<String>,
 }
 
 /// What a session sends.
@@ -837,10 +841,7 @@ impl Playback {
         // subtitles beside one.
         let input = if decision.stream.is_some() || beside {
             match source.locate(&path, Reader::Transcoder).await {
-                Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
-                Ok(Locator::Url { url, .. }) if url.scheme() == "http" => Some(url.to_string()),
-                // The read proxy isn't built: no backend needs it yet.
-                Ok(_) => None,
+                Ok(locator) => for_transcoder(locator),
                 Err(SourceError::NotFound | SourceError::Offline(_)) => {
                     return Err(NotStarted::NextCopy("its file can't be found"));
                 }
@@ -851,6 +852,20 @@ impl Playback {
             }
         } else {
             None
+        };
+        // A subtitle file beside it that shows: where the transcoder reads
+        // it, to read it out or draw it in.
+        let sidecar = decision.subtitles.and_then(|s| sidecars::path_of(&part.subtitles, s.track));
+        let subtitle_file = match sidecar.map(SourcePath::new) {
+            None => None,
+            Some(Ok(sidecar)) => match source.locate(&sidecar, Reader::Transcoder).await {
+                Ok(locator) => for_transcoder(locator),
+                Err(err) => {
+                    tracing::warn!(copy = %copy.id, "a subtitle file can't be located for the transcoder: {err}");
+                    None
+                }
+            },
+            Some(Err(_)) => None,
         };
         let (stream, duration, adaptive) = match &decision.stream {
             None => {
@@ -875,9 +890,20 @@ impl Playback {
                 let Some(input) = input.clone() else {
                     return Err(NotStarted::NextCopy("the transcoder can't read its file"));
                 };
+                // A subtitle file drawn in is read from its own path.
+                let subtitle = match (&plan.subtitle, sidecar) {
+                    (Some(_), Some(_)) => match &subtitle_file {
+                        Some(file) => Some(transcoder_api::SubtitleBurnRequest {
+                            stream_index: None,
+                            external_path: Some(file.clone()),
+                        }),
+                        None => return Err(NotStarted::NextCopy("its subtitle file can't be read")),
+                    },
+                    (subtitle, _) => subtitle.clone(),
+                };
                 let request = JobRequest {
                     input,
-                    media: candidate.media.clone(),
+                    media: candidate.media.as_ref().map(sidecars::without),
                     label: Some(match work.year {
                         Some(year) => format!("{} ({year})", work.title),
                         None => work.title.clone(),
@@ -888,7 +914,7 @@ impl Playback {
                     start_ms: Some(start),
                     segment_format: plan.segments,
                     variants: plan.variants.clone(),
-                    subtitle: plan.subtitle.clone(),
+                    subtitle,
                     ..JobRequest::default()
                 };
                 let created = match transcoder.create_job(&request).await {
@@ -934,9 +960,13 @@ impl Playback {
             kept: None,
             played: false,
             // Beside the stream only where the transcoder can read them.
-            subtitles: decision.subtitles.filter(|s| s.delivery != Delivery::Beside || input.is_some()),
+            subtitles: decision.subtitles.filter(|s| {
+                s.delivery != Delivery::Beside
+                    || if sidecar.is_some() { subtitle_file.is_some() } else { input.is_some() }
+            }),
             subtitles_asked: candidate.asked,
             input,
+            subtitle_file,
         };
         Ok((session, adaptive))
     }
@@ -1192,16 +1222,17 @@ impl Playback {
     /// answers only its file's name, a stream only names a job's playlists
     /// give.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
-        let (stream, subtitles, input) = {
+        let (stream, subtitles, input, subtitle_file) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
             }
-            (session.stream.clone(), session.subtitles, session.input.clone())
+            (session.stream.clone(), session.subtitles, session.input.clone(), session.subtitle_file.clone())
         };
         if file == SUBTITLES_FILE {
             return match subtitles.filter(|s| s.delivery == Delivery::Beside) {
+                Some(_) if subtitle_file.is_some() => self.subtitle_file(subtitle_file).await,
                 Some(subtitles) => self.subtitles(subtitles.track, input).await,
                 None => Err(StreamError::NotFound),
             };
@@ -1240,6 +1271,25 @@ impl Playback {
                 Ok(StreamAnswer::Hls { content_type, length, body: body_of(response) })
             }
         }
+    }
+
+    /// A subtitle file beside the stream, as WebVTT from the transcoder,
+    /// whole: a file is small, and read at once.
+    async fn subtitle_file(&self, file: Option<String>) -> Result<StreamAnswer, StreamError> {
+        let Some(path) = file else {
+            return Err(StreamError::Unavailable("the transcoder can't read the subtitle file".into()));
+        };
+        let Some(transcoder) = self.inner.transcoders.current() else {
+            return Err(StreamError::Unavailable("the transcoder isn't running".into()));
+        };
+        let request = SubtitleRequest { path, stream_index: None, ..SubtitleRequest::default() };
+        let response = match transcoder.subtitles(&request).await {
+            Ok(response) => response,
+            Err(TranscoderError::Refused { status: 404 | 400, .. }) => return Err(StreamError::NotFound),
+            Err(err) => return Err(StreamError::Unavailable(err.to_string())),
+        };
+        let length = response.content_length();
+        Ok(StreamAnswer::Subtitles { length, complete: true, body: body_of(response) })
     }
 
     /// A session's text subtitles, as WebVTT from the transcoder: those
@@ -1560,7 +1610,11 @@ fn candidates<'a>(
             reasons.push(Reason::SeveralParts);
             continue;
         };
-        let media: Option<MediaInfo> = part.probe.as_deref().and_then(|probe| serde_json::from_str(probe).ok());
+        let mut media: Option<MediaInfo> = part.probe.as_deref().and_then(|probe| serde_json::from_str(probe).ok());
+        // Subtitle files beside it are its tracks too.
+        if let Some(media) = media.as_mut() {
+            sidecars::join(media, &part.subtitles);
+        }
         let video = media.as_ref().and_then(MediaInfo::video);
         let size = CopySize {
             width: video.and_then(|v| v.width).or(part.width),
@@ -1714,6 +1768,17 @@ fn body_of(response: reqwest::Response) -> BoxStream<'static, Result<Bytes, io::
             Err(err) => Some((Err(io::Error::other(err.without_url())), None)),
         }
     }))
+}
+
+/// Where the transcoder reads a file it's been located at: a path, or an
+/// address of plain HTTP; `None` for the read proxy, which isn't built, as
+/// no backend needs it yet.
+fn for_transcoder(locator: Locator) -> Option<String> {
+    match locator {
+        Locator::Path(path) => path.into_os_string().into_string().ok(),
+        Locator::Url { url, .. } if url.scheme() == "http" => Some(url.to_string()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

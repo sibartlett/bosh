@@ -22,19 +22,22 @@ the old stream's last picture, and the network's memory of a step's
 bitrate. Stream keys are random and held with the session in memory,
 rather than signed with `secret.key`: they end with it all the same; the
 network's memory is kept in memory too, under a key made at start, so a
-restart forgets it. Subtitles: a file's embedded tracks, chosen in a play
+restart forgets it. Subtitles: a file's embedded tracks, and the subtitle
+files beside it as tracks numbered from 1000, chosen in a play
 request or left to the profile's choice for the show or movie (kept by
 the track's language, title and flags, not its index), else to the
 file's forced and default flags; text sent beside the stream as WebVTT
 through the transcoder at the session's keyed address
 (`subtitles.vtt`), in the file where a player shows the format itself
 and plays it as it is, else drawn in; pictures drawn into the video,
-which makes the session a transcode; the web player's Subtitles menu.
+which makes the session a transcode; a subtitle file is read out or drawn
+in from its own path, never taken as in the file; the web player's
+Subtitles menu.
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched
-beside the stream, ASS styling, subtitle timing, subtitle files beside the
-video, added subtitles and providers, subtitles for Jellyfin's apps,
+beside the stream, ASS styling, subtitle timing, subtitle files in a
+`Subs` folder or named by language's name (`English.srt`), added subtitles and providers, subtitles for Jellyfin's apps,
 copies of several parts,
 markers, chapters and seek previews, history, stops from a remote and the
 activity view, the speed test (so Automatic starts at the Original on a

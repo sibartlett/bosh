@@ -74,6 +74,8 @@ pub struct PartToPlay {
     /// Where in the file the part starts and ends, in milliseconds.
     pub start: Option<i64>,
     pub end: Option<i64>,
+    /// The subtitle files beside it, as the scan last found them.
+    pub subtitles: Vec<crate::SubtitleSidecar>,
 }
 
 /// Where a profile was in a work's edition.
@@ -147,7 +149,7 @@ impl Catalog {
             r#"SELECT c.id AS "copy!: Uuid", c.edition, c.edition_key, c.duration AS "copy_duration?: i64",
                       c.added AS "added!: i64", f.id AS "file!: Uuid", l.connection_id AS "connection!: Uuid",
                       l.root, f.path, f.size, l.reachable AS "location_reachable!: bool", f.missing_since,
-                      f.container, f.width, f.height, f.probe, p.start, p."end" AS "end_at"
+                      f.container, f.width, f.height, f.probe, p.start, p."end" AS "end_at", f.sidecars
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
@@ -182,6 +184,7 @@ impl Catalog {
                     probe: part.probe,
                     start: part.start,
                     end: part.end_at,
+                    subtitles: crate::local::subtitles_of(&part.sidecars),
                 });
             }
         }

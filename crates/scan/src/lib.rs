@@ -6,15 +6,16 @@
 //! scanning.md#a-files-way-in).
 //!
 //! So far: movie libraries, by a full listing, with files' names,
-//! fingerprints, NFOs ([`nfo`]) and pictures ([`artwork`]), when a
-//! location's watch nudges ([`watch`]), on its walk's schedule, and when
-//! asked. Subtitle files and extras follow.
+//! fingerprints, NFOs ([`nfo`]), pictures ([`artwork`]) and subtitle files
+//! ([`subtitles`]), when a location's watch nudges ([`watch`]), on its
+//! walk's schedule, and when asked. Extras follow.
 
 pub mod artwork;
 mod fingerprint;
 pub mod media;
 pub mod names;
 pub mod nfo;
+pub mod subtitles;
 pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -78,6 +79,8 @@ pub struct Scanned {
     pub nfos: usize,
     /// Files whose pictures came, changed or went.
     pub artwork: usize,
+    /// Files whose subtitle files came, changed or went.
+    pub subtitles: usize,
     /// Files the source no longer has, and ones it has again.
     pub missing: usize,
     pub returned: usize,
@@ -454,22 +457,51 @@ impl Scanner {
         scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
         scanned.returned = returned.len();
 
-        // Pictures beside the files there now, once they're in their
-        // copies: one that came or changed is read, and its work's chosen
-        // pictures follow.
+        // The files there now, in their copies, for their sidecars.
+        let files = self.catalog.location_files(location).await?;
+        let there_now =
+            |k: &&KnownFile| !k.missing && !listing.unreadable.iter().any(|folder| path_within(&k.path, folder));
+
+        // Subtitle files beside them, by their names: the files are read
+        // only when they play.
+        let mut videos: HashMap<String, Vec<String>> = HashMap::new();
+        for entry in &listing.movies {
+            let (folder, name) = subtitles::split(entry.path.as_str());
+            videos.entry(folder.to_lowercase()).or_default().push(subtitles::stem(name).to_lowercase());
+        }
+        let listed = subtitles::Listed { by_folder: &listing.subtitles, videos: &videos };
+        let mut settling: HashSet<&str> = HashSet::new();
+        for k in files.iter().filter(there_now) {
+            let video = subtitles::stem(subtitles::split(&k.path).1);
+            let mut now = Vec::new();
+            for entry in subtitles::subtitles_for(&listed, &k.path) {
+                let had = k.subtitles.iter().find(|s| s.path == entry.path.as_str());
+                if unsettled(entry) {
+                    // Still being written: what it had, until it settles.
+                    settling.insert(entry.path.as_str());
+                    now.extend(had.cloned());
+                } else {
+                    now.extend(subtitles::read_name(entry, video));
+                }
+            }
+            if now != k.subtitles {
+                self.catalog.set_subtitles(k.id, &now).await?;
+                scanned.subtitles += 1;
+            }
+        }
+        scanned.settling += settling.len();
+
+        // Pictures beside them: one that came or changed is read, and its
+        // work's chosen pictures follow.
         if let Some(blobs) = &self.blobs {
             let one_movie = one_movie_folders(&listing.movies, max_year);
             let listed = artwork::Listed { by_stem: &listing.pictures, one_movie: &one_movie };
-            let files = self.catalog.location_files(location).await?;
             // A picture another file took as it is now isn't read again.
             let taken: HashMap<&str, &ArtworkSidecar> =
                 files.iter().flat_map(|k| &k.artwork).map(|a| (a.path.as_str(), a)).collect();
             let mut pictures = artwork::Pictures::default();
             let mut settling: HashSet<&str> = HashSet::new();
-            let there = files
-                .iter()
-                .filter(|k| !k.missing && !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)));
-            for k in there {
+            for k in files.iter().filter(there_now) {
                 if stop() {
                     // What's written stands; the rest is for the next scan.
                     scanned.stopped = true;
@@ -591,6 +623,7 @@ impl Handler for Scanner {
                 moved = scanned.moved,
                 nfos = scanned.nfos,
                 artwork = scanned.artwork,
+                subtitles = scanned.subtitles,
                 missing = scanned.missing,
                 returned = scanned.returned,
                 removed = scanned.removed,
@@ -644,6 +677,8 @@ struct Listing {
     nfos: HashMap<String, Vec<Entry>>,
     /// Pictures, by their paths without their extensions in lower case.
     pictures: HashMap<String, Vec<Entry>>,
+    /// Subtitle files, by their folders in lower case.
+    subtitles: HashMap<String, Vec<Entry>>,
     unreadable: Vec<SourcePath>,
     /// Nothing at all was found under the root.
     empty: bool,
@@ -710,11 +745,18 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         by_stem.entry(stem).or_default().push(entry);
     }
     let pictures = by_stem;
+    let (subtitles, files): (Vec<Entry>, Vec<Entry>) =
+        files.into_iter().partition(|entry| media::subtitle_file(&entry.path, &ignored));
+    let mut by_folder: HashMap<String, Vec<Entry>> = HashMap::new();
+    for entry in subtitles {
+        by_folder.entry(subtitles::split(entry.path.as_str()).0.to_lowercase()).or_default().push(entry);
+    }
+    let subtitles = by_folder;
     let movies = files
         .into_iter()
         .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
         .collect();
-    Ok(Some(Listing { movies, nfos, pictures, unreadable, empty }))
+    Ok(Some(Listing { movies, nfos, pictures, subtitles, unreadable, empty }))
 }
 
 async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>> {
