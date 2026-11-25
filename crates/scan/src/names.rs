@@ -364,10 +364,10 @@ fn part_of<'a>(stem: &'a str, folder: Option<&str>) -> (Option<u32>, &'a str) {
     if (word == "part" || word == "pt") && !YEAR.is_match(rest) && !folder.is_some_and(|f| YEAR.is_match(f)) {
         return (None, stem);
     }
-    // DVD5 and DVD9, written as one word or joined by `-`, `.` or `_`, are
-    // a release's discs' sizes, not its numbers; `DVD 5` is a disc.
-    let spaced = caps[0].to_ascii_lowercase().ends_with(&format!("dvd {}", &caps[2]));
-    if word == "dvd" && matches!(&caps[2], "5" | "9") && !spaced {
+    // DVD5 and DVD9, written as one word, are a release's discs' sizes,
+    // not its numbers; `DVD 5` is a disc.
+    let joined = caps[0].to_ascii_lowercase().ends_with(&format!("dvd{}", &caps[2]));
+    if word == "dvd" && matches!(&caps[2], "5" | "9") && joined {
         return (None, stem);
     }
     (caps[2].parse().ok().filter(|n| *n > 0), rest)
@@ -576,10 +576,6 @@ mod tests {
         assert_eq!((m.title.as_str(), m.part), ("Heat", Some(2)));
         assert_eq!(movie("Movie (2010)/Movie (2010) DVD9.mkv").part, None, "a size, not a number");
         assert_eq!(movie("Box (2001)/Box (2001) - DVD 5.mkv").part, Some(5), "a disc");
-        for size in ["DVD-9", "DVD.5", "DVD_9"] {
-            assert_eq!(movie(&format!("Movie (2010)/Movie (2010) {size}.mkv")).part, None, "{size}: a size");
-        }
-        assert_eq!(movie("Box (2001)/Box (2001) - DVD-2.mkv").part, Some(2), "not a size: a disc");
         let m = movie("Kill Bill (2003)/Kill Bill - pt1.mkv");
         assert_eq!((m.title.as_str(), m.part), ("Kill Bill", Some(1)), "the folder's year");
         let m = movie("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv");

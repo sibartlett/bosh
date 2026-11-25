@@ -375,7 +375,11 @@ impl Catalog {
                     .await?
                     .is_some()
                 {
-                    candidates.push(Candidate::read(&mut tx, *copy, &group.guess).await?);
+                    // Only missing files of the name are in it: the group
+                    // writes them again, and the copy keeps its work.
+                    let mut left = Candidate::read(&mut tx, *copy, &group.guess).await?;
+                    left.kept = true;
+                    candidates.push(left);
                 }
             }
             candidates.retain(|c| !taken.contains(&c.id));
@@ -383,7 +387,10 @@ impl Catalog {
 
             // Kept as it is, its work too; else the name's work, found or
             // made, which the copy takes if it's still the group's.
-            let kept = candidates.iter().find(|c| c.by_owner || c.kept || c.named).map(|c| (c.id, c.work, c.by_owner));
+            // A name that gives ids is looked up by them: it may be how
+            // the owner put a match right.
+            let named = |c: &Candidate| c.named && group.guess.ids.is_empty();
+            let kept = candidates.iter().find(|c| c.by_owner || c.kept || named(c)).map(|c| (c.id, c.work, c.by_owner));
             let (copy, work, by_owner) = match kept {
                 Some(kept) => kept,
                 None => {
@@ -395,7 +402,8 @@ impl Catalog {
                     works.push(work);
                     let mut chosen = None;
                     for c in &candidates {
-                        let whole = group.stack && present_parts(&mut tx, c.id).await?.iter().all(|f| ids.contains(f));
+                        let present = present_parts(&mut tx, c.id).await?;
+                        let whole = group.stack && !present.is_empty() && present.iter().all(|f| ids.contains(f));
                         if c.work == work || c.ours >= 2 || whole {
                             chosen = Some(c);
                             break;
@@ -431,7 +439,7 @@ impl Catalog {
             if !by_owner {
                 let key = edition_key(group.guess.edition.as_deref());
                 sqlx::query!(
-                    "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1",
+                    "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1 AND NOT edition_by_owner",
                     copy,
                     group.guess.edition,
                     key
@@ -471,7 +479,7 @@ impl Catalog {
                 .execute(&mut *tx)
                 .await?;
             }
-            let mut places: HashSet<i64> = files.iter().map(|f| f.1).collect();
+            let ours: HashSet<i64> = files.iter().map(|f| f.1).collect();
             for &(id, position, _) in &files {
                 if parts.iter().any(|p| p.file == id) {
                     sqlx::query!(
@@ -493,19 +501,19 @@ impl Catalog {
                     .await?;
                 }
             }
+            // The copy's other files keep their places, unless one of the
+            // group's took it: a missing one then goes, and one that's
+            // there (another group's, in a later call) goes after the rest.
+            let mut after = parts.iter().map(|p| p.position).chain(ours.iter().copied()).max().unwrap_or(0).max(0);
             for part in parts.iter().filter(|p| !ids.contains(&p.file)) {
-                let position = if places.insert(part.position) {
+                let position = if !ours.contains(&part.position) {
                     part.position
                 } else if part.missing {
-                    // A file of the group took its place.
                     sqlx::query!("DELETE FROM files WHERE id = ?1", part.file).execute(&mut *tx).await?;
                     done.replaced.push(part.file);
                     continue;
                 } else {
-                    // Another group's, which takes it later in this call:
-                    // after the rest until then.
-                    let after = places.iter().max().copied().unwrap_or(0).max(0) + 1;
-                    places.insert(after);
+                    after += 1;
                     after
                 };
                 sqlx::query!(
