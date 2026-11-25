@@ -15,7 +15,7 @@ mod scanned;
 mod search;
 
 pub use artwork::{
-    FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
+    BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar};

@@ -23,6 +23,8 @@ struct Setup {
     clock: Arc<ManualClock>,
     catalog: Catalog,
     scanner: Arc<Scanner>,
+    context: Context,
+    connections: integrations::Connections,
     library: Uuid,
     location: Uuid,
 }
@@ -57,8 +59,20 @@ async fn setup() -> Setup {
         .await
         .unwrap();
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
-    let scanner = Scanner::with_follow_ups(context, catalog.clone(), connections, Vec::new(), Some(blobs));
-    Setup { _dir: dir, library: added.library.id, location: added.locations[0].id, media, db, clock, catalog, scanner }
+    let scanner =
+        Scanner::with_follow_ups(context.clone(), catalog.clone(), connections.clone(), Vec::new(), Some(blobs));
+    Setup {
+        context,
+        connections,
+        _dir: dir,
+        library: added.library.id,
+        location: added.locations[0].id,
+        media,
+        db,
+        clock,
+        catalog,
+        scanner,
+    }
 }
 
 impl Setup {
@@ -78,6 +92,38 @@ impl Setup {
         }
         std::fs::write(&full, bytes).unwrap();
         set_made(&full, made);
+    }
+
+    /// Scans as a job, with `follow_ups`; answers what it queued, as kinds
+    /// and subjects.
+    async fn scan_as_job(&self, follow_ups: Vec<scan::FollowUp>) -> Vec<(String, String)> {
+        let context = self.context.clone();
+        let blobs = metadata::Blobs::new(self._dir.path().join("blobs"));
+        let scanner = Scanner::with_follow_ups(
+            context.clone(),
+            self.catalog.clone(),
+            self.connections.clone(),
+            follow_ups,
+            Some(blobs),
+        );
+        let jobs = jobs::Jobs::builder(context, self.db.clone()).handler(scanner).build();
+        scan::queue(&jobs, &[self.location], jobs::Class::Waiting).await.unwrap();
+        tokio::spawn({
+            let jobs = jobs.clone();
+            async move { jobs.run().await.unwrap() }
+        });
+        let found = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let listed = jobs.list(100).await.unwrap();
+                if !listed.iter().any(|j| j.kind == scan::SCAN_LOCATION) {
+                    return listed;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        found.into_iter().map(|j| (j.kind, j.subject)).collect()
     }
 
     async fn scan(&self) -> Scanned {
@@ -1744,18 +1790,20 @@ async fn a_name_that_isnt_a_picture_leaves_the_next_one() {
 }
 
 #[tokio::test]
-async fn a_missing_files_pictures_stay_until_it_goes() {
+async fn a_missing_files_pictures_go_and_come_back_with_it() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
     s.scan().await;
-    std::fs::remove_dir_all(s.media.path().join("Heat (1995)")).unwrap();
+    // Out of the library: missing, not moved.
+    let away = s._dir.path().join("away");
+    std::fs::rename(s.media.path().join("Heat (1995)"), &away).unwrap();
     s.file("Ronin (1998)/Ronin (1998).mkv", 300_000);
     s.scan().await;
-    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"], "missing, not gone");
-    s.clock.advance(Duration::from_secs(2 * 24 * 60 * 60));
+    assert_eq!(s.artwork("Heat").await, Vec::<String>::new(), "missing");
+    std::fs::rename(&away, s.media.path().join("Heat (1995)")).unwrap();
     s.scan().await;
-    assert_eq!(s.artwork("Heat").await, Vec::<String>::new());
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"], "back");
 }
 
 #[tokio::test]
@@ -1777,8 +1825,45 @@ async fn a_lost_blob_is_read_again() {
         .into_string()
         .unwrap();
     std::fs::remove_dir_all(&blobs).unwrap();
-    assert_eq!(s.catalog.blob_missing(&hash).await.unwrap(), 1);
+    let missing = s.catalog.blob_missing(&hash).await.unwrap();
+    assert_eq!(missing.to_scan, [s.location], "to read it again");
     assert_eq!(s.artwork("Heat").await, ["poster provider 1x1*"], "the provider's meanwhile");
     assert_eq!(s.scan().await.artwork, 1);
     assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_picture_that_cant_be_read_is_passed_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    let locked = s.media.path().join("Heat (1995)/Heat (1995)-poster.jpg");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        return; // as root, everything can be read
+    }
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 2000x3000*"], "read once it can be");
+}
+
+#[tokio::test]
+async fn a_change_of_pictures_alone_queues_only_fetching() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    let queued = s
+        .scan_as_job(vec![
+            scan::FollowUp::Location("probe"),
+            scan::FollowUp::Library("match"),
+            scan::FollowUp::Server("fetch"),
+        ])
+        .await;
+    assert_eq!(queued, [("fetch".to_owned(), String::new())]);
 }

@@ -136,9 +136,11 @@ impl Scanner {
         Arc::new(Self { context, catalog, connections, follow_ups, blobs })
     }
 
-    /// Queues the follow-ups of a scan of `location`, as new files' work.
-    /// A failure is logged: the follow-ups' own schedules catch up.
-    async fn follow_up(&self, job: &JobCx, location: Uuid) {
+    /// Queues the follow-ups of a scan of `location`, as new files' work:
+    /// all of them when `files` changed, else only the server's (fetching
+    /// pictures). A failure is logged: the follow-ups' own schedules catch
+    /// up.
+    async fn follow_up(&self, job: &JobCx, location: Uuid, files: bool) {
         let library = match self.catalog.scan_target(location).await {
             Ok(Some(target)) => target.library,
             Ok(None) => return,
@@ -148,6 +150,9 @@ impl Scanner {
             }
         };
         for follow_up in &self.follow_ups {
+            if !files && !matches!(follow_up, FollowUp::Server(_)) {
+                continue;
+            }
             let (kind, subject) = match follow_up {
                 FollowUp::Location(kind) => (kind, location.to_string()),
                 FollowUp::Library(kind) => (kind, library.to_string()),
@@ -445,6 +450,10 @@ impl Scanner {
             }
         }
 
+        // Replaced files went: no longer missing.
+        scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
+        scanned.returned = returned.len();
+
         // Pictures beside the files there now, once they're in their
         // copies: one that came or changed is read, and its work's chosen
         // pictures follow.
@@ -464,15 +473,19 @@ impl Scanner {
                 if stop() {
                     // What's written stands; the rest is for the next scan.
                     scanned.stopped = true;
-                    break;
+                    scanned.settling += settling.len();
+                    return Ok(scanned);
                 }
                 let mut now: Vec<ArtworkSidecar> = Vec::new();
                 for (kind, tried) in artwork::pictures_for(&listed, &k.path) {
                     let had: Vec<&ArtworkSidecar> = k.artwork.iter().filter(|a| a.kind == kind).collect();
                     // Each in turn until one is a picture; those that
-                    // aren't are kept too, so they aren't read again.
+                    // aren't are kept too, so they aren't read again. One
+                    // that can't be read is passed over, unless the file
+                    // had a picture of the kind to keep meanwhile.
                     let mut found = Vec::new();
                     let mut waits = false;
+                    let had_one = had.iter().any(|a| a.hash.is_some());
                     for entry in tried {
                         let as_it_is =
                             had.iter().copied().find(|had| artwork::same(had, entry)).or_else(|| {
@@ -487,8 +500,11 @@ impl Scanner {
                             None => pictures.read(source.as_ref(), blobs, kind, entry).await,
                         };
                         let Some(read) = read else {
-                            waits = true;
-                            break;
+                            if had_one || unsettled(entry) {
+                                waits = true;
+                                break;
+                            }
+                            continue;
                         };
                         let picture = read.hash.is_some();
                         found.push(read);
@@ -497,9 +513,15 @@ impl Scanner {
                         }
                     }
                     // One still being written, or that can't be read, leaves
-                    // what the file had until the next scan.
+                    // what the file had until the next scan, with what was
+                    // read before it.
                     if waits {
-                        now.extend(had.into_iter().cloned());
+                        let kept: Vec<ArtworkSidecar> =
+                            had.into_iter().filter(|h| !found.iter().any(|f| f.path == h.path)).cloned().collect();
+                        let mut kind: Vec<ArtworkSidecar> = found.into_iter().chain(kept).collect();
+                        // Pictures first: the first is the one taken.
+                        kind.sort_by_key(|a| a.hash.is_none());
+                        now.extend(kind);
                     } else {
                         now.extend(found);
                     }
@@ -511,10 +533,6 @@ impl Scanner {
             }
             scanned.settling += settling.len();
         }
-
-        // Replaced files went: no longer missing.
-        scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
-        scanned.returned = returned.len();
         let still_missing =
             known.iter().filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id)).count();
         let absent = scanned.missing + still_missing;
@@ -581,8 +599,12 @@ impl Handler for Scanner {
                 "a location was scanned"
             );
             // What it wrote stands even when it stopped early.
-            if scanned.added + scanned.changed + scanned.moved + scanned.returned + scanned.nfos + scanned.artwork > 0 {
-                self.follow_up(&job, location).await;
+            let files = scanned.added + scanned.changed + scanned.moved + scanned.returned + scanned.nfos > 0;
+            // Chosen pictures may have changed: a provider's, chosen as a
+            // local one went, to fetch.
+            let pictures = files || scanned.artwork > 0 || scanned.removed > 0;
+            if files || pictures {
+                self.follow_up(&job, location, files).await;
             }
             if scanned.stopped {
                 // Nothing to go on from: the next run compares again, and

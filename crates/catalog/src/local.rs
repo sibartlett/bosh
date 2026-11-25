@@ -788,47 +788,75 @@ async fn clear_field(tx: &mut Transaction<'static, Sqlite>, work: Uuid, field: &
     Ok(())
 }
 
+/// What [`picture_missing`] found: the works whose local artwork it gave
+/// again, and the locations of the files that had the picture, to scan.
+#[derive(Debug, Default)]
+pub(crate) struct PictureMissing {
+    pub works: Vec<Uuid>,
+    pub locations: Vec<Uuid>,
+}
+
 /// Forgets the pictures stored as `hash` that files' `sidecars` name, and
 /// gives their works their local artwork again: the blob is gone from the
-/// store, so the next scan reads them again. Returns the works.
+/// store, so the next scan of their locations reads them again.
 pub(crate) async fn picture_missing(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     hash: &str,
-) -> Result<Vec<Uuid>, CatalogError> {
-    let blob = format!("blob:{hash}");
-    let works = sqlx::query_scalar!(
-        r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM artwork WHERE blob = ?1 AND source = 'local'"#,
-        blob
+) -> Result<PictureMissing, CatalogError> {
+    let mut found = PictureMissing::default();
+    // Only a hash as the store names them is looked for.
+    if !(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        return Ok(found);
+    }
+    let files = sqlx::query!(
+        r#"SELECT id AS "id!: Uuid", location_id AS "location!: Uuid", sidecars FROM files
+           WHERE instr(sidecars, ?1) > 0"#,
+        hash
     )
     .fetch_all(&mut **tx)
     .await?;
-    for work in &works {
-        let files = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id
-               JOIN files f ON f.id = p.file_id WHERE c.work_id = ?1"#,
-            work
+    for file in files {
+        let had = artwork_of(&file.sidecars);
+        let kept: Vec<ArtworkSidecar> = had.iter().filter(|a| a.hash.as_deref() != Some(hash)).cloned().collect();
+        if kept.len() == had.len() {
+            continue;
+        }
+        let written = with_artwork(&file.sidecars, &kept);
+        sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file.id, written).execute(&mut **tx).await?;
+        found.locations.push(file.location);
+        found.works.extend(
+            sqlx::query_scalar!(
+                r#"SELECT c.work_id AS "w!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+                   WHERE p.file_id = ?1"#,
+                file.id
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+        );
+    }
+    let blob = format!("blob:{hash}");
+    found.works.extend(
+        sqlx::query_scalar!(
+            r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM artwork WHERE blob = ?1 AND source = 'local'"#,
+            blob
         )
         .fetch_all(&mut **tx)
-        .await?;
-        for file in files {
-            let had = artwork_of(&file.sidecars);
-            let kept: Vec<ArtworkSidecar> = had.iter().filter(|a| a.hash.as_deref() != Some(hash)).cloned().collect();
-            if kept.len() != had.len() {
-                let written = with_artwork(&file.sidecars, &kept);
-                sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file.id, written)
-                    .execute(&mut **tx)
-                    .await?;
-            }
-        }
+        .await?,
+    );
+    found.works.sort_unstable();
+    found.works.dedup();
+    found.locations.sort_unstable();
+    found.locations.dedup();
+    for work in &found.works {
         local_artwork(tx, context, *work).await?;
     }
-    Ok(works)
+    Ok(found)
 }
 
 /// Gives `work` its local artwork again, from the pictures beside its
-/// files, the first copy's first: one of each kind. A missing file's
-/// count until it's removed, as its copy still shows. A kind's chosen
+/// files there, the first copy's first: one of each kind. A missing
+/// file's don't count: the scan doesn't look at them. A kind's chosen
 /// picture is then the owner's, else the local one, else the one chosen
 /// before, else the provider's best (catalog.md#artwork).
 pub(crate) async fn local_artwork(
@@ -838,7 +866,7 @@ pub(crate) async fn local_artwork(
 ) -> Result<(), CatalogError> {
     let sidecars = sqlx::query_scalar!(
         "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-         WHERE c.work_id = ?1 ORDER BY c.added, c.id, p.position",
+         WHERE c.work_id = ?1 AND f.missing_since IS NULL ORDER BY c.added, c.id, p.position",
         work
     )
     .fetch_all(&mut **tx)

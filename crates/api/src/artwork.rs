@@ -163,15 +163,21 @@ fn answer(status: StatusCode, etag: &str, cache: &'static str, format: Option<Fo
 }
 
 /// A blob gone from the data folder, or damaged there (ops.md#restoring):
-/// the pictures that refer to it are fetched again. A repair of the
-/// server's own state, not a change anyone asked for, so a `GET` may make
-/// it.
+/// the pictures that refer to it are fetched again, and those beside files
+/// read again by a scan of their locations. A repair of the server's own
+/// state, not a change anyone asked for, so a `GET` may make it.
 async fn missing(state: &AppState, hash: &str) {
     match state.catalog.blob_missing(hash).await {
-        Ok(0) => {}
-        Ok(_) => {
-            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::New).await {
+        Ok(missing) => {
+            // A provider's picture is chosen meanwhile, and may need
+            // fetching too.
+            if (missing.to_fetch > 0 || !missing.to_scan.is_empty())
+                && let Err(err) = metadata::artwork::queue(&state.jobs, Class::New).await
+            {
                 tracing::warn!("fetching pictures can't be queued: {err}");
+            }
+            if let Err(err) = scan::queue(&state.jobs, &missing.to_scan, Class::New).await {
+                tracing::warn!("scans can't be queued: {err}");
             }
         }
         Err(err) => tracing::error!(hash, "a missing blob can't be recorded: {err}"),

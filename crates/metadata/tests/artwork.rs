@@ -355,9 +355,9 @@ async fn a_blob_missing_from_the_data_folder_is_fetched_again() {
             .unwrap()
     };
     let before = seq().await;
-    assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap(), 1);
+    assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap().to_fetch, 1);
     assert!(seq().await > before, "its listings change");
-    assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap(), 0);
+    assert_eq!(s.catalog.blob_missing(&poster.hash).await.unwrap().to_fetch, 0);
     assert_eq!(s.catalog.chosen_picture(work, "poster").await.unwrap(), None);
     assert_eq!(s.run().await.fetched, 1);
     let blobs = Blobs::new(s.dir.path().join("blobs"));

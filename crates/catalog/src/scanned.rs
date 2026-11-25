@@ -643,6 +643,8 @@ impl Catalog {
         works.dedup();
         for work in works {
             availability(&mut tx, work, now).await?;
+            // A missing file's pictures don't count; one back, they do.
+            local_artwork(&mut tx, &self.context, work).await?;
         }
         tx.commit().await?;
         Ok(())
