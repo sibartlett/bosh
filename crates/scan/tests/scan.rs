@@ -522,3 +522,290 @@ async fn a_removed_library_takes_its_copies() {
     assert_eq!(left.0, 0, "no copies left");
     assert!(left.1.is_some(), "the work is marked for removing");
 }
+
+#[tokio::test]
+async fn one_disc_renamed_to_another_film_leaves_its_stack() {
+    let s = setup().await;
+    s.file("Movies/Alien (1979) - cd1.avi", 70_000);
+    s.file("Movies/Alien (1979) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::rename(
+        s.media.path().join("Movies/Alien (1979) - cd2.avi"),
+        s.media.path().join("Movies/Aliens (1986).avi"),
+    )
+    .unwrap();
+    let scanned = s.scan().await;
+    assert_eq!(scanned.moved, 1, "{scanned:?}");
+    assert_eq!(s.works().await, ["Alien (1979): 1/1", "Aliens (1986): 1/1"]);
+    assert_eq!(s.copies("Alien").await, [(None, vec!["Movies/Alien (1979) - cd1.avi".to_owned()])]);
+}
+
+#[tokio::test]
+async fn every_disc_written_again_rejoins_the_stack() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    for n in [1, 2] {
+        std::fs::remove_file(s.media.path().join(format!("Kill Bill (2003)/Kill Bill (2003) - cd{n}.avi"))).unwrap();
+    }
+    s.scan().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.mkv", 71_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.mkv", 81_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(
+            None,
+            vec![
+                "Kill Bill (2003)/Kill Bill (2003) - cd1.mkv".to_owned(),
+                "Kill Bill (2003)/Kill Bill (2003) - cd2.mkv".to_owned()
+            ]
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_disc_replaced_between_scans_takes_its_place() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd2.avi")).unwrap();
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.mkv", 81_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+    assert_eq!(s.copies("Kill Bill").await[0].1.len(), 2);
+}
+
+#[tokio::test]
+async fn discs_that_come_out_of_order_play_in_order() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.file_at("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000, NOW - 10);
+    assert_eq!(s.scan().await.settling, 1);
+    s.clock.advance(scan::SETTLE);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(
+            None,
+            vec![
+                "Kill Bill (2003)/Kill Bill (2003) - cd1.avi".to_owned(),
+                "Kill Bill (2003)/Kill Bill (2003) - cd2.avi".to_owned()
+            ]
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_file_finished_in_place_is_read_again() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET duration = 6000").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    // Its middle filled in; its size and both ends as they were.
+    let path = s.media.path().join("Heat (1995)/Heat (1995).mkv");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[150_000] ^= 0xff;
+    std::fs::write(&path, bytes).unwrap();
+    set_made(&path, OLD + 100);
+    let scanned = s.scan().await;
+    assert_eq!(scanned.changed, 1, "{scanned:?}");
+    let duration: Option<i64> = sqlx::query_scalar("SELECT duration FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(duration, None, "read again");
+}
+
+impl Setup {
+    fn rename(&self, from: &str, to: &str) {
+        let to = self.media.path().join(to);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::rename(self.media.path().join(from), to).unwrap();
+    }
+
+    async fn parts(&self, title: &str) -> Vec<usize> {
+        let mut parts: Vec<usize> = self.copies(title).await.iter().map(|(_, paths)| paths.len()).collect();
+        parts.sort();
+        parts
+    }
+}
+
+#[tokio::test]
+async fn a_stack_missing_a_disc_moves_whole() {
+    let s = setup().await;
+    for n in 1..=3 {
+        s.file(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), 70_000 + n);
+    }
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Haet (2003)/Haet (2003) - cd3.avi")).unwrap();
+    s.scan().await;
+    for n in 1..=2 {
+        s.rename(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), &format!("Heat (2003)/Heat (2003) - cd{n}.avi"));
+    }
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/0"], "one copy, its missing disc with it");
+    assert_eq!(s.parts("Heat").await, [3]);
+}
+
+#[tokio::test]
+async fn a_stack_renamed_a_disc_at_a_time_comes_together() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    assert_eq!(s.parts("Heat").await, [2]);
+}
+
+#[tokio::test]
+async fn a_disc_moved_alone_keeps_its_number() {
+    let s = setup().await;
+    s.file("Alein (1979)/Alein (1979) - cd1.avi", 70_000);
+    s.scan().await;
+    s.rename("Alein (1979)/Alein (1979) - cd1.avi", "Alien (1979)/Alien (1979) - cd1.avi");
+    s.scan().await;
+    s.file("Alien (1979)/Alien (1979) - cd2.avi", 80_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Alien (1979): 1/1"]);
+    assert_eq!(s.parts("Alien").await, [2]);
+}
+
+#[tokio::test]
+async fn releases_on_dvd5_and_dvd9_are_two_copies() {
+    let s = setup().await;
+    s.file("Movie (2010)/Movie (2010) DVD5.mkv", 70_000);
+    s.scan().await;
+    s.file("Movie (2010)/Movie (2010) DVD9.mkv", 80_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Movie (2010): 2/2"]);
+}
+
+#[tokio::test]
+async fn a_stack_with_a_gap_doesnt_play() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd3.avi", 90_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/0"]);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+}
+
+#[tokio::test]
+async fn a_disc_renumbered_takes_its_new_place() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 80_000);
+    s.scan().await;
+    s.rename("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", "Kill Bill (2003)/Kill Bill (2003) - cd2.avi");
+    s.scan().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Kill Bill (2003): 1/1"]);
+    assert_eq!(
+        s.copies("Kill Bill").await[0].1,
+        ["Kill Bill (2003)/Kill Bill (2003) - cd1.avi", "Kill Bill (2003)/Kill Bill (2003) - cd2.avi"]
+    );
+}
+
+#[tokio::test]
+async fn a_disc_added_as_its_stack_is_renamed_joins_it() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    for n in 1..=2 {
+        s.rename(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), &format!("Heat (2003)/Heat (2003) - cd{n}.avi"));
+    }
+    s.file("Heat (2003)/Heat (2003) - cd3.avi", 90_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    assert_eq!(s.parts("Heat").await, [3]);
+}
+
+#[tokio::test]
+async fn a_disc_renamed_into_a_matched_stack_leaves_no_work_behind() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.avi", 80_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'matched'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.rename("Heat (1995)/Heat (1995) - cd2.avi", "Heat (1995)/Heat (1995) - cd2.mkv");
+    s.scan().await;
+    assert_eq!(s.parts("Heat").await, [2], "it rejoined its stack");
+    let stray: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM works w WHERE w.copies_gone IS NULL
+         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id)",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(stray, 0, "a work made for it is marked for removing");
+}
+
+#[tokio::test]
+async fn a_disc_renamed_without_a_number_keeps_its_place() {
+    let s = setup().await;
+    s.file("Heat (2003)/Heat (2003) - cd1.avi", 70_000);
+    s.file("Heat (2003)/Heat (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Heat (2003).avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+}
+
+#[tokio::test]
+async fn two_discs_one_missing_move_whole() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Haet (2003)/Haet (2003) - cd2.avi")).unwrap();
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/0"]);
+    assert_eq!(s.parts("Heat").await, [2]);
+}
+
+#[tokio::test]
+async fn a_disc_back_where_it_was_stays_as_the_rest_move() {
+    let s = setup().await;
+    for n in 1..=3 {
+        s.file(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), 70_000 + n);
+    }
+    s.scan().await;
+    let aside = s.media.path().parent().unwrap().join(format!("cd3-{}", std::process::id()));
+    std::fs::rename(s.media.path().join("Haet (2003)/Haet (2003) - cd3.avi"), &aside).unwrap();
+    s.scan().await;
+    std::fs::rename(&aside, s.media.path().join("Haet (2003)/Haet (2003) - cd3.avi")).unwrap();
+    for n in 1..=2 {
+        s.rename(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), &format!("Heat (2003)/Heat (2003) - cd{n}.avi"));
+    }
+    s.scan().await;
+    assert_eq!(s.parts("Heat").await, [2]);
+    assert_eq!(s.copies("Haet").await, [(None, vec!["Haet (2003)/Haet (2003) - cd3.avi".to_owned()])]);
+}
+
+#[tokio::test]
+async fn a_stack_renamed_with_its_discs_renumbered_plays_in_its_new_order() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+    s.rename("Haet (2003)/Haet (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    assert_eq!(s.copies("Heat").await[0].1, ["Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd2.avi"]);
+}

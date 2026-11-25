@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a119add77c55a9f0b5399c1b3a8376fe77aecef04d10452b36347ca9401103d0"
+}

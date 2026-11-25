@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", path, size, version, fingerprint, missing_since IS NOT NULL AS \"missing!: bool\"\n               FROM files WHERE location_id = ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.path, f.size, f.version, f.fingerprint, f.modified,\n                      f.missing_since IS NOT NULL AS \"missing!: bool\",\n                      p.copy_id AS \"copy?: Uuid\", p.position AS \"position?: i64\"\n               FROM files f LEFT JOIN copy_parts p ON p.copy_id = (\n                   SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id\n               WHERE f.location_id = ?1",
   "describe": {
     "columns": [
       {
@@ -59,10 +59,43 @@
         }
       },
       {
-        "name": "missing!: bool",
+        "name": "modified",
         "ordinal": 5,
         "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "modified"
+          }
+        }
+      },
+      {
+        "name": "missing!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "position?: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "position"
+          }
+        }
       }
     ],
     "parameters": {
@@ -74,8 +107,11 @@
       false,
       true,
       true,
-      false
+      true,
+      false,
+      false,
+      null
     ]
   },
-  "hash": "19e524abfd1af139c0c8b9ec6cbcefa497ef3f3efb61a8abb2e24de0460e59ca"
+  "hash": "d4ad3787efd025da42402a2ee86d4ba58aa682fe1c229a250141b4b8b5eb9fbc"
 }

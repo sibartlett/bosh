@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2\n                 AND NOT EXISTS (SELECT 1 FROM copy_parts q WHERE q.copy_id = ?1 AND q.position = ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "055a6c015c4e6817dbad1d4095cf50088b25855722a1e517cae108c2c452d66d"
+}

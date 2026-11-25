@@ -1,0 +1,47 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH per_copy AS (\n               SELECT c.id, c.added, l.library_id,\n                      CASE WHEN c.origin = 'scanned' AND COUNT(*) > 1\n                                AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0\n                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)\n           SELECT library_id AS \"library!: Uuid\", COUNT(*) AS \"copies!: i64\", SUM(ok) AS \"reachable!: i64\",\n                  MIN(added) AS \"added!: i64\"\n           FROM per_copy GROUP BY library_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a0a1a3daa192d31750fc320ede5f02e1e6836badd64b236f77b56cbc2453ea53"
+}
