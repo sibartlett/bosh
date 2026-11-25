@@ -16,6 +16,7 @@ pub mod events;
 mod layers;
 mod libraries;
 mod play;
+mod search;
 mod web;
 
 use std::future::Future;
@@ -100,6 +101,8 @@ pub(crate) struct Inner {
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
+    /// Search over the catalog, with its index of slips.
+    pub(crate) search: catalog::Search,
     pub(crate) connections: Connections,
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
@@ -129,6 +132,7 @@ impl Api {
         auth: Arc<dyn Auth>,
     ) -> Self {
         let hub = Hub::new(context.clone());
+        let search = catalog::Search::new(catalog.clone(), jobs.cpu().clone());
         let state = AppState(Arc::new(Inner {
             context,
             db,
@@ -136,6 +140,7 @@ impl Api {
             auth,
             accounts,
             catalog,
+            search,
             connections,
             jobs,
             blobs: OnceLock::new(),
@@ -178,6 +183,9 @@ impl Api {
     /// running then finish.
     pub fn serve(&self, listener: TcpListener) -> impl Future<Output = io::Result<()>> + Send + 'static {
         let mut stopping = self.state.stopping.subscribe();
+        // Search's index of slips is built in the background from the
+        // start; until it's ready, words are found as typed.
+        self.state.search.refresh();
         // Each request knows the address it came from, for the sign-in
         // limits.
         let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -233,6 +241,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
         .routes(routes!(artwork::get))
+        .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::remove))
         .routes(routes!(play::report))

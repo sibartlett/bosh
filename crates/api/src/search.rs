@@ -1,0 +1,124 @@
+//! Search ([catalog.md](../../../specs/catalog.md#search)): what a query
+//! finds, grouped by kind. So far, titles: works by their titles, sort and
+//! original titles and aliases. Live TV and people join with them.
+
+use axum::Json;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use catalog::{QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::artwork::PictureInfo;
+use crate::error::{ApiError, ErrorCode};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct SearchQuery {
+    /// What to find, up to 200 characters: words in any order, each the
+    /// start of a word of a name; a year at the end keeps titles of that
+    /// year or one either side.
+    q: String,
+    /// How many of each kind, 1 to 200; 40 if not sent.
+    limit: Option<u32>,
+}
+
+/// What a search found, grouped by kind, best first in each. More kinds
+/// may come (Live TV, people).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SearchResults {
+    titles: Vec<TitleFound>,
+}
+
+/// A work a search found.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TitleFound {
+    id: Uuid,
+    /// `movie` so far; `show`, `episode` and the other kinds of work as
+    /// they come.
+    kind: String,
+    title: String,
+    /// Its title in its own language, once matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i64>,
+    /// Whether a copy of it plays now.
+    available: bool,
+    /// Whether the profile has watched it.
+    watched: bool,
+    /// Its poster, once fetched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+}
+
+/// Finds works by their names, through slips: a word with a letter or two
+/// wrong, words written together or apart, a name alike enough. Grouped
+/// by kind, each kind best first: a name that is the whole query, then
+/// names that begin with it, then a word of the name onwards, then the
+/// rest; what slips find comes after what the query finds as typed.
+#[utoipa::path(
+    get,
+    path = "/search",
+    operation_id = "search",
+    tag = "libraries",
+    params(SearchQuery),
+    responses(
+        (status = 200, description = "What it found", body = SearchResults),
+        (status = 400, description = "`q` is missing or too long, or `limit` isn't 1 to 200", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<SearchQuery>, QueryRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let bad = || {
+        ApiError::new(ErrorCode::BadRequest, "`q` is what to find, up to 200 characters, and `limit` 1 to 200.")
+            .into_response()
+    };
+    let Ok(Query(query)) = query else {
+        return bad();
+    };
+    let limit = query.limit.unwrap_or(RESULTS);
+    if !(1..=RESULTS_AT_MOST).contains(&limit) || query.q.chars().count() > QUERY_AT_MOST {
+        return bad();
+    }
+    let found = match state.search.works(&query.q, viewer.profile, limit).await {
+        Ok(found) => found,
+        Err(err) => return internal(&err),
+    };
+    let ids: Vec<Uuid> = found.iter().map(|w| w.id).collect();
+    let mut posters = match state.catalog.chosen_pictures(&ids, "poster").await {
+        Ok(posters) => posters,
+        Err(err) => return internal(&err),
+    };
+    let titles = found
+        .into_iter()
+        .map(|w| TitleFound {
+            poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
+            id: w.id,
+            kind: w.kind,
+            title: w.title,
+            original_title: w.original_title,
+            year: w.year,
+            available: w.available,
+            watched: w.watched,
+        })
+        .collect();
+    Json(SearchResults { titles }).into_response()
+}
+
+fn internal(err: &catalog::CatalogError) -> Response {
+    tracing::error!("the catalog can't be searched: {err}");
+    ApiError::new(ErrorCode::Internal, "The search couldn't be done.").into_response()
+}
