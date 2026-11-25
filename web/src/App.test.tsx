@@ -270,6 +270,45 @@ test("a library opens to its works, and an administrator scans it", async () => 
   expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
 });
 
+test("a search finds titles as the person types", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/search": (_, url) => ({
+      status: 200,
+      body: {
+        titles:
+          url.searchParams.get("q") === "matirx"
+            ? [
+                {
+                  id: "w1",
+                  kind: "movie",
+                  title: "The Matrix",
+                  year: 1999,
+                  available: true,
+                  watched: false,
+                  poster: { address: "/api/v1/works/w1/artwork/poster?v=ab", width: 780, height: 1170, hash: "ab" },
+                },
+              ]
+            : [],
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start();
+
+  await user.type(await screen.findByLabelText("Search"), "matirx");
+  expect(await screen.findByText("The Matrix (1999)")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Play The Matrix (1999)" }).getAttribute("href")).toBe("/play/w1");
+  // Sent once typing paused, not for each letter.
+  expect(sent.filter((s) => s.route === "GET /api/v1/search").length).toBe(1);
+
+  await user.clear(screen.getByLabelText("Search"));
+  await user.type(screen.getByLabelText("Search"), "zzz");
+  expect(await screen.findByText("Nothing found for “zzz”.")).toBeTruthy();
+});
+
 const decision = {
   session: "s1",
   copy: "c1",

@@ -6,6 +6,8 @@ import type { components, paths } from "./schema";
 
 export type Me = components["schemas"]["MeInfo"];
 export type Library = components["schemas"]["LibraryInfo"];
+/** A work as a list shows it: a library's, or what a search found. */
+export type WorkSummary = Pick<components["schemas"]["WorkInfo"], "id" | "title" | "year" | "available" | "poster">;
 type ErrorBody = components["schemas"]["Error"];
 
 export const api = createClient<paths>({
