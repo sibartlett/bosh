@@ -1,0 +1,185 @@
+//! Probing a scanned movie library in a folder on this computer, with a
+//! fake transcoder, against a real catalog.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, NewLibrary, NewLocation};
+use common::Fake;
+use context::{Context, ManualClock, SeededRandom};
+use playback::{ProbeError, ProbeRun, Prober, Transcoder, TranscoderError, Transcoders};
+use reqwest::Url;
+use uuid::Uuid;
+
+const TOKEN: &str = "a-token-long-enough-to-take";
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    media: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+    connections: integrations::Connections,
+    scanner: Arc<scan::Scanner>,
+    location: Uuid,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let scanner = scan::Scanner::new(context, catalog.clone(), connections.clone());
+    Setup { _dir: dir, media, db, catalog, connections, scanner, location: added.locations[0].id }
+}
+
+impl Setup {
+    /// Writes a movie file, made long ago, and scans it in.
+    async fn movie(&self, path: &str) {
+        let full = self.media.path().join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        let bytes: Vec<u8> = path.bytes().cycle().take(200_000).collect();
+        std::fs::write(&full, bytes).unwrap();
+        let file = std::fs::File::options().write(true).open(&full).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        self.scanner.scan(self.location, || false).await.unwrap();
+    }
+
+    fn prober(&self, transcoders: Transcoders) -> Arc<Prober> {
+        Prober::new(self.catalog.clone(), self.connections.clone(), transcoders)
+    }
+}
+
+async fn transcoder(fake: Fake) -> (Transcoders, Fake) {
+    let addr = fake.clone().serve().await;
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    (Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap()), fake)
+}
+
+#[tokio::test]
+async fn scanned_files_are_probed_once_with_their_paths() {
+    let s = setup().await;
+    s.movie("Heat (1995)/Heat (1995).mkv").await;
+    s.movie("Alien (1979).mkv").await;
+    let (transcoders, fake) = transcoder(Fake::new(TOKEN)).await;
+    let prober = s.prober(transcoders);
+
+    let run = prober.probe(None, || false).await.unwrap();
+    assert_eq!(run, ProbeRun { probed: 2, ..ProbeRun::default() });
+    let mut asked = fake.asked();
+    asked.sort();
+    let root = std::fs::canonicalize(s.media.path()).unwrap();
+    assert_eq!(
+        asked,
+        vec![
+            root.join("Alien (1979).mkv").to_str().unwrap().to_owned(),
+            root.join("Heat (1995)").join("Heat (1995).mkv").to_str().unwrap().to_owned(),
+        ],
+        "the transcoder reads them by their paths"
+    );
+
+    let rows: Vec<(String, i64, i64, String)> =
+        sqlx::query_as("SELECT path, probe_version, duration, video_codec FROM files ORDER BY path")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(rows[0], ("Alien (1979).mkv".into(), 1, 3_600_000, "hevc".into()));
+    let durations: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT duration FROM copies").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(durations, vec![Some(3_600_000), Some(3_600_000)]);
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files LIMIT 1").fetch_one(s.db.read()).await.unwrap();
+    assert!(probe.contains("\"container\":\"mkv\""), "kept whole: {probe}");
+
+    assert_eq!(prober.probe(None, || false).await.unwrap(), ProbeRun::default(), "nothing is left");
+    assert_eq!(fake.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn a_newer_prober_probes_again() {
+    let s = setup().await;
+    s.movie("Alien (1979).mkv").await;
+    let (old, _) = transcoder(Fake::new(TOKEN)).await;
+    assert_eq!(s.prober(old).probe(None, || false).await.unwrap().probed, 1);
+    let (new, fake) = transcoder(Fake { probe_version: 2, ..Fake::new(TOKEN) }).await;
+    assert_eq!(s.prober(new).probe(None, || false).await.unwrap().probed, 1);
+    assert_eq!(fake.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_waits() {
+    let s = setup().await;
+    s.movie("broken (1999).mkv").await;
+    s.movie("asleep (2001).mkv").await;
+    s.movie("Alien (1979).mkv").await;
+    let (transcoders, fake) = transcoder(Fake::new(TOKEN)).await;
+    let prober = s.prober(transcoders);
+
+    let run = prober.probe(Some(s.location), || false).await.unwrap();
+    assert_eq!(run, ProbeRun { probed: 1, failed: 1, skipped: 1, stopped: false });
+    let error: Option<String> = sqlx::query_scalar("SELECT probe_error FROM files WHERE path LIKE 'broken%'")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(error.as_deref(), Some("ffmpeg_failed!"));
+
+    // The rejected file isn't asked about again; the one asleep is.
+    let run = prober.probe(Some(s.location), || false).await.unwrap();
+    assert_eq!(run, ProbeRun { skipped: 1, ..ProbeRun::default() });
+    assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 1);
+    assert_eq!(fake.asked().iter().filter(|p| p.contains("asleep")).count(), 2);
+}
+
+#[tokio::test]
+async fn a_pass_stops_when_asked() {
+    let s = setup().await;
+    s.movie("Alien (1979).mkv").await;
+    let (transcoders, fake) = transcoder(Fake::new(TOKEN)).await;
+    let run = s.prober(transcoders).probe(None, || true).await.unwrap();
+    assert!(run.stopped);
+    assert!(fake.asked().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_transcoder_that_probes_nothing_is_done() {
+    let s = setup().await;
+    s.movie("Alien (1979).mkv").await;
+    let err = s.prober(Transcoders::new()).probe(None, || false).await.unwrap_err();
+    assert!(matches!(err, ProbeError::NoTranscoder), "{err}");
+    let (transcoders, fake) = transcoder(Fake { ffprobe: false, ..Fake::new(TOKEN) }).await;
+    let err = s.prober(transcoders).probe(None, || false).await.unwrap_err();
+    assert!(matches!(err, ProbeError::NoFfprobe), "{err}");
+    assert!(fake.asked().is_empty());
+}
+
+#[tokio::test]
+async fn the_transcoder_takes_its_own_token_alone() {
+    let addr = Fake::new(TOKEN).serve().await;
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    let err = Transcoder::connect(url, "another-token-entirely").await.unwrap_err();
+    assert!(matches!(err, TranscoderError::Refused { status: 401, .. }), "{err}");
+}

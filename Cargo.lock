@@ -2924,6 +2924,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "playback"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "catalog",
+ "context",
+ "db",
+ "integrations",
+ "jobs",
+ "reqwest",
+ "rustls",
+ "scan",
+ "serde",
+ "serde_json",
+ "sources-api",
+ "sources-local",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "transcoder-api",
+ "uuid",
+]
+
+[[package]]
 name = "plist"
 version = "1.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

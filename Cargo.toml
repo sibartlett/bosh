@@ -23,9 +23,11 @@ jobs = { path = "crates/jobs" }
 metadata = { path = "crates/metadata" }
 metadata-api = { path = "crates/metadata-api" }
 metadata-tmdb = { path = "crates/metadata-tmdb" }
+playback = { path = "crates/playback" }
 scan = { path = "crates/scan" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }
+transcoder-api = { path = "crates/transcoder-api" }
 getrandom = "0.4.3"
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
