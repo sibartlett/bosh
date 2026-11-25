@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET seq = ?2\n             WHERE id IN (SELECT c.work_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6a61de9762986038ba80679c726449a5423bdaf844ad90ba16176acd26d37d3f"
+}

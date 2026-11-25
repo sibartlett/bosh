@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::local::{ArtworkSidecar, NfoSidecar, artwork_of, local_artwork, nfo_of};
+use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
@@ -60,6 +60,8 @@ pub struct KnownFile {
     pub nfo: Option<NfoSidecar>,
     /// The pictures beside it when last scanned.
     pub artwork: Vec<ArtworkSidecar>,
+    /// The subtitle files beside it when last scanned.
+    pub subtitles: Vec<SubtitleSidecar>,
 }
 
 /// A file of a [`Group`], as the scanner found it.
@@ -205,6 +207,7 @@ impl Catalog {
                 position: r.position,
                 nfo: nfo_of(&r.sidecars),
                 artwork: artwork_of(&r.sidecars),
+                subtitles: subtitles_of(&r.sidecars),
             })
             .collect())
     }

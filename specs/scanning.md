@@ -7,7 +7,8 @@ schedule (every 6 hours, or daily for a watched one, not yet set by the
 owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, offline locations, and
-movies' NFOs (from Pley's `nfo.rs`) and the pictures beside them. In
+movies' NFOs (from Pley's `nfo.rs`), and the pictures and subtitle files
+beside them. In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
@@ -23,7 +24,7 @@ queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Not yet: probing as a step of the scan
 itself, the list of files with problems, NFOs of other kinds than
-movies, subtitles beside files, extras as
+movies, extras as
 works, `.plexignore`, scanning only the folders that changed, an
 administrator confirming an
 offline location's files gone, the Needs a match screen, choosing
@@ -259,8 +260,17 @@ Read beside the file, and in its folder for the folder's work:
   file there has one), chosen unless the owner chose another; when it
   goes, the provider's is chosen again. A picture whose blob is lost is
   read again by a scan of its location.
-- **Subtitles**: `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
-  WebVTT, ASS or PGS (`.sup`), attached to the copy.
+- **Subtitles**: `<name>.<language>[.forced][.sdh][.default].<ext>`, in
+  SubRip, WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are
+  those named after its file beside it (`Heat (1995).en.srt`, in any case),
+  each the longest-named video's of its folder. The language is the first
+  word after the movie's name, or else the last word that is a language
+  code written in lower case (`Commentary.en.srt`, `Commentary.pt-BR.srt`), so a title such as `Extended.Cut` gives none.
+  `forced` or `foreign` says forced; `sdh` and `cc` say SDH, and so does
+  `hi` after a language (with none before it, `hi` is Hindi); `default` says default;
+  the other words are its title. What a name says is kept in the file's
+  `sidecars`, and one still being written waits; the file itself is read
+  only when it plays.
 - Sidecars are read, never written: the server keeps what it makes in its
   own data folder.
 

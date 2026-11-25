@@ -22,19 +22,23 @@ the old stream's last picture, and the network's memory of a step's
 bitrate. Stream keys are random and held with the session in memory,
 rather than signed with `secret.key`: they end with it all the same; the
 network's memory is kept in memory too, under a key made at start, so a
-restart forgets it. Subtitles: a file's embedded tracks, chosen in a play
+restart forgets it. Subtitles: a file's embedded tracks, and the subtitle
+files beside it as tracks numbered by their paths' hash from 1000 (so a
+file keeps its number when others come), chosen in a play
 request or left to the profile's choice for the show or movie (kept by
 the track's language, title and flags, not its index), else to the
 file's forced and default flags; text sent beside the stream as WebVTT
 through the transcoder at the session's keyed address
 (`subtitles.vtt`), in the file where a player shows the format itself
 and plays it as it is, else drawn in; pictures drawn into the video,
-which makes the session a transcode; the web player's Subtitles menu.
+which makes the session a transcode; a subtitle file is read out or drawn
+in from its own path, never taken as in the file; the web player's
+Subtitles menu.
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched
-beside the stream, ASS styling, subtitle timing, subtitle files beside the
-video, added subtitles and providers, subtitles for Jellyfin's apps,
+beside the stream, ASS styling, subtitle timing, subtitle files in a
+`Subs` folder or named by language's name (`English.srt`), added subtitles and providers, subtitles for Jellyfin's apps,
 copies of several parts,
 markers, chapters and seek previews, history, stops from a remote and the
 activity view, the speed test (so Automatic starts at the Original on a
@@ -183,7 +187,8 @@ The answer is the **decision**:
   audio: TrackId | null;
   subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
   subtitle_tracks: { id: TrackId; codec: string; language?: string; title?: string; forced: boolean;
-                     default: boolean; hearing_impaired: boolean; picture: boolean }[]; // for a menu
+                     default: boolean; hearing_impaired: boolean; picture: boolean;
+                     external: boolean }[];   // for a menu; external: a file beside the video
   adaptive: boolean;              // the stream comes in several sizes
   original_only: boolean;         // the server converts no video (Quality)
   markers: Marker[]; chapters: Chapter[]; previews?: string;
@@ -313,7 +318,9 @@ Without a track asked for, the server chooses, as Pley does:
   or a choice the copy has no track like, are left out, and the decision
   says so (`subtitles_left_out`). A copy whose subtitles burned in would
   convert video that plays otherwise is tried again without them, last,
-  when the conversion can't start (a limit, the transcoder).
+  when the conversion can't start (a limit, the transcoder) or its
+  subtitle file can't be read; with nothing to try after, a subtitle file
+  that can't be read is left out and the copy converts all the same.
 - A track is named by its stream index, which is its copy's: a request
   naming one names the copy too, or the track isn't kept as the choice.
   A player asking again after a stream failed names neither, so another

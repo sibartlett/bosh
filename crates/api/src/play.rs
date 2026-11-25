@@ -357,6 +357,8 @@ pub(crate) struct SubtitleTrackInfo {
     /// Pictures rather than text: they're drawn into the video where the
     /// player doesn't show them.
     picture: bool,
+    /// A subtitle file beside the video, rather than a track in it.
+    external: bool,
 }
 
 /// The quality it plays at.
@@ -438,6 +440,7 @@ impl Decision {
                     default: t.default,
                     hearing_impaired: t.hearing_impaired,
                     picture: !t.text,
+                    external: t.external,
                 })
                 .collect(),
         }

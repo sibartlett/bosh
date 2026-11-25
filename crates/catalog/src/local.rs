@@ -175,6 +175,88 @@ impl ArtworkSidecar {
     }
 }
 
+/// A subtitle file beside a file, as the scan last found it: its size and
+/// times, to tell when it changes, and what its name says
+/// (scanning.md#sidecars). It's read only when it plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubtitleSidecar {
+    /// In the location, as its files' paths are.
+    pub path: String,
+    pub size: i64,
+    pub modified: Option<i64>,
+    pub version: Option<String>,
+    /// As its name gives it (`en`, `pt-BR`, `fre`); `None` when it gives
+    /// none.
+    pub language: Option<String>,
+    pub forced: bool,
+    /// `sdh`, `cc` or `hi` (after a language) in its name.
+    pub hearing_impaired: bool,
+    /// `default` in its name: it shows as a file's default track does.
+    pub default: bool,
+    /// The rest of its name between the video's and its extension, if any
+    /// (`Commentary`).
+    pub title: Option<String>,
+    /// As the transcoder names it: `subrip`, `webvtt`, `ass`, `ssa`,
+    /// `hdmv_pgs_subtitle`.
+    pub codec: String,
+}
+
+impl SubtitleSidecar {
+    fn to_json(&self) -> Value {
+        let mut entry = Map::new();
+        entry.insert("kind".into(), "subtitle".into());
+        entry.insert("path".into(), self.path.clone().into());
+        entry.insert("size".into(), self.size.into());
+        entry.insert("modified".into(), self.modified.into());
+        entry.insert("version".into(), self.version.clone().into());
+        entry.insert("language".into(), self.language.clone().into());
+        entry.insert("forced".into(), self.forced.into());
+        entry.insert("hearing_impaired".into(), self.hearing_impaired.into());
+        entry.insert("default".into(), self.default.into());
+        entry.insert("title".into(), self.title.clone().into());
+        entry.insert("codec".into(), self.codec.clone().into());
+        Value::Object(entry)
+    }
+
+    fn from_json(entry: &Value) -> Option<Self> {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
+        Some(Self {
+            path: text("path")?,
+            size: entry.get("size")?.as_i64()?,
+            modified: entry.get("modified").and_then(Value::as_i64),
+            version: text("version"),
+            language: text("language"),
+            forced: flag("forced"),
+            hearing_impaired: flag("hearing_impaired"),
+            default: flag("default"),
+            title: text("title"),
+            codec: text("codec")?,
+        })
+    }
+}
+
+/// The subtitle files a file's `sidecars` names, in the order kept.
+pub(crate) fn subtitles_of(sidecars: &str) -> Vec<SubtitleSidecar> {
+    let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(sidecars) else { return Vec::new() };
+    entries
+        .iter()
+        .filter(|e| e.get("kind").and_then(Value::as_str) == Some("subtitle"))
+        .filter_map(SubtitleSidecar::from_json)
+        .collect()
+}
+
+/// `sidecars` with its subtitle files replaced by `subtitles`.
+fn with_subtitles(sidecars: &str, subtitles: &[SubtitleSidecar]) -> String {
+    let mut entries = match serde_json::from_str::<Value>(sidecars) {
+        Ok(Value::Array(entries)) => entries,
+        _ => Vec::new(),
+    };
+    entries.retain(|e| e.get("kind").and_then(Value::as_str) != Some("subtitle"));
+    entries.extend(subtitles.iter().map(SubtitleSidecar::to_json));
+    Value::Array(entries).to_string()
+}
+
 /// The pictures a file's `sidecars` names.
 pub(crate) fn artwork_of(sidecars: &str) -> Vec<ArtworkSidecar> {
     let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(sidecars) else { return Vec::new() };
@@ -226,6 +308,40 @@ fn clash(a: &[(String, String)], b: &[(String, String)]) -> bool {
 pub type NameOf<'a> = &'a (dyn Fn(&str) -> Named + Sync);
 
 impl Catalog {
+    /// Records the subtitle files beside `file` now; its works' listings
+    /// change, as what they play with does, but not the works themselves:
+    /// a match being written stands. A file the catalog doesn't have is
+    /// skipped.
+    pub async fn set_subtitles(&self, file: Uuid, subtitles: &[SubtitleSidecar]) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        let Some(sidecars) =
+            sqlx::query_scalar!("SELECT sidecars FROM files WHERE id = ?1", file).fetch_optional(&mut *tx).await?
+        else {
+            return Ok(());
+        };
+        let written = with_subtitles(&sidecars, subtitles);
+        let works =
+            sqlx::query_scalar!("SELECT count(*) FROM copy_parts WHERE file_id = ?1", file).fetch_one(&mut *tx).await?;
+        if works == 0 {
+            sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        let seq = next_seq(&mut tx).await?;
+        // Not a change of the file's: its probe stands.
+        sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
+        sqlx::query!(
+            "UPDATE works SET seq = ?2
+             WHERE id IN (SELECT c.work_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1)",
+            file,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Records the pictures beside `file` now, and gives the work of its
     /// copy its local artwork again ([`local_artwork`]). A file the catalog
     /// doesn't have is skipped.

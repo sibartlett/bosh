@@ -3,10 +3,10 @@
 //! choice yet, a forced track in the audio's language, or one the file
 //! marks to show.
 //!
-//! Tracks are a file's subtitle streams, embedded in it, each named by its
-//! stream index as audio tracks are. A subtitle file beside the video can
-//! join them later as a stream of its own (the transcoder numbers those
-//! from 1000), with its path: nothing here depends on where a track is.
+//! Tracks are a file's subtitle streams, each named by its stream index as
+//! audio tracks are: those embedded in it, and the subtitle files beside
+//! it, joined as streams of their own (`crate::sidecars`). Nothing here
+//! depends on where a track is; how it shows does (`crate::decide`).
 
 use catalog::{SubtitleChoice, TrackLike};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec};

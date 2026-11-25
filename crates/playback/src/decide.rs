@@ -418,8 +418,9 @@ enum Shown {
     LeftOut,
 }
 
-/// How `track` shows on the device: in the file where the player shows
-/// its format and the file plays as it is (`as_it_is`), but for WebVTT,
+/// How `track` shows on the device: in the file where it's the file's own,
+/// the player shows its format and the file plays as it is (`as_it_is`),
+/// but for WebVTT,
 /// which browsers don't show from a file; beside as WebVTT, text the
 /// player shows that way, where a transcoder can read it out; else drawn
 /// into converted video, where the transcoder can draw it, there's video
@@ -429,7 +430,9 @@ enum Shown {
 fn show(track: &MediaStream, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
     let profile = input.profile;
     let text = subtitles::is_text(track);
+    // A subtitle file beside the video isn't in the file played.
     if track.codec != "webvtt"
+        && !track.external
         && profile.shows_subtitles(&track.codec)
         && as_it_is
         && input.asked != Some(Asked::Stream)
@@ -1373,6 +1376,22 @@ mod tests {
         // A stream can't carry them: drawn in.
         let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), Some(Asked::Stream)).unwrap();
         assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Transcode, Some(Delivery::Burned)));
+    }
+
+    #[test]
+    fn a_subtitle_file_beside_the_video_is_never_in_the_file() {
+        let mut beside = subtitle(1000, "hdmv_pgs_subtitle");
+        beside.external = true;
+        let mut text = subtitle(1001, "subrip");
+        text.external = true;
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), beside, text]);
+        let mut p = browser();
+        p.containers.push("mkv".into());
+        p.subtitles = vec!["hdmv_pgs_subtitle".into(), "subrip".into(), "webvtt".into()];
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(1000), None).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Transcode, Some(Delivery::Burned)));
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(1001), None).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Direct, Some(Delivery::Beside)));
     }
 
     #[test]

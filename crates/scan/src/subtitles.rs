@@ -1,0 +1,233 @@
+//! Subtitle files beside a movie's file (scanning.md#sidecars):
+//! `<name>.<ext>`, or `<name>.<language>[.forced][.sdh][.default].<ext>`
+//! with a title's words around the language, in SubRip, WebVTT, ASS or
+//! PGS. What a name says is kept in the file's `sidecars`; the file itself
+//! is read only when it plays.
+
+use std::collections::HashMap;
+
+use catalog::SubtitleSidecar;
+use sources_api::Entry;
+
+/// Subtitle files kept, by extension in lower case, with the codec the
+/// transcoder names each by.
+pub const EXTENSIONS: &[(&str, &str)] =
+    &[("srt", "subrip"), ("vtt", "webvtt"), ("ass", "ass"), ("ssa", "ssa"), ("sup", "hdmv_pgs_subtitle")];
+
+/// A location's subtitle files, each with its name in lower case, and its
+/// videos' names without their extensions in lower case, both by their
+/// folders as they're written: a folder named alike in another case is
+/// another.
+pub struct Listed<'a> {
+    pub by_folder: &'a HashMap<String, Vec<(String, Entry)>>,
+    pub videos: &'a HashMap<String, Vec<String>>,
+}
+
+/// `name` in lower case a character at a time, as names are matched: a
+/// Greek capital sigma is `σ` wherever it comes, as it is in a longer name.
+pub fn fold(name: &str) -> String {
+    name.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// The folder and the name of `path`.
+pub fn split(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// A name without its extension.
+pub fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// The subtitle files of the video at `path`, by path: those named after
+/// it beside it, each the longest named video's of its folder (`Heat.en.srt`
+/// is `Heat.mkv`'s, `Heat 2.en.srt` isn't).
+pub fn subtitles_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<&'a Entry> {
+    let (folder, file) = split(path);
+    let own = fold(stem(file));
+    let others = listed.videos.get(folder);
+    let mut found: Vec<&Entry> = listed
+        .by_folder
+        .get(folder)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| {
+            let of = |video: &str| name.strip_prefix(video).is_some_and(|rest| rest.starts_with('.'));
+            of(&own) && !others.into_iter().flatten().any(|other| other.len() > own.len() && of(other))
+        })
+        .map(|(_, entry)| entry)
+        .collect();
+    found.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+    found
+}
+
+/// What the name of `entry`, a subtitle file of the video `video` (its
+/// name without its extension), says.
+pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
+    let name = split(entry.path.as_str()).1;
+    let (rest, ext) = name.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    let codec = EXTENSIONS.iter().find(|(e, _)| *e == ext)?.1;
+    // What's between the video's name and the extension, as written: past
+    // the characters that are the video's name in lower case.
+    let middle = rest.get(past(rest, video)..).unwrap_or_default().trim_start_matches('.');
+    let mut sidecar = SubtitleSidecar {
+        path: entry.path.as_str().to_owned(),
+        size: i64::try_from(entry.size).unwrap_or(i64::MAX),
+        modified: entry.modified,
+        version: entry.version.clone(),
+        codec: codec.to_owned(),
+        ..SubtitleSidecar::default()
+    };
+    // A language is the first word, or the last before the flags when it's
+    // written as codes are (`Heat.2.en.srt`): a title's words aren't
+    // (`Heat.Extended.Cut.srt`, `Commentary.by.Mann`).
+    let tokens: Vec<&str> = middle.split('.').filter(|t| !t.is_empty()).collect();
+    let flag = |token: &str, language: bool| {
+        matches!(token.to_ascii_lowercase().as_str(), "forced" | "foreign" | "sdh" | "cc" | "default")
+            || (language && token.eq_ignore_ascii_case("hi"))
+    };
+    let first_is = tokens.first().is_some_and(|t| is_language(t) && !flag(t, false));
+    let last_word = tokens.iter().rposition(|t| !flag(t, true));
+    let at = if first_is {
+        Some(0)
+    } else {
+        last_word
+            .filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at]))
+            // `hi` with no language before it is Hindi's (`Commentary.hi`).
+            .or_else(|| tokens.iter().rposition(|t| t.eq_ignore_ascii_case("hi")))
+    };
+    let mut title: Vec<&str> = Vec::new();
+    for (n, token) in tokens.iter().enumerate() {
+        if Some(n) == at {
+            sidecar.language = Some((*token).to_owned());
+            continue;
+        }
+        match token.to_ascii_lowercase().as_str() {
+            "forced" | "foreign" => sidecar.forced = true,
+            "sdh" | "cc" => sidecar.hearing_impaired = true,
+            // Hindi's code, unless a language came before it.
+            "hi" if at.is_some_and(|at| at < n) => sidecar.hearing_impaired = true,
+            "default" => sidecar.default = true,
+            _ => title.push(token),
+        }
+    }
+    sidecar.title = Some(title.join(" ")).filter(|t| !t.is_empty());
+    Some(sidecar)
+}
+
+/// How far into `name` its first characters are `prefix`, alike but for
+/// case; all of it when they're not.
+fn past(name: &str, prefix: &str) -> usize {
+    let wanted = fold(prefix);
+    let mut read = String::new();
+    for (at, c) in name.char_indices() {
+        if read == wanted {
+            return at;
+        }
+        if !wanted.starts_with(read.as_str()) {
+            break;
+        }
+        read.extend(c.to_lowercase());
+    }
+    name.len()
+}
+
+/// Whether `token` is written as codes are: in lower case, its region in
+/// upper case or its script capitalized (`en`, `pt-BR`, `zh-Hant`).
+fn is_written_as_code(token: &str) -> bool {
+    let mut parts = token.split('-');
+    parts.next().is_some_and(|l| l.bytes().all(|b| b.is_ascii_lowercase()))
+        && parts.all(|p| p.bytes().skip(1).all(|b| !b.is_ascii_lowercase()) || p.len() == 4)
+}
+
+/// Whether `token` reads as a language's code: two or three letters, and
+/// a region or script after a hyphen (`pt-BR`, `zh-Hant`).
+fn is_language(token: &str) -> bool {
+    let mut parts = token.split('-');
+    let first = parts.next().unwrap_or_default();
+    (2..=3).contains(&first.len())
+        && first.bytes().all(|b| b.is_ascii_alphabetic())
+        && parts.all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sources_api::{EntryKind, SourcePath};
+
+    fn entry(path: &str) -> Entry {
+        Entry { path: SourcePath::new(path).unwrap(), kind: EntryKind::File, size: 10, modified: None, version: None }
+    }
+
+    fn named(name: &str) -> SubtitleSidecar {
+        read_name(&entry(&format!("Heat/{name}")), "Heat (1995)").unwrap()
+    }
+
+    #[test]
+    fn a_name_gives_its_language_and_flags() {
+        let plain = named("Heat (1995).srt");
+        assert_eq!((plain.language, plain.forced, plain.codec.as_str()), (None, false, "subrip"));
+        let forced = named("Heat (1995).en.forced.srt");
+        assert_eq!((forced.language.as_deref(), forced.forced), (Some("en"), true));
+        let sdh = named("Heat (1995).pt-BR.sdh.ASS");
+        assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.codec.as_str()), (Some("pt-BR"), true, "ass"));
+        let hindi = named("Heat (1995).hi.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.hearing_impaired), (Some("hi"), false), "Hindi");
+        let sdh = named("Heat (1995).en.hi.default.srt");
+        assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.default), (Some("en"), true, true));
+        let cut = named("Heat (1995).Extended.Cut.srt");
+        assert_eq!((cut.language, cut.title.as_deref()), (None, Some("Extended Cut")));
+        let by = named("Heat (1995).Commentary.by.Mann.srt");
+        assert_eq!((by.language, by.title.as_deref()), (None, Some("Commentary by Mann")));
+        let after = named("Heat (1995).Commentary.en.forced.srt");
+        assert_eq!(
+            (after.language.as_deref(), after.title.as_deref(), after.forced),
+            (Some("en"), Some("Commentary"), true)
+        );
+        let turkish = read_name(&entry("Heat/i\u{307}stanbul.en.srt"), "İstanbul").unwrap();
+        assert_eq!((turkish.language.as_deref(), turkish.title), (Some("en"), None));
+        let hindi = named("Heat (1995).Commentary.hi.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.title.as_deref()), (Some("hi"), Some("Commentary")));
+        let hindi = named("Heat (1995).hi.forced.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.forced, hindi.hearing_impaired), (Some("hi"), true, false));
+        let greek = read_name(&entry("Heat/ΟΔΥΣΣΕΑΣ (2020).en.forced.srt"), "ΟΔΥΣΣΕΑΣ (2020)").unwrap();
+        assert_eq!((greek.language.as_deref(), greek.forced, greek.title), (Some("en"), true, None));
+        let numbered = named("Heat (1995).2.en.srt");
+        assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
+        let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();
+        assert_eq!(other_case.language.as_deref(), Some("en"));
+        let commentary = named("Heat (1995).eng.Director Commentary.sup");
+        assert_eq!(commentary.language.as_deref(), Some("eng"));
+        assert_eq!(commentary.title.as_deref(), Some("Director Commentary"));
+        assert_eq!(commentary.codec, "hdmv_pgs_subtitle");
+        assert_eq!(read_name(&entry("Heat/Heat (1995).en.txt"), "Heat (1995)"), None);
+    }
+
+    #[test]
+    fn a_file_is_the_longest_named_videos() {
+        let lower = |path: &str| (fold(split(path).1), entry(path));
+        let subtitles: HashMap<String, Vec<(String, Entry)>> = [
+            (
+                "Films".to_owned(),
+                vec![lower("Films/Heat.en.srt"), lower("Films/Heat 2.en.srt"), lower("Films/Heat.Extended.en.srt")],
+            ),
+            ("films".to_owned(), vec![lower("films/Heat.fr.srt")]),
+            ("Greek".to_owned(), vec![lower("Greek/ΟΔΥΣΣΕΑΣ.en.srt")]),
+        ]
+        .into();
+        let videos: HashMap<String, Vec<String>> = [
+            ("Films".to_owned(), vec!["heat".to_owned(), "heat 2".to_owned(), "heat.extended".to_owned()]),
+            ("Greek".to_owned(), vec![fold("ΟΔΥΣΣΕΑΣ")]),
+        ]
+        .into();
+        let listed = Listed { by_folder: &subtitles, videos: &videos };
+        let of = |video: &str| -> Vec<String> {
+            subtitles_for(&listed, video).iter().map(|e| e.path.as_str().to_owned()).collect()
+        };
+        assert_eq!(of("Films/Heat.mkv"), ["Films/Heat.en.srt"], "not another folder's, named alike");
+        assert_eq!(of("Films/Heat 2.mkv"), ["Films/Heat 2.en.srt"]);
+        assert_eq!(of("Films/Heat.Extended.mkv"), ["Films/Heat.Extended.en.srt"]);
+        assert_eq!(of("Greek/ΟΔΥΣΣΕΑΣ.mkv"), ["Greek/ΟΔΥΣΣΕΑΣ.en.srt"], "a final sigma as any other");
+    }
+}
