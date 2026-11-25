@@ -577,9 +577,15 @@ them:
     fMP4), each part's files named `p{n}-` before their own. The part it
     starts in starts at once; the others are made `deferred`
     ([TRANSCODER.md](../docs/TRANSCODER.md#jobs)), their FFmpeg started by
-    the first segment the player asks of them, and kept from expiring by
-    the session's reports meanwhile. The multivariant playlist is the
-    first part's, with the sizes every part has. One session counts as
+    the first segment the player asks of them. The session's reports keep
+    the jobs of the parts after the one playing from expiring (a player
+    reads ahead, and seeks back), and the one playing's while paused; a
+    part's before the one playing ends when idle, as any job does. Parts
+    that would stream unalike (one copied and one converted, MPEG-TS and
+    fMP4, or copies of other codecs, profiles, bit depths or ranges) are
+    all converted (`several_parts` in the reasons), as a player takes the
+    first part's for all. The multivariant playlist is the first part's,
+    with its sizes only when every part's video is the same size. One session counts as
     one stream and one conversion, whatever its jobs. This is how Plex
     plays a stack (one media item of several parts, joined by its
     transcoder); the transcoder isn't asked to join files itself, as

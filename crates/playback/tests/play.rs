@@ -1445,14 +1445,63 @@ async fn a_part_left_behind_lets_its_job_go_and_one_ahead_is_kept() {
     s.report(sam_on(PHONE), &played, 1_000, PlayState::Playing).await.unwrap();
     assert_eq!(touched(&fake, 1).await, ["job2"], "the part ahead, not the one playing");
 
-    // The player gets to the second part; paused there, its job is kept
-    // and the first's, left behind, isn't.
+    // Read ahead into the second part, and paused in the first: both kept.
     s.body(&played, "p2-0.ts").await.unwrap();
+    s.later(10);
+    s.report(sam_on(PHONE), &played, HOUR - 5_000, PlayState::Paused).await.unwrap();
+    let mut both = touched(&fake, 3).await;
+    both[1..].sort();
+    assert_eq!(both, ["job2", "job1", "job2"]);
+
+    // Played into the second part, the first's, left behind, isn't kept.
     s.later(10);
     s.report(sam_on(PHONE), &played, HOUR + 1_000, PlayState::Playing).await.unwrap();
     s.later(10);
     s.report(sam_on(PHONE), &played, HOUR + 2_000, PlayState::Paused).await.unwrap();
-    assert_eq!(touched(&fake, 2).await, ["job2", "job2"]);
+    assert_eq!(touched(&fake, 4).await[3..], ["job2"]);
+}
+
+#[tokio::test]
+async fn a_session_ended_unplayed_leaves_no_progress_and_no_jobs() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    // Started ten minutes in, which a stop would keep.
+    let mut request = s.request(browser());
+    request.start_ms = Some(600_000);
+    let played = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    s.later(10);
+    s.playback.discard(SAM, played.session).await;
+    assert!(fake.running.lock().unwrap().is_empty(), "both jobs end");
+    assert_eq!(s.resume_point(SAM).await, None);
+    assert!(matches!(s.playback.stream(&played.key, "index.m3u8").await, Err(StreamError::Gone)));
+    let written: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM progress").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(written, 0, "nothing written");
+}
+
+#[tokio::test]
+async fn subtitles_no_part_can_read_now_are_an_error_as_for_one() {
+    let fake = Fake::new(TOKEN);
+    for end in ["cd1.mkv", "cd2.mkv"] {
+        fake.unreadable_subtitles.lock().unwrap().push(end.into());
+    }
+    let s = two_parts(&fake).await;
+    let request = PlayRequest {
+        subtitles: SubtitlesAsked::Track(2),
+        ..s.request(DeviceProfile { subtitles: vec!["webvtt".into()], ..plays_it_all() })
+    };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert!(matches!(s.playback.stream(&played.key, "subtitles.vtt").await, Err(StreamError::Unavailable(_))));
+}
+
+#[tokio::test]
+async fn parts_converted_for_each_other_tell_automatic_the_original_is_converted() {
+    let fake = Fake::new(TOKEN);
+    fake.videos.lock().unwrap().push(("cd1.mkv".into(), "h264".into(), 1920, 1080));
+    let s = two_parts(&fake).await;
+    let lower = s.at(browser(), Some(Quality::Fixed(QualityId::M4)));
+    let played = s.playback.play(sam_on(PHONE), lower).await.unwrap();
+    assert_eq!(played.quality.playing, Some(QualityId::M4));
+    assert_eq!(played.quality.server_choice, Some(QualityId::M12), "the H.264 part is converted at the Original too");
 }
 
 #[tokio::test]

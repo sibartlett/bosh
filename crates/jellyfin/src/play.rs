@@ -450,17 +450,17 @@ async fn direct_file(
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
         // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
-        Err(PlayError::NotPlayable(reasons)) if reasons.contains(&playback::Reason::SeveralParts) => {
+        Err(PlayError::NotPlayable(reasons))
+            if reasons.contains(&playback::Reason::SeveralParts) && only_parts(jellyfin, work, copy).await? =>
+        {
             return Err(JfError::NotFound);
         }
         Err(err) => return Err(stream_error(err)),
     };
     if !play.direct {
-        // Not a file after all: the session it started goes.
-        let stop = Report { position_ms: play.start_ms, state: PlayState::Stopped, measures: Default::default() };
-        if let Err(err) = jellyfin.inner.playback.report(play.profile, play.session, stop).await {
-            tracing::debug!("a stream started for a file can't be stopped: {err}");
-        }
+        // Not a file after all: the session it started goes, leaving no
+        // progress.
+        jellyfin.inner.playback.discard(play.profile, play.session).await;
         return Err(JfError::NotFound);
     }
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
@@ -471,6 +471,13 @@ async fn direct_file(
         }
         Err(_) => Err(JfError::NotFound),
     }
+}
+
+/// Whether the copies a file was asked of (the one named, or every one
+/// of the work) are all of several parts: none is one file.
+async fn only_parts(jellyfin: &Jellyfin, work: Uuid, copy: Option<Uuid>) -> JfResult<bool> {
+    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
+    Ok(found.copies.iter().filter(|c| copy.is_none_or(|id| c.id == id)).all(|c| c.parts.len() > 1))
 }
 
 /// The file from a direct play alive for it: the one named, or the

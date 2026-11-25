@@ -181,11 +181,6 @@ struct SessionPart {
     subtitle_file: Option<String>,
     /// Its own track of the subtitles that show, by its stream index.
     subtitle_track: Option<i64>,
-    /// Its stream started, or the player has asked for a file of it: until
-    /// then its job waits for the player, kept from expiring by the
-    /// session's reports; after, it's kept as any job is, by what the
-    /// player asks of it.
-    reached: bool,
 }
 
 /// What a session sends.
@@ -1005,14 +1000,7 @@ impl Playback {
                 Some(Err(_)) => None,
             };
             sidecars.push(sidecar.is_some());
-            parts.push(SessionPart {
-                start: 0,
-                length: None,
-                input,
-                subtitle_file,
-                subtitle_track: track,
-                reached: false,
-            });
+            parts.push(SessionPart { start: 0, length: None, input, subtitle_file, subtitle_track: track });
         }
         let several = copy.parts.len() > 1;
         let (stream, lengths, adaptive) = match &decision.stream {
@@ -1055,7 +1043,6 @@ impl Playback {
                     None => None,
                 };
                 let mut jobs: Vec<String> = Vec::with_capacity(parts.len());
-                let mut reached = vec![false; parts.len()];
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
                 for (index, part) in parts.iter().enumerate() {
@@ -1063,7 +1050,6 @@ impl Playback {
                     let made = match &plan.stream {
                         Some(stream) => {
                             let from = starting.filter(|(at, _)| *at == index).map(|(_, offset)| offset);
-                            reached[index] = from.is_some();
                             self.create_job(&transcoder, work, candidate, part, sidecars[index], media, stream, from)
                                 .await
                         }
@@ -1085,9 +1071,6 @@ impl Playback {
                 }
                 if !several {
                     lengths = vec![lengths[0].or(duration)];
-                }
-                for (part, reached) in parts.iter_mut().zip(reached) {
-                    part.reached = reached;
                 }
                 (Stream::Hls { transcoder, jobs, variants }, lengths, variants > 0)
             }
@@ -1414,9 +1397,10 @@ impl Playback {
                 _ => None,
             };
             // A paused player asks the transcoder for nothing: the job it's
-            // in is kept from expiring; and a part's job the player hasn't
-            // reached, likewise. One it left isn't: its process stops when
-            // idle, and its job expires.
+            // in is kept from expiring; and the jobs of the parts after it,
+            // likewise, whether it has asked them for anything yet or not
+            // (a player reads ahead, and seeks back). A part's before isn't:
+            // its process stops when idle, and its job expires.
             let touch = match &session.stream {
                 Stream::Hls { transcoder, jobs, .. } => {
                     let paused = matches!(report.state, PlayState::Paused | PlayState::Buffering);
@@ -1424,10 +1408,9 @@ impl Playback {
                     let (playing, _) = parts::at(&starts, position);
                     let kept: Vec<String> = jobs
                         .iter()
-                        .zip(&session.parts)
                         .enumerate()
-                        .filter(|(i, (_, part))| !part.reached || (paused && *i == playing))
-                        .map(|(_, (job, _))| job.clone())
+                        .filter(|(i, _)| *i > playing || (paused && *i == playing))
+                        .map(|(_, job)| job.clone())
                         .collect();
                     (!kept.is_empty()).then(|| (transcoder.clone(), kept))
                 }
@@ -1481,17 +1464,10 @@ impl Playback {
     /// playlists.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
         let (stream, subtitles, parts) = {
-            let mut state = self.state();
-            let id = *state.keys.get(key).ok_or(StreamError::NotFound)?;
-            let session = state.sessions.get_mut(&id).ok_or(StreamError::NotFound)?;
+            let state = self.state();
+            let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
-            }
-            // The player has got to a part.
-            if session.parts.len() > 1
-                && let Some(part) = parts::part_file(file).and_then(|(index, _)| session.parts.get_mut(index))
-            {
-                part.reached = true;
             }
             (session.stream.clone(), session.subtitles, session.parts.clone())
         };
@@ -1602,6 +1578,7 @@ impl Playback {
     async fn joined_subtitles(&self, parts: &[SessionPart]) -> Result<StreamAnswer, StreamError> {
         let mut texts = Vec::with_capacity(parts.len());
         let mut complete = true;
+        let mut failed = None;
         for part in parts {
             // A part with none like the first's, or whose the transcoder
             // can't read, has none.
@@ -1619,6 +1596,7 @@ impl Playback {
                 Err(err) => {
                     tracing::debug!("a part's subtitles can't be read now: {err:?}");
                     complete = false;
+                    failed.get_or_insert(err);
                     continue;
                 }
             };
@@ -1628,8 +1606,13 @@ impl Playback {
                 Err(err) => {
                     tracing::debug!("a part's subtitles can't be read now: {}", err.without_url());
                     complete = false;
+                    failed.get_or_insert(StreamError::Unavailable("the subtitles can't be read now".into()));
                 }
             }
+        }
+        // None read and one failed: that's the answer, as for one part.
+        if let Some(err) = failed.filter(|_| texts.is_empty()) {
+            return Err(err);
         }
         let text = parts::join_webvtt(&texts);
         let length = u64::try_from(text.len()).ok();
@@ -1703,6 +1686,21 @@ impl Playback {
         }
         for id in dirty {
             self.write(id).await;
+        }
+    }
+
+    /// Ends a session nothing played in, writing nothing: one started for
+    /// what the player can't take after all (a stream for a file).
+    pub async fn discard(&self, profile: Uuid, id: Uuid) {
+        let ended = {
+            let now = self.now();
+            let mut state = self.state();
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile) else { return };
+            session.dirty = false;
+            end(&mut state, id, now)
+        };
+        if let Some((transcoder, jobs)) = ended.and_then(|e| e.jobs) {
+            end_jobs(&transcoder, &jobs).await;
         }
     }
 
@@ -2028,13 +2026,33 @@ fn candidates<'a>(
             quality: None,
             subtitles: wanted,
         };
+        // A copy of several parts is planned as a whole: every part decided
+        // alike, and the method the most any part converts.
+        let planned = |decision: Decision, quality| -> Result<(Decision, Vec<PartPlan>), NotPlayable> {
+            if !several {
+                return Ok((decision, Vec::new()));
+            }
+            let (mut lead, others) = plan_parts(copy, media.as_ref(), &rest, decision, &input, quality)?;
+            // Streamed for its parts, not because the player asked.
+            if request.asked != Some(Asked::Stream) {
+                for reason in &mut lead.reasons {
+                    if *reason == Reason::AskedStream {
+                        *reason = Reason::SeveralParts;
+                    }
+                }
+            }
+            Ok((lead, others))
+        };
         // At the Original first: what it plays at decides where Automatic
-        // starts, and is what plays when a quality can't be made.
-        let original = decide(&input);
-        let original_at = original.as_ref().ok().and_then(|d| d.converted_at);
+        // starts, and is what plays when a quality can't be made. Not
+        // playable for its parts says so.
+        let original = decide(&input)
+            .map_err(|NotPlayable(why)| (why, joined))
+            .and_then(|d| planned(d, None).map_err(|NotPlayable(why)| (why, true)));
+        let original_at = original.as_ref().ok().and_then(|(d, _)| d.converted_at);
         // What the conversion gets, as its request asks (within the copy's
         // own and the decoder's), and its sound.
-        let converted_kbps = original.as_ref().ok().filter(|d| d.converted_at.is_some()).and_then(|d| {
+        let converted_kbps = original.as_ref().ok().filter(|(d, _)| d.converted_at.is_some()).and_then(|(d, _)| {
             let video = d.stream.as_ref()?.video.as_ref()?.max_bitrate_kbps?;
             Some(video.saturating_add(quality::SOUND_KBPS))
         });
@@ -2042,46 +2060,22 @@ fn candidates<'a>(
         // Without a transcoder no quality is made.
         let lowered = asking.on(&offered, original_kbps).filter(|_| can_convert).and_then(|q| {
             let decision = decide(&Input { quality: Some(q), ..input }).ok()?;
-            decision.method.converts_video().then_some((q, decision))
+            let planned = planned(decision, Some(q)).ok()?;
+            planned.0.method.converts_video().then_some((q, planned))
         });
-        let (decision, quality) = match lowered {
-            Some((q, decision)) => (decision, Some(q)),
+        let ((decision, others), quality) = match lowered {
+            Some((q, planned)) => (planned, Some(q)),
             None => match original {
-                Ok(decision) => (decision, None),
-                Err(NotPlayable(why)) => {
+                Ok(planned) => (planned, None),
+                Err((why, for_parts)) => {
                     reasons.extend(why);
-                    if joined {
+                    if for_parts {
                         reasons.push(Reason::SeveralParts);
                     }
                     continue;
                 }
             },
         };
-        let (decision, others) = if several {
-            match plan_parts(copy, media.as_ref(), &rest, decision, &input, quality) {
-                Ok(mut planned) => {
-                    // Streamed for its parts, not because the player asked.
-                    if request.asked != Some(Asked::Stream) {
-                        for reason in &mut planned.0.reasons {
-                            if *reason == Reason::AskedStream {
-                                *reason = Reason::SeveralParts;
-                            }
-                        }
-                    }
-                    planned
-                }
-                Err(NotPlayable(why)) => {
-                    reasons.extend(why);
-                    reasons.push(Reason::SeveralParts);
-                    continue;
-                }
-            }
-        } else {
-            (decision, Vec::new())
-        };
-        // At the Original, a part's video converted is converted at the
-        // server's own quality.
-        let original_at = if several && quality.is_none() { decision.converted_at } else { original_at };
         // Subtitles drawn in that convert video that would play otherwise:
         // the copy is tried again without them, after every other, should
         // the conversion not start (a limit, the transcoder).
@@ -2239,12 +2233,24 @@ fn plan_parts(
 }
 
 /// What a part's stream sends, for parts joined to be alike: its segments,
-/// and its video's codec, and whether copied; `None` played as it is.
+/// and its video, whether copied and what it is: codec, profile, bit depth
+/// and dynamic range (a player takes the first part's for them all);
+/// `None` played as it is.
 fn sent(media: Option<&MediaInfo>, decision: &Decision) -> Option<(SegmentFormat, Option<(bool, String)>)> {
     let stream = decision.stream.as_ref()?;
+    let source = media.and_then(MediaInfo::video);
     let video = stream.video.as_ref().map(|v| match v.mode {
-        VideoMode::Copy => (true, media.and_then(MediaInfo::video).map(|s| s.codec.clone()).unwrap_or_default()),
-        VideoMode::Transcode => (false, format!("{:?}", v.codec)),
+        VideoMode::Copy => (
+            true,
+            source.map_or_else(String::new, |s| {
+                format!("{} {:?} {:?} {:?} {:?}", s.codec, s.profile, s.bit_depth, s.pix_fmt, s.dynamic_range())
+            }),
+        ),
+        // Made SDR from SDR, whatever range it's asked in.
+        VideoMode::Transcode => {
+            let range = source.filter(|s| s.dynamic_range().is_hdr()).map(|_| v.dynamic_range);
+            (false, format!("{:?} {range:?}", v.codec))
+        }
     });
     Some((stream.segments, video))
 }
@@ -2340,6 +2346,43 @@ mod tests {
         for name in ["", "..", "../info", "a/b.ts", ".ts", "x.json", "%2e%2e.ts", "a b.ts"] {
             assert!(!is_job_file(name), "{name}");
         }
+    }
+
+    #[test]
+    fn parts_copied_are_alike_only_in_codec_profile_depth_and_range() {
+        let video = |profile: &str, range| MediaInfo {
+            streams: vec![MediaStream {
+                kind: transcoder_api::StreamKind::Video,
+                codec: "hevc".into(),
+                profile: Some(profile.into()),
+                dynamic_range: Some(range),
+                ..MediaStream::default()
+            }],
+            ..MediaInfo::default()
+        };
+        let copied = |mode| Decision {
+            method: Method::Remux,
+            audio: None,
+            stream: Some(crate::decide::StreamPlan {
+                video: Some(transcoder_api::VideoRequest { mode, ..Default::default() }),
+                audio: None,
+                segments: SegmentFormat::Fmp4,
+                variants: Vec::new(),
+                subtitle: None,
+            }),
+            reasons: Vec::new(),
+            converted_at: None,
+            subtitles: None,
+        };
+        let hdr = video("Main 10", transcoder_api::DynamicRange::Hdr10);
+        let sdr = video("Main", transcoder_api::DynamicRange::Sdr);
+        let copy = copied(VideoMode::Copy);
+        assert_eq!(sent(Some(&hdr), &copy), sent(Some(&hdr), &copy));
+        assert_ne!(sent(Some(&hdr), &copy), sent(Some(&sdr), &copy));
+        // Converted, SDR from SDR whatever range it's asked in; HDR kept.
+        let convert = copied(VideoMode::Transcode);
+        assert_ne!(sent(Some(&hdr), &convert), sent(Some(&sdr), &convert));
+        assert_ne!(sent(Some(&sdr), &copy), sent(Some(&sdr), &convert));
     }
 
     #[test]

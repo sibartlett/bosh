@@ -465,8 +465,9 @@ function Playing(props: {
         "loadedmetadata",
         () => {
           // A part opened since is another's to place.
-          if (opening !== opened) return;
-          if (offset > 0) video.currentTime = offset / 1000;
+          if (opening !== opened || pending === null) return;
+          // Where it was sought to meanwhile, if it was.
+          if (pending > 0) video.currentTime = pending / 1000;
           pending = null;
         },
         { once: true },
@@ -478,7 +479,9 @@ function Playing(props: {
         return;
       }
       const at = partAt(parts, ms);
-      if (at.index === current) video.currentTime = at.offset / 1000;
+      // Still opening, it goes there once read.
+      if (at.index === current && pending !== null) pending = at.offset;
+      else if (at.index === current) video.currentTime = at.offset / 1000;
       else {
         openPart(at.index, at.offset);
         void video.play()?.catch(() => undefined);
