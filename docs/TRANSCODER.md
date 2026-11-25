@@ -441,7 +441,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `subtitle?` | `{stream_index?, external_path?}`: an embedded track or a subtitle file (`.srt`, `.ass`, `.sup`, …) to burn in |
 | `segment_seconds?` | segment length, 1 to 10 s (default 4) |
 | `start_ms?` | start transcoding here right away (playback start or resume) |
-| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job's init is made ahead, by a process that stops once it's made unless a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks |
+| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job of copied video makes its init ahead, 2 s after it's made, by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted one doesn't: its init holds the encoder, preset and hardware session of the time it's made, which every later process keeps |
 | `options` | `TranscodeOptions` |
 | `variants` | lower renditions, highest first: `[{max_width?, max_height?, max_bitrate_kbps?}]` ([Renditions](#renditions)) |
 | `segment_format` | `ts` (default) or `fmp4` ([fMP4 segments](#fmp4-segments)); `JobCreated.segment_format` says what the job makes |
@@ -469,6 +469,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `codec` | `aac` (default), `ac3` or `eac3` |
 | `channels?` | output channels (default 2), never more than the source |
 | `bitrate_kbps?` | defaults in [Audio](#audio) |
+| `sample_rate?` | 32 000, 44 100 or 48 000 Hz (default: the source's at 44.1 or 48 kHz, else 48 kHz) |
 
 `TranscodeOptions`:
 
@@ -1356,7 +1357,8 @@ asked to be copied is converted, with a warning.
 
 - `channels` never goes above the source's; `bitrate_kbps` overrides the
   default, within 64 to 640.
-- Audio not at 44.1 or 48 kHz is resampled to 48 kHz.
+- Audio not at 44.1 or 48 kHz is resampled to 48 kHz; `sample_rate` asks a
+  rate, which audio at another is resampled to.
 - The job's audio plan reports the codec as `codec_out`. Which codec the server
   asks for per player: [playback.md](../specs/playback.md).
 - **Lossless sources** are decoded only as far as needed: DTS-HD Master

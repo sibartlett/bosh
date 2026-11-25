@@ -207,11 +207,52 @@ struct Joined<'a> {
 
 /// What makes a copy of several parts' jobs again, one the transcoder let
 /// expire (a part played long before, sought back to): each part's request,
-/// to start when asked, and one remaking at a time.
+/// to start when asked, and what its first job was, which the one made
+/// again must be; the playlists read of each part's job, which name the
+/// same files; and one remaking at a time.
 #[derive(Default)]
 struct Remake {
-    requests: Vec<JobRequest>,
+    /// `None` for a part that can't be made again as it was: one converted
+    /// in fMP4, whose init the player has is the encoder's of the time.
+    parts: Vec<Option<(JobRequest, Made)>>,
+    playlists: std::sync::Mutex<HashMap<(usize, String), String>>,
     one_at_a_time: tokio::sync::Mutex<()>,
+}
+
+/// What a job was made as: what a player of its playlists takes it to be.
+#[derive(Debug, Clone, PartialEq)]
+struct Made {
+    duration_ms: i64,
+    segment_count: u32,
+    segment_format: SegmentFormat,
+    variants: u32,
+    video: Option<VideoMode>,
+}
+
+impl Made {
+    fn of(created: &transcoder_api::JobCreated) -> Self {
+        Self {
+            duration_ms: created.duration_ms,
+            segment_count: created.segment_count,
+            segment_format: created.segment_format,
+            variants: created.variants,
+            video: created.video.as_ref().map(|v| v.mode),
+        }
+    }
+}
+
+impl Remake {
+    /// What part `index`'s first job was made of and as, if it can be made
+    /// again: as it was made (a copy that fell back to converting, say,
+    /// converts again).
+    fn of(mut request: JobRequest, created: &transcoder_api::JobCreated) -> Option<(JobRequest, Made)> {
+        let made = Made::of(created);
+        if let (Some(video), Some(mode)) = (request.video.as_mut(), made.video) {
+            video.mode = mode;
+        }
+        let converted = made.video == Some(VideoMode::Transcode);
+        (!(converted && made.segment_format == SegmentFormat::Fmp4)).then_some((request, made))
+    }
 }
 
 /// A part's file, played as it is.
@@ -1061,32 +1102,40 @@ impl Playback {
                     Some(lengths) => Some(parts::at(&parts::starts(lengths), start)),
                     None => None,
                 };
-                let mut jobs: Vec<String> = Vec::with_capacity(parts.len());
-                let mut requests: Vec<JobRequest> = Vec::with_capacity(parts.len());
-                let mut lengths = Vec::with_capacity(parts.len());
-                let mut variants = u32::MAX;
-                for (index, part) in parts.iter().enumerate() {
+                // The part it starts in first: its stream comes before the
+                // others, which wait, take anything of the transcoder's.
+                let first = starting.map_or(0, |(at, _)| at);
+                let order = std::iter::once(first).chain((0..parts.len()).filter(|i| *i != first));
+                let mut made_parts: Vec<Option<(transcoder_api::JobCreated, JobRequest)>> = vec![None; parts.len()];
+                for index in order {
                     let (media, plan) = plans[index];
                     let made = match &plan.stream {
                         Some(stream) => {
                             let from = starting.filter(|(at, _)| *at == index).map(|(_, offset)| offset);
+                            let part = &parts[index];
                             self.create_job(&transcoder, work, candidate, part, sidecars[index], media, stream, from)
                                 .await
                         }
                         None => Err(NotStarted::NextCopy("a part plays only as it is")),
                     };
-                    let created = match made {
-                        Ok((created, request)) => {
-                            requests.push(request);
-                            created
-                        }
+                    match made {
+                        Ok(made) => made_parts[index] = Some(made),
                         Err(err) => {
-                            for job in &jobs {
-                                end_job(&transcoder, job).await;
+                            for (created, _) in made_parts.iter().flatten() {
+                                end_job(&transcoder, &created.id).await;
                             }
                             return Err(err);
                         }
-                    };
+                    }
+                }
+                let mut jobs: Vec<String> = Vec::with_capacity(parts.len());
+                let mut remade: Vec<Option<(JobRequest, Made)>> = Vec::with_capacity(parts.len());
+                let mut lengths = Vec::with_capacity(parts.len());
+                let mut variants = u32::MAX;
+                for (index, made) in made_parts.into_iter().enumerate() {
+                    let Some((created, request)) = made else { continue };
+                    let (media, _) = plans[index];
+                    remade.push(Remake::of(request, &created));
                     let probed_length = media.and_then(|m| m.duration_ms).filter(|d| *d > 0);
                     lengths.push(Some(created.duration_ms).filter(|d| *d > 0).or(probed_length));
                     variants = variants.min(created.variants);
@@ -1094,10 +1143,11 @@ impl Playback {
                 }
                 if !several {
                     lengths = vec![lengths[0].or(duration)];
-                    // One job a restart loses ends the session (playback.md#streams).
-                    requests.clear();
+                    // Not made again: one job is lost only with the
+                    // transcoder (a restart), and the player plays again.
+                    remade.clear();
                 }
-                let remake = Arc::new(Remake { requests, ..Remake::default() });
+                let remake = Arc::new(Remake { parts: remade, ..Remake::default() });
                 (Stream::Hls { transcoder, jobs, variants, remake }, lengths, variants > 0)
             }
         };
@@ -1564,10 +1614,7 @@ impl Playback {
             let length = response.content_length();
             return Ok(StreamAnswer::Hls { content_type, length, body: body_of(response) });
         }
-        let text = |index: usize| async move {
-            let response = self.part_file(joined, index, file).await?;
-            response.text().await.map_err(|err| StreamError::Unavailable(err.without_url().to_string()))
-        };
+        let text = |index: usize| self.part_playlist(joined, index, file);
         let playlist = if file == "master.m3u8" {
             parts::keep_renditions(&text(0).await?, variants)
         } else if file == "index.m3u8"
@@ -1591,6 +1638,27 @@ impl Playback {
         })
     }
 
+    /// A playlist of part `index`'s job, as text. One whose job expired is
+    /// the one read before, which names the same files: a part's job is
+    /// made again only for a file of its own asked for.
+    async fn part_playlist(&self, joined: &Joined<'_>, index: usize, file: &str) -> Result<String, StreamError> {
+        let job = joined.jobs.get(index).ok_or(StreamError::NotFound)?;
+        let key = (index, file.to_owned());
+        let response = match job_file(joined.transcoder, job, file).await {
+            Err(StreamError::Gone) => {
+                let kept = joined.remake.playlists.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
+                match kept {
+                    Some(text) => return Ok(text),
+                    None => self.part_file(joined, index, file).await?,
+                }
+            }
+            answer => answer?,
+        };
+        let text = response.text().await.map_err(|err| StreamError::Unavailable(err.without_url().to_string()))?;
+        joined.remake.playlists.lock().unwrap_or_else(PoisonError::into_inner).insert(key, text.clone());
+        Ok(text)
+    }
+
     /// A file of part `index`'s job. A job the transcoder let expire (the
     /// part played long before, and sought back to) is made again, to
     /// start at what's asked of it, with the same segment layout: the
@@ -1601,7 +1669,9 @@ impl Playback {
             Err(StreamError::Gone) => {}
             answer => return answer,
         }
-        let Some(request) = joined.remake.requests.get(index) else { return Err(StreamError::Gone) };
+        let Some((request, was)) = joined.remake.parts.get(index).and_then(Option::as_ref) else {
+            return Err(StreamError::Gone);
+        };
         let made = {
             let _one_at_a_time = joined.remake.one_at_a_time.lock().await;
             // Made again meanwhile by another request: that one.
@@ -1613,6 +1683,14 @@ impl Playback {
                         tracing::warn!("a part's expired job can't be made again: {err}");
                         StreamError::Gone
                     })?;
+                    // Made otherwise (the transcoder now reads the file
+                    // another way), its files aren't the ones the player
+                    // has: it plays again.
+                    if Made::of(&created) != *was {
+                        tracing::warn!(part = index + 1, "a part's expired job can't be made again as it was");
+                        end_job(joined.transcoder, &created.id).await;
+                        return Err(StreamError::Gone);
+                    }
                     tracing::debug!(part = index + 1, "a part's expired job is made again");
                     if !self.replace_part_job(joined.key, index, job, &created.id) {
                         // The session ended meanwhile.
@@ -2310,10 +2388,14 @@ fn plan_parts(
     }
     // Their sound alike too: else every part's is converted to one format,
     // the one each would be converted to where they agree, else AAC, in as
-    // few channels as the fewest.
+    // few channels as the fewest, at 48 kHz. A part without sound is left
+    // out of it: converting the others gives it none.
     if lead.method.is_stream() {
-        let sound = heard(first, &lead);
-        if others.iter().any(|p| heard(p.media.as_ref(), &p.decision) != sound) {
+        let sounds: Vec<String> = std::iter::once(heard(first, &lead))
+            .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
+            .flatten()
+            .collect();
+        if sounds.iter().any(|s| *s != sounds[0]) {
             let mut parts: Vec<(Option<&MediaInfo>, &mut Decision)> = std::iter::once((first, &mut lead))
                 .chain(others.iter_mut().map(|p| (p.media.as_ref(), &mut p.decision)))
                 .collect();
@@ -2339,7 +2421,14 @@ fn plan_parts(
             for (_, decision) in &mut parts {
                 let Some(audio) = decision.stream.as_mut().and_then(|s| s.audio.as_mut()) else { continue };
                 let stream_index = audio.stream_index.or(decision.audio);
-                *audio = AudioRequest { stream_index, mode: AudioMode::Transcode, codec, channels, bitrate_kbps: None };
+                *audio = AudioRequest {
+                    stream_index,
+                    mode: AudioMode::Transcode,
+                    codec,
+                    channels,
+                    bitrate_kbps: None,
+                    sample_rate: Some(JOINED_SAMPLE_RATE),
+                };
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;
                 }
@@ -2401,18 +2490,29 @@ fn sent(media: Option<&MediaInfo>, decision: &Decision) -> Option<(SegmentFormat
     Some((stream.segments, video))
 }
 
+/// The sample rate the sound of parts made alike is converted at.
+const JOINED_SAMPLE_RATE: u32 = 48_000;
+
 /// What a part's stream sends as sound, for parts joined to be alike:
 /// copied, the source's codec, channels and sample rate; converted, what
-/// it's converted to; `None` without.
+/// it's converted to, at the rate the transcoder makes (the source's at
+/// 44.1 or 48 kHz, else 48 kHz, unless asked); `None` without.
 fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<String> {
     let request = decision.stream.as_ref()?.audio.as_ref()?;
+    let index = request.stream_index.or(decision.audio);
+    let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
     Some(match request.mode {
         AudioMode::Copy => {
-            let index = request.stream_index.or(decision.audio);
-            let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
             source.map_or_else(String::new, |s| format!("copied {} {:?} {:?}", s.codec, s.channels, s.sample_rate))
         }
-        AudioMode::Transcode => format!("converted {:?} {:?}", request.codec, request.channels),
+        AudioMode::Transcode => {
+            let rate = match (request.sample_rate, source.and_then(|s| s.sample_rate)) {
+                (Some(rate), _) => i64::from(rate),
+                (None, Some(rate @ (44_100 | 48_000))) => rate,
+                _ => i64::from(JOINED_SAMPLE_RATE),
+            };
+            format!("converted {:?} {:?} {rate}", request.codec, request.channels)
+        }
     })
 }
 

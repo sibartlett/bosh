@@ -745,6 +745,7 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile) -> AudioRe
         codec,
         channels: Some(channels.max(1)),
         bitrate_kbps: None,
+        sample_rate: None,
     }
 }
 
