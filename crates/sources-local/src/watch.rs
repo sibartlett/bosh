@@ -134,7 +134,7 @@ impl Watching {
                 }
             }
             // An event with no paths is events lost.
-            if event.paths.is_empty() || event.paths.iter().any(|path| !self.ignored(path, kind_in(&event))) {
+            if event.paths.is_empty() || event.paths.iter().any(|path| self.tells(&event, path)) {
                 self.nudge();
             }
         }
@@ -150,10 +150,22 @@ impl Watching {
         }
     }
 
+    /// Whether `event` tells of a change at `path` the caller reads. A
+    /// folder modified (Windows says so of a folder whose files changed)
+    /// tells nothing: its files' own events do.
+    fn tells(&self, event: &Event, path: &Path) -> bool {
+        if matches!(event.kind, EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_) | ModifyKind::Any))
+            && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        {
+            return false;
+        }
+        !self.ignored(path, kind_in(event))
+    }
+
     /// Whether the caller doesn't read `path`: changes there aren't
-    /// nudges, and a folder there isn't watched.
-    /// `kind` is what the event says is there, if it says: else it's
-    /// looked at, and a path gone is taken as a file's.
+    /// nudges, and a folder there isn't watched. `kind` is what the event
+    /// says is there, if it says: else it's looked at, and a path gone is
+    /// taken as a file's.
     fn ignored(&self, path: &Path, kind: Option<EntryKind>) -> bool {
         let Some(rel) = relative(&self.real, path) else { return false };
         let (as_file, as_folder) = ((self.ignore)(&rel, EntryKind::File), (self.ignore)(&rel, EntryKind::Folder));
