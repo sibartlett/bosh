@@ -16,7 +16,7 @@ import { Measurer } from "./measure";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { AGAIN_EVERY_MS, fetchSubtitles, parseCues, subtitleLabel } from "./subtitles";
+import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 
 type Decision = components["schemas"]["Decision"];
 type Change = components["schemas"]["QualityChange"];
@@ -141,7 +141,9 @@ function PlayerFor({ work }: { work: string }) {
     ).then(
       (decided) => {
         if (cancelled) return;
-        if (ask.subtitles !== undefined) picked.current = { track: ask.subtitles, copy: decided.copy };
+        // Kept only as shown: subtitles left out aren't asked for again.
+        if (ask.subtitles !== undefined)
+          picked.current = (decided.subtitles?.track ?? null) === ask.subtitles ? { track: ask.subtitles, copy: decided.copy } : undefined;
         if (ask.beside) setNext(decided);
         else {
           changing.current = false;
@@ -336,7 +338,7 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
     if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
     const track = media.addTextTrack("subtitles", "Subtitles");
     track.mode = "showing";
-    const added = new Set<string>();
+    const shown: Shown<VTTCue> = new Map();
     const abort = new AbortController();
     let failures = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -345,12 +347,7 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
         ({ text, complete }) => {
           if (abort.signal.aborted) return;
           failures = 0;
-          for (const cue of parseCues(text, !complete)) {
-            const key = `${cue.start} ${cue.end} ${cue.text}`;
-            if (added.has(key)) continue;
-            added.add(key);
-            track.addCue(new VTTCue(cue.start, cue.end, cue.text));
-          }
+          addCues(track, shown, parseCues(text), (cue) => new VTTCue(cue.start, cue.end, cue.text));
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
         () => {

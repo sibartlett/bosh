@@ -270,7 +270,11 @@ impl SubtitleTrack {
         Self {
             index: stream.index,
             codec: stream.codec.clone(),
-            language: stream.language.clone().filter(|_| subtitles::language(stream).is_some()),
+            language: stream
+                .language
+                .as_deref()
+                .filter(|_| subtitles::language(stream).is_some())
+                .map(|l| l.trim().replace('_', "-")),
             title: stream.title.clone().filter(|t| !t.is_empty()),
             forced: stream.forced,
             default: stream.default,
@@ -1660,5 +1664,17 @@ mod tests {
         assert_eq!(file_type(Some("mkv")), ("mkv", "video/x-matroska"));
         assert_eq!(file_type(Some("../../etc")), ("bin", "application/octet-stream"));
         assert_eq!(file_type(None).0, "bin");
+    }
+
+    #[test]
+    fn a_tracks_language_is_listed_as_the_file_names_it_in_a_form_browsers_read() {
+        let track = |language: &str| MediaStream {
+            kind: transcoder_api::StreamKind::Subtitle,
+            language: Some(language.into()),
+            ..MediaStream::default()
+        };
+        assert_eq!(SubtitleTrack::of(&track(" pt_BR")).language.as_deref(), Some("pt-BR"));
+        assert_eq!(SubtitleTrack::of(&track("fre")).language.as_deref(), Some("fre"));
+        assert_eq!(SubtitleTrack::of(&track("und")).language, None);
     }
 }

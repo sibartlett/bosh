@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseCues, subtitleLabel, type SubtitleTrack } from "./subtitles";
+import { addCues, parseCues, subtitleLabel, type Shown, type SubtitleTrack } from "./subtitles";
 
 const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   id: 2,
@@ -32,9 +32,12 @@ test("cues are read from WebVTT, with or without hours, and what isn't a cue is 
   ]);
 });
 
-test("of WebVTT still being read, a last cue that may be cut short waits for the next fetch", () => {
-  const vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\nWhole\n\n01:00.000 --> 01:02.000\nI'm go";
-  expect(parseCues(vtt, true)).toEqual([{ start: 1, end: 2, text: "Whole" }]);
-  expect(parseCues(`${vtt}ing home\n\n`, true).map((c) => c.text)).toEqual(["Whole", "I'm going home"]);
-  expect(parseCues(vtt).map((c) => c.text)).toEqual(["Whole", "I'm go"]);
+test("cues read again are added once, and one whose text changed replaces the one before", () => {
+  const cues: string[] = [];
+  const track = { addCue: (cue: string) => cues.push(cue), removeCue: (cue: string) => cues.splice(cues.indexOf(cue), 1) };
+  const shown: Shown<string> = new Map();
+  const add = (vtt: string) => addCues(track, shown, parseCues(vtt), (cue) => cue.text);
+  add("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm go\n");
+  add("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm going\n\n00:05.000 --> 00:06.000\nhome\n");
+  expect(cues).toEqual(["Hello", "I'm going", "home"]);
 });

@@ -49,6 +49,25 @@ export interface Cue {
   text: string;
 }
 
+/** A text track's cues as added, by when they show. */
+export type Shown<C> = Map<string, { text: string; cue: C }>;
+
+/**
+ * Adds `cues` read again to `track`: those already there left as they are,
+ * one whose text changed put in place of the one before.
+ */
+export function addCues<C>(track: { addCue(cue: C): void; removeCue(cue: C): void }, shown: Shown<C>, cues: Cue[], make: (cue: Cue) => C) {
+  for (const cue of cues) {
+    const key = `${cue.start} ${cue.end}`;
+    const before = shown.get(key);
+    if (before?.text === cue.text) continue;
+    if (before) track.removeCue(before.cue);
+    const made = make(cue);
+    shown.set(key, { text: cue.text, cue: made });
+    track.addCue(made);
+  }
+}
+
 /** `01:02:03.456` or `02:03.456`, in seconds; null for anything else. */
 function seconds(time: string): number | null {
   const match = /^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})$/.exec(time.trim());
@@ -57,17 +76,10 @@ function seconds(time: string): number | null {
   return Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(secs) + Number(ms) / 1000;
 }
 
-/**
- * The cues of a WebVTT file, as the transcoder writes them; blocks that
- * aren't cues (the header, notes, styles) left out. Of one still being
- * read (`partial`), a last block with no blank line after it is left out
- * too: its text may be cut short, and comes whole next time.
- */
-export function parseCues(vtt: string, partial = false): Cue[] {
-  let text = vtt.replace(/\r\n?/g, "\n");
-  if (partial && !/\n\n$/.test(text)) text = text.slice(0, Math.max(0, text.lastIndexOf("\n\n")));
+/** The cues of a WebVTT file, as the transcoder writes them; blocks that aren't cues (the header, notes, styles) left out. */
+export function parseCues(vtt: string): Cue[] {
   const cues: Cue[] = [];
-  for (const block of text.trim().split(/\n{2,}/)) {
+  for (const block of vtt.replace(/\r\n?/g, "\n").trim().split(/\n{2,}/)) {
     const lines = block.split("\n");
     const at = lines.findIndex((line) => line.includes("-->"));
     if (at < 0) continue;
