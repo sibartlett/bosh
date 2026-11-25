@@ -439,7 +439,7 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
   await user.selectOptions(menu, "4m");
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
   const asked = sent.filter((s) => s.route === "POST /api/v1/play")[1]?.body;
-  expect(asked).toMatchObject({ quality: "4m", replaces: "s1", keep_previous: true, start_ms: 125_000 });
+  expect(asked).toMatchObject({ quality: "4m", copy: "c1", replaces: "s1", keep_previous: true, start_ms: 125_000 });
   // The new stream loads beside the one playing, which plays on.
   expect((screen.getByLabelText("Player") as HTMLVideoElement).src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
   const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;

@@ -335,7 +335,10 @@ Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-
   network waits.
 - **Automatic** is Original until it doesn't play well ([below](#automatic)).
 - A quality fits the video into its box, keeping its shape, at its bitrate
-  less 192 kbps for sound, never above half again the copy's own.
+  less 192 kbps for sound, never above half again the copy's own. A
+  portrait video's box stands on its side.
+- A quality that can't be made for the device (no streams it takes, no
+  transcoder running) plays the Original.
 - **Limits**: a profile's highest quality away from home, and whether it
   may be converted at all ([accounts.md](accounts.md#limits)), cap the
   menu.
@@ -411,7 +414,10 @@ them:
 - **Start**: the decision makes the session, for the profile and device
   that asked. One session per device: a new one ends the device's previous
   session unless it `keep_previous`, and a kept one ends when the new one
-  first plays or after 30 seconds.
+  first plays or after 30 seconds. Only a session on the same device is
+  kept, one at a time; a request replacing the kept one again keeps it to
+  its first 30 seconds, and carries on the Automatic of the one it gave it
+  to.
 - **Reports**: `POST /api/v1/playback/{id}/report` every 10 seconds while
   playing, on pause, on a seek, every 30 seconds while paused, and on
   stop: position, state (playing, paused, buffering, stopped), and the

@@ -64,6 +64,9 @@ export class Measurer {
     this.waitFrom = null;
     this.fills = [];
     this.delivery = null;
+    // Frames shown and dropped while hidden or paused aren't the decoder's.
+    this.frames = null;
+    this.framesNow = null;
   }
 
   /** Where the playhead is and where what's loaded ahead of it ends, in seconds, while it plays. */

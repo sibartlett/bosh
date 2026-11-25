@@ -69,11 +69,12 @@ export function PlayerPage() {
   return work ? <PlayerFor key={work} work={work} /> : null;
 }
 
-/** A play request: from where, replacing which session, at what quality, and whether to make it ready beside the one playing. */
+/** A play request: from where, replacing which session, at what quality, of which copy, and whether to make it ready beside the one playing. */
 interface Ask {
   start_ms?: number;
   replaces?: string;
   quality?: QualityName;
+  copy?: string;
   beside?: boolean;
 }
 
@@ -103,6 +104,7 @@ function PlayerFor({ work }: { work: string }) {
       setNext(null);
       setError(null);
       setEnded(null);
+      setHandoff(null);
     }
     call(
       api.POST("/api/v1/play", {
@@ -114,6 +116,7 @@ function PlayerFor({ work }: { work: string }) {
           replaces: ask.replaces ?? null,
           keep_previous: !!ask.beside,
           quality: ask.quality ?? null,
+          copy: ask.copy ?? null,
         },
       }),
     ).then(
@@ -156,7 +159,8 @@ function PlayerFor({ work }: { work: string }) {
     if (!decision || changing.current) return;
     changing.current = true;
     setNotice(null);
-    setAsk({ start_ms: position.current(), replaces: decision.session, quality, beside: true });
+    // The same copy: a quality changes the stream, not what's played.
+    setAsk({ start_ms: position.current(), replaces: decision.session, quality, copy: decision.copy, beside: true });
   };
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
@@ -175,11 +179,11 @@ function PlayerFor({ work }: { work: string }) {
     changing.current = false;
   };
 
-  /** The next stream didn't get ready: it's asked for again, replacing this one outright. */
+  /** The next stream didn't get ready: it's asked for again, at the quality it was asked at, replacing this one outright. */
   const notReady = () => {
     if (!decision) return;
     setNext(null);
-    setAsk({ start_ms: position.current(), replaces: decision.session, quality: decision.quality.chosen });
+    setAsk({ start_ms: position.current(), replaces: decision.session, quality: ask.quality, copy: ask.copy });
   };
 
   const playing = [decision, next].filter((d): d is Decision => d !== null);
@@ -207,6 +211,7 @@ function PlayerFor({ work }: { work: string }) {
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
               onReady={ready}
+              onMuted={() => setNotice("The sound was turned off to change quality: turn it on in the player.")}
             />
           );
         })}
@@ -302,6 +307,8 @@ function Playing(props: {
   onChange: (change: Change) => void;
   /** Made ready beside the one playing, it can play now. */
   onReady: () => void;
+  /** The browser wouldn't play it with sound on taking over: it plays muted. */
+  onMuted: () => void;
 }) {
   const { decision, active } = props;
   const ref = useRef<HTMLVideoElement>(null);
@@ -502,11 +509,20 @@ function Playing(props: {
     if (props.handoff !== null && Math.abs(video.currentTime * 1000 - props.handoff) > 250) {
       video.currentTime = props.handoff / 1000;
     }
+    // A browser that won't play sound without a gesture (Safari) plays it
+    // muted rather than stop; failing that, it shows its own play button.
+    const muted = () => {
+      video.muted = true;
+      on.current.onMuted();
+      void video.play()?.catch(() => undefined);
+    };
     video.muted = false;
     try {
-      void video.play()?.catch(() => undefined);
+      void video.play()?.catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "NotAllowedError") muted();
+      });
     } catch {
-      // A browser that won't play without a gesture shows its own play button.
+      // An old browser's play() returns nothing and throws nothing on refusal.
     }
     // Only on taking over, not each time the handoff point changes.
   }, [active]);

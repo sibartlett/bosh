@@ -36,3 +36,15 @@ test("downloads and dropped frames are counted between reports", () => {
   expect(m.take(1).dropped_frames).toBe(20);
   expect(m.take(2).downloaded).toBeNull();
 });
+
+test("frames shown while paused or hidden don't count", () => {
+  const m = new Measurer();
+  m.framesSoFar(100, 0);
+  m.interrupted();
+  // Dropped while hidden.
+  m.framesSoFar(400, 50);
+  m.framesSoFar(700, 51);
+  const taken = m.take(0);
+  expect(taken.frames).toBe(300);
+  expect(taken.dropped_frames).toBe(1);
+});

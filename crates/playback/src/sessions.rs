@@ -315,11 +315,16 @@ pub enum StreamError {
 /// The quality a play request plays at.
 struct Asking {
     chosen: Quality,
+    /// The person chose it: it's kept for the device once it plays.
+    save: bool,
     /// The Automatic it carries on, from the session it replaces.
     carried: Option<Automatic>,
     /// The network's memory where Automatic starts afresh: what it carries,
     /// and how long ago that was set.
     remembered: Option<(u32, Duration)>,
+    /// The network whose memory goes once it plays: Automatic picked over
+    /// another quality.
+    forget: Option<NetworkId>,
 }
 
 impl Asking {
@@ -403,7 +408,8 @@ impl Playback {
         }
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
-        let candidates = candidates(&work, &request, &profile, converter, &asking)?;
+        let can_convert = self.inner.transcoders.current().is_some();
+        let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking)?;
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
         let mut no_stream = None;
@@ -428,6 +434,7 @@ impl Playback {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
                     });
                     let mut played = self.register(who, &request, started).await?;
+                    self.asked(who, &asking).await;
                     played.audio = candidate.decision.audio;
                     played.reasons = reasons;
                     played.quality = quality;
@@ -454,21 +461,7 @@ impl Playback {
     /// session it replaces, or else where the network's memory puts it.
     async fn asking(&self, who: Who, request: &PlayRequest) -> Asking {
         let chosen = match request.quality {
-            Some(quality) => {
-                if request.choose_quality
-                    && let Err(err) = choices::choose(
-                        &self.inner.db,
-                        self.inner.context.clock().now(),
-                        who.profile,
-                        who.device,
-                        quality,
-                    )
-                    .await
-                {
-                    tracing::warn!("a quality chosen can't be kept: {err}");
-                }
-                quality
-            }
+            Some(quality) => quality,
             None => match choices::chosen(&self.inner.db, who.profile, who.device).await {
                 Ok(chosen) => chosen.unwrap_or(Quality::Auto),
                 Err(err) => {
@@ -477,30 +470,56 @@ impl Playback {
                 }
             },
         };
+        let save = request.choose_quality && request.quality.is_some();
         if chosen != Quality::Auto {
-            return Asking { chosen, carried: None, remembered: None };
+            return Asking { chosen, save, carried: None, remembered: None, forget: None };
         }
         let now = self.now();
-        let mut state = self.state();
+        let state = self.state();
         let replaced = request.replaces.and_then(|id| state.sessions.get(&id)).filter(|s| s.profile == who.profile);
+        // A session kept while another gets ready gave its Automatic to
+        // that one.
+        let carrying = replaced
+            .and_then(|s| s.kept.and_then(|(by, _)| state.sessions.get(&by)).filter(|by| by.ended.is_none()))
+            .or(replaced);
         let carried =
-            replaced.filter(|s| s.work == request.work && s.chosen == Quality::Auto).and_then(|s| s.auto.clone());
+            carrying.filter(|s| s.work == request.work && s.chosen == Quality::Auto).and_then(|s| s.auto.clone());
         // Automatic picked over another quality starts afresh, and forgets
         // what the network carried (playback.md#automatic).
-        let picked = replaced.is_some_and(|s| s.chosen != Quality::Auto);
+        let picked = carrying.is_some_and(|s| s.chosen != Quality::Auto);
         let network = request.address.and_then(|address| {
             let networks = state.networks.as_ref()?;
             Some(networks.id(who.profile, who.device, address))
         });
-        let remembered = match (&carried, network, state.networks.as_mut()) {
-            (None, Some(id), Some(networks)) if picked => {
-                networks.set(now, id, None);
-                None
-            }
-            (None, Some(id), Some(networks)) => networks.get(now, id),
-            _ => None,
+        let (remembered, forget) = match (&carried, network, state.networks.as_ref()) {
+            (None, Some(id), Some(_)) if picked => (None, Some(id)),
+            (None, Some(id), Some(networks)) => (networks.get(now, id), None),
+            _ => (None, None),
         };
-        Asking { chosen, carried, remembered }
+        Asking { chosen, save, carried, remembered, forget }
+    }
+
+    /// Once it plays: the quality asked for is kept as the device's choice,
+    /// and the network's memory forgotten for Automatic picked anew.
+    async fn asked(&self, who: Who, asking: &Asking) {
+        if let Some(id) = asking.forget {
+            let now = self.now();
+            if let Some(networks) = self.state().networks.as_mut() {
+                networks.set(now, id, None);
+            }
+        }
+        if asking.save
+            && let Err(err) = choices::choose(
+                &self.inner.db,
+                self.inner.context.clock().now(),
+                who.profile,
+                who.device,
+                asking.chosen,
+            )
+            .await
+        {
+            tracing::warn!("a quality chosen can't be kept: {err}");
+        }
     }
 
     /// The session's quality, and its Automatic begun at it: what it plays,
@@ -515,7 +534,7 @@ impl Playback {
     ) -> (PlayedQuality, Vec<Reason>) {
         let decision = &candidate.decision;
         let playing = candidate.quality;
-        let server_choice = decision.converted_at.filter(|_| playing.is_none());
+        let server_choice = candidate.original_at;
         let mut reasons = decision.reasons.clone();
         session.chosen = asking.chosen;
         if asking.chosen == Quality::Auto {
@@ -523,11 +542,10 @@ impl Playback {
                 .carried
                 .clone()
                 .unwrap_or_else(|| Automatic::new(self.now(), playing, playing.and(asking.remembered.map(|r| r.1))));
-            let original_kbps = server_choice.map(QualityId::kbps).or(candidate.size.kbps());
             auto.began(
                 playing,
                 &candidate.offered,
-                original_kbps,
+                candidate.original_kbps,
                 server_choice.is_some(),
                 adaptive,
                 profile.seamless_switch,
@@ -822,11 +840,15 @@ impl Playback {
                         .collect();
                     let mut ended = Vec::new();
                     for old in replaced {
-                        // The one it replaces plays on while this gets
-                        // ready; its Automatic is this one's now.
+                        // The one it replaces, on this device, plays on while
+                        // this gets ready, as long as it was first kept for;
+                        // its Automatic is this one's now.
                         match state.sessions.get_mut(&old) {
-                            Some(kept) if request.keep_previous && Some(old) == replaces && kept.kept.is_none() => {
-                                kept.kept = Some((id, now + KEPT_FOR));
+                            Some(kept)
+                                if request.keep_previous && Some(old) == replaces && kept.device == who.device =>
+                            {
+                                let until = kept.kept.map_or(now + KEPT_FOR, |(_, until)| until);
+                                kept.kept = Some((id, until));
                                 kept.auto = None;
                                 kept.change = None;
                             }
@@ -873,9 +895,6 @@ impl Playback {
                 return Err(PlayError::Gone);
             }
             let since = now.saturating_sub(session.last_report);
-            if since < REPORT_EVERY && report.state == session.state {
-                return Ok(Reported { change: session.change });
-            }
             let position = match session.duration {
                 Some(duration) => report.position_ms.clamp(0, duration),
                 None => report.position_ms.max(0),
@@ -887,6 +906,28 @@ impl Playback {
                 _ => session.position,
             };
             let seek = (position - expected).abs() >= SEEK_AT_LEAST_MS;
+            // What it measured counts, even in a report too soon after the
+            // last for its position.
+            let observed = match report.state {
+                PlayState::Playing | PlayState::Buffering if !seek => Observed::Playing,
+                _ => Observed::Interrupted,
+            };
+            let mut remember = None;
+            if let Some(auto) = session.auto.as_mut() {
+                if let Some(step) = auto.observe(now, observed, &report.measures) {
+                    session.change = Some(Change { quality: step.to, reason: step.why });
+                }
+                remember = auto.take_remembered();
+            }
+            let answer = Reported { change: session.change };
+            let network = session.network;
+            if let (Some(kbps), Some(network), Some(networks)) = (remember, network, state.networks.as_mut()) {
+                networks.set(now, network, kbps);
+            }
+            let Some(session) = state.sessions.get_mut(&id) else { return Err(PlayError::Gone) };
+            if since < REPORT_EVERY && report.state == session.state {
+                return Ok(answer);
+            }
             let changed = report.state != session.state;
             session.dirty |= position != session.position || changed;
             session.position = position;
@@ -906,23 +947,7 @@ impl Playback {
             };
             // At once at most once a second: more often waits for the tick.
             let write = (changed || seek) && since >= REPORT_EVERY;
-            let observed = match report.state {
-                PlayState::Playing | PlayState::Buffering if !seek => Observed::Playing,
-                _ => Observed::Interrupted,
-            };
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
-            let network = session.network;
-            let mut remember = None;
-            if let Some(auto) = session.auto.as_mut() {
-                if let Some(step) = auto.observe(now, observed, &report.measures) {
-                    session.change = Some(Change { quality: step.to, reason: step.why });
-                }
-                remember = auto.take_remembered();
-            }
-            let answer = Reported { change: session.change };
-            if let (Some(kbps), Some(network), Some(networks)) = (remember, network, state.networks.as_mut()) {
-                networks.set(now, network, kbps);
-            }
             let mut ended: Vec<Ended> = Vec::new();
             if report.state == PlayState::Stopped {
                 ended.extend(end(&mut state, id, now));
@@ -1021,7 +1046,7 @@ impl Playback {
                 .filter(|s| {
                     s.ended.is_none()
                         && (now.saturating_sub(s.last_report) >= QUIET_FOR
-                            || s.kept.is_some_and(|(_, until)| now >= until))
+                            || s.kept.is_some_and(|(by, until)| now >= until || !is_live(&state, by)))
                 })
                 .map(|s| s.id)
                 .collect();
@@ -1174,7 +1199,13 @@ fn is_replaced(session: &Session, who: Who, replaces: Option<Uuid>) -> bool {
 /// A session kept while its replacement gets ready counts as the one that
 /// replaces it.
 fn others(state: &State, who: Who, replaces: Option<Uuid>) -> impl Iterator<Item = &Session> {
-    state.sessions.values().filter(move |s| s.ended.is_none() && s.kept.is_none() && !is_replaced(s, who, replaces))
+    state.sessions.values().filter(move |s| {
+        s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(state, by)) && !is_replaced(s, who, replaces)
+    })
+}
+
+fn is_live(state: &State, id: Uuid) -> bool {
+    state.sessions.get(&id).is_some_and(|s| s.ended.is_none())
 }
 
 /// The profile's streams (playback.md#sessions): a session a new one ends
@@ -1245,11 +1276,14 @@ struct Candidate<'a> {
     copy: &'a CopyToPlay,
     media: Option<MediaInfo>,
     decision: Decision,
-    /// The copy's size and bitrate, its qualities, and the one it plays at
-    /// (`None`: the Original).
-    size: CopySize,
+    /// The copy's qualities, and the one it plays at (`None`: the
+    /// Original).
     offered: Vec<Offered>,
     quality: Option<QualityId>,
+    /// The server's own quality for the copy where its Original converts
+    /// video, and the bitrate the Original plays at.
+    original_at: Option<QualityId>,
+    original_kbps: Option<u32>,
 }
 
 /// The copies to try, in order (playback.md#choosing-a-copy): the one
@@ -1261,6 +1295,7 @@ fn candidates<'a>(
     request: &PlayRequest,
     profile: &DeviceProfile,
     converter: Converter,
+    can_convert: bool,
     asking: &Asking,
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
@@ -1284,7 +1319,6 @@ fn candidates<'a>(
         };
         // A file not probed offers none: what it is isn't known.
         let offered = if media.is_some() && video.is_some() { quality::offered(size) } else { Vec::new() };
-        let playing = asking.on(&offered, size.kbps());
         let input = Input {
             media: media.as_ref(),
             container: part.container.as_deref(),
@@ -1292,13 +1326,30 @@ fn candidates<'a>(
             audio: request.audio,
             asked: request.asked,
             converter,
-            quality: playing,
+            quality: None,
         };
-        match decide(&input) {
-            Ok(decision) => found
-                .push((Candidate { copy, media, decision, size, offered, quality: playing }, part.height.unwrap_or(0))),
-            Err(NotPlayable(why)) => reasons.extend(why),
-        }
+        // At the Original first: what it plays at decides where Automatic
+        // starts, and is what plays when a quality can't be made.
+        let original = decide(&input);
+        let original_at = original.as_ref().ok().and_then(|d| d.converted_at);
+        let original_kbps = original_at.map(QualityId::kbps).or(size.kbps());
+        // Without a transcoder no quality is made.
+        let lowered = asking.on(&offered, original_kbps).filter(|_| can_convert).and_then(|q| {
+            let decision = decide(&Input { quality: Some(q), ..input }).ok()?;
+            decision.method.converts_video().then_some((q, decision))
+        });
+        let (decision, quality) = match lowered {
+            Some((q, decision)) => (decision, Some(q)),
+            None => match original {
+                Ok(decision) => (decision, None),
+                Err(NotPlayable(why)) => {
+                    reasons.extend(why);
+                    continue;
+                }
+            },
+        };
+        let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
+        found.push((candidate, part.height.unwrap_or(0)));
     }
     if found.is_empty() {
         if !reachable {

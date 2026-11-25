@@ -495,6 +495,9 @@ fn transcode_video(
     let at = asked.unwrap_or_else(|| quality::server_choice(copy, most_lines));
     let lines = at.lines();
     let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
+    // The box stands as the picture does: a portrait video's on its side.
+    let (box_width, box_height) =
+        if v.height.unwrap_or(0) > v.width.unwrap_or(0) { (lines, box_width) } else { (box_width, lines) };
     let kbps = quality::video_kbps(at, copy);
     let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
     let request = VideoRequest {
@@ -502,7 +505,7 @@ fn transcode_video(
         mode: VideoMode::Transcode,
         codec,
         max_width: Some(most_width.map_or(box_width, |w| w.min(box_width))),
-        max_height: Some(most_height.map_or(lines, |h| h.min(lines))),
+        max_height: Some(most_height.map_or(box_height, |h| h.min(box_height))),
         max_bitrate_kbps: Some(decoder_kbps.map_or(kbps, |d| d.min(kbps))),
         dynamic_range,
         ..VideoRequest::default()
@@ -982,6 +985,18 @@ mod tests {
         assert_eq!((v.max_width, v.max_height, v.max_bitrate_kbps), (Some(3840), Some(2160), Some(14_808)));
         let sizes: Vec<_> = stream.variants.iter().map(|s| s.max_height).collect();
         assert_eq!(sizes, [Some(1080), Some(720), Some(540), Some(360)]);
+    }
+
+    #[test]
+    fn a_portrait_video_is_fitted_to_a_box_on_its_side() {
+        let mut m = media(vec![video("hevc", 1080, 1920), audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(10_000_000);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        let stream = d.stream.unwrap();
+        let v = stream.video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1080), Some(1920)), "not shrunk to 1080 lines tall");
+        let sizes: Vec<_> = stream.variants.iter().map(|s| (s.max_width, s.max_height)).collect();
+        assert!(sizes.contains(&(Some(720), Some(1280))), "{sizes:?}");
     }
 
     #[test]

@@ -335,6 +335,13 @@ impl Automatic {
                 self.wait_began(wait.ahead_ms);
             }
             self.wait_goes_on(now, wait.duration_ms);
+        } else if self.waiting {
+            // The player let go of a wait without ending it (a seek or a
+            // pause between reports): it isn't one.
+            self.waiting = false;
+            self.wait_counted_ms = 0;
+            self.wait_long = false;
+            self.wait_unmeasured = false;
         }
         if let (Some(delivery), false) = (m.delivery.filter(|d| d.is_finite() && *d >= 0.0), self.adaptive) {
             self.sample(now, delivery, m.buffered_ms.unwrap_or(i64::MAX));
@@ -577,7 +584,10 @@ impl Automatic {
         let net = self.network(calm_from)?;
         // One quality up; from a start lowered by the network's memory,
         // the highest the network carries.
-        let at = self.ladder.iter().position(|r| r.id == playing).unwrap_or(self.ladder.len());
+        // Where it is on the ladder, by bitrate: a quality the copy offers
+        // that isn't a rung (a 4K copy's 20 Mbps 1080p) sits among them.
+        let kbps = self.playing_kbps().unwrap_or(playing.kbps());
+        let at = self.ladder.iter().position(|r| r.id == playing || r.kbps <= kbps).unwrap_or(self.ladder.len());
         let mut to: Option<Option<QualityId>> = None;
         for i in (0..at).rev().map(Some).chain(std::iter::once(None)) {
             let next = i.and_then(|i| self.ladder.get(i)).copied();
@@ -813,6 +823,30 @@ mod tests {
         // Another wait, not the one before going on.
         let again = Measures { waiting: Some(Wait { duration_ms: 1_000, ahead_ms: Some(0) }), ..Measures::default() };
         assert_eq!(a.observe(at(32), Observed::Playing, &again), None);
+    }
+
+    #[test]
+    fn a_wait_the_player_let_go_of_isnt_carried_into_the_next() {
+        let mut a = original();
+        // One long wait, nothing measured: the first of two.
+        assert_eq!(a.observe(at(10), Observed::Playing, &waited(3_000, 0)), None);
+        let going = Measures { waiting: Some(Wait { duration_ms: 1_500, ahead_ms: Some(0) }), ..Measures::default() };
+        assert_eq!(a.observe(at(20), Observed::Playing, &going), None);
+        // The player dropped it: the next wait began with data ahead, and
+        // waits for the decoder.
+        assert_eq!(a.observe(at(21), Observed::Playing, &Measures::default()), None);
+        assert_eq!(a.observe(at(22), Observed::Playing, &waited(3_000, 4_000)), None);
+    }
+
+    #[test]
+    fn a_quality_between_rungs_steps_up_to_the_rung_above() {
+        // A 4K copy: its 20 Mbps 1080p sits between 30 and 15 Mbps 4K.
+        let uhd = offered(CopySize { width: Some(3840), height: Some(2160), bitrate: Some(40_000_000) });
+        assert!(uhd.iter().any(|o| o.id == QualityId::M20));
+        let mut a = Automatic::new(Duration::ZERO, None, None);
+        a.began(Some(QualityId::M20), &uhd, Some(40_000), false, false, true);
+        let up = a.observe(at(200), Observed::Playing, &loaded(60_000)).unwrap();
+        assert_eq!(up.to, Some(QualityId::M30));
     }
 
     #[test]

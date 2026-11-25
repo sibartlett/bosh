@@ -219,6 +219,10 @@ pub fn ladder(width: Option<i64>, height: Option<i64>, top: &VideoRequest) -> Ve
         .flatten()
         .fold(1.0f64, f64::min);
     let (w, h) = ((w as f64 * scale) as i64, (h as f64 * scale) as i64);
+    // Sizes measured as a landscape picture's; a portrait one's boxes
+    // stand on their side.
+    let portrait = h > w;
+    let (w, h) = if portrait { (h, w) } else { (w, h) };
     let lines = h.max(w * 9 / 16);
     let cap = top.max_bitrate_kbps.unwrap_or(u32::MAX);
     let own = default_video_kbps(w, h);
@@ -238,9 +242,10 @@ pub fn ladder(width: Option<i64>, height: Option<i64>, top: &VideoRequest) -> Ve
         if u64::from(kbps) * 3 > u64::from(above) * 2 {
             continue;
         }
+        let (width, height) = if portrait { (rung, width) } else { (width, rung) };
         rungs.push(VariantRequest {
             max_width: u32::try_from(width).ok(),
-            max_height: u32::try_from(rung).ok(),
+            max_height: u32::try_from(height).ok(),
             max_bitrate_kbps: Some(kbps),
         });
         above = kbps;

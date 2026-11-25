@@ -744,6 +744,66 @@ async fn a_player_that_goes_black_between_streams_isnt_stepped() {
     assert_eq!(s.measured(who, &played, 0, waited()).await.change, None);
 }
 
+#[tokio::test]
+async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    assert_eq!(s.measured(who, &first, 0, waited()).await.change.unwrap().quality, Some(QualityId::M4));
+    let step = |replaces: Uuid| PlayRequest {
+        replaces: Some(replaces),
+        keep_previous: true,
+        ..s.at(one_size(), Some(Quality::Auto))
+    };
+    let second = s.playback.play(who, step(first.session)).await.unwrap();
+    // Asked again before the second plays, from the one still showing: it
+    // carries on the Automatic the second took.
+    let third = s.playback.play(who, step(first.session)).await.unwrap();
+    assert_eq!(third.quality.playing, Some(QualityId::M4));
+    assert!(matches!(s.playback.stream(&second.key, "0.ts").await, Err(StreamError::Gone)));
+    assert_eq!(s.body(&first, "0.ts").await.unwrap(), "segment 0.ts", "still kept");
+    // Taken over on another device: none is kept.
+    s.playback.play(sam_on(TV), step(third.session)).await.unwrap();
+    assert!(matches!(s.playback.stream(&third.key, "0.ts").await, Err(StreamError::Gone)));
+}
+
+#[tokio::test]
+async fn a_quality_is_kept_for_the_device_only_once_it_plays() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let mut others = Vec::new();
+    for device in [TV, Uuid::from_u128(12), Uuid::from_u128(13)] {
+        others.push(s.play(sam_on(device), plays_it_all()).await.unwrap());
+    }
+    let asked = s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M4)));
+    assert!(matches!(
+        s.playback.play(sam_on(PHONE), asked).await,
+        Err(PlayError::LimitReached { limit: Limit::Streams, .. })
+    ));
+    s.report(sam_on(TV), &others[0], 0, PlayState::Stopped).await.unwrap();
+    let played = s.play(sam_on(PHONE), plays_it_all()).await.unwrap();
+    assert_eq!(played.quality.chosen, Quality::Auto);
+}
+
+#[tokio::test]
+async fn a_report_too_soon_for_its_position_still_counts_what_it_measured() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let played = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    let waiting =
+        |ms| Measures { waiting: Some(playback::Wait { duration_ms: ms, ahead_ms: Some(0) }), ..Measures::default() };
+    assert_eq!(s.measured(who, &played, 0, waiting(1_500)).await.change, None);
+    assert!(s.measured(who, &played, 0, waiting(2_500)).await.change.is_some());
+}
+
+#[tokio::test]
+async fn without_a_transcoder_a_quality_plays_the_original() {
+    let s = setup(None).await;
+    let played = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M4)))).await.unwrap();
+    assert_eq!((played.method, played.quality.playing), (Method::Direct, None));
+}
+
 trait FromAddress {
     fn with_address(self, address: &str) -> Self;
 }

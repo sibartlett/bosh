@@ -77,7 +77,7 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     subtitles: [],
     audio_track_switching: false,
     // It plays the next stream beside this one, and moves over on the last picture.
-    seamless_switch: true,
+    seamless_switch: hls,
     hls: hls ? { segments: ["ts", "fmp4"], variants: true } : null,
     screen,
   };
