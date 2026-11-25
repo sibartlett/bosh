@@ -1,0 +1,447 @@
+// Empty, partial and unhappy states: an empty server, the first scan filling, works without metadata, copies waiting for a match, unavailable works, the server out of reach, signed out elsewhere, a newer server, and loading skeletons.
+// Loaded after index.html's script and sample.js; uses their globals.
+// Everything is inside one function, so its names can't clash with the
+// other feature scripts'. It changes index.html's pages by wrapping its
+// helpers (entry, showEntry, filmDetails, showDetails) and by renderHooks.
+(() => {
+const state = mock.state;
+
+// Signed out elsewhere: the next request is refused, and the page goes
+// back to sign-in, which says why.
+if (state === 'signedout') { location.replace('signin.html#signin/elsewhere'); return; }
+
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const number = n => Math.round(n).toLocaleString('en-US');
+const draw = (d, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+const paths = {
+  unavailable: 'M4 13h16v6H4z M7.5 16h.01 M5.5 13 7.5 5h9l2 8 M3 3l18 18',
+  match: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.2 1-1.2 1.8v.4 M12 17h.01',
+  scan: 'M3 18V5h6l2 2h10v4 M3 18h8 M17 21a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M20 20l2 2',
+  offline: 'M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18',
+  online: 'M2 8.5a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M8.5 15.5a5 5 0 0 1 7 0 M12 19h.01',
+  update: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 16V8 M8.5 11.5 12 8l3.5 3.5',
+  retry: 'M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7',
+  plus: 'M12 5v14M5 12h14',
+  play: 'M8 5.5v13l10-6.5z',
+  file: 'M6 3h8l4 4v14H6z M14 3v4h4',
+  tv: 'M3 7h18v13H3z M8 2l4 5 4-5',
+  library: 'M4 4h4v16H4z M10 4h4v16h-4z M16.5 4.5l3.5-1 3 15.5-3.5 1z',
+};
+const live = document.createElement('div');
+live.className = 'states-sr'; live.setAttribute('role', 'status');
+const alertRegion = document.createElement('div');
+alertRegion.className = 'states-sr'; alertRegion.setAttribute('role', 'alert');
+document.body.append(live, alertRegion);
+const say = (text, region = live) => { region.textContent = ''; setTimeout(() => { region.textContent = text; }, 60); };
+
+// Each poster's dominant colour, sent with the work so the poster's place
+// shows it before the picture arrives (sample values, from the artwork).
+const coverColors = {"film-1338530881":"#898255","film-1440401528":"#908444","film-1538251548":"#777680","film-1592867461":"#ca9995","film-1715087295":"#643d40","film-1817243265":"#796855","film-1880810604":"#424f50","film-1886871755":"#6e6282","film-1895068395":"#876c56","film-1896844187":"#bfc9c5","film-286621192":"#b5b9a9","film-344796733":"#7b6c4c","film-521035514":"#5f373b","film-581019360":"#9c4040","film-6779829484":"#c46138","film-6786409023":"#715e52","film-6788867495":"#8c8266","film-6791110621":"#c0c2a6","film-6793590242":"#653130","film-6800063149":"#7f6f50","film-6801608783":"#795e62","film-6803706922":"#4e2d1a","film-6805025142":"#d5ada0","film-6805267689":"#5a4926","film-6805950597":"#9f9799","film-6807575287":"#6b3a18","film-6808034868":"#342b30","film-6808370288":"#514932","film-6817052242":"#34241c","film-6817876384":"#2e637d","film-6818253143":"#413f27","film-6821732138":"#6e3f2a","film-6822549451":"#786056","film-6824669312":"#4a2921","film-6825120884":"#5c4237","film-6830390267":"#3e2f21","shows/slow-horses/poster.jpg":"#969690","shows/ted-lasso/poster.jpg":"#846d65","shows/silo/poster.jpg":"#3e3c2a","shows/shrinking/poster.jpg":"#9babab","shows/dark-matter/poster.jpg":"#41301b","shows/stick/poster.jpg":"#a4aea9","shows/widows-bay/poster.jpg":"#35243a","shows/last-seen/poster.jpg":"#7c7d63"};
+
+// ---- Works the scanner found but couldn't (or hasn't yet) described ----
+// Movies waiting for a match or for their details, browsable under the
+// title from their path; a show waiting for a match, with its episodes.
+const raws = new Map();
+for (const item of serverSample.noMetadata) raws.set(item.id, { ...item, kind: 'fetching' });
+for (const item of serverSample.needsMatch) raws.set(item.id, { id: item.id, library: item.library, title: item.parsed.title, year: item.parsed.year, path: item.path, alike: item.alike, kind: 'match' });
+const fileName = path => path.split('/').pop();
+const resolutionOf = path => /2160p|4k/i.test(path) ? '4K' : /720p/i.test(path) ? '720p' : '1080p';
+if (state !== 'empty') {
+  for (const raw of raws.values()) {
+    if (raw.library === 'shows') {
+      shows.push({ id: raw.id, title: raw.title, raw: true, genres: [], rating: '', description: '', poster: '', backdrop: {},
+        seasons: [{ number: 1, episodes: Array.from({ length: (raw.alike || 0) + 1 }, (_, i) => [i + 1, `Episode ${i + 1}`, null, '', '', null]) }] });
+    } else {
+      films.push([raw.id, raw.title, raw.year, undefined, '']);
+      formats[raw.id] = ['Unwatched', resolutionOf(raw.path), 'SDR'];
+    }
+  }
+  shows.sort((a, b) => a.title.localeCompare(b.title));
+}
+const unavailable = new Set(serverSample.unavailable);
+const offlineLocation = serverSample.libraries.flatMap(l => l.locations).find(l => !l.online);
+const clock = iso => new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso + 'Z'));
+
+// ---- The poster placeholder: a ticket stub with the title from the path ----
+// Bosh's ticket mark, drawn as a line, for works the scan has just let in.
+const ticketMark = 'M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z';
+function placeholderArt(title, year, symbol = movieIcon) {
+  return `<span class="placeholder-art" aria-hidden="true">${draw(symbol, symbol === ticketMark ? 'placeholder-icon ticket' : 'placeholder-icon')}<span class="placeholder-title">${escapeText(title)}</span>${year ? `<span class="placeholder-year">${year}</span>` : ''}</span>`;
+}
+const badge = kind => kind === 'match'
+  ? `<span class="state-badge match">${draw(paths.match)}Not matched</span>`
+  : kind === 'unavailable' ? `<span class="state-badge unavailable">${draw(paths.unavailable)}Unavailable</span>` : '';
+// Only administrators can match a work, so watchers see one waiting for a
+// match as a work whose details are on the way.
+const forViewer = kind => kind === 'match' && !mock.admin ? 'fetching' : kind;
+function placeholderEntry({ id, title, year, kind, show }) {
+  kind = forViewer(kind);
+  const note = kind === 'match' ? 'Not matched yet' : kind === 'arriving' ? 'Just found' : 'Details on the way';
+  const href = show ? `#show/${id}` : `#title/${id}`;
+  return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ', ' + year : ''}, ${note.toLowerCase()}">
+    <span class="cover placeholder">${placeholderArt(title, year, kind === 'arriving' ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
+    <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span> · ` : ''}${note}</small></a>`;
+}
+
+// ---- Loading: skeletons, then posters on their colour, then the pictures ----
+let loaded = state !== 'loading', revealing = false;
+
+// ---- The first scan, while it fills the libraries ----
+const scan = state === 'filling' ? startScan() : null;
+
+// Posters: the colour first, a mark where the work can't play, and the
+// placeholder where there's no artwork yet.
+const baseEntry = entry;
+entry = function (film) {
+  if (!film) return '';
+  const [id, title, year] = film;
+  const raw = raws.get(id);
+  if (raw) return placeholderEntry({ id, title, year, kind: raw.kind });
+  if (scan && !scan.fetched(id)) return placeholderEntry({ id, title: scan.parsedTitle(film), year, kind: 'arriving' });
+  return decorate(baseEntry(film), id, coverColors[id], unavailable.has(id));
+};
+const baseShowEntry = showEntry;
+showEntry = function (show) {
+  const raw = raws.get(show.id);
+  if (raw) return placeholderEntry({ id: show.id, title: show.title, year: raw.year, kind: raw.kind, show: true });
+  if (scan && !scan.fetched(show.id)) return placeholderEntry({ id: show.id, title: show.title, year: show.year, kind: 'arriving', show: true });
+  return decorate(baseShowEntry(show), show.id, coverColors[show.poster], false);
+};
+function decorate(html, id, color, isUnavailable) {
+  const cls = isUnavailable ? 'cover is-unavailable' : 'cover';
+  html = html.replace('<span class="cover">', `<span class="${cls}"${color ? ` style="--cover:${color}"` : ''}>`);
+  if (revealing) html = html.replace('<img alt=""', '<img alt="" class="reveal"');
+  html = html.replace(/ data-work="[^"]*"/, '').replace('<a class="entry"', `<a class="entry" data-work="${id}"`);
+  if (isUnavailable) {
+    html = html.replace(/aria-label="([^"]*)"/, 'aria-label="$1, unavailable"');
+    const close = html.indexOf('</span>');
+    html = html.slice(0, close) + badge('unavailable') + html.slice(close);
+  }
+  return html;
+}
+
+// A work's page: the placeholder page for works without details, and Play
+// that can't start for an unavailable one.
+const baseFilmDetails = filmDetails;
+filmDetails = function (film) {
+  const raw = raws.get(film[0]);
+  if (raw) return rawPage({ ...raw, kind: forViewer(raw.kind) });
+  if (scan && !scan.fetched(film[0])) return rawPage({ id: film[0], title: scan.parsedTitle(film), year: film[2], kind: 'fetching', library: 'library', path: `/volume1/media/Movies/${film[1]}/${film[1].replace(/[^\w]+/g, '.')}.mkv` });
+  return baseFilmDetails(film);
+};
+const baseShowDetails = showDetails;
+showDetails = function (show, season) {
+  const raw = raws.get(show.id);
+  if (raw) return rawPage({ ...raw, kind: forViewer(raw.kind) }, show);
+  if (scan && !scan.fetched(show.id)) return rawPage({ id: show.id, title: show.title, year: show.year, kind: 'fetching', library: 'shows', path: `/volume1/media/TV/${show.title}/Season 1/${show.title}.S01E01.mkv` }, show);
+  return baseShowDetails(show, season);
+};
+function rawPage(raw, show) {
+  const isShow = raw.library === 'shows';
+  const library = accessibleLibraries.find(l => l.id === raw.library) || { id: 'library', name: 'Movies' };
+  const what = isShow ? 'show' : raw.path.includes('Home videos') ? 'video' : 'movie';
+  const notice = raw.kind === 'match'
+    ? `<strong>Not matched yet.</strong> Bosh couldn't tell which ${what} this is, so it shows the name from ${isShow ? 'its folder' : 'its file'}. It plays like any other.${mock.admin ? ' Choose the match from More.' : ''}`
+    : `<strong>Details on the way.</strong> Bosh is fetching this ${what}'s poster and summary. It plays already.`;
+  const episodes = show ? `<section class="episodes raw-episodes" aria-labelledby="raw-episodes-title"><div class="episodes-head"><h2 id="raw-episodes-title">Season ${show.seasons[0].number}</h2></div>
+    <ol>${show.seasons[0].episodes.map(ep => `<li><button class="raw-episode" data-play="${raw.id}/1/${ep[0]}/start" aria-label="Play episode ${ep[0]}">${draw(paths.play, 'icon play-glyph')}<span class="episode-number">${ep[0]}</span><span>Episode ${ep[0]}</span>${mock.admin ? `<small>${escapeText(fileName(raw.path).replace('E01', 'E' + String(ep[0]).padStart(2, '0')))}</small>` : ''}</button></li>`).join('')}</ol></section>` : '';
+  const facts = [raw.year ? `<span class="media-meta">${raw.year}</span>` : '', `<span>Named from its ${isShow ? 'folder' : 'file'}</span>`].filter(Boolean).join('<span aria-hidden="true">·</span>');
+  return `<div class="film-banner poster-only"><a href="#${library.id}" class="back">← ${escapeText(library.name)}</a></div>
+  <section class="film-sheet raw-sheet">
+  <aside class="sheet-side"><span class="sheet-poster cover placeholder">${placeholderArt(raw.title, raw.year, isShow ? paths.tv : movieIcon)}</span>
+   <dl>${mock.admin ? `<dt>${isShow ? 'Folder' : 'File'}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split('/').slice(0, -2).join('/') : fileName(raw.path))}</dd>` : ''}<dt>Copy</dt><dd>${isShow ? `${show ? show.seasons[0].episodes.length : 'Some'} episodes` : resolutionOf(raw.path)}</dd></dl></aside>
+  <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(raw.title)}</h1><div class="sheet-facts">${facts}</div></div>
+  <div class="sheet-actions"><button class="action" data-play="${raw.id}"><i></i>${isShow ? 'Play episode 1' : 'Play'}</button>
+  <button class="sheet-secondary" data-save-film="${raw.id}" aria-pressed="${myList.has(raw.id)}">${listLabel(myList.has(raw.id))}</button></div>
+  <div class="state-notice${raw.kind === 'match' ? ' is-match' : ''}">${draw(raw.kind === 'match' ? paths.match : paths.scan)}<p>${notice}</p></div>
+  </div></section>${episodes}`;
+}
+
+// Unavailable: Play can't start, and the page says why, in the server's words.
+function unavailableNotice() {
+  const where = mock.admin && offlineLocation
+    ? `Its files are in <span class="raw-path">${escapeText(offlineLocation.path)}</span>, which the server hasn't been able to reach since ${clock(offlineLocation.offlineSince)}.`
+    : 'Its files are in a folder the server can\'t reach right now.';
+  return `<div class="state-notice is-unavailable" id="unavailable-note">${draw(paths.unavailable)}<div><p><strong>Can't play right now.</strong> ${where} Nothing has been removed: it plays again when the folder is back.</p>
+  <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<a href="#settings/libraries">See the location in Settings</a>' : ''}</p></div></div>`;
+}
+function markUnavailable(id) {
+  if (!unavailable.has(id)) return;
+  const actions = view.querySelector('.sheet-actions');
+  if (!actions || view.querySelector('#unavailable-note')) return;
+  for (const button of actions.querySelectorAll('[data-play],.play-where')) {
+    button.removeAttribute('data-play'); button.removeAttribute('popovertarget');
+    button.setAttribute('aria-disabled', 'true'); button.setAttribute('aria-describedby', 'unavailable-note');
+  }
+  actions.insertAdjacentHTML('afterend', unavailableNotice());
+  view.querySelector('.film-sheet')?.classList.add('has-notice');
+}
+// Buttons marked aria-disabled stay focusable, so they can be found and
+// their reason read, but do nothing.
+view.addEventListener('click', e => {
+  if (e.target.closest('.sheet-actions [aria-disabled="true"]')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  const retry = e.target.closest('[data-retry-play]');
+  if (retry) {
+    retry.setAttribute('aria-busy', 'true'); retry.disabled = true;
+    retry.lastChild.textContent = 'Trying…';
+    setTimeout(() => {
+      retry.removeAttribute('aria-busy'); retry.disabled = false; retry.lastChild.textContent = 'Try again';
+      say("Still can't play: the folder is still out of reach.", alertRegion);
+    }, 1200);
+  }
+}, true);
+
+// ---- An empty server ----
+function emptyNav() {
+  paintDestinations(mock.admin ? `<a href="#settings/libraries/new" class="nav-add">${draw(paths.plus)}Add a library</a>` : '<p class="nav-none">None yet</p>');
+}
+if (state === 'empty') {
+  for (const list of [films, shows, accessibleLibraries, playlists, collections]) list.length = 0;
+  // Settings reads the server's own lists: a new server has none of them either.
+  for (const list of [serverSample.libraries, serverSample.needsMatch, serverSample.noMetadata, serverSample.unavailable, serverSample.problems || []]) list.length = 0;
+  emptyNav();
+}
+function emptyHome() {
+  return mock.admin
+    ? `<section class="empty-state welcome">${draw(paths.library, '')}<h1>Nothing to watch yet</h1><p>Add a library to start: a kind, such as Movies or Shows, and the folders it's in. Bosh scans them, fetches posters and details, and what it finds shows up here.</p><a href="#settings/libraries/new">Add a library</a></section>`
+    : `<section class="empty-state welcome">${draw(paths.library, '')}<h1>Nothing to watch yet</h1><p>This server has no libraries yet. When its owner adds one, what's in it shows up here.</p></section>`;
+}
+
+// ---- The first scan ----
+function startScan() {
+  // Files in the online locations; the scan's stages each trail the last.
+  const total = serverSample.libraries.flatMap(l => l.locations).filter(l => l.online).reduce((n, l) => n + l.files, 0);
+  const share = { library: 1342 / total, shows: 4810 / total, 'kids-movies': 0 };
+  const end = 555; // seconds from start until everything's fetched
+  const curve = { found: s => s / 45, read: s => s / 400, grouped: s => (s - 5) / 410, identified: s => (s - 20) / 460, fetched: s => (s - 35) / 520 };
+  let seconds = 210, announced = 0, timer = null, knownTime = false;
+  const fraction = key => Math.max(0, Math.min(1, curve[key](seconds)));
+  // The sample works, in the order the scanner reaches them.
+  const order = (list, key) => list.map((item, i) => [item, (i * 37 + 11) % list.length]).sort((a, b) => a[1] - b[1]).map(([item]) => key(item));
+  const allFilms = films.slice(), allShows = shows.slice();
+  const filmOrder = order(allFilms, f => f[0]), showOrder = order(allShows, s => s.id);
+  const position = id => { const f = filmOrder.indexOf(id); if (f >= 0) return (f + 1) / (filmOrder.length + 1); return (showOrder.indexOf(id) + 1) / (showOrder.length + 1); };
+  const arrived = id => fraction('grouped') >= position(id);
+  const fetched = id => !raws.has(id) && fraction('fetched') >= position(id) * 0.98;
+  const parsedTitle = film => film[1].replace(/:.*/, '').replace(/ \(\d{4}\)$/, '');
+  const sync = () => {
+    films.length = 0; films.push(...allFilms.filter(f => arrived(f[0])).sort((a, b) => filmOrder.indexOf(a[0]) - filmOrder.indexOf(b[0])));
+    shows.length = 0; shows.push(...allShows.filter(s => arrived(s.id)).sort((a, b) => showOrder.indexOf(a.id) - showOrder.indexOf(b.id)));
+  };
+  for (const list of [collections]) list.length = 0;
+  sync();
+  const timeLeft = () => {
+    if (seconds < 30) return 'Working out how long it will take';
+    const left = Math.max(0, end - seconds);
+    if (!left) return 'Finished';
+    return left < 60 ? 'Less than a minute left' : `About ${Math.round(left / 60)} minute${Math.round(left / 60) === 1 ? '' : 's'} left`;
+  };
+  function panel(libraryId) {
+    const part = libraryId ? share[libraryId] ?? 0 : 1;
+    const name = libraryId ? accessibleLibraries.find(l => l.id === libraryId)?.name : null;
+    const files = total * part;
+    const done = seconds >= end;
+    return `<section class="scan-status${done ? ' is-done' : ''}" aria-labelledby="scan-title" data-scan="${libraryId || ''}">
+      <div class="scan-head"><span class="scan-chip">${draw(done ? 'M5 12.5l4.5 4.5L19 7.5' : paths.scan)}</span>
+        <div class="scan-text"><h2 id="scan-title">${done ? 'First scan finished' : `First scan of ${name || 'your libraries'}`}</h2>
+        <p class="scan-meta"><span data-scan-left>${done ? `${number(allFilms.length)} movies and ${number(allShows.length)} shows are ready.` : timeLeft()}</span>${done ? '' : '<span class="scan-sep" aria-hidden="true">·</span><span>What\'s found so far can be played.</span>'}</p></div>
+        ${done ? '<button type="button" class="scan-dismiss" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="scan-link" href="#settings/libraries">Details</a>' : ''}</div>
+      ${done ? '' : `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction('identified') * 100}%"></span></span><span class="stage-count"><span data-count>${number(fraction('identified') * files)}</span> of ${number(files)} files ready</span></p>`}
+    </section>`;
+  }
+  function tick(step = 1) {
+    if (seconds >= end) return;
+    const before = new Set([...films.map(f => f[0]), ...shows.map(s => s.id)]);
+    const fetchedBefore = new Set([...allFilms.map(f => f[0]), ...allShows.map(s => s.id)].filter(fetched));
+    seconds = Math.min(end, seconds + step);
+    sync();
+    // Counts and bars, in place.
+    for (const section of view.querySelectorAll('.scan-status')) {
+      if (seconds >= end) { section.outerHTML = panel(section.dataset.scan || null); continue; }
+      const part = section.dataset.scan ? share[section.dataset.scan] ?? 0 : 1;
+      section.querySelector('[data-scan-left]').textContent = timeLeft();
+      for (const li of section.querySelectorAll('[data-stage]')) {
+        li.querySelector('[data-count]').textContent = number(fraction(li.dataset.stage) * total * part);
+        li.querySelector('.stage-bar span').style.inlineSize = fraction(li.dataset.stage) * 100 + '%';
+      }
+    }
+    // Works arriving, and posters replacing placeholders as they're fetched.
+    const newFilms = films.filter(f => !before.has(f[0])), newShows = shows.filter(s => !before.has(s.id));
+    const arrive = html => html.replace('<a class="entry', '<a class="entry arriving');
+    for (const film of newFilms) {
+      view.querySelector('[data-arrivals="library"]')?.insertAdjacentHTML('afterbegin', arrive(entry(film)));
+      if (location.hash.startsWith('#library') && !location.hash.includes('/')) view.querySelector('.grid')?.insertAdjacentHTML('beforeend', arrive(entry(film)));
+    }
+    for (const show of newShows) {
+      view.querySelector('[data-arrivals="shows"]')?.insertAdjacentHTML('afterbegin', arrive(showEntry(show)));
+      if (location.hash === '#shows') view.querySelector('.grid')?.insertAdjacentHTML('beforeend', arrive(showEntry(show)));
+    }
+    for (const film of allFilms.filter(f => fetched(f[0]) && !fetchedBefore.has(f[0]))) swap(film[0], () => entry(film));
+    for (const show of allShows.filter(s => fetched(s.id) && !fetchedBefore.has(s.id))) swap(show.id, () => showEntry(show));
+    const count = view.querySelector('#count');
+    if (count && location.hash === '#library') count.textContent = films.length + ' films so far';
+    // Said aloud only at milestones, never every tick.
+    if (!knownTime && seconds >= 30) { knownTime = true; say(`First scan: ${timeLeft().toLowerCase()}.`); }
+    const quarter = Math.floor(fraction('identified') * 4);
+    if (seconds >= end) { say(`First scan finished. ${allFilms.length} movies and ${allShows.length} shows are ready.`); clearInterval(timer); }
+    else if (quarter > announced) { announced = quarter; say(`First scan: ${['', 'a quarter', 'half', 'three quarters'][quarter]} of your files identified. ${timeLeft()}.`); }
+  }
+  function swap(id, html) {
+    for (const old of view.querySelectorAll(`.entry[data-work="${id}"]`)) {
+      const focused = old === document.activeElement;
+      old.outerHTML = html().replace('<a class="entry', '<a class="entry fetched');
+      if (focused) view.querySelector(`.entry[data-work="${id}"]`)?.focus({ preventScroll: true });
+    }
+  }
+  announced = Math.floor(fraction('identified') * 4);
+  timer = setInterval(() => tick(1), 1000);
+  return { panel, tick, fetched, parsedTitle, arrived, finish: () => tick(end), skip: () => tick(60), allFilms, allShows };
+}
+function fillingHome() {
+  const recent = (list, render) => list.slice().reverse().map(render).join('');
+  return scan.panel(null) +
+    shelf('Recently Added in Movies', recent(films, entry), '<a href="#library">All movies</a>').replace('<div class="poster-row">', '<div class="poster-row" data-arrivals="library">') +
+    shelf('Recently Added in TV Shows', recent(shows, showEntry), '<a href="#shows">All shows</a>').replace('<div class="poster-row">', '<div class="poster-row" data-arrivals="shows">');
+}
+
+// ---- Skeletons ----
+const bone = (cls = '', style = '') => `<span class="bone ${cls}"${style ? ` style="${style}"` : ''}></span>`;
+const posterBones = n => Array.from({ length: n }, () => `<span class="bone-entry">${bone('bone-cover')}${bone('bone-line', 'inline-size:80%')}${bone('bone-line short')}</span>`).join('');
+function skeleton(parts) {
+  const [route] = parts;
+  const lib = accessibleLibraries.find(l => l.id === route);
+  if (route === 'title' || route === 'show') {
+    return `<div class="bone-page"><div class="bone-sheet">${bone('bone-poster')}<div class="bone-main">${bone('bone-title')}${bone('bone-line', 'inline-size:40%')}<div class="bone-buttons">${bone('bone-button')}${bone('bone-button small')}${bone('bone-button small')}</div>${bone('bone-line')}${bone('bone-line')}${bone('bone-line', 'inline-size:70%')}</div></div>
+      <div class="bone-heading">${bone('bone-line', 'inline-size:160px;block-size:28px')}</div><div class="bone-row">${posterBones(6)}</div></div>`;
+  }
+  if (lib) {
+    return `<div class="bone-page"><div class="bone-head">${bone('bone-title', 'inline-size:min(260px,60%)')}${bone('bone-tabs')}</div><div class="bone-chips">${bone('bone-chip')}${bone('bone-chip')}${bone('bone-chip')}</div><div class="bone-grid">${posterBones(12)}</div></div>`;
+  }
+  return `<div class="bone-page">${bone('bone-hero')}<div class="bone-heading">${bone('bone-line', 'inline-size:180px;block-size:32px')}</div><div class="bone-row">${posterBones(6)}</div><div class="bone-heading">${bone('bone-line', 'inline-size:220px;block-size:32px')}</div><div class="bone-row">${posterBones(6)}</div></div>`;
+}
+function reveal() {
+  // Pictures arrive at their own pace; until each does, its colour holds its place.
+  for (const img of view.querySelectorAll('img.reveal:not(.shown)')) {
+    const show = () => setTimeout(() => img.classList.add('shown'), 250 + Math.random() * 1400);
+    if (img.complete) show(); else img.addEventListener('load', show, { once: true });
+  }
+}
+
+// ---- The server out of reach, and a newer server ----
+const workspace = document.querySelector('.workspace');
+const toolbar = document.querySelector('.toolbar');
+let bar = null;
+function serverBar(kind) {
+  bar?.remove();
+  bar = document.createElement('section');
+  bar.className = `server-bar is-${kind}`;
+  bar.setAttribute('aria-label', kind === 'newer' ? 'Update' : 'Connection');
+  toolbar.after(bar);
+  return bar;
+}
+function offline() {
+  const waits = [5, 10, 20, 30];
+  let tries = 0, left = waits[0], timer = null, back = false;
+  const el = serverBar('offline');
+  const draw2 = () => {
+    if (back) return;
+    el.innerHTML = `${draw(paths.offline)}<p><strong>Can't reach ${escapeText(serverSample.name)}.</strong> <span>${left === null ? 'Trying now…' : `Trying again in ${left} second${left === 1 ? '' : 's'}.`}</span> <span class="bar-quiet">What's on screen stays as it is.</span></p>
+      <button type="button" class="bar-button" data-retry ${left === null ? 'aria-disabled="true"' : ''}>${draw(paths.retry)}Try now</button>`;
+  };
+  const attempt = () => {
+    left = null; draw2();
+    setTimeout(() => { if (back) return; tries++; left = waits[Math.min(tries, waits.length - 1)]; draw2(); }, 1200);
+  };
+  timer = setInterval(() => { if (left === null || back) return; left--; if (left <= 0) attempt(); else el.querySelector('p span').textContent = `Trying again in ${left} second${left === 1 ? '' : 's'}.`; }, 1000);
+  el.addEventListener('click', e => { const b = e.target.closest('[data-retry]'); if (b && b.getAttribute('aria-disabled') !== 'true') attempt(); });
+  draw2();
+  say(`Can't reach ${serverSample.name}. Bosh keeps trying, and what's on screen stays.`, alertRegion);
+  return {
+    reconnect() {
+      back = true; clearInterval(timer);
+      el.className = 'server-bar is-back';
+      el.innerHTML = `${draw(paths.online)}<p><strong>Connected again.</strong> <span>Everything is up to date.</span></p>`;
+      say(`Connected to ${serverSample.name} again.`);
+      setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), reduceMotion() ? 0 : 300); }, 4000);
+    },
+  };
+}
+function newer() {
+  const el = serverBar('newer');
+  el.innerHTML = `${draw(paths.update)}<p><strong>Bosh has been updated on the server.</strong> <span>Reload to use the new version, 0.1.1. Anything playing picks up where it was.</span></p>
+    <span class="bar-actions"><button type="button" class="bar-button primary" data-reload>Reload</button><button type="button" class="bar-button quiet" data-later>Later</button></span>`;
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-reload]')) setMockState('normal');
+    if (e.target.closest('[data-later]')) { el.remove(); say('You can reload later from your browser.'); }
+  });
+  say('Bosh has been updated on the server. Reload to use the new version.');
+}
+
+// ---- Every render ----
+renderHooks.push(parts => {
+  const [route, id, sub] = parts;
+  const page = view.className;
+  view.removeAttribute('aria-busy');
+  if (!loaded) {
+    view.innerHTML = skeleton(parts);
+    view.setAttribute('aria-busy', 'true');
+    say('Loading.');
+    return;
+  }
+  if (state === 'empty' && (route === 'home' || route === '' || !route)) { view.className = 'home is-empty'; view.innerHTML = emptyHome(); }
+  if (scan) {
+    const libraryId = accessibleLibraries.find(l => l.id === route)?.id;
+    if (!route || route === 'home') { view.innerHTML = fillingHome(); view.querySelectorAll('.poster-row').forEach(row => shelfObserver.observe(row)); }
+    else if (libraryId && libraryId !== 'playlists') {
+      view.querySelector('.library-head')?.insertAdjacentHTML('afterend', scan.panel(libraryId));
+      if (id === 'recommended') {
+        // A library's home during the first scan: what has arrived, newest first.
+        view.querySelectorAll('.movie-shelf').forEach(s => s.remove());
+        const list = libraryId === 'shows' ? shows : films, render = libraryId === 'shows' ? showEntry : entry;
+        const head = view.querySelector('.scan-status');
+        head.insertAdjacentHTML('afterend', shelf('Recently Added', list.slice().reverse().map(render).join('')).replace('<div class="poster-row">', `<div class="poster-row" data-arrivals="${libraryId}">`));
+        view.querySelectorAll('.poster-row').forEach(row => shelfObserver.observe(row));
+      }
+      const count = view.querySelector('#count');
+      if (count && libraryId === 'library') count.textContent = films.length + ' films so far';
+    }
+  }
+  if (route === 'title') markUnavailable(id);
+  if (revealing) reveal();
+});
+if (scan) {
+  // Grids redraw on sorting and filtering; keep the "so far" count.
+  view.addEventListener('change', () => setTimeout(() => { const c = view.querySelector('#count'); if (c && location.hash === '#library') c.textContent = films.length + ' films so far'; }));
+}
+
+// ---- The mockup's controls for these states ----
+const links = [
+  ['#library', 'Movies, with marked posters'],
+  ['#title/raw-sinners', 'A movie without details yet'],
+  ['#title/nm-beast', 'A movie waiting for a match'],
+  ['#show/nm-severance', 'A show waiting for a match'],
+  ['#title/film-6830390267', 'An unavailable movie'],
+];
+const group = addMock('States', `${state === 'empty' || state === 'filling' || state === 'loading' ? '' : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join('')}
+  <label><input type="checkbox" data-mock-admin${mock.admin ? ' checked' : ''}> Signed in as an administrator</label>
+  ${scan ? '<button type="button" class="mock-button" data-skip>Skip ahead a minute</button><button type="button" class="mock-button" data-finish>Finish the scan</button>' : ''}
+  ${state === 'loading' ? '<button type="button" class="mock-button" data-loaded>Finish loading</button>' : ''}
+  ${state === 'offline' ? '<button type="button" class="mock-button" data-back>The server answers again</button>' : ''}
+  <a href="signin.html#signin/elsewhere">Signed out elsewhere</a>`);
+let connection = null;
+group.addEventListener('click', e => {
+  if (e.target.closest('[data-skip]')) scan.skip();
+  if (e.target.closest('[data-finish]')) scan.finish();
+  if (e.target.closest('[data-loaded]')) { loaded = true; revealing = true; e.target.remove(); route(); }
+  if (e.target.closest('[data-back]')) { connection?.reconnect(); e.target.remove(); }
+});
+group.querySelector('[data-mock-admin]').onchange = e => {
+  mock.admin = e.target.checked;
+  if (state === 'empty') emptyNav();
+  route();
+};
+addEventListener('DOMContentLoaded', () => {
+  if (state === 'offline') connection = offline();
+  if (state === 'newer') newer();
+});
+})();

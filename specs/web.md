@@ -47,9 +47,16 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 ## Shape
 
-- **Navigation**: Home, each library the profile sees, Live TV (where it may
+- **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
   watch), Requests (where it may ask, from phase 8), and Search; the
-  profile's picture opens the profile switcher and Account; administrators
+  profile's picture opens the user menu: the profile and its role, which
+  opens Account; the account's other profiles, up to four, to switch to in
+  one step (a lock on those that will ask for a PIN, which is typed in the
+  menu, with a number pad); Appearance on one line; and Sign out. A switch keeps the page where the new profile
+  can see it, and goes Home where it can't; anything playing stops, its
+  place saved for the profile that watched. With more than four, the row
+  shows three and a fourth button, "More" with the count left over, which
+  opens the "Who's watching?" picker; administrators
   also see Settings and Activity. Settings sits at the bottom of the desktop sidebar
   and opens from the user menu on phones.
 - **Library sidebar**: on wide screens, list every library visible to the active
@@ -60,8 +67,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **The top bar** holds search, the casting and remote control menu immediately to
   the left of the user menu (always at the top right), the notifications bell with its unread count and list
   ([notifications.md](notifications.md#channels)), and a small indicator
-  when something needs an administrator (a connection offline, a move in
-  progress, an update to the server's settings to confirm).
+  when something needs an administrator (a location or connection
+  offline, copies waiting for a match, files with problems, a move in
+  progress, an update to the server's settings to confirm): a count,
+  opening a list that links to each.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.
@@ -69,22 +78,46 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a
   phone's home screen or a computer's dock; no offline use.
+- **No downloads**: the web client streams and never offers a file to
+  keep. Downloads are for Jellyfin's apps and the native apps
+  ([playback.md](playback.md#downloads)).
+- **Light and dark**: the web client follows the system's setting, or
+  light or dark as the person picks it under Appearance, in the user menu
+  and at the foot of the sign-in pages. The choice is kept in the browser,
+  so it applies before signing in.
 
 ## Signing in
 
-- **Sign-in page**: name and password, or the single sign-on provider's
-  button where one is set up ([accounts.md](accounts.md#single-sign-on)),
-  then two-step where it's on. If passkeys are taken on, a passkey where the browser
+- **Sign-in page**: Bosh's logo in the sidebar's place, and a heading
+  naming the server ("Sign in to Simon's server"; just "Sign in" until
+  setup names it), on a card over a backdrop from a library every profile
+  sees (the owner can turn this off in Settings → Server, since the page
+  shows before anyone signs in), then sign-in name and password, or the single sign-on
+  provider's button above them, set off by "or", where one is set up
+  ([accounts.md](accounts.md#single-sign-on)), then two-step where it's
+  on: a 6-digit code, or a recovery code instead.
+  - One message for a wrong name or password, never saying which; the
+    password is cleared and the name kept. Too many tries says how many
+    minutes to wait; a busy server says to try again in a moment; a server
+    that can't be reached says so. While signing in, the button shows it
+    and the fields can't change.
+  - No "remember me": a line says the browser stays signed in for 30 days
+    after its last use. No reset link either: "Forgot your password? Ask
+    an administrator to reset it."
+  - Fields carry `username` and `current-password` for password managers,
+    and the password can be shown. If passkeys are taken on, a passkey where the browser
   and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
   message when passkeys can't work at this address, saying to open the
   server at its HTTPS address.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
-  this browser is offered first.
-- **Invitations** open at their link: choose a name and password, or sign
-  in through the single sign-on provider, then land in the new main
-  profile.
+  this browser is offered first. A PIN is typed, or tapped on a number
+  pad.
+- **Invitations** open at their link, headed "You've been invited to"
+  the server's name (or just "You've been invited" while it has none):
+  choose a name and password, or sign in through the single sign-on
+  provider, then land in the new main profile.
 - **Quick Connect approval** is a page of its own, reached from Account or
   by its address with the code filled in: the code, the app and device
   asking, and which profile it signs in as.
@@ -95,16 +128,29 @@ Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
 1. **Setup code**, from the server's log
-   ([accounts.md](accounts.md#first-start)), with where to find it for
-   Docker, a service and a desktop start.
-2. **The owner's account**: name, password; if passkeys are taken
-   on, a passkey offered where it can work.
-3. **Your server**: its name, language and country (for ratings and
-   providers' regions), found from the browser and confirmed. A build
+   ([accounts.md](accounts.md#first-start)). Above the field, where to
+   find it: one way of running at a time, chosen from Docker
+   (`docker logs bosh`), a service (`logs/bosh.log` in the data folder)
+   and a start by hand (the terminal); then the line to look for, shown
+   as the log prints it with the code marked; and that a restart makes a
+   new code. The field shows the code as the log prints it, whatever was
+   typed or pasted, a whole log line included. The log also prints a link
+   with the code in it, which opens straight at step 2; a link with an
+   old code opens step 1 with it filled in.
+2. **The owner's account**: name, password and an optional profile name
+   that defaults to the sign-in name; the password's rules listed under
+   it and checked as it's typed, errors beside their fields; if passkeys
+   are taken on, a passkey offered where it can work. Signed in as the
+   owner afterwards. An invitation's page is laid out the same way.
+3. **Your server**: its name, the language for titles and summaries, and
+   its country (for ratings and providers' regions), found from the
+   browser and confirmed. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
    move ([moving-in.md](moving-in.md#the-steps)), or **Start fresh**.
+   Left out until moving in from Plex arrives (phase 1c), since starting
+   fresh is the only way until then.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer, with a plain note when the server runs in Docker
    with nothing mounted. More can be added later.
@@ -113,11 +159,19 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    ([playback.md](playback.md#the-transcoder)), to confirm or change;
    whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)).
-7. **Done**: Home, with the first scan's progress and, for a move from
-   Plex, the move's.
+7. **Done**: a moment to arrive, saying the server is ready and what
+   happens next, then Home when the owner chooses: with the first scan's
+   progress and, for a move from Plex, the move's; or, when no library
+   was added, Add a library first and the empty Home second.
 
-- Every step but the first two can be skipped and found later in
-  Settings. Leaving and coming back resumes where setup was.
+- **Progress**: the steps are listed in the sidebar under the logo, each
+  marked done, skipped or current; on phones, "Step 3 of 5" with the
+  step's name. Once the owner's account exists, the later steps can be
+  visited in any order, and "Finish setup later" goes Home.
+- Every step but the first two can be skipped ("Skip for now"), saying
+  where it's found later in Settings; the last has only Finish setup,
+  which keeps its defaults. Leaving and coming back resumes
+  where setup was, naming the steps still to go.
 - The setup never asks about relays or being reachable: those come with
   the first pairing ([pairing.md](pairing.md#relays)) or the first need
   to watch away from home ([remote.md](remote.md#setting-it-up)), and Live
@@ -134,7 +188,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
-  started or should know of: the first scan, a move from Plex with its
+  started or should know of: the first scan (how many files are ready
+  and the time left once the pace is known, with Details to its stages in
+  Settings for administrators; works arrive in Recently Added as they're
+  found), a move from Plex with its
   steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
   waiting to be confirmed.
 
@@ -155,37 +212,71 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   visible and individually removable with the panel closed.
 - Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.
 - **Badges** on posters: watched, in progress, a new episode, and where a
-  copy is (another server's name) when it isn't local.
+  copy is (another server's name) when it isn't local. A show the profile
+  has started shows how many aired episodes are left; one it has
+  finished shows watched. Unavailable (every copy offline) and not
+  matched (waiting in Needs a match) show to everyone.
+- **Posters** show the work's dominant color until the picture loads; a
+  work without artwork yet shows a drawn placeholder with its title.
 - **Collections** with their categories and pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
   with a rule builder (conditions, *all* and *any* groups, the viewer's
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
-- **People**: a person's page with their works across libraries.
+- **People**: every name in a work's credits opens the person's page:
+  their photo, name, what they're known for, birth and biography, then
+  their works in the libraries the profile may see, newest first, each
+  with their part ("as Neil", "Director"), and their jobs to filter by
+  when more than one. Works outside the libraries come with requests
+  (phase 8).
 
 ## A work's page
 
 What it shows and in what order comes with the work from the server:
 
-- **Play** (or Resume, with the place), and Play from the start; for a
-  show, the next episode.
+- **Play** (or Resume, with the place); Play says where it plays while
+  the cast button sends Play to a device ("Resume on Kitchen TV"), and
+  its ▾ holds the other ways to play it: from the start, and just this
+  time here or on a device from the cast list, without changing where
+  Play goes ([Casting](#casting-and-remote-control)). A TV's browser has
+  no ▾, so from the start is a button of its own there. While the title plays
+  on a device, the page says so under Play, with Stop, and while that's
+  the device Play goes to, Play pauses and continues it there rather
+  than starting it again; for a
+  show, the next episode, named by its number (Resume S5 E4) with its
+  title and time left beneath. Once the profile is caught up, the button
+  plays from the start and the line beneath says when the next episode
+  arrives.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
-  crew, the profile's rating, My List, mark watched or unwatched.
-- **Copies**: when there are several, a picker by edition, then
-  resolution, HDR, audio, size and where it is (this server, the NAS,
-  Alice's server). The choice is remembered per work
-  ([catalog.md](catalog.md#choosing-among-copies)).
-- **Audio and subtitles** chosen before playing, remembered per show or
-  work ([playback.md](playback.md#tracks)).
-- **Seasons and episodes** for a show: seasons as tabs, episodes with
-  their progress; the show's order (aired, DVD, absolute) where it has
-  more than one.
-- **Download**, where the profile's limits allow it: the file as it is,
-  or smaller (a size, the audio and subtitles chosen above), with its
-  progress and, once ready, the file and when it goes
-  ([playback.md](playback.md#converted-downloads)). A season can be asked
-  for at once.
+  crew, the profile's rating (one star and its number among the actions,
+  opening the five stars with halves: [catalog.md](catalog.md#peoples-data)), My List, mark
+  watched or unwatched (with Undo; a film marked watched part way
+  through keeps its place, so unmarking it brings Resume back). A
+  person with several jobs is one credit (Director, Producer, Writer);
+  the credits can be searched when there are more than 24. Each credit,
+  and each name in "Directed by" and "Starring", opens the person's page.
+- **How it plays**: one line under the actions says what will play
+  here, the copy in plain words, the audio and the subtitles ("1080p ·
+  English 5.1 · Subtitles off"), and opens one menu to change them:
+  - **Copy**, when there are several, starting with "Best for each
+    device", where the server chooses. Watchers see each copy in plain
+    words (its resolution, its edition when they differ, and what it's
+    like: "Best picture, in HDR", "Plays on every device");
+    administrators also see HDR, audio, size and where it is (this
+    server, the NAS, Alice's server). A copy that's offline is listed,
+    can't be chosen, and says why ("Offline: its folder can't be
+    reached"); for administrators the line says so too ("1080p (4K
+    offline)"), since only they can bring it back. The choice is remembered per
+    work ([catalog.md](catalog.md#choosing-among-copies)).
+  - **Audio and subtitles**, chosen before playing, remembered per show
+    or work ([playback.md](playback.md#tracks)).
+- **Seasons and episodes** for a show: seasons as tabs, opening on the
+  season of the next episode and kept in the address; episodes as rows
+  with a still, number, title, runtime, air date and two lines of
+  summary, marked watched or with their progress. Episodes still to air
+  are listed with when they arrive and can't be played. The show's order
+  (aired, DVD, absolute) where it has more than one.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).
@@ -193,15 +284,22 @@ What it shows and in what order comes with the work from the server:
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
   and a way back), choose artwork, split a copy off or merge works, set a
-  copy's edition, and see each copy's files and how they probe.
+  copy's edition, and see each copy's files and how they probe (folded
+  away at the foot of the page until opened).
 
 ## Search
 
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people and collections), best match first
   ([catalog.md](catalog.md#search)).
-- Enter opens a full results page with filters by kind and library.
-- Recent searches per profile, clearable.
+- Enter opens a full results page with filters by kind and library: the
+  kinds found, with their counts, in the address.
+- Recent searches per profile, each removable and all clearable: with
+  nothing typed, the search page shows them, then the libraries to browse.
+  A search is kept when it's sent or one of its results is opened.
+- People are matched from the start of any word of their name, and
+  ordered by how many titles of theirs are in the libraries; the best
+  match's works follow, so searching a name finds what they made.
 
 ## The player
 
@@ -217,11 +315,21 @@ reports what it sees and does what the server answers.
 - **A failing decoder** at start (a codec the profile claimed but the
   browser can't play) is reported, and the player asks again; the server
   avoids it from then on ([playback.md](playback.md#device-profiles)).
+- **A copy that can't play here**, with nothing to convert it (the server
+  converts no video, or the profile isn't converted): the player says
+  what the copy is and why, offers another copy that plays here as it
+  is, or Play on… (the work's page, with its Play button's ▾ open), and
+  names who can change it. An administrator gets a link to the setting:
+  Settings → Playback, or the profile's limits in Settings → Users.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
   (for videos too), and next and previous in a show or playlist.
+- **Resuming**: a work's page and its cards offer Resume (with the
+  place) or Play from the start; the player asks "Resume from 1:02:14"
+  or "Start over" only when it opens without that choice (a bookmarked
+  address, the system's media controls).
 - **Skip intro** and **Next episode** at the markers; Up Next at the
-  credits, counting down, with the choice to stay.
+  credits, counting down 10 seconds, with the choice to stay.
 - **Ad breaks** (under consideration): "Skip ad break" at each marked break of a recording, or
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
@@ -247,7 +355,8 @@ reports what it sees and does what the server answers.
 - **Details** (a panel from the menu): how it plays and why (the server's
   reasons), what goes in and out, the copy and where it comes from ("From
   Alice's server, through her relay"), and Automatic's last step and why.
-- **Keyboard**: space or K pause, J and L ±10 s, arrows seek and volume,
+- **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
+  change volume 5 %, Page Up and Page Down seek a minute on the bar,
   F full screen, M mute, C subtitles, N next, Shift+N previous, < and >
   speed, numbers jump to a tenth of the way; listed with `?`.
 - **Media keys and the system's media controls** (the Media Session API):
@@ -310,7 +419,9 @@ Requests come in phase 8; until then people ask in Seerr
   list on phones; administrators can see everything. A button gives the
   profile's calendar feed for other calendar apps
   ([automation.md](automation.md#the-calendar)).
-- **Follow**: a show's page has Follow and Unfollow
+- **Follow**: adding a show to My List follows it, and says so; a
+  followed show's page says "Following", and its More menu has Follow
+  and Stop following
   ([automation.md](automation.md#following)).
 
 ## Casting and remote control
@@ -321,12 +432,23 @@ the device name and playback protocol.
 - **The cast button** lists what the profile may cast to: the account's
   other players, and the household's Cast and AirPlay devices (and DLNA
   TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
-  what plays there, from where it is.
+  what plays in this browser there, and makes it where this browser's
+  Play and Resume send things: each says the device's name and casts
+  there. This browser (first in the list, and in a Play button's ▾), or
+  the same device chosen again, sends Play back here and stops nothing:
+  the server casts, not the browser, and each cast is a session of its
+  own ([casting.md](casting.md#the-cast-session)), so several devices
+  can play different things at once. While Play goes to a device, the
+  cast button names it; a Play button's ▾ says where Play goes, with
+  Change, which opens the cast button's list. A TV's browser has no cast
+  button.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).
-- **Controlling**: while something casts or plays on another player, the
-  web client shows it as a bar with its controls (play, pause, seek,
+- **Controlling**: each cast, or anything playing on another of the
+  account's players, is listed under Now playing in the cast menu with
+  its own controls (pause and stop there), and shown as a bar with its
+  controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
 - **Playing together**: "Play together" in the cast menu ticks several of
@@ -366,18 +488,22 @@ Under the profile's picture → Account:
 ## Administration
 
 Settings, for administrators. Opening any of it asks for the account's
-password (and code), a passkey or a single sign-on sign-in, unless
+password (and code), a passkey or a single sign-on sign-in, naming who's
+signed in and saying it won't ask again for 4 hours, unless
 administration was confirmed in
-the last 30 minutes ([accounts.md](accounts.md#confirming-for-administration));
+the last 4 hours ([accounts.md](accounts.md#confirming-for-administration));
 the profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
 connection's settings from its integration's schema;
-[integrations.md](integrations.md#the-traits)).
+[integrations.md](integrations.md#the-traits)). The areas are listed in
+four groups: Media (Libraries, Playback, Live TV), People (Users,
+Sharing), This server (Server, Network, Connections, Servers, Other apps)
+and Upkeep (Automation, Notifications, Backups, Logs).
 
 | Area | Holds |
 |---|---|
-| Server | Name, language, country, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
+| Server | Name, language, country, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
 | Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list, moving in from Plex |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |
@@ -395,6 +521,13 @@ connection's settings from its integration's schema;
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
 - A setting that needs a restart says so, and offers it.
+- Phase 1a has Libraries and Playback whole, and of Server and Connections
+  what setup lets you skip: the server's name, language and country, and
+  TMDB's key (whether one is built in, yours with its last four
+  characters, or none, with what's missing without it). Changing the
+  language or country says what's fetched again in the background. The
+  other areas, and the rest of these two, come with their phases; every
+  area's entry shows from the start, so Settings shows its shape.
 
 ## Activity
 
@@ -422,10 +555,16 @@ For administrators, confirmed as for [Administration](#administration).
   back to the sign-in page, saying why.
 - **A newer server**: when the server's version changes while the page is
   open, a note offers to reload.
+- **An unavailable work**: Play can't start; the page says why (with the
+  location and since when, for administrators), that nothing was
+  removed, and offers Try again.
+- **An empty server**: Home says there's nothing to watch yet, and offers
+  administrators Add a library.
 
 ## Accessibility
 
-- WCAG 2.2 AA: everything works by keyboard, with visible focus; screen
+- WCAG 2.2 AA: everything works by keyboard, with visible focus (a
+  "Skip to content" link first, and `/` to search); screen
   readers get names, roles and live regions for changes (a step in
   quality, an error, progress); colors meet contrast; motion follows
   "reduce motion".
@@ -443,6 +582,13 @@ For administrators, confirmed as for [Administration](#administration).
   it, never the browser's default.
 - Words the server sends (row titles, filter names, reasons, errors) come
   in the request's language already.
+- Titles, summaries and names can be in any language before the interface
+  is: the server's language for details, or a file's own title. The
+  server says which language each came in; the client marks the text
+  with it (`lang`), sets a summary's direction from its text
+  (`dir="auto"`), and isolates a title wherever it's placed, inside a
+  sentence too (`<bdi>`). The faces for each writing system are in
+  [DESIGN.md](../DESIGN.md#other-writing-systems).
 
 ## Browsers and devices
 
@@ -452,7 +598,8 @@ For administrators, confirmed as for [Administration](#administration).
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that.
+  that. A game controller works the same way in any supported browser:
+  the D-pad moves focus, A presses, B goes back.
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision
   handle it, so the web client keeps no list of "good" browsers beyond
@@ -498,5 +645,6 @@ For administrators, confirmed as for [Administration](#administration).
 
 ## Open questions
 
-None. The visual design has its own pass, with its own document,
-alongside phase 0, so it is done before phase 1a's screens are built ([PLAN.md](../PLAN.md#phases)).
+None. The visual design is in [DESIGN.md](../DESIGN.md), from the
+mockup in `mockups/web/`; this spec says what the client does, and that
+document how it looks and behaves.

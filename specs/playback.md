@@ -453,7 +453,7 @@ them:
 - **Added to Pley's**, each a new request in `transcoder-api`:
   - reading by `Locator`, through the read proxy (above), from phase 1a;
   - whole-file conversions written to a folder, with progress, for
-    [converted downloads](#converted-downloads), from phase 1e;
+    [converted downloads](#converted-downloads), from phase 6;
   - if DLNA is taken on, one continuous MPEG-TS stream that starts at a
     position, for TVs that play no HLS
     ([casting.md](casting.md#dlna-tvs));
@@ -542,8 +542,8 @@ by the same decision, with these differences:
 - **Bandwidth**: fetched by the server, a stream costs its bandwidth twice
   (in and out); the dashboard counts it as its own kind, and Automatic
   treats a slow remote as it treats a slow network.
-- **Not downloaded**: there's no original on the server, so Download is
-  off for these copies ([Downloads](#downloads)).
+- **Not downloaded**: there's no original on the server, so these copies
+  aren't offered for download ([Downloads](#downloads)).
 - **Through a pairing**: a source server's `.strm` copies are shared like
   any others and streamed through grants; the address never leaves the
   source server.
@@ -564,8 +564,9 @@ by the same decision, with these differences:
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
-  report's answer names the next episode, by the show's order; playing it
-  is a new request with `replaces`.
+  report's answer names the next episode, by the show's order; players
+  count down 10 seconds before playing it, with the choice to stay, and
+  playing it is a new request with `replaces`.
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
   (`previews`), made in the background for each file once, by fingerprint.
 
@@ -638,11 +639,15 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
 
 ## Downloads
 
+Downloads are for apps that keep files offline: Jellyfin's apps from
+version 1, and the server's native apps from phase 6. The web client has
+no downloads; it streams ([web.md](web.md#shape)).
+
 - **Version 1**: a profile whose limits allow downloads
   ([accounts.md](accounts.md#limits); off by default for members) can
-  download a copy's file as it is: "Download" on a work's page in the web
-  client, and `/Items/{id}/Download` in the Jellyfin-compatible API, which
-  Swiftfin and Findroid use to keep files offline. The address is keyed
+  download a copy's file as it is through `/Items/{id}/Download` in the
+  Jellyfin-compatible API, which Swiftfin and Findroid use to keep files
+  offline. The address is keyed
   ([api.md](api.md#media-addresses)), lasts 24 hours, takes `Range` so a
   download can resume, and names the file for the work. A copy of several
   parts downloads as its parts; a copy on a source server, through a
@@ -654,16 +659,19 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
 
 ### Converted downloads
 
-From phase 1e, in the web client: "Download smaller" on a work's page
-makes a copy small enough to keep on a laptop or phone, for a flight or a
-weak connection, where the profile's limits allow both downloads and
-conversion ([accounts.md](accounts.md#limits)).
+From phase 6, in the native apps: downloading smaller makes a copy small
+enough to keep on a phone or tablet, for a flight or a weak connection,
+where the profile's limits allow both downloads and conversion
+([accounts.md](accounts.md#limits)). The app keeps and manages what it
+downloads, with expiry on the device and progress made offline sent back.
+Jellyfin's apps only download files as they are
+([jellyfin.md](jellyfin.md#not-offered)).
 
 - **What it makes**: an MP4 of H.264 and stereo AAC, which every device
   plays, at a size from the ladder in [Several sizes](#several-sizes)
   (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
-  mapped. The audio track and subtitles are the person's choice on the
-  work's page: a text subtitle goes in as a track (`mov_text`), a picture
+  mapped. The audio track and subtitles are the person's choice in the
+  app: a text subtitle goes in as a track (`mov_text`), a picture
   subtitle is burned in. A show's season or a playlist can be asked for
   at once, as one conversion per episode.
 - **How**: each is a job that holds a video conversion slot. Only the
@@ -679,12 +687,13 @@ conversion ([accounts.md](accounts.md#limits)).
   the transcoder is on another computer, into `conversions/` in the data
   folder ([ops.md](ops.md#the-data-folder)).
 - **Ready**: the person is told (`download_ready`,
-  [notifications.md](notifications.md#for-everyone)) and the work's page
-  offers the file, at a keyed address like any download's: 24 hours,
-  renewed from the page, with ranges, named for the work and its size
+  [notifications.md](notifications.md#for-everyone)) and the app fetches
+  the file, at a keyed address like any download's: 24 hours, renewed by
+  the app, with ranges, named for the work and its size
   ("Heat (1995) - 720p.mp4").
-- **Kept** 7 days from when it's ready, then removed; the person can
-  remove it sooner. These aren't versions of the library (the non-goal in
+- **Kept** on the server 7 days from when it's ready, for the app to
+  fetch, then removed; the person can remove it sooner. These aren't
+  versions of the library (the non-goal in
   [overview.md](overview.md#non-goals)): they're made only when someone
   asks, for that person, and they go.
 - **Limits**: each profile up to 20 waiting or kept at once, and all of
@@ -703,9 +712,6 @@ conversion ([accounts.md](accounts.md#limits)).
   tracks), `GET` the profile's own with their progress, `DELETE` one;
   `conversion_changed` on the event stream.
 - **Not in backups**, being made again on request.
-- **Later, with the native apps** (phase 6): downloads the app keeps and
-  manages itself, expiry on the device, and progress made offline sent
-  back. They use the same conversions.
 
 ## Music
 

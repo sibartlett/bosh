@@ -1,0 +1,108 @@
+/* The library form (library-form.js): kind, name, folders and the folder
+   picker. Self-contained, so it looks the same in setup and in Settings;
+   every value comes from tokens.css. */
+.lf{display:grid;gap:32px;font:400 var(--text-base)/1.5 var(--font-sans);color:var(--color-ink)}
+.lf *{box-sizing:border-box}
+:where(.lf) fieldset{margin:0;padding:0;border:0;min-width:0}
+:where(.lf) :is(p,ul,ol,h3){margin:0}
+:where(.lf) :is(ul,ol){padding:0;list-style:none}
+.lf :focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+.lf-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.lf-icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lf code{font:500 .92em var(--font-mono);padding:2px 6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink);overflow-wrap:anywhere}
+
+.lf-label{display:block;margin-bottom:8px;padding:0;font:500 var(--text-base)/1.4 var(--font-sans);color:var(--color-ink)}
+.lf-small-label{margin-bottom:6px;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.lf-hint{margin-top:8px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
+.lf-field-error{display:flex;gap:6px;align-items:flex-start;margin:0 0 8px;font:500 var(--text-sm)/1.45 var(--font-sans);color:var(--color-danger)}
+.lf-field-error .lf-icon{width:16px;height:16px;margin-top:1px}
+.lf-path-go .lf-field-error{margin:6px 0 0}
+.lf-input{width:100%;height:48px;padding:0 16px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background:var(--color-raised);font:400 var(--text-md) var(--font-sans);color:var(--color-ink)}
+.lf-input:hover{border-color:var(--color-ink-soft)}
+.lf-input:focus-visible{outline-offset:1px;border-color:var(--color-ink-soft)}
+.lf-input[aria-invalid=true]{border-color:var(--color-danger);box-shadow:inset 0 0 0 1px var(--color-danger)}
+.lf-mono{height:40px;font:400 var(--text-sm) var(--font-mono)}
+
+/* Kind: the two there are as cards, the later ones as a quiet row */
+.lf-kind-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:12px}
+.lf-kind{position:relative;display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--color-line-control);border-radius:var(--radius-md);background:var(--color-raised);cursor:pointer}
+.lf-kind:hover{border-color:var(--color-ink-soft)}
+.lf-kind input{position:absolute;opacity:0;pointer-events:none}
+.lf-kind:has(:checked){border-color:var(--color-primary);box-shadow:inset 0 0 0 1px var(--color-primary);background:var(--color-tint-soft)}
+.lf-kind:has(:focus-visible){outline:3px solid var(--color-focus);outline-offset:2px}
+.lf-kind-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:var(--radius-sm);background:var(--color-tint-soft);color:var(--color-primary-soft)}
+.lf-kind:has(:checked) .lf-kind-icon{background:var(--color-primary);color:var(--color-on-night)}
+.lf-kind-text{display:grid;gap:2px;min-width:0}
+.lf-kind-name{font:600 var(--text-md)/1.3 var(--font-sans)}
+.lf-kind-about{font-size:var(--text-sm);line-height:1.35;color:var(--color-muted)}
+.lf-kind:has(:checked) .lf-kind-name{color:var(--color-primary-strong)}
+.lf-kind:has(:checked) .lf-kind-about{color:var(--color-ink-soft)}
+
+/* Folders */
+.lf-chosen{display:grid;gap:8px}
+.lf-chosen:not(:empty){margin-bottom:12px}
+.lf-chosen li{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 4px 4px 16px;border-radius:var(--radius-sm);background:var(--color-sunken)}
+.lf-chosen .lf-icon{color:var(--color-primary-soft)}
+.lf-chosen .lf-path{flex:1;min-width:0;padding:0;background:none;font-size:var(--text-sm)}
+.lf-remove{display:grid;place-items:center;width:40px;height:40px;flex:none;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--color-ink-soft);cursor:pointer}
+.lf-remove:hover{background:var(--color-well);color:var(--color-danger)}
+.lf-remove .lf-icon{width:18px;height:18px}
+
+.lf-notice{display:flex;gap:12px;align-items:flex-start;margin-bottom:16px;padding:12px 16px;border-radius:var(--radius-md);background:var(--color-well);font-size:var(--text-base);line-height:1.5}
+.lf-notice .lf-icon{margin-top:2px;color:var(--color-ink-soft)}
+.lf-notice p+p{margin-top:8px}
+.lf-notice strong{font-weight:600}
+.lf-notice code{background:var(--color-raised)}
+.lf-notice>div{min-width:0}
+.lf-command{display:block;width:fit-content;max-width:100%;margin-top:8px;padding:8px 12px!important;white-space:pre-wrap}
+.lf-command+p{margin-top:8px}
+
+/* The picker: the server's computer, a folder at a time */
+.lf-picker{margin-top:4px;padding:16px;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-sunken)}
+.lf-picker-title{font:600 var(--text-md)/1.4 var(--font-sans);letter-spacing:0}
+.lf-picker-title:focus{outline:0}
+.lf-trail{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-top:8px}
+.lf-trail li{display:flex;align-items:center;gap:2px;min-width:0}
+.lf-crumb{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 8px;border:0;border-radius:var(--radius-sm);background:none;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer;overflow-wrap:anywhere;text-align:left}
+.lf-crumb:hover{background:var(--color-well);color:var(--color-ink)}
+.lf-crumb[aria-current]{color:var(--color-ink);font-weight:600}
+.lf-crumb .lf-icon{width:16px;height:16px}
+.lf-sep{width:14px;height:14px;color:var(--color-faint)}
+.lf-up{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 8px;border:0;border-radius:var(--radius-sm);background:none;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
+.lf-up:hover{background:var(--color-well);color:var(--color-ink)}
+.lf-up .lf-icon{width:16px;height:16px}
+.lf-dirs{display:grid;gap:2px;margin-top:8px;max-height:min(20rem,50vh);overflow:auto;padding:4px;border-radius:var(--radius-md);background:var(--color-raised);border:1px solid var(--color-line)}
+.lf-dir{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;border:0;border-radius:var(--radius-sm);background:none;text-align:left;cursor:pointer;color:var(--color-ink)}
+.lf-dir:hover{background:var(--color-well)}
+.lf-dir>.lf-icon:first-child{color:var(--color-primary-soft)}
+.lf-dir-text{flex:1;display:grid;min-width:0}
+.lf-dir-name{font:500 var(--text-base)/1.35 var(--font-sans);overflow-wrap:anywhere}
+.lf-dir-meta{font-size:var(--text-xs);color:var(--color-muted)}
+.lf-chevron{width:16px;height:16px;color:var(--color-muted)}
+.lf-empty{margin-top:8px;padding:16px;border:1px dashed var(--color-line-strong);border-radius:var(--radius-md);font-size:var(--text-sm);color:var(--color-muted)}
+.lf-error-box{display:flex;gap:12px;align-items:flex-start;margin-top:8px;padding:12px 16px;border-radius:var(--radius-md);background:var(--color-danger-soft);color:var(--color-ink)}
+.lf-error-box>.lf-icon{margin-top:2px;color:var(--color-danger)}
+.lf-error-box .lf-button{margin-top:8px}
+.lf-path-go{margin-top:16px}
+.lf-path-row{display:flex;gap:8px}
+.lf-picker-actions{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--color-line)}
+
+/* Buttons, as the rest of the client has them */
+.lf-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 24px;border:0;border-radius:var(--radius-full);font:600 var(--text-base)/1.2 var(--font-sans);cursor:pointer;transition:background-color .15s}
+.lf-primary{background:var(--color-primary);color:var(--color-on-night)}
+.lf-primary:hover{background:var(--color-primary-hover)}
+.lf-primary[aria-disabled=true]{background:var(--color-well);color:var(--color-ink-soft);cursor:not-allowed}
+.lf-secondary{background:var(--color-raised);color:var(--color-ink);border:1px solid var(--color-line-control)}
+.lf-secondary:hover{background:var(--color-well)}
+.lf-small{min-height:36px;padding:6px 16px;font-size:var(--text-sm)}
+.lf-path-row .lf-secondary{min-height:40px;padding:8px 16px}
+.lf-text{min-height:auto;padding:8px 0;background:none;font-weight:500;font-size:var(--text-sm);color:var(--color-ink-soft);text-decoration:underline;text-underline-offset:.2em}
+.lf-text:hover{color:var(--color-accent)}
+.lf-actions{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
+
+@media(max-width:680px){
+  .lf{gap:24px}
+  .lf-picker{padding:12px;margin-inline:-4px}
+  .lf-actions .lf-primary,.lf-picker-actions .lf-primary{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.lf-button{transition:none}}

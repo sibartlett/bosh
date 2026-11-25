@@ -305,6 +305,10 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   (American English only until version 1), else English.
 - Metadata comes in the language the catalog has for the profile
   ([catalog.md](catalog.md#languages)).
+- A work's text says which language it is in (`language`, a [Language](#types)), as it can be the library's while the person's is
+  still to be fetched; `original_title` carries the work's original
+  language too. Clients mark the text with it, so each script gets its
+  faces and direction ([web.md](web.md#languages)).
 - Numbers and dates in answers are values, never formatted text; clients
   format them in the language shown.
 

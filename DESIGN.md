@@ -1,0 +1,759 @@
+# Bosh's web client: design
+
+The visual design of the web client, written from the clickable mockup in
+[`mockups/web/`](mockups/web/) as it stands at the end of phase 0. Phase 1a
+builds the real client from it. What the client does is in
+[specs/web.md](specs/web.md); who it's for and why is in
+[PRODUCT.md](PRODUCT.md). This document says how it looks and behaves.
+
+To open the mockup, serve the folder (`python3 -m http.server 8765` in
+`mockups/web`) and open `index.html` or `signin.html`. Artwork isn't in git;
+without it, posters and stills show their placeholders. Every state below
+is linked from the **Mockup states** button at the bottom right. Routes are
+given as `index.html#route`, and sample states as `?state=…`.
+
+Contents: [Principles](#principles) · [Tokens](#tokens) ·
+[Type and spacing](#type-and-spacing) · [Layout](#layout) ·
+[Components](#components) · [Patterns](#patterns) · [Motion](#motion) ·
+[Focus and keyboard](#focus-and-keyboard) · [Icons and the brand](#icons-and-the-brand) ·
+[Mapping to the stack](#mapping-to-the-stack) · [Open questions](#open-questions)
+
+## Principles
+
+PRODUCT.md's [product principles](PRODUCT.md#product-principles) hold. In
+the design they come out as:
+
+- **Watching first.** The shell, Home, the libraries, a work's page and the
+  player get the room and the art; setup and Settings are plain and quiet,
+  on the same tokens.
+- **The same shell everywhere.** The sidebar, top bar and bottom bar don't
+  change between pages; setup keeps the sidebar's shape with the logo in
+  it, and sign-in keeps the logo in its corner.
+- **Draw what the server sends.** Labels, reasons, errors and the quality
+  menu are the server's words. The client adds no wording of its own to a
+  server decision.
+- **Two kinds of surface.** Paper surfaces (everything outside art) follow
+  the theme. Night surfaces (the hero, banners, the player, anything over
+  a picture) stay dark in both themes.
+- **Say what happened and what to do.** Every empty, waiting or failed
+  state names the cause in a sentence and offers the one useful action.
+
+## Tokens
+
+All in [`mockups/web/tokens.css`](mockups/web/tokens.css), named after
+Tailwind 4's theme namespaces. Every value in the mockup comes from it; a
+new value is a new token, not a one-off.
+
+### Theme
+
+- Each paper color is `light-dark(light, dark)`, with `color-scheme: light
+  dark` on the root, so the page follows the system.
+- A person can pin it under **Appearance** (System, Light, Dark): in the
+  user menu, and at the foot of the setup pages; sign-in shows none and
+  follows the system, or what was pinned before. `theme.js` runs first in
+  `<head>`, reads `bosh-theme` from local storage and sets `data-theme` on
+  the root, which pins `color-scheme`; nothing flashes.
+- Night colors are plain values, the same in both themes.
+
+### Colors
+
+| Group | Tokens | For |
+|---|---|---|
+| Surfaces, lowest to highest | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint` | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection) |
+| Lines | `line`, `line-strong`, `line-control` | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more) |
+| Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
+| Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming |
+| Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
+| Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
+| Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
+| Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
+| Night (fixed) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
+
+Rules:
+
+- Text meets 4.5:1 and controls 3:1 against what they sit on, in both
+  themes. Every pair in the mockup was measured; measure a new one.
+- `faint` is never text. `muted` is the faintest text.
+- A problem is `danger` text on `danger-soft`, or `danger-on-night` on
+  night. Trouble that isn't the person's (busy, offline, retrying) uses
+  `well`, not danger. Something waiting for an administrator's look is
+  `caution` on `caution-soft`.
+
+### Corners and depth
+
+- `radius-xs` (4) rating badges; `sm` (9) posters, stills and rows; `md`
+  (12) segmented tracks and secondary buttons; `lg` (16) the hero, banners,
+  panels and dialogs; `full` pills and circles.
+- Shadows are all `night` at growing strengths: `xs` a chosen segment, `sm`
+  a raised chip, `md` menus' triggers and the small player, `lg` menus and
+  dialogs, `on-art` text and icons over pictures.
+
+## Type and spacing
+
+### Faces
+
+- `font-display` (Newsreader, a warm old-style serif with optical sizes,
+  so titles draw finer than text) for titles and headings; `font-sans`
+  (Figtree, round and friendly) for everything else; `font-mono` for
+  commands, paths and codes; `font-brand` (Georgia) for profile initials.
+- Both are open (SIL OFL 1.1) and served by Bosh itself, so every device
+  sees the same faces: variable, one file per subset, Latin first. Latin
+  costs about 150 KB (Newsreader's optical sizes are 130 of it), loaded
+  with `font-display: swap`, outside the JavaScript budget.
+- Until they arrive, Georgia and Arial stand in, sized to match
+  (`size-adjust` and the ascent and descent overrides), so text barely
+  moves when they do.
+
+### Other writing systems
+
+The faces cover Latin, Latin Extended and (Newsreader) Vietnamese. Text in
+another language carries `lang`: the page's own, or a title or summary in
+the server's language (`index.html?details=ja`, or Server language in the
+mockup's panel). `tokens.css` then picks faces that have its letters,
+listing Apple's, then Windows', then Noto (Android, TVs):
+
+| Writing system | Titles | Text |
+|---|---|---|
+| Japanese, Chinese (simplified, traditional), Korean | Newsreader for Latin letters and digits, then each language's serif (Mincho, Song, Myeongjo) | Figtree, then each language's sans; Korean breaks between words |
+| Cyrillic, Greek | Georgia, then Noto Serif | Helvetica Neue, Arial, Noto Sans |
+| Vietnamese | Newsreader, with a little more line height | Helvetica Neue, Arial, Noto Sans |
+| Arabic, Hebrew, Thai, Devanagari and other Indic scripts | The sans, as serifs for them are rare | Figtree for Latin, then the script's system sans; taller lines |
+
+- Where neither face has a script's letters, the whole text moves to a
+  system face, rather than mixing faces inside a word.
+- Arabic is set 18% larger and Hebrew 10%, as their letters draw small
+  beside Latin at the same size. Other scripts drop the headings' tight
+  tracking. Japanese and Chinese titles break between phrases and balance
+  their lines.
+- A summary sets its own direction (`dir="auto"`), so Arabic and Hebrew
+  read right to left. A title keeps the page's side and isolates its text
+  (`<bdi>`), as does a title inside a sentence ("Starting تينيت", "Back
+  to …"), so the words around it keep their order.
+
+### Sizes
+
+The interface sizes are fixed: `2xs` 11 (rating marks, counts), `xs` 12
+(meta under posters, badges, and group labels, muted and in sentence case:
+no uppercase labels anywhere), `sm` 13 (controls,
+captions), `base` 14 (interface body), `md` 15, `lg` 16 (reading text).
+
+Four display sizes, each growing with the window from phone to desktop,
+in the display face:
+
+| Token | Size | Used for |
+|---|---|---|
+| `display` | 56 → 96 | The Home hero's title only |
+| `title` | 36 → 64 | Every page's title: a library, a work, My List |
+| `heading` | 26 → 40 | A page's section headings (Cast & crew, Episodes, Extras), not shelves; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
+| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, so the posters lead; menu headings, collection labels, serif body text |
+
+Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
+and balance; numbers that change in place (times, counts) are tabular.
+
+### Space
+
+- Fixed spacing comes from one scale: 2, 4, 6, 8, 10, 12, 16, 20, 24, 32,
+  40, 48, 64 (Tailwind's 4px steps, with 2px steps below 12). 1px is for
+  borders and outlines only.
+- The page's rhythm is four named distances, each growing from phone to
+  desktop: `space-gutter` 16 → 40 (page edges), `space-section` 32 → 48
+  (between sections), `space-stack` 12 → 16 (a heading to its content),
+  `space-grid` 12 → 24 (gaps between posters and cards).
+
+## Layout
+
+### The shell
+
+- **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
+  sticky, `sunken`. The logo; Home; My List; Libraries, listing the
+  profile's libraries and Playlists; Settings at the foot, marked like the
+  rest when current (`tint`).
+- **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
+  on the left; on the right the administrator's indicator, casting and
+  remote control, then the user menu, always last.
+- **Search** (`index.html#search`): with nothing typed (or the field
+  cleared), the page is **Search**: Recent searches, newest first, each a
+  48px row (a clock, the words, × to remove it) with Clear all, and
+  Browse, the profile's libraries as `well` pills with their icons.
+  Results lead with the posters: the query is one compact line ("Results
+  for “the”" in `lg` sans, the count beside it in `muted`, "12 of 16
+  matches" while a kind is chosen), the kinds
+  found as a segmented choice with their counts (All 13, Movies 12,
+  Collections 1; kept in the address, `#search/the/movies`), then each
+  kind under a `subheading`. People come after shows: a round 96px
+  photo, the name, and what they're known for with their number of
+  titles ("Directing · 2 titles"); a name matches from the start of any of
+  its words, so "rob" finds Robert, not Robinson. Under People, the best
+  match's work in the libraries, as posters with their part ("With
+  Christopher Nolan"), leaving out titles already found by name. A search is kept among
+  the recent ones when it's sent or one of its results is opened.
+- **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
+  (Home with the app icon, and the library switcher), above the safe area;
+  Settings moves into the user menu.
+- **Content** (`main`): at most 1480px, `space-gutter` padding.
+- **Settings**: a side list of its areas beside the area, in four groups
+  named in small muted sentence case (no uppercase): Media (Libraries,
+  Playback, Live TV), People (Users, Sharing), This server (Server,
+  Network, Connections, Servers, Other apps), Upkeep (Automation,
+  Notifications, Backups, Logs). An area's title is `heading` size. A
+  count is shown once: Libraries' tabs carry the match and problem counts,
+  and the indicator lists them; the page doesn't repeat them as rows.
+- **Who's watching?** is the warmest screen: the title at `title` size,
+  the server's name beneath, the faces (112px) centered under a soft
+  `profile-sand` light, rising in one after another (none with reduced
+  motion) and lifting under the pointer or focus.
+- **The end of setup** (`signin.html#ready`): centered under a `tint`
+  light, the app icon stamped in, "Simon's server is ready" at `title`
+  size, a line on what's happening now ("It's reading your 2 libraries
+  now, about 9 minutes for a first look"), and Go to Home; Home doesn't
+  open by itself. With no library yet, Add a library leads and Go to Home
+  follows.
+- **Sign-in** (`signin.html#signin`): the form on a `paper` card, centered
+  on the whole window, over one of the server's backdrops run full-bleed
+  behind the logo. The backdrop is blurred heavily (36px) so it reads as
+  color and light, not as a face or a scene, under a light `night` tint
+  that deepens toward the edges; the logo turns white over it. Without a
+  backdrop, or with the owner's switch off, plain `night`. No Appearance
+  here: the page follows the system.
+- **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
+  logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
+  for wide forms; Appearance at the sidebar's foot on setup. Sign-in's
+  panels are centered; setup's start level with the sidebar's step list, so the title
+  stays put from step to step. On phones the sidebar becomes a band at the
+  top.
+- **Fields side by side** share their rows, so the controls line up
+  however their labels wrap; they stack on phones.
+
+### Breakpoints
+
+| Width | What changes |
+|---|---|
+| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
+| 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
+| to 900px | A work's credits drop to one column |
+| 1310px and up | Library grids hold six posters |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
+
+### The player
+
+The player is a layer over the whole window, not a page in `main`: it
+covers the shell on every width and is full screen on phones. Leaving it
+while it plays shrinks it to the small player in a corner, above the bottom
+bar on phones.
+
+## Components
+
+States common to everything interactive: **hover** darkens or tints;
+**focus** shows the ring ([Focus](#focus-and-keyboard)); **pressed** is
+`aria-pressed` or `aria-checked`, drawn as the chosen state; **disabled**
+uses `aria-disabled` and stays focusable where the person needs to learn
+why (an unavailable work's Play), else `disabled`; **loading** shows a
+spinner, sets `aria-busy` and says what it's doing ("Signing in…").
+
+### Poster
+
+- 2:3, `radius-sm`, title under it (`md`), then year (`media-meta`) and
+  genre or seasons (`muted`, `xs`). The whole card is one link, named
+  "Title, year, genre".
+- Shows its dominant color until the picture loads, then fades the
+  picture in. Without artwork: a drawn placeholder on `tint-soft` with the
+  kind's icon, the title in the display face and the year
+  (`index.html#title/raw-sinners`). A work the first scan has just found
+  carries Bosh's ticket mark instead, drawn as a line and tilted as in the
+  logo, as if it had just been let in (`?state=filling`).
+- Badges in the top corners: watched, episodes left, a new episode; and the
+  state badges **Unavailable** (picture grayed; such works come last in a
+  grid) and **Not matched**, which only administrators see: to others a
+  work waiting for a match is one whose details are on the way
+  (`index.html#library`, `?state=filling`).
+
+### Shelf and grid
+
+- A shelf is a `subheading`, an optional "View collection" or "All …" link,
+  and a row that scrolls sideways with no visible scrollbar; arrow buttons
+  appear on wider screens when it overflows and are hidden on phones.
+- A row is inset 8px on both sides, with the same negative margin, so its
+  first card lines up with the heading and focus rings aren't clipped.
+- Home, in catalog.md's order: the hero (the most recent thing in
+  progress), **Continue Watching** (the rest, each removable with an undo
+  line under the heading), **My List** ("All of My List" opens
+  `#my-list`), then the rows administrators put on Home. Empty rows are
+  left out. Home's `h1` is for screen readers; nothing sits above the
+  hero's title.
+- A grid is the library's browse view: `space-grid` gaps; sort, filters and
+  counts above it.
+
+### Hero and banner
+
+- The Home hero (`index.html#home`): a backdrop on night, `display` title,
+  meta, summary, the light **Resume** button on art (split, with its ▾,
+  like every title's Play) and a quiet **Details** link, and the place
+  under it; 340–440px tall, so
+  Continue Watching shows on a laptop without scrolling. On phones the
+  summary keeps to three lines, for the same reason.
+- A work's banner: the backdrop on `forest`, the back link on art (on a
+  `night` pill there, so it reads over any picture; without a backdrop
+  it's the plain "← Movies" every other page uses), the
+  poster overlapping it, then the sheet: `title`, facts, actions, story and
+  the side facts (`index.html#title/film-1538251548`). The side facts
+  don't repeat the actions: no copy (the playback line has it) and
+  Watch status only once it's watched (the bar under Resume says the
+  rest).
+  One action is filled (Play or Resume); the rest are quiet, `ink-soft`
+  with their icons, and no more than three sit beside it: My List, the
+  rating, and **More**. A show has no Follow beside them: adding it to My
+  List follows it too ("Added to My List. Bosh will tell you when new
+  episodes arrive (stop in More)."), and More holds Follow or Stop
+  following. They keep to one line:
+  when the row has less than 600px (a container query on the row, so a
+  narrow window gets it as a phone does), it becomes the phone's layout
+  below, never a row that half wraps.
+  **The profile's rating** is one of those actions, before More: a star
+  and the number ("★ **4½**", the star filled `primary`), or an outlined
+  star and "Rate"; its name says "Your rating" to screen readers and as
+  its tooltip. Beside My List it reads as the profile's own, not a
+  critics' score. It opens a menu (a sheet on phones) with the five
+  stars, 32px drawn in 44px targets (40px in 56px on phones), the value
+  in words ("4 and a half stars") and Clear rating. A star's left half is
+  one point and its right half two, so halves give 1 to 10; hovering
+  shows what a click gives, a click sets it and closes the menu, and
+  clicking the rating it has clears it. The stars are one slider for
+  keys, the remote and a controller (`aria-valuetext` "4 and a half
+  stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
+  Home clears, Enter closes, and focus goes back to the button. A remote
+  passing over the button can't change the rating.
+  **Play is one button everywhere a title has one** (the Home hero, a
+  film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
+  E4", "on Kitchen TV" added while Play goes there), never the time
+  left. The place hangs from it, no wider than the button (▾
+  included): a film's bar and "42 min left" on one line; a show's bar
+  alone, with the episode and time beneath; on a TV, where Play has no ▾,
+  the bar and the time beneath; the same on the hero. Its fill follows the
+  surface: `spring-soft` on art, `primary` on paper.
+  The filled button is split: its ▾ (a hairline apart, "More ways to
+  play") holds the other ways to play this title, **just this time**:
+  actions, not a setting, so no checks. Under "Just this time": first
+  **From the start** (when there's a place; "Here", or "On Kitchen TV"
+  while Play goes there), then "Resume here" and "Resume on Kitchen TV",
+  each with its icon, its kind and what's playing there,
+  and, under a rule, where Play goes otherwise with a way to change it
+  ("Play and Resume go to **This browser**", and **Change**, which opens
+  Casting from its own button in the top bar, focus on the chosen
+  device). Choosing one plays this title there at once and
+  changes nothing else. On a TV, which has no ▾, From the start is a
+  quiet button of its own after Play.
+  **The playback line**, under the actions: one quiet button saying how
+  it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
+  icon, the copy in plain words (format names like Dolby Vision are for
+  administrators; a copy that's offline adds "(4K offline)" in
+  `caution`, for administrators: a watcher can't fix it, and finds why in
+  How it plays). It opens **How it plays**, always below its line (the
+  page moves up to make room, never over the top bar), its groups side
+  by side from 900px (Copy | Audio | Subtitles) so it fits without
+  scrolling; a sheet on phones, with Done. Copy shows only when there are
+  several: "Best for each device" first ("Bosh picks what plays best on
+  each screen. Here, 1080p."), then each copy as a watcher needs it, its
+  resolution (and edition, when they differ) and what it's like ("Best
+  picture, in HDR", "Plays on every device"); formats, size and library
+  are for administrators. An offline copy can't be chosen and says why in
+  `caution` ("Offline: its folder can't be reached"). Then Audio and
+  Subtitles as radio groups, and "Bosh remembers these for this film."
+  Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
+  plays on a device, a line under Play says so (the cast icon in
+  `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
+  work's page doesn't open the cast menu. While the device Play goes to
+  is already playing this title (the same episode), Play is its pause:
+  "Pause on Kitchen TV" with the pause mark, then "Continue on Kitchen
+  TV"; it never starts it over, which is From the start's, in the ▾. The server casts, not the
+  browser: each cast is its own session on its device, so two films can
+  play on two TVs at once. The top bar's cast menu, **Casting**, opens on
+  **Now playing** when anything casts, then **Play and Resume go to**, which sets
+  where this browser's Play and Resume send things: This browser first,
+  then each device as a toggle (`aria-pressed`, a check), with what's
+  playing on it beside its kind. Choosing one makes every Play and Resume
+  say so ("Resume on Kitchen TV", the Home hero's too) and play there,
+  and moves what plays in this browser there; choosing This browser, or
+  the device again, only changes where Play goes, and stops nothing.
+  In Now playing, each cast has its device, its title and round Pause
+  and Stop buttons of its own. While Play goes to a device, the cast
+  button is `tint-soft` with its icon in `primary-strong` and, from
+  900px, the device's name beside it ("Kitchen TV"); its name says so to
+  screen readers ("Casting and remote control, Play goes to Kitchen
+  TV"). The cast icon carries an `accent` dot while anything casts. On a TV's browser there's no ▾ and no cast
+  menu. More holds Mark as watched or unwatched (all of a show's aired
+  episodes at once) and, for a show, Follow or Stop following (a bell,
+  "An alert when new episodes arrive"), said under the actions with
+  **Undo**. A followed show says so after its facts: a bell and
+  "Following" in `primary-strong`, the profile's own state, quiet. Marking says so under the actions, "Marked as
+  watched." with **Undo**; a film marked watched part way through keeps
+  its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
+  Resume back.
+  On phones (and wherever the row is under 600px), Play is full width
+  with its place hanging right under it (the bar across the button's
+  width and the time at its end, "“Missiles” · 14 min left" for a show;
+  or a cast), then one row of the other actions sharing the width, each
+  its icon over a short label (My List, 4½ or Rate, More), 60px tall,
+  then the playback line; ▾, More and How it plays open as sheets from
+  the bottom. For administrators, their items follow in More under "For
+  administrators", after a rule: Fix the match, Edit details, Choose
+  artwork, Scan its folder; on a work waiting for a match, Choose the
+  match (the same candidates as Needs a match, in a dialog on the page)
+  and Scan its folder. A work no watcher's More would hold still gets
+  More for them, never a button of its own. The story keeps to 60ch.
+  "Directed by" and "Starring" link each name that's in the credits
+  (underlined at 40%, full on hover). Credits list a person once, with
+  their jobs together, and each name opens their page: the whole row is
+  the link, its focus ring goes round the row, and a quiet chevron at its
+  end (`faint`, `ink` on hover) says so without a hover, for touch. For administrators, Copies and files is
+  folded at the foot, its copies folded too; a number keeps its unit on
+  its line (`68.4&nbsp;Mbps`).
+
+### Person page
+
+`index.html#person/robert-pattinson`, from a credit or from search. The
+person's work in this house, the posters leading:
+
+- A back link to where they came from ("← Tenet"); opened from its
+  address, "← Search".
+- The head: a round photo (`clamp(112px, 11vw, 152px)`, `shadow-sm`; their
+  initials on `tint-soft` without one) beside the name in the display
+  face at `title`, then what they're known for, by how many titles
+  ("Acting · Producing"), and when and where they were born, in
+  `media-meta`. Their biography sits under the name at 50ch of its own size
+  (about 70 characters a line, a TV's too), kept to three
+  lines with More when it runs longer (More shows only when the clamp
+  hides something).
+- **In your libraries** (`subheading`, the count beside it): every work
+  of theirs this profile may see, newest first, as the library's poster
+  grid. Under each title, the year and their part ("as Neil",
+  "Director, Producer, Writer"); a show's card keeps its badges.
+- Their jobs as a segmented choice with counts (All 3, Producing 1; in
+  the address, `#person/robert-pattinson/producing`): only the jobs that
+  narrow the grid, so one they did in every title isn't offered, and
+  no choice at all when none narrows it. A job in every title names
+  the first choice in place of All ("Acting 3 · Producing 1"), so every
+  job in the facts line is in the choice.
+- Nobody by that name: "Nobody by that name here", with a link to
+  Search. Their works outside the libraries come with requests, in
+  phase 8.
+- Phones: the photo at 96px, the name at `heading`, the biography and
+  the jobs across the width, the posters two up as in a library (not a
+  shelf). TV: the same page at the TV's sizes.
+
+### Episode row
+
+Still (16:9, `radius-sm`) with progress, number and title, runtime and
+air date, two lines of summary. A round button in the still's corner is
+the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
+title"; each change is announced): filled `primary` with a tick when
+watched, an empty ring (`on-night`) when not, so the two differ by shape
+as well as color. It shows on hover or focus, and always on touch
+screens, where its target is 44px. Beside a season's summary, **Mark
+season as watched** (or unwatched, once it all is) marks its aired
+episodes at once, with Undo beside it. Episodes to come are
+listed with when they arrive and can't be played; seasons are tabs
+(`index.html#show/show-slow-horses`).
+
+### Buttons
+
+| Kind | Look | Where |
+|---|---|---|
+| Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
+| On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions |
+| Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
+| Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
+| Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
+| Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
+
+### Menus and dialogs
+
+- The user menu (`profiles.js`), in three groups split by two rules:
+  1. Who you are: your 44px avatar, name and role in one row with a
+     chevron, the whole row opening Account; under it, smaller and quieter,
+     the account's other profiles as 30px avatars with `ink-soft` names in
+     `text-xs`, up to four in a row, each a "Switch to …" button (a lock
+     badge only where switching will ask for a PIN). With more than four,
+     the fourth is **More**: a quiet `well` circle with "+4", opening
+     "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
+     second row.
+  2. Settings (on phones), and Appearance on one line: its label, and the
+     three choices as icons, each named for screen readers and in a
+     tooltip. The setup pages keep the labeled choices.
+  3. Sign out.
+  A PIN is asked inside the menu, in place of the profiles, with Back, the
+  field and a number pad; closing the menu drops it. No uppercase labels,
+  and no row that's only a link to somewhere a row above already goes.
+
+- Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
+  placed by their trigger and kept inside the window; on phones the
+  player's and the cast menu become sheets from the bottom (up to 85% of
+  the screen, scrolling past that, over a dimmed page), headed with their
+  name and **Done**, since they cover their own button. Escape closes the innermost
+  one, and a tap outside closes it without doing anything else.
+- Dialogs (`<dialog>`, modal) for questions and the administrator's
+  editors: a `heading`, a line saying what will happen, the action named
+  for what it does ("Remove the library"), and Cancel.
+
+### Form fields and errors
+
+- A visible label above every field, never a placeholder alone; a hint
+  under it; `line-control` edge on `raised`, `radius-sm`; 48px tall.
+- Passwords have **Show**; codes are mono and formatted as they're typed.
+- An error is drawn beside its field (`danger` text with an icon, the
+  field's edge `danger`), linked by `aria-describedby`, with
+  `aria-invalid`; focus goes to the first field in error.
+- Rules that can be checked as typed (a password's) are listed under the
+  field and ticked off.
+- Switches (`role="switch"`) for settings that are on or off; a number
+  with − and + for limits, the same in setup and Settings, with the same
+  labels (Video conversions, All streams).
+- Segmented choices (radios in a `fieldset` with a visible `legend`) for
+  two to four short options: a `well` track sized to its options, equal
+  widths, the chosen one `raised` with `shadow-xs` and a 1px `line-control`
+  edge, so it shows at 3:1 in both themes and not by color alone.
+
+### The player's controls
+
+All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`) around the picture, as on any screen that shows a film:
+
+- **Top**: back to the small player, the title (and "S5 E4 · Title"),
+  keyboard help, close.
+- **Bottom**: the seek bar, a `role="slider"` with the time as its value
+  text, chapter ticks, and a preview picture over the pointer or the
+  thumb, with the intro marked on it as a range of fine
+  vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
+  as a stretch without a second color; then play, ±10 s, volume, the
+  time; at the right, audio and
+  subtitles, settings (quality, speed, how it plays), picture in picture,
+  full screen. Previous and next where there's a show or playlist.
+- **Center**: the big play button, and the starting, buffering and error
+  cards.
+- Controls hide after 3 s of playing with nothing touched, and come back
+  on movement, a tap or a key.
+- Menus are panels on `night-raised` with views that drill in (Quality,
+  Speed, Subtitle style, Subtitle timing) and back; choices are radio
+  rows with a check.
+
+### Progress and status bars
+
+- Playback progress: a thin `spring` bar on art, a `progress` element named
+  "Playback progress".
+- The scan status (`?state=filling#home`): time left once known, and one
+  bar of files ready, for everyone; administrators also get Details,
+  which opens the stages (found, read, grouped, identified, fetched, each
+  with a count) in Settings.
+- The server bar, under the top bar: out of reach (retrying, with Try
+  now), connected again, or a newer server (Reload, Later).
+
+### Badges and pills
+
+Small `full`-cornered labels: counts (`spring-soft` with `on-spring`, or
+`danger` for the indicator), states (Online, Offline, Running), "Best
+match", "Administrators".
+
+### Notices
+
+A box with an icon, a bold first sentence and what to do: **good**
+(`tint`), **trouble** (`well`; busy, offline, waiting), **problem**
+(`danger-soft`; wrong, refused, unavailable). Announced as `role="alert"`
+when they report an error the person caused, else `role="status"`.
+
+### The candidate list
+
+Used by Needs a match and a work's Fix the match
+(`index.html#settings/libraries/match`): each candidate with its poster,
+title and year, kind, id and runtime, a score bar, and the reasons it
+scored as it did (ticks and dashes), with **Choose**; then search again,
+enter an id, or Mark as your own.
+
+## Patterns
+
+### Empty, loading, error and offline
+
+- **Empty**: a drawn icon in a `tint-soft` chip, a `heading` saying what's
+  missing, one line on how it fills, and the action for those who can take
+  it (`?state=empty#home`). Someone who can't is told who can. Where the
+  empty state is the whole page (a search with no matches), its heading
+  is the page's `h1` and it's said once: no count above it.
+- **Loading**: skeletons in the shape of what's coming (shelves, the grid, a
+  work's page), and posters' dominant colors; no spinners for pages
+  (`?state=loading#home`).
+- **Filling**: real content arriving into the final layout, never a
+  separate progress page (`?state=filling#home`).
+- **Errors**: the server's message, never a code, with Try again where it
+  can help; for the player, a card over the picture
+  (`index.html#play/film-1538251548/resume/state-not-playable`).
+- **Offline**: what's on screen stays; a bar says so and retries
+  (`?state=offline#home`).
+- **A rule stops it**: when something can't happen because of a setting
+  (the server converts no video, a profile's limits), the message says
+  why in plain words, offers what still works (another copy, Play on…,
+  which opens the work's Play ▾),
+  and says who can change the rule by name ("Simon, who runs this
+  server, can turn video conversion on"). An administrator gets the
+  setting itself as a link instead (`#play/…/state-not-playable`,
+  `state-not-playable-profile`). Codec names (HEVC, Dolby Vision) are for
+  administrators, in brackets; a watcher reads "this browser can't play
+  its video".
+
+### Confirming before what can't be undone
+
+Undoable changes save on their own. Anything that can't be undone (the
+files are gone, removing a library) asks first in a dialog naming the
+consequence, with the action named for what it does. Where files are
+involved, it says first that nothing on disk is touched ("Forget the 212
+files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
+for the password, then not again for 4 hours of use (`index.html#settings`).
+
+### Saving on its own
+
+Settings fields save when they change and say "Saved" quietly beside
+themselves (`role="status"`); a wrong value shows its error and isn't
+saved; a change that needs a restart says so and offers it
+(`index.html#settings/playback`, `#settings/server`).
+
+### The administrator's indicator
+
+A drawn alert icon with a count in the top bar, for administrators only,
+when something needs them: offline locations, copies waiting for a match,
+files with problems. It opens a list linking to each. Nothing shows when
+there's nothing to do.
+
+### Notices and live regions
+
+- One polite live region per screen for progress and quiet changes ("Saved",
+  "Quality lowered to 8 Mbps 1080p", a scan's milestones); alerts only for
+  errors.
+- Progress announces milestones (time left once known, each quarter done,
+  finished), never every tick.
+- Messages are filled into regions that are already in the page, so screen
+  readers hear them.
+
+## Motion
+
+What the mockup uses, and the rules for the client:
+
+| What | Duration and easing |
+|---|---|
+| Hover and pressed colors | 150 ms |
+| Menus and panels opening, controls showing and hiding | 200 ms |
+| Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
+| Pictures fading in over their color | 450–600 ms, ease-out |
+| Progress bars | 400 ms ease-out, or linear while time runs |
+| Spinners | 1 s linear, repeating |
+| Skeleton shimmer | 1.6 s linear, repeating |
+| Moving between pages | the browser's view transition, the sidebar kept in place |
+
+- Under "reduce motion", nothing moves: no entering, arriving, shimmer or
+  spinning, and no view transitions; changes happen at once. Spinners stay
+  still and the words say it's working.
+- The mockup has a spinner per file; the client has one spinner component
+  and three durations (150, 200, 300 ms) with the one easing curve.
+
+## Focus and keyboard
+
+- **The focus ring**: 3px solid `focus` with 2px offset on paper; `spring`
+  on night. Shown on `:focus-visible` only; never removed without a
+  replacement. A card rings its picture (rounded like it) and underlines
+  its title, rather than ringing the whole card square.
+- **Skip to content** comes first: hidden until focused, then a filled
+  pill at the top left that takes focus to the page.
+- **`/` goes to search** from anywhere but a field or the player; the
+  empty search field shows a small `/` key on desktop (not on phones,
+  touch screens or TVs).
+- **Order through the shell**: the sidebar (logo, Home, libraries,
+  Settings), then the top bar (search, the indicator, casting, the user
+  menu), then the page. On phones, the page, then the bottom bar. After a
+  route change, focus goes to `main` (or the page's `h1`), without
+  scrolling.
+- **Inside**: tabs and segmented choices move with the arrows; menus close
+  with Escape and give focus back to their trigger; dialogs trap focus and
+  return it; reordering a list has up and down buttons beside its drag
+  handle.
+- **A TV's remote** (TV browsers only): the arrows move focus to the
+  nearest control that way, preferring one in line. Up and Down keep to
+  the part focus is in, since the sidebar and top bar stay put while the
+  page scrolls: the sidebar is reached with Left, the top bar with Up from
+  the top of the page. Up from a card reaches a button in its corner
+  (Remove from Continue Watching), Down goes back to the card. A text
+  field keeps Left and Right until its caret reaches the end; radios and
+  tabs keep Left and Right; a closed select keeps none (OK opens it).
+  Back closes a menu or dialog, else goes back a page; in the player it
+  does what Escape does, and from any of the player's buttons the arrows
+  move between them (Left and Right on the seek bar still seek). A page
+  opens with focus on its first action.
+- **A game controller**, in any browser (the Gamepad API's standard
+  layout): the D-pad or left stick are the remote's arrows, repeating
+  when held; A is OK (presses what has focus; plays and pauses in the
+  player); B is Back; in the player, LB and RB are −10 s and +10 s and
+  Start plays and pauses. The first press only brings focus into view.
+  Left and Right change a select's choice and move a text field's caret;
+  a radio is chosen with A. While a controller is in use (`html.pad`,
+  until the mouse moves), focus looks as it does on a TV: the 4px ring
+  and the lifted card.
+  The focus ring is 4px with 4px offset; a focused poster or card also
+  lifts (scale 1.06, none with reduced motion) and its title turns
+  `primary-strong`.
+- **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
+  arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
+  minute on the bar, F full screen, M mute, C subtitles, N next, Shift+N
+  previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
+  closes a panel, then a menu, then leaves to the small player.
+
+## Icons and the brand
+
+- **Icons** are drawn: 24px SVG paths on a 24 grid, `stroke: currentColor`,
+  1.5–1.7 wide, round caps and joins, no fill. Never a text character as
+  an icon. Decorative ones are `aria-hidden`; an icon alone in a button
+  takes the button's `aria-label`.
+- **The logo** ([`brand/logo.svg`](mockups/web/brand/logo.svg)): the
+  ticket mark and the italic "bosh" wordmark, `primary` and `ink`, lighter
+  in dark (the SVG switches itself). In the sidebar at 118px wide, 100px on
+  phones.
+- **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
+  on `primary` with rounded corners, for the favicon and the phone's Home
+  link. **The app icons** (`app-icon.svg`, 192 and 512 PNGs, and the Apple
+  touch icon) are full-bleed for masking, listed in
+  [`manifest.webmanifest`](mockups/web/manifest.webmanifest).
+- Earlier ideas for the mark are in `mockups/brand/`.
+- **Credits**: TMDB's own logo ([`credits/tmdb.svg`](mockups/web/credits/tmdb.svg),
+  its "primary short", unchanged, in its own colors) beside the line its
+  terms ask for, wherever Bosh credits it: setup's Your server step, and
+  the About page.
+
+## Mapping to the stack
+
+- **Tokens**: `tokens.css` goes into the client as is and into Tailwind 4
+  with `@theme inline { --color-paper: var(--color-paper); … }`, so the
+  utilities (`bg-paper`, `text-muted`, `rounded-lg`, `shadow-md`,
+  `text-title`) follow the theme at run time. The display sizes' line
+  heights come along as `--text-*--line-height`. `theme.js` becomes a small
+  inline script in `index.html`.
+- **First components**, the ones phase 1a needs, in about this order:
+  1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
+     Appearance), `AdminIndicator`.
+  2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
+     `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
+     `Spinner`, `EmptyState`, `ServerBar`.
+  3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
+     `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
+     `SeasonTabs`, `CopiesPicker`, `ScanStatus`.
+  4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with
+     `FolderPicker`.
+  5. The player, loaded on demand: `Player`, `SeekBar`, `PlayerMenu`,
+     `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
+  6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
+     `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
+     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`.
+- The mockup builds some pieces twice (notices, pills and fields in
+  `signin.html` and again under `.adm` in `admin.css`; four spinners); the
+  client has one of each.
+
+## Open questions
+
+- **The logo in Safari**: the SVG follows the system's dark setting by
+  itself; a theme pinned against the system may not reach it there. If
+  not, the client inlines the logo and colors it with tokens.
+- **Picture in picture** couldn't be shown with a still; it's the
+  browser's own window.
