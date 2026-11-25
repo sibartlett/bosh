@@ -1,0 +1,142 @@
+//! The blob store ([ops.md](../../../specs/ops.md#the-data-folder)):
+//! pictures stored once by their SHA-256, as `blobs/ab/<sha256>` in the
+//! data folder, where `ab` is the hash's first two characters. The catalog
+//! refers to them by hash (catalog.md#artwork), never by path.
+//!
+//! A blob is written to a temporary file beside the others and renamed into
+//! place, so a reader never sees half of one, and two writers of the same
+//! picture leave the same file. One found damaged (cut short by a copy) is
+//! written again when the picture is next stored, and is never read as
+//! the blob.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+/// The blob store, in a folder of its own. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct Blobs {
+    root: PathBuf,
+}
+
+impl Blobs {
+    /// The store in `root`: `<data>/blobs`. It's made when the first blob
+    /// is written.
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Stores `bytes`, if they aren't already, and answers their hash.
+    pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
+    }
+
+    /// The blob with `hash`; `None` when there's none, or `hash` isn't one,
+    /// or what's there isn't whole (its hash is another).
+    pub async fn read(&self, hash: &str) -> io::Result<Option<Vec<u8>>> {
+        let Some(path) = path_of(&self.root, hash) else {
+            return Ok(None);
+        };
+        let hash = hash.to_owned();
+        // Hashed off the async threads, as a blob may be large.
+        tokio::task::spawn_blocking(move || match std::fs::read(path) {
+            Ok(bytes) => Ok((hash_of(&bytes) == hash).then_some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+}
+
+/// Whether `hash` is a SHA-256 as the store names blobs: 64 characters of
+/// lowercase hex. Nothing else ever becomes a path.
+pub fn is_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
+    if !is_hash(hash) {
+        return None;
+    }
+    Some(root.join(&hash[..2]).join(hash))
+}
+
+/// The SHA-256 of `bytes`, in lowercase hex.
+fn hash_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
+    let hash = hash_of(bytes);
+    let path = path_of(root, &hash).ok_or_else(|| io::Error::other("a hash that isn't one"))?;
+    // One already there is kept only if it's whole: a copy cut short is
+    // written again.
+    if holds(&path, bytes) {
+        return Ok(hash);
+    }
+    let folder = path.parent().ok_or_else(|| io::Error::other("a blob's path has no folder"))?;
+    std::fs::create_dir_all(folder)?;
+    let mut file = tempfile::Builder::new().prefix(".new-").tempfile_in(folder)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    match file.persist(&path) {
+        Ok(_) => Ok(hash),
+        // Windows won't rename over a file that's open: another writer of
+        // the same picture got there first, or a reader has it. Whole, it's
+        // the blob.
+        Err(_) if holds(&path, bytes) => Ok(hash),
+        Err(err) => Err(err.error),
+    }
+}
+
+/// Whether the file at `path` is `bytes`, whole.
+fn holds(path: &Path, bytes: &[u8]) -> bool {
+    let same_size = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+    same_size && std::fs::read(path).is_ok_and(|there| there == bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_blob_is_stored_once_by_its_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        assert_eq!(hash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert!(dir.path().join("blobs/ba").join(&hash).is_file());
+        assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
+        assert_eq!(std::fs::read_dir(dir.path().join("blobs/ba")).unwrap().count(), 1, "no temporary file is left");
+        assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_damaged_blob_is_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        let path = dir.path().join("blobs/ba").join(&hash);
+        std::fs::write(&path, b"ab").unwrap();
+        assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        std::fs::write(&path, b"abd").unwrap();
+        assert_eq!(blobs.read(&hash).await.unwrap(), None, "what's there isn't the blob");
+        assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
+        assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[tokio::test]
+    async fn only_hashes_become_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("secret"), b"no").unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        for bad in ["../secret", "", "ab", &"A".repeat(64), &format!("../{}", "a".repeat(61))] {
+            assert_eq!(blobs.read(bad).await.unwrap(), None, "{bad}");
+        }
+        assert_eq!(blobs.read(&"a".repeat(64)).await.unwrap(), None, "a hash with no blob");
+    }
+}

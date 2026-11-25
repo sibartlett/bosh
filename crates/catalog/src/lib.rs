@@ -6,10 +6,15 @@ use context::Context;
 use db::Db;
 use uuid::Uuid;
 
+mod artwork;
 mod matched;
 mod probed;
 mod scanned;
 
+pub use artwork::{
+    FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
+    fetch_again_after,
+};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use probed::{
     MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, Probed, ToProbe, Track,

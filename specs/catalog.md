@@ -10,7 +10,11 @@ metadata, kept from where a field's value came from, works that share an
 id merged, and the candidates of works waiting in Needs a match; and what
 a probe writes: the probe whole with its prober's version, the summary
 listings use, each file's audio and subtitle tracks, a copy's duration
-from its parts, and why a file couldn't be probed.
+from its parts, and why a file couldn't be probed; and what fetching
+artwork writes: the chosen picture of each kind as `blob:<sha256>` with
+its width and height, the tries of one that couldn't be fetched, and a
+blob gone from the data folder fetched again. The blob store itself is
+in `crates/metadata`.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 

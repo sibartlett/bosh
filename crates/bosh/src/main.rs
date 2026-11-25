@@ -60,6 +60,8 @@ enum RunError {
     Serve(#[source] io::Error),
     #[error(transparent)]
     Health(#[from] health::HealthError),
+    #[error("can't make the client that fetches pictures: {0}")]
+    Pictures(#[from] integrations::OutsideError),
 }
 
 fn listen_hint(err: &io::Error) -> &'static str {
@@ -121,6 +123,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let context = Context::system();
     let keys = folder.keys(context.random())?;
     let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
+    // Made before the database is open, so failing leaves nothing to close.
+    let picture_client = metadata::picture_client(context.clone())?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
     let result = runtime.block_on(async {
@@ -179,6 +183,9 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
+        // Pictures are fetched into `blobs/`, and served from there.
+        let blobs = metadata::Blobs::new(folder.path().join("blobs"));
+        let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
@@ -187,6 +194,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             .handler(scanner)
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
+            .handler(fetcher)
+            .schedule(metadata::Fetcher::schedule())
             .handler(prober)
             .schedule(playback::Prober::schedule())
             .build();
@@ -198,7 +207,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             connections.clone(),
             jobs.clone(),
             auth,
-        );
+        )
+        .with_blobs(blobs);
         let mut serving = tokio::spawn(api.serve(listener));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         let mut working = tokio::spawn({

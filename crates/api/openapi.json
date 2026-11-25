@@ -909,6 +909,81 @@
         "x-access": "public"
       }
     },
+    "/api/v1/works/{id}/artwork/{kind}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,\n`thumb`, `banner`, `disc` or `square`. Served as it was fetched: a JPEG,\nPNG, WebP or GIF.",
+        "operationId": "get_work_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The picture's kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, or it has no picture of that kind yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -1381,6 +1456,43 @@
           }
         }
       },
+      "PictureBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "A picture's bytes, as the OpenAPI document describes them."
+      },
+      "PictureInfo": {
+        "type": "object",
+        "description": "A picture, as a listing gives it.",
+        "required": [
+          "address",
+          "hash"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to fetch it."
+          },
+          "hash": {
+            "type": "string",
+            "description": "Its SHA-256: a changed picture has a new one."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ProfileInfo": {
         "type": "object",
         "required": [
@@ -1550,6 +1662,17 @@
               "null"
             ],
             "description": "Its title in its own language, once matched."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its poster, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "summary": {
             "type": [
