@@ -1,0 +1,279 @@
+//! Searching the catalog's works (catalog.md#search).
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use catalog::{Catalog, Search};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+const LIBRARY: Uuid = Uuid::from_u128(1000);
+const PROFILE: Uuid = Uuid::from_u128(2000);
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    clock: Arc<ManualClock>,
+    search: Search,
+    next: u128,
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let catalog = Catalog::new(context, db.clone());
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 0)",
+    )
+    .bind(LIBRARY)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    Fixture { _dir: dir, db, clock, search: Search::new(catalog, jobs::CpuPool::new(1)), next: 1 }
+}
+
+impl Fixture {
+    /// A movie in the library, with a copy that plays unless `available`
+    /// says otherwise.
+    async fn movie(&mut self, title: &str, original: Option<&str>, year: i64) -> Uuid {
+        let id = self.work(title, original, year).await;
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1)",
+        )
+        .bind(LIBRARY)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE catalog_seq SET value = value + 1").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// A work in no library.
+    async fn work(&mut self, title: &str, original: Option<&str>, year: i64) -> Uuid {
+        let id = Uuid::from_u128(self.next);
+        self.next += 1;
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, original_title, year, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?5, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(title)
+        .bind(catalog::sort_title(title))
+        .bind(original)
+        .bind(year)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn sql(&self, sql: &'static str, id: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE catalog_seq SET value = value + 1").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn titles(&self, query: &str) -> Vec<String> {
+        self.search.works(query, PROFILE, 40).await.unwrap().into_iter().map(|f| f.title).collect()
+    }
+}
+
+#[tokio::test]
+async fn words_are_found_in_any_order_from_the_start_of_a_word() {
+    let mut f = fixture().await;
+    f.movie("The Matrix", None, 1999).await;
+    f.movie("Amélie", Some("Le Fabuleux Destin d'Amélie Poulain"), 2001).await;
+    f.movie("Captain's Log", None, 2010).await;
+    f.movie("Heat", None, 1995).await;
+
+    assert_eq!(f.titles("matrix").await, ["The Matrix"]);
+    assert_eq!(f.titles("MAT").await, ["The Matrix"]);
+    assert_eq!(f.titles("trix").await, Vec::<String>::new(), "only from the start of a word");
+    assert_eq!(f.titles("amelie").await, ["Amélie"], "without accents");
+    assert_eq!(f.titles("destin fabuleux").await, ["Amélie"], "by its original title, in any order");
+    assert_eq!(f.titles("captains log").await, ["Captain's Log"], "an apostrophe left out");
+    assert_eq!(f.titles("captain's").await, ["Captain's Log"]);
+    assert_eq!(f.titles("  ?! ").await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn the_whole_name_comes_first_then_its_start_then_a_word_onwards() {
+    let mut f = fixture().await;
+    f.movie("Office Space", None, 1999).await;
+    f.movie("The Back Office", None, 2003).await;
+    f.movie("The Office", None, 2001).await;
+    f.movie("An Office Romance", None, 1977).await;
+    // The sort title, "office", is the whole query.
+    // Among equals, by title.
+    assert_eq!(f.titles("office").await, ["The Office", "An Office Romance", "Office Space", "The Back Office"]);
+}
+
+#[tokio::test]
+async fn among_equals_what_was_watched_then_what_plays_comes_first() {
+    let mut f = fixture().await;
+    let gone = f.movie("Alien", None, 1979).await;
+    let watched = f.movie("Alien", None, 1980).await;
+    f.movie("Alien", None, 1981).await;
+    f.sql("UPDATE library_works SET reachable = 0 WHERE work_id = ?1", gone).await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 1)")
+        .bind(PROFILE)
+        .bind(watched)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let found = f.search.works("alien", PROFILE, 40).await.unwrap();
+    let years: Vec<_> = found.iter().map(|w| w.year).collect();
+    assert_eq!(years, [Some(1980), Some(1981), Some(1979)]);
+    assert!(found[0].watched && found[0].available);
+    assert!(!found[2].available);
+    // Another profile hasn't watched it.
+    let other = f.search.works("alien", Uuid::from_u128(1), 40).await.unwrap();
+    assert_eq!(other.iter().map(|w| w.year).collect::<Vec<_>>(), [Some(1980), Some(1981), Some(1979)]);
+    assert!(other.iter().all(|w| !w.watched));
+}
+
+#[tokio::test]
+async fn a_year_at_the_end_keeps_that_year_or_one_either_side() {
+    let mut f = fixture().await;
+    f.movie("Alien", None, 1979).await;
+    f.movie("Alien", None, 2003).await;
+    f.movie("Blade Runner", None, 1982).await;
+    f.movie("Blade Runner 2049", None, 2017).await;
+    let years = |found: Vec<catalog::Found>| found.into_iter().map(|w| (w.title, w.year)).collect::<Vec<_>>();
+    assert_eq!(years(f.search.works("alien 1980", PROFILE, 40).await.unwrap()), [("Alien".into(), Some(1979))]);
+    // No Blade Runner is of 2049: it's a word of the title.
+    assert_eq!(
+        years(f.search.works("blade runner 2049", PROFILE, 40).await.unwrap()),
+        [("Blade Runner 2049".into(), Some(2017))]
+    );
+    // A year alone is a word.
+    assert_eq!(f.titles("2049").await, ["Blade Runner 2049"]);
+}
+
+#[tokio::test]
+async fn only_works_in_a_library_are_found_and_names_follow_changes() {
+    let mut f = fixture().await;
+    f.work("Heat", None, 1995).await;
+    assert!(f.titles("heat").await.is_empty(), "a work in no library isn't found");
+
+    let id = f.movie("Matrix", None, 1999).await;
+    f.sql("UPDATE works SET title = 'The Matrix Reloaded', sort_title = 'matrix reloaded' WHERE id = ?1", id).await;
+    assert_eq!(f.titles("reloaded").await, ["The Matrix Reloaded"]);
+    f.sql("INSERT INTO work_aliases (work_id, title, language, source) VALUES (?1, 'Matrix 2', 'en', 'provider')", id)
+        .await;
+    assert_eq!(f.titles("matrix 2").await, ["The Matrix Reloaded"], "by an alias");
+    f.sql("DELETE FROM work_aliases WHERE work_id = ?1", id).await;
+    assert!(f.titles("matrix 2").await.is_empty());
+    f.sql("DELETE FROM library_works WHERE work_id = ?1", id).await;
+    f.sql("DELETE FROM works WHERE id = ?1", id).await;
+    assert!(f.titles("matrix").await.is_empty());
+    // The indexes still agree with the names.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("INSERT INTO search_words (search_words) VALUES ('integrity-check')").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO search_chars (search_chars) VALUES ('integrity-check')").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn chinese_and_japanese_are_matched_by_characters() {
+    let mut f = fixture().await;
+    f.movie("Spirited Away", Some("千と千尋の神隠し"), 2001).await;
+    f.movie("Hero", Some("英雄"), 2002).await;
+    assert_eq!(f.titles("千尋の").await, ["Spirited Away"], "three characters or more, by trigram");
+    assert_eq!(f.titles("神隠し").await, ["Spirited Away"]);
+    assert_eq!(f.titles("英雄").await, ["Hero"], "fewer, by scanning the names");
+    assert_eq!(f.titles("雄").await, ["Hero"]);
+    // Each word in the same name, as for any other.
+    assert!(f.titles("千尋 spirited").await.is_empty());
+    f.movie("Godzilla ゴジラ", None, 1954).await;
+    assert_eq!(f.titles("ゴジラ godz").await, ["Godzilla ゴジラ"], "with words");
+    assert_eq!(f.titles("ジラ godz").await, ["Godzilla ゴジラ"]);
+}
+
+#[tokio::test]
+async fn slips_are_found_once_the_index_is_built_and_come_after_what_is_typed() {
+    let mut f = fixture().await;
+    f.movie("The Matrix", None, 1999).await;
+    f.movie("John Wick", None, 2014).await;
+    f.movie("Spider-Man", None, 2002).await;
+    f.movie("Matrimony", None, 2001).await;
+    assert!(!f.search.ready(), "built only when asked");
+    assert!(f.search.build().await.unwrap());
+    assert!(f.search.ready());
+    assert!(!f.search.build().await.unwrap(), "nothing changed since");
+    assert_eq!(f.titles("matirx").await, ["The Matrix"]);
+    assert_eq!(f.titles("jhon wick").await, ["John Wick"]);
+    assert_eq!(f.titles("spiderman").await, ["Spider-Man"]);
+    assert_eq!(f.titles("sppjder man").await, ["Spider-Man"], "a name alike enough");
+    // Typed as it is, "matri" finds both; nothing slips.
+    assert_eq!(f.titles("matri").await, ["Matrimony", "The Matrix"]);
+
+    // A new name is in the index once it's built again.
+    f.movie("Heat", None, 1995).await;
+    assert!(f.titles("haet").await.is_empty());
+    assert!(f.search.build().await.unwrap());
+    assert_eq!(f.titles("haet").await, ["Heat"]);
+}
+
+#[tokio::test]
+async fn the_index_is_built_in_the_background_at_most_every_30_seconds() {
+    let mut f = fixture().await;
+    f.movie("The Matrix", None, 1999).await;
+    f.search.refresh();
+    wait_until(|| f.search.ready()).await;
+    assert_eq!(f.titles("matirx").await, ["The Matrix"]);
+
+    f.movie("Heat", None, 1995).await;
+    // A search asks for it again; too soon.
+    assert!(f.titles("haet").await.is_empty());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(f.titles("haet").await.is_empty());
+    f.clock.advance(catalog::BUILD_EVERY);
+    f.search.refresh();
+    let search = f.search.clone();
+    let mut found = Vec::new();
+    for _ in 0..200 {
+        found = search.works("haet", PROFILE, 40).await.unwrap();
+        if !found.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(found.into_iter().map(|w| w.title).collect::<Vec<_>>(), ["Heat"]);
+}
+
+async fn wait_until(done: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it didn't happen");
+}
+
+#[tokio::test]
+async fn results_stop_at_the_limit() {
+    let mut f = fixture().await;
+    for n in 0..5 {
+        f.movie(&format!("Saw {n}"), None, 2004 + n).await;
+    }
+    assert_eq!(f.search.works("saw", PROFILE, 3).await.unwrap().len(), 3);
+}
