@@ -167,6 +167,7 @@ impl Setup {
             address: None,
             subtitles: SubtitlesAsked::Unasked,
             choose_subtitles: false,
+            direct_only: false,
         }
     }
 
@@ -1411,6 +1412,27 @@ async fn a_player_of_one_file_gets_parts_it_plays_as_they_are_joined_in_a_remux(
 }
 
 #[tokio::test]
+async fn a_file_asked_for_where_there_is_none_ends_none_of_the_devices_sessions() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let playing = s.play(sam_on(TV), browser()).await.unwrap();
+    s.report(sam_on(TV), &playing, 60_000, PlayState::Playing).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().len();
+
+    // A Jellyfin app asks the same device for the file: there's none, only
+    // the stream joining both parts (#51).
+    let file = PlayRequest { asked: Some(playback::Asked::Direct), direct_only: true, ..s.request(plays_it_all()) };
+    match s.playback.play(sam_on(TV), file).await {
+        Err(PlayError::NotPlayable(reasons)) => assert!(reasons.contains(&Reason::SeveralParts), "{reasons:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fake.jobs.lock().unwrap().len(), jobs, "no stream started");
+    s.later(10);
+    s.report(sam_on(TV), &playing, 70_000, PlayState::Playing).await.unwrap();
+    assert_eq!(s.body(&playing, "p1-0.ts").await.unwrap(), "segment 0.ts", "it plays on");
+}
+
+#[tokio::test]
 async fn subtitles_beside_a_copy_of_two_parts_are_both_parts_in_one_timeline() {
     let fake = Fake::new(TOKEN);
     let s = two_parts(&fake).await;
@@ -1727,6 +1749,69 @@ async fn parts_whose_sound_differs_only_in_its_rate_are_converted_at_one() {
     let jobs = fake.jobs.lock().unwrap().clone();
     let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().and_then(|a| a.sample_rate)).collect();
     assert_eq!(rates, [Some(48_000), Some(48_000)]);
+}
+
+#[tokio::test]
+async fn a_transcoder_that_ignores_the_rate_plays_parts_at_their_own_rates() {
+    // Older than the sample rate: it keeps each part's 44.1 or 48 kHz (#69).
+    // They play as before it took one, not asked a rate it ignores.
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "aac".into(), 2, Some(44_100)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    // Converting wouldn't make the rates one: copied as they are.
+    assert_eq!(played.method, Method::Remux);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let modes: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.mode)).collect();
+    assert_eq!(modes, [Some(transcoder_api::AudioMode::Copy); 2]);
+
+    // Their sound unalike at one rate, it converts them as before, without
+    // asking a rate it doesn't take.
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 6, Some(48_000)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert_eq!(played.method, Method::Audio);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(None), Some(None)]);
+}
+
+#[tokio::test]
+async fn a_transcoder_that_ignores_the_rate_plays_a_part_whose_rate_isnt_known() {
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, Some(44_100)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 2, None));
+    let s = two_parts(&fake).await;
+    s.play(sam_on(PHONE), browser()).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(None), Some(None)]);
+}
+
+#[tokio::test]
+async fn a_transcoder_that_ignores_the_rate_joins_one_part_with_sound_to_a_silent_one() {
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, None));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "none".into(), 0, None));
+    let s = two_parts(&fake).await;
+    assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "nothing to join it to");
+}
+
+#[tokio::test]
+async fn parts_at_two_rates_without_a_transcoder_wait_for_it() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "aac".into(), 2, Some(44_100)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
+    let s = two_parts(&fake).await;
+    s.transcoders.set(None);
+    // Not "no copy plays here": it plays once the transcoder is back.
+    match s.play(sam_on(TV), plays_it_all()).await {
+        Err(PlayError::Unavailable(_)) => {}
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]

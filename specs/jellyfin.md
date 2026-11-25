@@ -274,7 +274,7 @@ pages.
   `SupportsDirectStream`: `PlaybackInfo` gives a `TranscodingUrl` to the
   stream that joins the parts ([playback.md](playback.md#streams)),
   copying what the app plays, and `/Videos/{id}/stream` answers `404` for
-  them. Positions are in the whole movie, so the resume point is shared
+  them, starting nothing: the device's session playing goes on. Positions are in the whole movie, so the resume point is shared
   with the web client. Jellyfin itself makes each part an item of its own
   (`PartCount`, `/Videos/{id}/AdditionalParts`), which jellyfin-web queues
   one after the other with progress per part; this server gives no
