@@ -2585,7 +2585,8 @@
           "forced",
           "default",
           "hearing_impaired",
-          "picture"
+          "picture",
+          "external"
         ],
         "properties": {
           "codec": {
@@ -2595,6 +2596,10 @@
           "default": {
             "type": "boolean",
             "description": "The file marks it to show."
+          },
+          "external": {
+            "type": "boolean",
+            "description": "A subtitle file beside the video, rather than a track in it."
           },
           "forced": {
             "type": "boolean",

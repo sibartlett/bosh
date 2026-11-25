@@ -467,11 +467,16 @@ impl Scanner {
         let mut videos: HashMap<String, Vec<String>> = HashMap::new();
         for entry in &listing.movies {
             let (folder, name) = subtitles::split(entry.path.as_str());
-            videos.entry(folder.to_lowercase()).or_default().push(subtitles::stem(name).to_lowercase());
+            videos.entry(folder.to_owned()).or_default().push(subtitles::stem(name).to_lowercase());
         }
         let listed = subtitles::Listed { by_folder: &listing.subtitles, videos: &videos };
         let mut settling: HashSet<&str> = HashSet::new();
         for k in files.iter().filter(there_now) {
+            if stop() {
+                scanned.stopped = true;
+                scanned.settling += settling.len();
+                return Ok(scanned);
+            }
             let video = subtitles::stem(subtitles::split(&k.path).1);
             let mut now = Vec::new();
             for entry in subtitles::subtitles_for(&listed, &k.path) {
@@ -677,8 +682,8 @@ struct Listing {
     nfos: HashMap<String, Vec<Entry>>,
     /// Pictures, by their paths without their extensions in lower case.
     pictures: HashMap<String, Vec<Entry>>,
-    /// Subtitle files, by their folders in lower case.
-    subtitles: HashMap<String, Vec<Entry>>,
+    /// Subtitle files, each with its name in lower case, by their folders.
+    subtitles: HashMap<String, Vec<(String, Entry)>>,
     unreadable: Vec<SourcePath>,
     /// Nothing at all was found under the root.
     empty: bool,
@@ -747,9 +752,11 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let pictures = by_stem;
     let (subtitles, files): (Vec<Entry>, Vec<Entry>) =
         files.into_iter().partition(|entry| media::subtitle_file(&entry.path, &ignored));
-    let mut by_folder: HashMap<String, Vec<Entry>> = HashMap::new();
+    let mut by_folder: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
     for entry in subtitles {
-        by_folder.entry(subtitles::split(entry.path.as_str()).0.to_lowercase()).or_default().push(entry);
+        let (folder, name) = subtitles::split(entry.path.as_str());
+        let (folder, name) = (folder.to_owned(), name.to_lowercase());
+        by_folder.entry(folder).or_default().push((name, entry));
     }
     let subtitles = by_folder;
     let movies = files

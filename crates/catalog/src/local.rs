@@ -189,8 +189,10 @@ pub struct SubtitleSidecar {
     /// none.
     pub language: Option<String>,
     pub forced: bool,
-    /// `sdh`, `cc` or `hi` in its name.
+    /// `sdh`, `cc` or `hi` (after a language) in its name.
     pub hearing_impaired: bool,
+    /// `default` in its name: it shows as a file's default track does.
+    pub default: bool,
     /// The rest of its name between the video's and its extension, if any
     /// (`Commentary`).
     pub title: Option<String>,
@@ -210,6 +212,7 @@ impl SubtitleSidecar {
         entry.insert("language".into(), self.language.clone().into());
         entry.insert("forced".into(), self.forced.into());
         entry.insert("hearing_impaired".into(), self.hearing_impaired.into());
+        entry.insert("default".into(), self.default.into());
         entry.insert("title".into(), self.title.clone().into());
         entry.insert("codec".into(), self.codec.clone().into());
         Value::Object(entry)
@@ -226,6 +229,7 @@ impl SubtitleSidecar {
             language: text("language"),
             forced: flag("forced"),
             hearing_impaired: flag("hearing_impaired"),
+            default: flag("default"),
             title: text("title"),
             codec: text("codec")?,
         })
@@ -305,8 +309,9 @@ pub type NameOf<'a> = &'a (dyn Fn(&str) -> Named + Sync);
 
 impl Catalog {
     /// Records the subtitle files beside `file` now; its works' listings
-    /// change, as what they play with does. A file the catalog doesn't
-    /// have is skipped.
+    /// change, as what they play with does, but not the works themselves:
+    /// a match being written stands. A file the catalog doesn't have is
+    /// skipped.
     pub async fn set_subtitles(&self, file: Uuid, subtitles: &[SubtitleSidecar]) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         let Some(sidecars) =
@@ -315,11 +320,18 @@ impl Catalog {
             return Ok(());
         };
         let written = with_subtitles(&sidecars, subtitles);
+        let works =
+            sqlx::query_scalar!("SELECT count(*) FROM copy_parts WHERE file_id = ?1", file).fetch_one(&mut *tx).await?;
+        if works == 0 {
+            sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
         let seq = next_seq(&mut tx).await?;
         // Not a change of the file's: its probe stands.
         sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
         sqlx::query!(
-            "UPDATE works SET revision = revision + 1, seq = ?2
+            "UPDATE works SET seq = ?2
              WHERE id IN (SELECT c.work_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1)",
             file,
             seq

@@ -503,8 +503,8 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
 
 test("the subtitles menu lists the copy's tracks, and text chosen comes beside the stream", async () => {
   const tracks = [
-    { id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: true, picture: false },
-    { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true },
+    { id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: true, picture: false, external: false },
+    { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true, external: false },
   ];
   let plays = 0;
   // jsdom has no text tracks: one that says what it's given.
@@ -580,7 +580,7 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
 });
 
 test("subtitles the server refused aren't asked for again", async () => {
-  const tracks = [{ id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: false }];
+  const tracks = [{ id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: false, external: false }];
   let plays = 0;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -605,7 +605,7 @@ test("subtitles the server refused aren't asked for again", async () => {
 });
 
 test("subtitles the server left out aren't asked for again", async () => {
-  const tracks = [{ id: 5, codec: "hdmv_pgs_subtitle", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: true }];
+  const tracks = [{ id: 5, codec: "hdmv_pgs_subtitle", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: true, external: false }];
   let plays = 0;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),

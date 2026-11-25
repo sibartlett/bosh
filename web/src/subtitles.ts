@@ -18,7 +18,7 @@ export function languageName(code: string): string {
   return code;
 }
 
-/** A track's name in the menu: "English · SDH", "French · Forced", "Commentary". */
+/** A track's name in the menu: "English · SDH", "French · Forced", "Commentary", "English · File" (a subtitle file beside the video). */
 export function subtitleLabel(track: SubtitleTrack): string {
   const language = track.language ? languageName(track.language) : null;
   const parts: string[] = [];
@@ -26,6 +26,7 @@ export function subtitleLabel(track: SubtitleTrack): string {
   if (track.title && language && track.title.toLowerCase() !== language.toLowerCase()) parts.push(track.title);
   if (track.forced && !/forced/i.test(track.title ?? "")) parts.push("Forced");
   if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? "")) parts.push("SDH");
+  if (track.external) parts.push("File");
   return parts.join(" · ");
 }
 

@@ -13,10 +13,12 @@ use sources_api::Entry;
 pub const EXTENSIONS: &[(&str, &str)] =
     &[("srt", "subrip"), ("vtt", "webvtt"), ("ass", "ass"), ("ssa", "ssa"), ("sup", "hdmv_pgs_subtitle")];
 
-/// A location's subtitle files, and its videos' names without their
-/// extensions, both by their folders in lower case.
+/// A location's subtitle files, each with its name in lower case, and its
+/// videos' names without their extensions in lower case, both by their
+/// folders as they're written: a folder named alike in another case is
+/// another.
 pub struct Listed<'a> {
-    pub by_folder: &'a HashMap<String, Vec<Entry>>,
+    pub by_folder: &'a HashMap<String, Vec<(String, Entry)>>,
     pub videos: &'a HashMap<String, Vec<String>>,
 }
 
@@ -36,18 +38,17 @@ pub fn stem(name: &str) -> &str {
 pub fn subtitles_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<&'a Entry> {
     let (folder, file) = split(path);
     let own = stem(file).to_lowercase();
-    let key = folder.to_lowercase();
-    let others = listed.videos.get(&key);
+    let others = listed.videos.get(folder);
     let mut found: Vec<&Entry> = listed
         .by_folder
-        .get(&key)
+        .get(folder)
         .into_iter()
         .flatten()
-        .filter(|entry| {
-            let name = split(entry.path.as_str()).1.to_lowercase();
+        .filter(|(name, _)| {
             let of = |video: &str| name.strip_prefix(video).is_some_and(|rest| rest.starts_with('.'));
             of(&own) && !others.into_iter().flatten().any(|other| other.len() > own.len() && of(other))
         })
+        .map(|(_, entry)| entry)
         .collect();
     found.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
     found
@@ -60,8 +61,11 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let (rest, ext) = name.rsplit_once('.')?;
     let ext = ext.to_ascii_lowercase();
     let codec = EXTENSIONS.iter().find(|(e, _)| *e == ext)?.1;
-    // What's between the video's name and the extension, as written.
-    let middle = rest.get(video.len()..).unwrap_or_default().trim_start_matches('.');
+    // What's between the video's name and the extension, as written: past
+    // as many characters as the video's name has, as they're alike but
+    // for case.
+    let skip = rest.char_indices().nth(video.chars().count()).map_or(rest.len(), |(at, _)| at);
+    let middle = rest.get(skip..).unwrap_or_default().trim_start_matches('.');
     let mut sidecar = SubtitleSidecar {
         path: entry.path.as_str().to_owned(),
         size: i64::try_from(entry.size).unwrap_or(i64::MAX),
@@ -74,11 +78,11 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     for token in middle.split('.').filter(|t| !t.is_empty()) {
         match token.to_ascii_lowercase().as_str() {
             "forced" | "foreign" => sidecar.forced = true,
-            "sdh" | "cc" | "hi" => sidecar.hearing_impaired = true,
-            "default" => {}
-            _ if sidecar.language.is_none() && title.is_empty() && is_language(token) => {
-                sidecar.language = Some(token.to_owned());
-            }
+            "sdh" | "cc" => sidecar.hearing_impaired = true,
+            // Hindi's code, unless a language came before it.
+            "hi" if sidecar.language.is_some() => sidecar.hearing_impaired = true,
+            "default" => sidecar.default = true,
+            _ if sidecar.language.is_none() && is_language(token) => sidecar.language = Some(token.to_owned()),
             _ => title.push(token),
         }
     }
@@ -117,6 +121,14 @@ mod tests {
         assert_eq!((forced.language.as_deref(), forced.forced), (Some("en"), true));
         let sdh = named("Heat (1995).pt-BR.sdh.ASS");
         assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.codec.as_str()), (Some("pt-BR"), true, "ass"));
+        let hindi = named("Heat (1995).hi.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.hearing_impaired), (Some("hi"), false), "Hindi");
+        let sdh = named("Heat (1995).en.hi.default.srt");
+        assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.default), (Some("en"), true, true));
+        let numbered = named("Heat (1995).2.en.srt");
+        assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
+        let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();
+        assert_eq!(other_case.language.as_deref(), Some("en"));
         let commentary = named("Heat (1995).eng.Director Commentary.sup");
         assert_eq!(commentary.language.as_deref(), Some("eng"));
         assert_eq!(commentary.title.as_deref(), Some("Director Commentary"));
@@ -126,18 +138,22 @@ mod tests {
 
     #[test]
     fn a_file_is_the_longest_named_videos() {
-        let subtitles: HashMap<String, Vec<Entry>> = [(
-            "films".to_owned(),
-            vec![entry("Films/Heat.en.srt"), entry("Films/Heat 2.en.srt"), entry("Films/Heat.Extended.en.srt")],
-        )]
+        let lower = |path: &str| (split(path).1.to_lowercase(), entry(path));
+        let subtitles: HashMap<String, Vec<(String, Entry)>> = [
+            (
+                "Films".to_owned(),
+                vec![lower("Films/Heat.en.srt"), lower("Films/Heat 2.en.srt"), lower("Films/Heat.Extended.en.srt")],
+            ),
+            ("films".to_owned(), vec![lower("films/Heat.fr.srt")]),
+        ]
         .into();
         let videos: HashMap<String, Vec<String>> =
-            [("films".to_owned(), vec!["heat".to_owned(), "heat 2".to_owned(), "heat.extended".to_owned()])].into();
+            [("Films".to_owned(), vec!["heat".to_owned(), "heat 2".to_owned(), "heat.extended".to_owned()])].into();
         let listed = Listed { by_folder: &subtitles, videos: &videos };
         let of = |video: &str| -> Vec<String> {
             subtitles_for(&listed, video).iter().map(|e| e.path.as_str().to_owned()).collect()
         };
-        assert_eq!(of("Films/Heat.mkv"), ["Films/Heat.en.srt"]);
+        assert_eq!(of("Films/Heat.mkv"), ["Films/Heat.en.srt"], "not another folder's, named alike");
         assert_eq!(of("Films/Heat 2.mkv"), ["Films/Heat 2.en.srt"]);
         assert_eq!(of("Films/Heat.Extended.mkv"), ["Films/Heat.Extended.en.srt"]);
     }

@@ -10,7 +10,12 @@ const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   default: false,
   hearing_impaired: false,
   picture: false,
+  external: false,
   ...given,
+});
+
+test("a subtitle file beside the video says so", () => {
+  expect(subtitleLabel(track({ language: "en", external: true }))).toBe("English · File");
 });
 
 test("a track is named by its language, then its title and flags, said once", () => {

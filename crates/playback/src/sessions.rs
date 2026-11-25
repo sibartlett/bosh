@@ -271,6 +271,8 @@ pub struct SubtitleTrack {
     pub hearing_impaired: bool,
     /// Text, rather than pictures.
     pub text: bool,
+    /// A subtitle file beside the video, not a track in it.
+    pub external: bool,
 }
 
 impl SubtitleTrack {
@@ -288,6 +290,7 @@ impl SubtitleTrack {
             default: stream.default,
             hearing_impaired: subtitles::is_hearing_impaired(stream),
             text: subtitles::is_text(stream),
+            external: stream.external,
         }
     }
 }
@@ -858,8 +861,10 @@ impl Playback {
         let sidecar = decision.subtitles.and_then(|s| sidecars::path_of(&part.subtitles, s.track));
         let subtitle_file = match sidecar.map(SourcePath::new) {
             None => None,
+            // The transcoder reads subtitle files from disk only.
             Some(Ok(sidecar)) => match source.locate(&sidecar, Reader::Transcoder).await {
-                Ok(locator) => for_transcoder(locator),
+                Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
+                Ok(_) => None,
                 Err(err) => {
                     tracing::warn!(copy = %copy.id, "a subtitle file can't be located for the transcoder: {err}");
                     None
@@ -890,15 +895,13 @@ impl Playback {
                 let Some(input) = input.clone() else {
                     return Err(NotStarted::NextCopy("the transcoder can't read its file"));
                 };
-                // A subtitle file drawn in is read from its own path.
+                // A subtitle file drawn in is read from its own path; one
+                // that can't be is left out, and the video plays.
                 let subtitle = match (&plan.subtitle, sidecar) {
-                    (Some(_), Some(_)) => match &subtitle_file {
-                        Some(file) => Some(transcoder_api::SubtitleBurnRequest {
-                            stream_index: None,
-                            external_path: Some(file.clone()),
-                        }),
-                        None => return Err(NotStarted::NextCopy("its subtitle file can't be read")),
-                    },
+                    (Some(_), Some(_)) => subtitle_file.as_ref().map(|file| transcoder_api::SubtitleBurnRequest {
+                        stream_index: None,
+                        external_path: Some(file.clone()),
+                    }),
                     (subtitle, _) => subtitle.clone(),
                 };
                 let request = JobRequest {
@@ -960,9 +963,11 @@ impl Playback {
             kept: None,
             played: false,
             // Beside the stream only where the transcoder can read them.
-            subtitles: decision.subtitles.filter(|s| {
-                s.delivery != Delivery::Beside
-                    || if sidecar.is_some() { subtitle_file.is_some() } else { input.is_some() }
+            subtitles: decision.subtitles.filter(|s| match s.delivery {
+                Delivery::Beside if sidecar.is_some() => subtitle_file.is_some(),
+                Delivery::Beside => input.is_some(),
+                Delivery::Burned if sidecar.is_some() => subtitle_file.is_some(),
+                _ => true,
             }),
             subtitles_asked: candidate.asked,
             input,

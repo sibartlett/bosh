@@ -1161,39 +1161,49 @@ async fn subtitle_files_beside_the_movie_play_as_its_tracks() {
     let fake = Fake::new(TOKEN);
     let s = setup_with(Some(fake.clone()), &["Heat (1995).en.sdh.srt", "Heat (1995).fr.forced.sup"]).await;
     let played = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
-    let tracks: Vec<(i64, Option<String>, bool, bool)> =
-        played.subtitle_tracks.iter().map(|t| (t.index, t.language.clone(), t.text, t.hearing_impaired)).collect();
+    let tracks: Vec<(Option<String>, bool, bool, bool)> =
+        played.subtitle_tracks.iter().map(|t| (t.language.clone(), t.text, t.hearing_impaired, t.external)).collect();
     assert_eq!(
         tracks,
         [
-            (2, Some("eng".into()), true, false),
-            (3, Some("fre".into()), false, false),
-            (1000, Some("en".into()), true, true),
-            (1001, Some("fr".into()), false, false)
+            (Some("eng".into()), true, false, false),
+            (Some("fre".into()), false, false, false),
+            (Some("en".into()), true, true, true),
+            (Some("fr".into()), false, false, true)
         ]
     );
+    let (srt, sup) = (played.subtitle_tracks[2].index, played.subtitle_tracks[3].index);
+    assert!(srt >= 1000 && sup >= 1000);
 
     // Text beside the file, read from its own.
     let chosen = PlayRequest {
         copy: Some(played.copy),
-        subtitles: SubtitlesAsked::Track(1000),
+        subtitles: SubtitlesAsked::Track(srt),
         replaces: Some(played.session),
         ..s.request(shows_webvtt())
     };
     let played = s.playback.play(sam_on(TV), chosen).await.unwrap();
     assert_eq!(played.method, Method::Direct, "beside, the file plays as it is");
-    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery)), Some((1000, Delivery::Beside)));
+    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery)), Some((srt, Delivery::Beside)));
     assert!(s.body(&played, "subtitles.vtt").await.unwrap().starts_with("WEBVTT"));
     let asked = fake.subtitles.lock().unwrap().last().cloned().unwrap();
     assert!(asked.path.ends_with("Heat (1995).en.sdh.srt") && asked.stream_index.is_none(), "{asked:?}");
 
     // Pictures drawn in, from the file.
-    let request = PlayRequest { subtitles: SubtitlesAsked::Track(1001), ..s.request(shows_webvtt()) };
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(sup), ..s.request(shows_webvtt()) };
     let played = s.playback.play(sam_on(TV), request).await.unwrap();
-    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery)), Some((1001, Delivery::Burned)));
+    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery)), Some((sup, Delivery::Burned)));
     let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
     let burned = job.subtitle.unwrap();
     assert_eq!(burned.stream_index, None);
     assert!(burned.external_path.unwrap().ends_with("Heat (1995).fr.forced.sup"));
     assert!(job.media.unwrap().streams.iter().all(|s| !s.external), "the file's own streams only");
+
+    // Gone since the scan: the video plays without it.
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).fr.forced.sup")).unwrap();
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(sup), ..s.request(browser()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.subtitles, None);
+    let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
+    assert!(job.subtitle.is_none());
 }
