@@ -83,8 +83,8 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     // written as codes are (`Heat.2.en.srt`): a title's words aren't
     // (`Heat.Extended.Cut.srt`, `Commentary.by.Mann`).
     let tokens: Vec<&str> = middle.split('.').filter(|t| !t.is_empty()).collect();
-    // `HI` in capitals says SDH wherever it comes; `hi` does after a
-    // language, and is Hindi's code before one or with none.
+    // `HI` (in any case but `hi`) says SDH wherever it comes; `hi` does
+    // after a language, and is Hindi's code before one or with none.
     let always_flag = |token: &str| {
         matches!(token.to_ascii_lowercase().as_str(), "forced" | "foreign" | "sdh" | "cc" | "default")
             || (token.eq_ignore_ascii_case("hi") && token != "hi")
@@ -92,17 +92,17 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let flag = |token: &str| always_flag(token) || token == "hi";
     let words = tokens.iter().filter(|t| !flag(t)).count();
     // The first word, when it's written as a code (`en`, `ENG`) or is the
-    // only word (`Heat.Eng.srt`): a title's capitalized words aren't
-    // (`New.Cut`, Newari's code).
-    let first_is = tokens
-        .first()
-        .is_some_and(|t| !always_flag(t) && is_language(t) && (is_written_as_code(t, true) || words <= 1));
+    // only word (`Heat.Eng.srt`, `Heat.IT.srt`): a title's capitalized
+    // words aren't (`New.Cut`, Newari's code; `EE.en`, Ewe's).
+    let first_is = tokens.first().is_some_and(|t| {
+        !always_flag(t) && is_language(t) && (words <= 1 || is_written_as_code(t, Capitals::ThreeLetters))
+    });
     let last_word = tokens.iter().rposition(|t| !flag(t));
     let at = if first_is {
         Some(0)
     } else {
         last_word
-            .filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at], false))
+            .filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at], Capitals::No))
             // `hi` with no language before it is Hindi's (`Commentary.hi`).
             .or_else(|| tokens.iter().rposition(|t| *t == "hi"))
     };
@@ -142,16 +142,27 @@ fn past(name: &str, prefix: &str) -> usize {
     name.len()
 }
 
-/// Whether `token` is written as codes are: in lower case, or in capitals
-/// when it's three letters (`ENG`; two, as `IT` or `NO`, only where
-/// `two_in_capitals`), its region in capitals or its script capitalized
-/// (`en`, `pt-BR`, `zh-Hant`).
-fn is_written_as_code(token: &str, two_in_capitals: bool) -> bool {
+/// Which codes in capitals are taken as written as codes are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capitals {
+    /// None: release tags at a name's end (`PAL`, `NEW`) are codes too.
+    No,
+    /// Three letters (`ENG`), not two (`EE`, `SE`, editions' tags).
+    ThreeLetters,
+}
+
+/// Whether `token` is written as codes are: in lower case (`en`, `pt-br`,
+/// `zh-Hant`), or in capitals as `capitals` allows (`ENG`, `PT-BR`).
+fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
     let mut parts = token.split('-');
     let language = parts.next().unwrap_or_default();
-    let lower = language.bytes().all(|b| b.is_ascii_lowercase());
-    let capitals = language.bytes().all(|b| b.is_ascii_uppercase()) && (two_in_capitals || language.len() == 3);
-    (lower || capitals) && parts.all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
+    if language.bytes().all(|b| b.is_ascii_lowercase()) {
+        return true;
+    }
+    capitals == Capitals::ThreeLetters
+        && language.len() == 3
+        && language.bytes().all(|b| b.is_ascii_uppercase())
+        && parts.all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
 }
 
 /// Whether `token` is a language's code ([`crate::languages`]), with a
@@ -208,7 +219,11 @@ mod tests {
             ("Heat (1995).Fan.Edit.en.srt", Some("en"), Some("Fan Edit")),
             ("Heat (1995).Non-English.forced.srt", None, Some("Non-English")),
             ("Heat (1995).es-419.srt", Some("es-419"), None),
-            ("Heat (1995).Commentary.ENG.srt", Some("ENG"), Some("Commentary")),
+            ("Heat (1995).Commentary.ENG.srt", None, Some("Commentary ENG")),
+            ("Heat (1995).DVD.PAL.srt", None, Some("DVD PAL")),
+            ("Heat (1995).EE.en.srt", Some("en"), Some("EE")),
+            ("Heat (1995).ENG.Commentary.srt", Some("ENG"), Some("Commentary")),
+            ("Heat (1995).Commentary.pt-br.srt", Some("pt-br"), Some("Commentary")),
             ("Heat (1995).Commentary.IT.srt", None, Some("Commentary IT")),
             ("Heat (1995).IT.srt", Some("IT"), None),
             ("Heat (1995).Eng.srt", Some("Eng"), None),
@@ -218,6 +233,8 @@ mod tests {
             let read = named(name);
             assert_eq!((read.language.as_deref(), read.title.as_deref()), (language, title), "{name}");
         }
+        let hearing = named("Heat (1995).Hi.srt");
+        assert_eq!((hearing.language, hearing.hearing_impaired), (None, true), "any case but hi");
         let hearing = named("Heat (1995).English.HI.srt");
         assert_eq!((hearing.language, hearing.hearing_impaired), (None, true), "HI in capitals is SDH");
         let cantonese = named("Heat (1995).yue.hi.srt");

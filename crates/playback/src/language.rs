@@ -58,6 +58,16 @@ fn tagged(code: &str) -> Option<(String, String)> {
     if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
         return None;
     }
+    // Downloaders' Brazilian Portuguese, as `pt-BR` is.
+    if matches!(code, "pb" | "pob") {
+        return Some(("por".to_owned(), if rest.is_empty() { "br".to_owned() } else { format!("br-{rest}") }));
+    }
+    // A language ISO 639-3 names that 639-2 groups, as its group's with it
+    // after, as BCP 47 writes it (`zh-yue`): another of the group's to one
+    // who wants the group, the closest to one who wants it.
+    if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
+        return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
+    }
     let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
     Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
 }
@@ -176,7 +186,24 @@ const LANGUAGES: &[(&str, &str, &str)] = &[
     ("ji", "yid", "yid"),
     ("jw", "jav", "jav"),
     ("mo", "mol", "ron"),
-    ("pb", "pob", "por"),
+    // Serbo-Croatian, written in Latin letters as Croatian is.
+    ("sh", "scr", "hrv"),
+    ("sr", "scc", "srp"),
+];
+
+/// ISO 639-3's languages that files name and 639-2 groups, with their
+/// group's terminology code.
+const GROUPED: &[(&str, &str)] = &[
+    ("cmn", "zho"),
+    ("yue", "zho"),
+    ("wuu", "zho"),
+    ("hak", "zho"),
+    ("nan", "zho"),
+    ("pes", "fas"),
+    ("prs", "fas"),
+    ("arz", "ara"),
+    ("ckb", "kur"),
+    ("kmr", "kur"),
 ];
 
 #[cfg(test)]
@@ -193,9 +220,17 @@ mod tests {
         assert_eq!(tag("pt_BR").as_deref(), Some("por-br"));
         assert_eq!(tag("zh-Hant-TW").as_deref(), Some("zho-hant-tw"));
         assert_eq!(normalized("bn"), normalized("ben"));
-        for (old, new) in [("iw", "he"), ("ji", "yi"), ("jw", "jv"), ("mo", "ro"), ("mol", "ro"), ("pob", "pt")] {
+        for (old, new) in
+            [("iw", "he"), ("ji", "yi"), ("jw", "jv"), ("mo", "ro"), ("mol", "ro"), ("scr", "hr"), ("scc", "sr")]
+        {
             assert_eq!(normalized(old), normalized(new), "{old}");
         }
+        assert_eq!((tag("pob").as_deref(), tag("pb").as_deref()), (Some("por-br"), Some("por-br")));
+        assert_eq!(tag("yue").as_deref(), Some("zho-yue"));
+        assert_eq!(closeness(Some("zh"), Some("yue")), Some(0), "another of the group's");
+        assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
+        assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
+        assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
             assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
         }
