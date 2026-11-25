@@ -846,6 +846,7 @@ async fn text_subtitles_come_beside_the_file_as_webvtt_and_the_choice_is_kept() 
     assert!(matches!(s.playback.stream(&played.key, "subtitles.vtt").await, Err(StreamError::NotFound)));
 
     let chosen = PlayRequest {
+        copy: Some(played.copy),
         subtitles: SubtitlesAsked::Track(2),
         choose_subtitles: true,
         replaces: Some(played.session),
@@ -899,4 +900,31 @@ async fn subtitles_nothing_can_draw_in_are_left_out() {
     let played = s.playback.play(sam_on(TV), request).await.unwrap();
     assert_eq!((played.method, played.subtitles), (Method::Direct, None));
     assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
+    // Nor text beside it: nothing reads it out.
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(
+        (played.method, played.subtitles, played.reasons),
+        (Method::Direct, None, vec![Reason::SubtitlesLeftOut])
+    );
+}
+
+#[tokio::test]
+async fn a_copy_plays_without_subtitles_drawn_in_when_their_conversion_cant_start() {
+    let s = setup(Some(Fake { max_jobs: 1, ..Fake::new(TOKEN) })).await;
+    s.play(Who { profile: ALEX, device: PHONE }, browser()).await.unwrap();
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(3), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!((played.method, played.subtitles), (Method::Direct, None));
+    assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
+}
+
+#[tokio::test]
+async fn a_track_asked_for_without_its_copy_isnt_kept() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let request =
+        PlayRequest { subtitles: SubtitlesAsked::Track(2), choose_subtitles: true, ..s.request(shows_webvtt()) };
+    assert_eq!(s.playback.play(sam_on(TV), request).await.unwrap().subtitles.map(|s| s.track), Some(2));
+    s.later(1);
+    assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None);
 }

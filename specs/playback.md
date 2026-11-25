@@ -272,7 +272,11 @@ Without a track asked for, the server chooses, as Pley does:
   - With no choice, after forced ones, a track the file marks default
     shows when it's in another language than the audio's (a film made to
     be shown with subtitles). One in the audio's own language doesn't:
-    files often mark one by habit.
+    files often mark one by habit; nor does one whose language, or the
+    audio's, isn't known, as Matroska marks tracks default unless told
+    otherwise.
+  - A choice is kept on the show for its seasons and episodes, and on the
+    work for anything else (a movie, an extra).
   - Between tracks alike, text comes before pictures, which would be
     drawn in.
 - **Text** subtitles (SubRip, WebVTT, ASS, mov_text, and added ones) are
@@ -280,18 +284,26 @@ Without a track asked for, the server chooses, as Pley does:
   players that show only what a stream's playlist names (AirPlay); ASS
   styling is kept only by players that show ASS. Never burned in unless
   the person asks. A player that shows the track's format itself, playing
-  the file as it is, shows it from the file (`delivery: "embedded"`). A
-  player that shows neither the format nor WebVTT has the text burned in,
-  having chosen it. The WebVTT comes as the transcoder reads it: an answer
+  the file as it is, shows it from the file (`delivery: "embedded"`), but
+  WebVTT, which browsers show only beside. A player that shows neither
+  the format nor WebVTT has the text burned in when the person chose it,
+  never for the file's flags. The WebVTT comes as the transcoder reads it: an answer
   with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
   again.
 - **Pictures** (PGS, VobSub, DVB) are fetched beside the stream by
   players that draw them (`picture_subtitles_beside`), else burned in,
   which makes the session a transcode. Burned in, they're drawn on SDR,
   so HDR is tone mapped.
-- Subtitles that can't show (a transcoder that can't burn them in, a file
-  asked for as it is) are left out, and the decision says so
-  (`subtitles_left_out`).
+- Subtitles that can't show (no transcoder to read them out or burn them
+  in, a device that takes no stream it makes, a file asked for as it is),
+  or a choice the copy has no track like, are left out, and the decision
+  says so (`subtitles_left_out`). A copy whose subtitles burned in would
+  convert video that plays otherwise is tried again without them, last,
+  when the conversion can't start (a limit, the transcoder).
+- A track is named by its stream index, which is its copy's: a request
+  naming one names the copy too, or the track isn't kept as the choice.
+- Languages are compared as one code, whichever the file gives
+  (`fre`, `fra`, `fr`).
 - **Added subtitles**: profiles with the Subtitles limit may upload a subtitle file
   (SubRip, WebVTT, ASS) to a copy. It is kept as the copy's sidecar in the
   blob store, not written next to the file. Subtitle files that tools such

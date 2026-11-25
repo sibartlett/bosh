@@ -60,7 +60,8 @@ pub(crate) struct PlayBody {
     /// left out, the one chosen last on it, else `auto`.
     quality: Option<QualityName>,
     /// The subtitle track, by its stream index, or null for none: kept as
-    /// the profile's choice for the show or movie. Left out, that choice,
+    /// the profile's choice for the show or movie. An index is its copy's:
+    /// send `copy` with it, or it isn't kept. Left out, that choice,
     /// else a forced track in the audio's language, or one the file marks
     /// to show in another language than the audio's.
     #[serde(default, deserialize_with = "present")]

@@ -80,7 +80,8 @@ impl Catalog {
     /// episode, else on the work itself. `None` when it chose none yet.
     pub async fn subtitles_chosen(&self, profile: Uuid, work: Uuid) -> Result<Option<SubtitleChoice>, CatalogError> {
         let tracks = sqlx::query_scalar!(
-            "SELECT s.tracks FROM works w JOIN work_states s ON s.work_id = w.root_id
+            "SELECT s.tracks FROM works w
+             JOIN work_states s ON s.work_id = CASE WHEN w.kind IN ('season', 'episode') THEN w.root_id ELSE w.id END
              WHERE w.id = ?1 AND s.profile_id = ?2",
             work,
             profile
@@ -108,9 +109,15 @@ impl Catalog {
         choice: &SubtitleChoice,
     ) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
-        let Some(root) = sqlx::query_scalar!(r#"SELECT root_id AS "root!: Uuid" FROM works WHERE id = ?1"#, work)
-            .fetch_optional(&mut *tx)
-            .await?
+        // A show's seasons and episodes keep it on the show; any other work
+        // (a movie, an extra) on itself.
+        let Some(root) = sqlx::query_scalar!(
+            r#"SELECT CASE WHEN kind IN ('season', 'episode') THEN root_id ELSE id END AS "root!: Uuid"
+               FROM works WHERE id = ?1"#,
+            work
+        )
+        .fetch_optional(&mut *tx)
+        .await?
         else {
             return Ok(());
         };

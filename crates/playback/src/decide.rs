@@ -165,6 +165,8 @@ pub struct Converter {
     pub burn_pictures: bool,
     /// It draws text subtitles into the video.
     pub burn_text: bool,
+    /// It reads text subtitles out as WebVTT: one is running.
+    pub text_subtitles: bool,
 }
 
 /// What a decision is made from.
@@ -258,7 +260,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     };
     let video = media.video();
     let audio = choose_audio(media, profile, input.audio);
-    let subtitle = subtitles::choose(media, input.subtitles, audio.and_then(subtitles::language));
+    let audio_language = audio.and_then(subtitles::language);
+    let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());
     let mut reasons = Vec::new();
 
     // As it is?
@@ -285,7 +288,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if input.quality.is_some() && video.is_some() {
         reasons.push(Reason::Quality);
     }
-    let shown = subtitle.map(|t| show(t, input, video.is_some(), reasons.is_empty()));
+    let as_it_is = reasons.is_empty() || input.asked == Some(Asked::Direct);
+    let shown = subtitle.map(|t| show(t, input, video.is_some(), as_it_is));
     let burn = match &shown {
         Some(Shown::Burned(request, reason)) => {
             reasons.push(*reason);
@@ -302,7 +306,10 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         converted_at: None,
         subtitles: None,
     };
-    let left_out = || subtitle.is_some().then_some(Reason::SubtitlesLeftOut);
+    // Subtitles chosen that don't show: those that can't here, or none like
+    // the ones chosen in this copy.
+    let chosen = matches!(input.subtitles, Wanted::Track(_) | Wanted::Like(_));
+    let left_out = || (subtitle.is_some() || chosen).then_some(Reason::SubtitlesLeftOut);
     // Subtitles, unless they'd be drawn in: the file plays as it is.
     let unburned = |track: &MediaStream| match shown {
         Some(Shown::Embedded) => Some(Subtitles { track: track.index, delivery: Delivery::Embedded }),
@@ -410,22 +417,34 @@ enum Shown {
     LeftOut,
 }
 
-/// How `track` shows on the device: beside as WebVTT, text the player
-/// shows that way; in the file where the player shows its format and the
-/// file plays as it is (`as_it_is`); else drawn into converted video, where
-/// the transcoder can draw it, there's video to draw it on, and the
-/// device plays a stream.
+/// How `track` shows on the device: in the file where the player shows
+/// its format and the file plays as it is (`as_it_is`), but for WebVTT,
+/// which browsers don't show from a file; beside as WebVTT, text the
+/// player shows that way, where a transcoder can read it out; else drawn
+/// into converted video, where the transcoder can draw it, there's video
+/// to draw it on, and the device plays a stream the transcoder makes.
+/// Text is drawn in only when the person chose it: never for a file's
+/// flags.
 fn show(track: &MediaStream, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
     let profile = input.profile;
     let text = subtitles::is_text(track);
-    if text && profile.shows_subtitles("webvtt") {
-        return Shown::Beside;
-    }
-    if profile.shows_subtitles(&track.codec) && as_it_is && input.asked != Some(Asked::Stream) {
+    if track.codec != "webvtt"
+        && profile.shows_subtitles(&track.codec)
+        && as_it_is
+        && input.asked != Some(Asked::Stream)
+    {
         return Shown::Embedded;
     }
-    let can_burn = if text { input.converter.burn_text } else { input.converter.burn_pictures };
-    if input.asked == Some(Asked::Direct) || !can_burn || !has_video || profile.hls.is_none() {
+    if text && profile.shows_subtitles("webvtt") && input.converter.text_subtitles {
+        return Shown::Beside;
+    }
+    let can_burn = if text {
+        input.converter.burn_text && *input.subtitles != Wanted::Unchosen
+    } else {
+        input.converter.burn_pictures
+    };
+    let streams = profile.hls.as_ref().is_some_and(|hls| any_segments(hls, input.converter).is_some());
+    if input.asked == Some(Asked::Direct) || !can_burn || !has_video || !streams {
         return Shown::LeftOut;
     }
     let reason = if text { Reason::SubtitleFormat } else { Reason::SubtitlePictures };
@@ -1215,6 +1234,7 @@ mod tests {
                 fmp4_segments: true,
                 burn_pictures: true,
                 burn_text: true,
+                text_subtitles: true,
                 hevc_hardware: true,
                 hdr_hevc: true,
             },
@@ -1281,5 +1301,58 @@ mod tests {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "subrip")]);
         let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Track(2), None).unwrap();
         assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::SubtitleFormat].as_slice()));
+    }
+
+    #[test]
+    fn text_is_drawn_in_only_when_chosen() {
+        let mut forced = subtitle(2, "subrip");
+        forced.forced = true;
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), forced]);
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Unchosen, None).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Direct, None), "shown by its flag, but not drawn in");
+        assert_eq!(d.reasons, [Reason::SubtitlesLeftOut]);
+    }
+
+    #[test]
+    fn a_player_that_shows_ass_gets_it_from_the_file_with_its_styling() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "ass")]);
+        let mut p = browser();
+        p.containers.push("mkv".into());
+        p.subtitles = vec!["webvtt".into(), "ass".into()];
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!(d.subtitles.map(|s| s.delivery), Some(Delivery::Embedded));
+        // A file asked for as it is plays them from the file too.
+        p.containers.clear();
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), Some(Asked::Direct)).unwrap();
+        assert_eq!(d.subtitles.map(|s| s.delivery), Some(Delivery::Embedded));
+    }
+
+    #[test]
+    fn subtitles_arent_drawn_in_for_a_device_that_takes_no_stream_made() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false });
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mp4"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { burn_pictures: true, ..Converter::default() },
+            quality: None,
+            subtitles: &Wanted::Track(2),
+        })
+        .unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Direct, [Reason::SubtitlesLeftOut].as_slice()));
+    }
+
+    #[test]
+    fn subtitles_chosen_that_a_copy_lacks_say_so() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let like = Wanted::Like(catalog::TrackLike { language: Some("eng".into()), ..catalog::TrackLike::default() });
+        let d = with_subtitles(&m, "mp4", &browser(), &like, None).unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Direct, [Reason::SubtitlesLeftOut].as_slice()));
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Unchosen, None).unwrap();
+        assert!(d.reasons.is_empty());
     }
 }

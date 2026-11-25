@@ -270,7 +270,7 @@ impl SubtitleTrack {
         Self {
             index: stream.index,
             codec: stream.codec.clone(),
-            language: subtitles::language(stream).map(str::to_owned),
+            language: subtitles::language(stream),
             title: stream.title.clone().filter(|t| !t.is_empty()),
             forced: stream.forced,
             default: stream.default,
@@ -514,7 +514,10 @@ impl Playback {
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok((mut started, adaptive)) => {
-                    let (quality, reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
+                    let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
+                    if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
+                        reasons.push(Reason::SubtitlesLeftOut);
+                    }
                     started.network = request.address.and_then(|address| {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
                     });
@@ -609,8 +612,13 @@ impl Playback {
     /// Once its session starts: subtitles the person asked for are kept as
     /// the profile's choice for the show or movie, by what the track is
     /// like. A track the copy hasn't keeps nothing.
+    /// A track's index is its copy's: one asked for without naming the
+    /// copy may be another track in the copy that played, and isn't kept.
     async fn subtitles_asked(&self, who: Who, work: &WorkToPlay, request: &PlayRequest, candidate: &Candidate<'_>) {
         if !request.choose_subtitles {
+            return;
+        }
+        if matches!(request.subtitles, SubtitlesAsked::Track(_)) && request.copy.is_none() {
             return;
         }
         let choice = match request.subtitles {
@@ -729,6 +737,7 @@ impl Playback {
                 hdr_hevc: caps.hdr_transcode && hevc().any(|e| e.main10),
                 burn_pictures: caps.subtitle_burn_image,
                 burn_text: caps.subtitle_burn_text,
+                text_subtitles: true,
             }
         })
     }
@@ -887,7 +896,8 @@ impl Playback {
             network: None,
             kept: None,
             played: false,
-            subtitles: decision.subtitles,
+            // Beside the stream only where the transcoder can read them.
+            subtitles: decision.subtitles.filter(|s| s.delivery != Delivery::Beside || input.is_some()),
             input,
         };
         Ok((session, adaptive))
@@ -1484,6 +1494,7 @@ fn candidates<'a>(
     let mut reasons = Vec::new();
     let mut reachable = false;
     let mut found = Vec::new();
+    let mut unburned = Vec::new();
     for copy in work.copies.iter().filter(|c| request.copy.is_none_or(|asked| asked == c.id)) {
         if !copy.reachable() {
             continue;
@@ -1538,6 +1549,26 @@ fn candidates<'a>(
                 }
             },
         };
+        // Subtitles drawn in that convert video that would play otherwise:
+        // the copy is tried again without them, after every other, should
+        // the conversion not start (a limit, the transcoder).
+        let burned = decision.stream.as_ref().is_some_and(|s| s.subtitle.is_some());
+        if burned
+            && let Ok(mut without) = decide(&Input { quality, subtitles: &Wanted::Off, ..input })
+            && !without.method.converts_video()
+        {
+            without.reasons.push(Reason::SubtitlesLeftOut);
+            let media = media.clone();
+            unburned.push(Candidate {
+                copy,
+                media,
+                decision: without,
+                offered: offered.clone(),
+                quality,
+                original_at,
+                original_kbps,
+            });
+        }
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
         // Its shorter side, as the screen's: a portrait copy's width.
         let lines = match (size.width, size.height) {
@@ -1566,7 +1597,7 @@ fn candidates<'a>(
         let over = screen.is_some_and(|s| *height > s);
         (c.decision.method.converts_video(), over, if over { *height } else { -*height })
     });
-    Ok(found.into_iter().map(|(c, _)| c).collect())
+    Ok(found.into_iter().map(|(c, _)| c).chain(unburned).collect())
 }
 
 /// A direct play's file name and type, by its container.

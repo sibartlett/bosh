@@ -16,7 +16,7 @@ import { Measurer } from "./measure";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { AGAIN_EVERY_MS, fetchSubtitles, subtitleLabel } from "./subtitles";
+import { AGAIN_EVERY_MS, fetchSubtitles, parseCues, subtitleLabel } from "./subtitles";
 
 type Decision = components["schemas"]["Decision"];
 type Change = components["schemas"]["QualityChange"];
@@ -108,6 +108,9 @@ function PlayerFor({ work }: { work: string }) {
   const [replaced, setReplaced] = useState(false);
   // A change of stream under way: others wait for it.
   const changing = useRef(false);
+  // The subtitles the person picked here (null: Off), asked for again with
+  // each new stream, so the same track plays rather than one like it.
+  const picked = useRef<number | null | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,7 +159,8 @@ function PlayerFor({ work }: { work: string }) {
     };
   }, [work, ask]);
 
-  const again = (position: number, replaces?: string) => setAsk({ start_ms: position, replaces });
+  const again = (position: number, replaces?: string) =>
+    setAsk({ start_ms: position, replaces, subtitles: picked.current, copy: picked.current === undefined ? undefined : decision?.copy });
   const failed = (position: number, session: string) => {
     failures.current += 1;
     if (failures.current > RETRIES) {
@@ -175,9 +179,13 @@ function PlayerFor({ work }: { work: string }) {
     changing.current = true;
     setNotice(null);
     // The same copy: a quality or subtitles change the stream, not what's played.
-    setAsk({ start_ms: position.current(), replaces: decision.session, ...to, copy: decision.copy, beside: true });
+    setAsk({ start_ms: position.current(), replaces: decision.session, subtitles: picked.current, ...to, copy: decision.copy, beside: true });
   };
   const changeTo = (quality: QualityName) => change({ quality });
+  const changeSubtitles = (subtitles: number | null) => {
+    picked.current = subtitles;
+    change({ subtitles });
+  };
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
   const stepped = (change: Change) => {
@@ -249,7 +257,7 @@ function PlayerFor({ work }: { work: string }) {
         </p>
       )}
       {decision && <QualityMenu decision={decision} changing={next !== null} onChoose={changeTo} />}
-      {decision && <SubtitleMenu decision={decision} changing={next !== null} onChoose={(subtitles) => change({ subtitles })} />}
+      {decision && <SubtitleMenu decision={decision} changing={next !== null} onChoose={changeSubtitles} />}
       {decision && (
         <section aria-label="How it plays">
           <p>{methods[decision.method]}</p>
@@ -315,17 +323,19 @@ function SubtitleMenu(props: { decision: Decision; changing: boolean; onChoose: 
 }
 
 /**
- * Subtitles beside the stream, as a local address the `<track>` reads:
- * fetched again while the server is still reading them, so cues further
- * on come as they're read.
+ * Subtitles beside the stream, as cues of one text track of `video`'s:
+ * fetched again while the server is still reading them, the cues read
+ * since added as they come. Not before `ready`: hls.js clears the
+ * video's text tracks as it attaches.
  */
-function useBesideSubtitles(url: string | null): string | null {
-  const [src, setSrc] = useState<string | null>(null);
+function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean) {
   useEffect(() => {
-    if (!url) return;
+    const media = video.current;
+    if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
+    const track = media.addTextTrack("subtitles", "Subtitles");
+    track.mode = "showing";
+    const added = new Set<string>();
     const abort = new AbortController();
-    let made: string | null = null;
-    let last = "";
     let failures = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
     const load = () => {
@@ -333,12 +343,11 @@ function useBesideSubtitles(url: string | null): string | null {
         ({ text, complete }) => {
           if (abort.signal.aborted) return;
           failures = 0;
-          if (text !== last) {
-            last = text;
-            const old = made;
-            made = URL.createObjectURL(new Blob([text], { type: "text/vtt" }));
-            setSrc(made);
-            if (old) URL.revokeObjectURL(old);
+          for (const cue of parseCues(text)) {
+            const key = `${cue.start} ${cue.end} ${cue.text}`;
+            if (added.has(key)) continue;
+            added.add(key);
+            track.addCue(new VTTCue(cue.start, cue.end, cue.text));
           }
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
@@ -353,11 +362,9 @@ function useBesideSubtitles(url: string | null): string | null {
     return () => {
       abort.abort();
       clearTimeout(again);
-      if (made) URL.revokeObjectURL(made);
-      setSrc(null);
+      track.mode = "disabled";
     };
-  }, [url]);
-  return src;
+  }, [video, url, ready]);
 }
 
 function Problem({ error }: { error: Error }) {
@@ -401,7 +408,9 @@ function Playing(props: {
 }) {
   const { decision, active } = props;
   const ref = useRef<HTMLVideoElement>(null);
-  const subtitles = useBesideSubtitles(decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null);
+  // hls.js has attached and read the playlist: text tracks added now stay.
+  const [tracksReady, setTracksReady] = useState(false);
+  useBesideSubtitles(ref, decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null, tracksReady);
   // Where it is, in ms, as the stream's own effect works it out.
   const where = useRef<() => number>(() => decision.start_ms);
   // The latest callbacks and props, so a new render doesn't start the video again.
@@ -444,6 +453,7 @@ function Playing(props: {
     const native = decision.method === "direct" || video.canPlayType("application/vnd.apple.mpegurl") !== "";
     if (native) {
       video.src = url;
+      setTracksReady(true);
       if (start > 0) video.addEventListener("loadedmetadata", () => (video.currentTime = start), { once: true });
     } else {
       let cancelled = false;
@@ -458,6 +468,17 @@ function Playing(props: {
           enableWorker: false,
           // Automatic plays no size bigger than the player (specs/playback.md#several-sizes).
           capLevelToPlayerSize: decision.quality.chosen === "auto",
+        });
+        // hls.js clears the video's text tracks on attaching and on loading the playlist.
+        let attached = false;
+        let parsed = false;
+        hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+          attached = true;
+          if (parsed) setTracksReady(true);
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          parsed = true;
+          if (attached) setTracksReady(true);
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) {
@@ -629,20 +650,6 @@ function Playing(props: {
       style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
       aria-label={active ? "Player" : undefined}
       aria-hidden={!active}
-    >
-      {subtitles && (
-        <track
-          // A new address is a new track: the cues read since.
-          key={subtitles}
-          kind="subtitles"
-          label="Subtitles"
-          src={subtitles}
-          default
-          ref={(track) => {
-            if (track?.track) track.track.mode = "showing";
-          }}
-        />
-      )}
-    </video>
+    />
   );
 }

@@ -2111,7 +2111,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The subtitle track, by its stream index, or null for none: kept as\nthe profile's choice for the show or movie. Left out, that choice,\nelse a forced track in the audio's language, or one the file marks\nto show in another language than the audio's."
+            "description": "The subtitle track, by its stream index, or null for none: kept as\nthe profile's choice for the show or movie. An index is its copy's:\nsend `copy` with it, or it isn't kept. Left out, that choice,\nelse a forced track in the audio's language, or one the file marks\nto show in another language than the audio's."
           },
           "work": {
             "type": "string",

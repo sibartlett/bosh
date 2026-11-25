@@ -41,3 +41,35 @@ export async function fetchSubtitles(url: string, signal: AbortSignal): Promise<
   if (!response.ok) throw new Error(`The subtitles answered ${response.status}.`);
   return { text: await response.text(), complete: response.headers.get("X-Bosh-Complete") !== "0" };
 }
+
+/** A cue of WebVTT: when it shows, in seconds, and its text. */
+export interface Cue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** `01:02:03.456` or `02:03.456`, in seconds; null for anything else. */
+function seconds(time: string): number | null {
+  const match = /^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})$/.exec(time.trim());
+  if (!match) return null;
+  const [, hours, minutes, secs, ms] = match;
+  return Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(secs) + Number(ms) / 1000;
+}
+
+/** The cues of a WebVTT file, as the transcoder writes them; blocks that aren't cues (the header, notes, styles) left out. */
+export function parseCues(vtt: string): Cue[] {
+  const cues: Cue[] = [];
+  for (const block of vtt.replace(/\r\n?/g, "\n").trim().split(/\n{2,}/)) {
+    const lines = block.split("\n");
+    const at = lines.findIndex((line) => line.includes("-->"));
+    if (at < 0) continue;
+    const [from, rest = ""] = lines[at]!.split("-->");
+    const start = seconds(from ?? "");
+    const end = seconds(rest.trim().split(/\s+/)[0] ?? "");
+    const text = lines.slice(at + 1).join("\n");
+    if (start === null || end === null || end < start || !text) continue;
+    cues.push({ start, end, text });
+  }
+  return cues;
+}

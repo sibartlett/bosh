@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { subtitleLabel, type SubtitleTrack } from "./subtitles";
+import { parseCues, subtitleLabel, type SubtitleTrack } from "./subtitles";
 
 const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   id: 2,
@@ -22,4 +22,12 @@ test("a track is named by its language, then its title and flags, said once", ()
   expect(subtitleLabel(track({ title: "Signs" }))).toBe("Signs");
   expect(subtitleLabel(track({}))).toBe("Track 2");
   expect(subtitleLabel(track({ language: "qqx" }))).toBe("qqx");
+});
+
+test("cues are read from WebVTT, with or without hours, and what isn't a cue is left out", () => {
+  const vtt = "WEBVTT\r\n\r\nNOTE made by FFmpeg\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.500 line:90%\r\nOne\r\ntwo\r\n\r\n01:00.000 --> 01:01.000\r\nThree\r\n\r\n00:05.000 --> 00:04.000\r\nBackwards\r\n";
+  expect(parseCues(vtt)).toEqual([
+    { start: 1, end: 2.5, text: "One\ntwo" },
+    { start: 60, end: 61, text: "Three" },
+  ]);
 });

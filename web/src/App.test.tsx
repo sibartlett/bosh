@@ -19,7 +19,7 @@ vi.mock("hls.js", () => ({
   },
 }));
 
-type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; headers?: Record<string, string> };
+type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 function serve(routes: Record<string, Handler>) {
@@ -30,7 +30,7 @@ function serve(routes: Record<string, Handler>) {
     const body = text ? JSON.parse(text) : undefined;
     sent.push({ route, body, headers: request.headers });
     const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
-    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
+    return new Response(answer.raw ?? (answer.body === undefined ? null : JSON.stringify(answer.body)), {
       status: answer.status,
       headers: { "Content-Type": "application/json", ...answer.headers },
     });
@@ -507,8 +507,20 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
     { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true },
   ];
   let plays = 0;
-  vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:subtitles");
-  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  // jsdom has no text tracks: one that says what it's given.
+  const cues: string[] = [];
+  const track = { mode: "disabled", addCue: (cue: { text: string }) => cues.push(cue.text) };
+  HTMLMediaElement.prototype.addTextTrack = vi.fn(() => track as unknown as TextTrack);
+  vi.stubGlobal(
+    "VTTCue",
+    class {
+      constructor(
+        readonly startTime: number,
+        readonly endTime: number,
+        readonly text: string,
+      ) {}
+    },
+  );
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -528,7 +540,11 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
         },
       };
     },
-    "GET /api/v1/streams/n3w/subtitles.vtt": () => ({ status: 200, body: "WEBVTT", headers: { "X-Bosh-Complete": "1" } }),
+    "GET /api/v1/streams/n3w/subtitles.vtt": () => ({
+      status: 200,
+      raw: "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello\n\n00:03.000 --> 00:04.000 align:start\n<i>there</i>\n",
+      headers: { "Content-Type": "text/vtt", "X-Bosh-Complete": "1" },
+    }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
     "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
   });
@@ -550,8 +566,15 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
   beside.dispatchEvent(new Event("canplay"));
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
-  await vi.waitFor(() => expect(document.querySelector("video track")?.getAttribute("src")).toBe("blob:subtitles"));
+  await vi.waitFor(() => expect(cues).toEqual(["Hello", "<i>there</i>"]));
+  expect(track.mode).toBe("showing");
   expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("2");
-  expect(sent.some((s) => s.route === "GET /api/v1/streams/n3w/subtitles.vtt")).toBe(true);
+
+  // A quality changed later keeps the track picked.
+  await user.selectOptions(screen.getByLabelText("Quality"), "4m");
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[2]?.body).toMatchObject({ quality: "4m", subtitles: 2 });
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (HTMLMediaElement.prototype as { addTextTrack?: unknown }).addTextTrack;
 });

@@ -16,6 +16,7 @@ const SEASON: Uuid = Uuid::from_u128(11);
 const EPISODE: Uuid = Uuid::from_u128(12);
 const NEXT: Uuid = Uuid::from_u128(13);
 const MOVIE: Uuid = Uuid::from_u128(20);
+const TRAILER: Uuid = Uuid::from_u128(21);
 
 async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
     let dir = tempfile::tempdir().unwrap();
@@ -30,6 +31,7 @@ async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
         (EPISODE, "episode", Some(SEASON), SHOW),
         (NEXT, "episode", Some(SEASON), SHOW),
         (MOVIE, "movie", None, MOVIE),
+        (TRAILER, "extra", Some(MOVIE), MOVIE),
     ] {
         sqlx::query(
             "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
@@ -67,6 +69,10 @@ async fn an_episodes_choice_is_the_shows_and_a_movies_its_own() {
     assert_eq!(catalog.subtitles_chosen(SAM, MOVIE).await.unwrap(), Some(SubtitleChoice::Off));
     assert_eq!(catalog.subtitles_chosen(SAM, NEXT).await.unwrap(), Some(english));
     catalog.choose_subtitles(SAM, Uuid::from_u128(99), &SubtitleChoice::Off).await.unwrap();
+
+    // An extra keeps its own: the movie's stays as it was.
+    catalog.choose_subtitles(SAM, TRAILER, &SubtitleChoice::Like(TrackLike::default())).await.unwrap();
+    assert_eq!(catalog.subtitles_chosen(SAM, MOVIE).await.unwrap(), Some(SubtitleChoice::Off));
 }
 
 #[tokio::test]
