@@ -38,7 +38,10 @@ function Library({ id, me }: { id: string; me: Me }) {
     getNextPageParam: (page) => page.next ?? undefined,
     // While a scan asked for here runs, or nothing's here yet, what it
     // finds arrives as it goes, for a while.
-    refetchInterval: (query) => filling(scan.isSuccess || query.state.data?.pages[0]?.items.length === 0),
+    refetchInterval: (query) => {
+      const first = query.state.data?.pages[0];
+      return filling(scan.isSuccess || first?.items.length === 0, first?.total);
+    },
   });
   // The next page loads as the end of the grid comes near.
   const end = useRef<HTMLDivElement>(null);
@@ -77,12 +80,13 @@ function Library({ id, me }: { id: string; me: Me }) {
         )}
       </div>
       <p className="tools" role="status">
-        {scan.isSuccess && "A scan is queued; works arrive as it finds them. "}
+        {scan.isSuccess && "A scan is queued; works arrive here as it finds them. "}
         {total !== undefined && (total === 1 ? "1 title" : `${total} titles`)}
       </p>
       {scan.error && <Problem error={scan.error} />}
       {works.isFetchNextPageError && works.error && <Problem error={works.error} />}
-      {works.error && !works.isFetchNextPageError && <Problem error={works.error} retry={() => void works.refetch()} />}
+      {/* A failure after they're shown leaves them shown. */}
+      {works.error && !works.isFetchNextPageError && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
       {works.data &&
         (items.length === 0 ? (

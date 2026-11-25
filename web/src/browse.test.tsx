@@ -357,6 +357,63 @@ test("a library stops asking after a while, and a scan asked for starts it again
   await vi.waitFor(() => expect(asked).toBeGreaterThan(after));
 });
 
+test("a library goes on asking while works go on arriving", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let total = 0;
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => {
+      asked += 1;
+      const items = Array.from({ length: total }, (_, i) => work(`w${i}`, `Film ${i}`, 2000));
+      return { status: 200, body: { total, items } };
+    },
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  // A long scan: something new every few minutes, for longer than the wait.
+  for (let minute = 0; minute < 24; minute += 3) {
+    total += 1;
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+  }
+  const before = asked;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asked).toBeGreaterThan(before);
+});
+
+test("a library's grid stays shown when asking again fails", async () => {
+  let fail = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () =>
+      fail ? { status: 500, body: { code: "internal", message: "Broke." } } : { status: 200, body: { total: 1, items: [work("w1", "Heat", 1995)] } },
+  });
+  const { client } = start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  fail = true;
+  await client.refetchQueries({ queryKey: ["works", "l1"] });
+  expect(screen.getByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(screen.queryByText("Broke.")).toBeNull();
+});
+
+test("Home asks again while a library has nothing on it yet", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let asked = 0;
+  const shows = { id: "l2", name: "Shows", kind: "shows" };
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/home": () => {
+      asked += 1;
+      return { status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } };
+    },
+  });
+  start("/");
+  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
+  const first = asked;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(asked).toBeGreaterThan(first);
+});
+
 test("Home doesn't keep asking with no libraries", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let asked = 0;

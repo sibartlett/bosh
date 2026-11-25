@@ -19,16 +19,19 @@ const known = new Set<string>(["continue_watching", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
-  const filling = useFilling();
+  const ids = libraries.data?.items.map((l) => l.id) ?? [];
+  // Another library added starts asking again.
+  const filling = useFilling(ids.join());
   const home = useQuery({
     ...homeQuery,
-    // Libraries but nothing of them yet: what the first reading finds
+    // A library with nothing of it here yet: what its first reading finds
     // arrives as it goes.
-    refetchInterval: (query) =>
-      filling(
-        (libraries.data?.items.length ?? 0) > 0 &&
-          query.state.data?.rows.every((row) => !known.has(row.kind) || row.items.length === 0) === true,
-      ),
+    refetchInterval: (query) => {
+      const rows = query.state.data?.rows.filter((row) => known.has(row.kind) && row.items.length > 0);
+      if (!rows) return false;
+      const waiting = ids.some((id) => !rows.some((row) => row.library === id));
+      return filling(waiting, rows.map((row) => `${row.library ?? ""}:${row.items.map((w) => w.id).join()}`).join("|"));
+    },
   });
   // A failure after they're shown leaves them shown.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;

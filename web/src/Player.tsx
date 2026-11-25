@@ -205,11 +205,12 @@ function PlayerFor({ work }: { work: string }) {
     };
   }, [work, ask]);
 
-  // Again, as it was: the copy and the audio the person chose stay.
-  // Unchosen, any copy may play: the one that failed may be the trouble.
+  // Again: the audio the person chose stays, with its copy. Played again
+  // from its end, the copy the page asked for stays too; after a failure,
+  // any other copy may play, as the one that failed may be the trouble.
   // The subtitles kept as chosen are found on whichever plays.
-  const again = (position: number, replaces?: string) => {
-    const copy = typeof opened?.copy === "string" ? { copy: opened.copy } : {};
+  const again = (position: number, replaces?: string, { sameCopy = false } = {}) => {
+    const copy = sameCopy && typeof opened?.copy === "string" ? { copy: opened.copy } : {};
     const audio = audioPicked.current ? { copy: audioPicked.current.copy, audio: audioPicked.current.track } : {};
     setAsk({ start_ms: position, replaces, ...copy, ...audio });
   };
@@ -315,7 +316,7 @@ function PlayerFor({ work }: { work: string }) {
             type="button"
             onClick={() => {
               failures.current = 0;
-              again(ended);
+              again(ended, undefined, { sameCopy: true });
             }}
           >
             Play again

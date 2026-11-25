@@ -336,6 +336,28 @@ test("a copy chosen without audio stays when it plays again", async () => {
   expect(second).toMatchObject({ copy: "c2", audio: null });
 });
 
+test("a stream that fails is asked for again of any copy, though the page named one", async () => {
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [] } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  // Subtitles chosen on a work's page name their copy.
+  start("/play/w1", { state: { title: "Heat", copy: "c1", subtitles: 3 } });
+  const first = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+  first.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  const [asked, again] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  expect(asked).toMatchObject({ copy: "c1", subtitles: 3 });
+  expect(again).toMatchObject({ copy: null, replaces: "s1" });
+});
+
 test("the quality menu lists what the copy offers, and a pick takes over once its stream is ready", async () => {
   let plays = 0;
   const sent = serve({

@@ -7,22 +7,25 @@ import { Icon, kindIcon, Skeleton } from "./ui";
 
 /** How often a page filling is asked again. */
 export const fillEvery = 5000;
-/** How long a page goes on asking: a scan that finds nothing more ends unseen. */
+/** How long a page goes on asking with nothing new arriving: a scan that's done ends unseen. */
 export const fillFor = 10 * 60_000;
 
 /**
  * A query's refetchInterval while a page fills: every `fillEvery` while
- * it's `wanted`, for at most `fillFor` from when it began, or from when
- * `restart` last changed (another scan asked for).
+ * it's `wanted`, until nothing new has arrived for `fillFor`. What
+ * arrived is `seen` (a count, say); `restart` changing (another scan
+ * asked for, another library) starts it afresh.
  */
 export function useFilling(restart?: unknown) {
-  const since = useRef<{ at: number; restart: unknown } | null>(null);
-  return (wanted: boolean): number | false => {
+  const since = useRef<{ at: number; restart: unknown; seen: unknown } | null>(null);
+  return (wanted: boolean, seen?: unknown): number | false => {
     if (!wanted) {
       since.current = null;
       return false;
     }
-    if (!since.current || since.current.restart !== restart) since.current = { at: Date.now(), restart };
+    if (!since.current || since.current.restart !== restart || since.current.seen !== seen) {
+      since.current = { at: Date.now(), restart, seen };
+    }
     return Date.now() - since.current.at < fillFor ? fillEvery : false;
   };
 }
