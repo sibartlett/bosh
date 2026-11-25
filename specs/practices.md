@@ -283,6 +283,17 @@ transcoder and the web app it embeds:
   correctness and a security review (`/code-review` and `/security-review`
   in Claude Code, or a person), and what they find is fixed, or answered
   in the pull request, before it's opened.
+- **In rounds**: the first review is of the whole change (`/code-review
+  xhigh`); its fixes are reviewed again on their own (`high`), and so on
+  until a round finds nothing important, at most three rounds. Fixes are
+  new, hurried code: the first reviews found bugs CI had passed, and
+  fixes brought in bugs of their own. At the third round, small and clear
+  fixes are made, each with a test where it can have one, and the pull
+  request says they weren't reviewed again; findings that point at the
+  design (the same part breaking case after case) stop the change until
+  it's decided. The security review comes once, at the end. The pull
+  request says what each round found and fixed, or why a finding was
+  left.
 - While one person works on it, they may merge their own pull requests;
   a second person's review is asked for on security, the database's
   schema, and the protocols once there is someone to ask.

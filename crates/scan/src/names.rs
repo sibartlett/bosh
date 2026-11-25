@@ -576,6 +576,8 @@ mod tests {
         assert_eq!((m.title.as_str(), m.part), ("Heat", Some(2)));
         assert_eq!(movie("Movie (2010)/Movie (2010) DVD9.mkv").part, None, "a size, not a number");
         assert_eq!(movie("Box (2001)/Box (2001) - DVD 5.mkv").part, Some(5), "a disc");
+        // Joined by `-`, it's disc 5 of a box set as often as a size: a disc.
+        assert_eq!(movie("Box (2001)/Box (2001) - DVD-5.mkv").part, Some(5));
         let m = movie("Kill Bill (2003)/Kill Bill - pt1.mkv");
         assert_eq!((m.title.as_str(), m.part), ("Kill Bill", Some(1)), "the folder's year");
         let m = movie("Harry Potter/Harry Potter and the Deathly Hallows - Part 2.mkv");

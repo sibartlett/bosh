@@ -6,6 +6,8 @@
 //! Each call is one short transaction, and reads nothing from outside: the
 //! scanner reads files first and hands over what it found.
 
+use std::collections::HashSet;
+
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -44,36 +46,48 @@ pub struct KnownFile {
     pub position: Option<i64>,
 }
 
-/// Whether [`Catalog::add_part`] placed a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placed {
-    /// The copy is gone, or a file that's there holds the place.
-    Taken,
-    Added,
-    /// It took the place of this missing file, which went.
-    Replaced(Uuid),
+/// A file of a [`Group`], as the scanner found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupFile {
+    /// One the catalog has; with its new facts when it moved here this
+    /// scan, the same file by its fingerprint and size. `renamed` when its
+    /// name now names another stack: within its own (another extension,
+    /// another disc number) it's the film it was.
+    Known {
+        id: Uuid,
+        moved: Option<FileFacts>,
+        renamed: bool,
+    },
+    New(FileFacts),
 }
 
-/// How a moved file is placed ([`Catalog::file_moved`]).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Move {
-    /// Every part of its copy moved, to one stack.
-    pub whole: bool,
-    /// Its place as its new name numbers it (0 for a whole file).
+/// A file of a group at its place: its disc's number in a stack, else 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupPart {
+    pub file: GroupFile,
     pub position: i64,
-    /// Copies of the stack its new name is in, to join in this order.
-    pub into: Vec<Uuid>,
-    /// With `whole`: each moved part of the copy and its new place, so a
-    /// stack renamed with its discs renumbered plays in its new order.
-    pub renumber: Vec<(Uuid, i64)>,
 }
 
-/// Where a moved file went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Moved {
-    pub copy: Uuid,
-    /// A missing file whose place it took, which went.
-    pub replaced: Option<Uuid>,
+/// Files a location's names make one copy (catalog.md#grouping-files-into-copies):
+/// a stack's discs, or a file alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    pub parts: Vec<GroupPart>,
+    /// What the first part's name says.
+    pub guess: Guess,
+    pub stack: bool,
+    /// Copies of missing files with the same name, which a file written
+    /// again under another name may take the place of.
+    pub also: Vec<Uuid>,
+}
+
+/// What [`Catalog::regroup`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Regrouped {
+    /// New files added.
+    pub added: usize,
+    /// Missing files whose places files took, which went.
+    pub replaced: Vec<Uuid>,
 }
 
 /// What the source and a read of a file said of it.
@@ -236,40 +250,6 @@ impl Catalog {
         Ok(work)
     }
 
-    /// Adds a new file to `copy` at its `position`: a disc of a stack that
-    /// came later, or one written again under another name, which takes
-    /// the place of the missing file there.
-    pub async fn add_part(&self, location: Uuid, copy: Uuid, part: NewPart) -> Result<Placed, CatalogError> {
-        let now = now_ms(&self.context);
-        let mut tx = self.db.write().await?;
-        let Some(work) = sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1"#, copy)
-            .fetch_optional(&mut *tx)
-            .await?
-        else {
-            return Ok(Placed::Taken);
-        };
-        let Some(replaced) = free_place(&mut tx, copy, part.position).await? else {
-            return Ok(Placed::Taken);
-        };
-        let seq = next_seq(&mut tx).await?;
-        let file = insert_file(&mut tx, self.context.new_id(), location, &part.file, seq, now).await?;
-        sqlx::query!(
-            "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, ?2, ?3)",
-            copy,
-            part.position,
-            file
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
-        availability(&mut tx, work, now).await?;
-        tx.commit().await?;
-        Ok(match replaced {
-            Some(id) => Placed::Replaced(id),
-            None => Placed::Added,
-        })
-    }
-
     /// A file at the same path that changed: what it holds is read again
     /// later (its probe goes), and it stays in its copy. `same` when only
     /// its version moved, its time, size and fingerprint as they were (a
@@ -315,140 +295,263 @@ impl Catalog {
         Ok(())
     }
 
-    /// A file that went from one path and came at another, the same file
-    /// by its fingerprint and size (scanning.md#finding-changes): it keeps
-    /// its id. It stays in its copy while its new name says the same work
-    /// and edition, at the place its new name numbers when that's free. A
-    /// copy of several parts goes with it when they all moved together
-    /// (`how.whole`). Else it leaves its copy for a stack's copy its new
-    /// name joins (`how.into`, at its number), or a copy of its own.
-    pub async fn file_moved(
-        &self,
-        id: Uuid,
-        facts: &FileFacts,
-        guess: &Guess,
-        how: &Move,
-    ) -> Result<Moved, CatalogError> {
+    /// Makes each of `groups`, in order, one copy (scanning.md#finding-changes):
+    /// the copy its files are in when it's still theirs, else a copy their
+    /// name gives them. Files moved here are written at their new paths and
+    /// new files added. A copy stays a group's when the owner chose its work,
+    /// when one of the group's files didn't move out of its stack (it stayed,
+    /// or took another extension or number), when its work has the name's
+    /// title and year, when the group has two or more of its files, or when
+    /// the group is a stack with every file of it that's there (a folder
+    /// renamed, its missing discs with it). Else the group's files leave it,
+    /// for the work their name says; or, when none of those is the group's,
+    /// for a copy of only missing files of the name, which keeps its work. One copy goes to one group;
+    /// its files no group has keep their places, a missing one giving its
+    /// place up to a group's file, which takes the place of it.
+    pub async fn regroup(&self, location: Uuid, groups: &[Group]) -> Result<Regrouped, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
-        sqlx::query!(
-            "UPDATE files SET path = ?2, size = ?3, modified = ?4, version = ?5, missing_since = NULL, change_seq = ?6
-             WHERE id = ?1",
-            id,
-            facts.path,
-            facts.size,
-            facts.modified,
-            facts.version,
-            seq
-        )
-        .execute(&mut *tx)
-        .await?;
-        let location = sqlx::query_scalar!(r#"SELECT location_id AS "l!: Uuid" FROM files WHERE id = ?1"#, id)
-            .fetch_one(&mut *tx)
-            .await?;
         let library = library_of(&mut tx, location).await?;
-        let current = sqlx::query!(
-            r#"SELECT c.id AS "copy!: Uuid", c.work_id AS "work!: Uuid", c.edition_key, c.work_by_owner AS "by_owner!: bool",
-                      p.position AS "position!: i64",
-                      (SELECT COUNT(*) FROM copy_parts q WHERE q.copy_id = c.id) AS "parts!: i64"
-               FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1 ORDER BY c.id LIMIT 1"#,
-            id
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        let fingerprint = facts.fingerprint.as_deref().map(|f| (f, facts.size));
-        let work = self.work_for(&mut tx, &library, guess, fingerprint, Some(id), seq, now).await?;
-        let edition_key = edition_key(guess.edition.as_deref());
-        let mut replaced = None;
-        let copy = match current {
-            // A copy matched by hand stays where the owner put it; one its
-            // new name still names stays too, renumbered if it can be.
-            Some(c) if c.by_owner || (c.work == work && c.edition_key == edition_key) => {
-                // A disc of a stack renamed without a number keeps its
-                // place: 0 isn't a place in a stack.
-                if c.position != how.position
-                    && (how.position > 0 || c.parts == 1)
-                    && let Some(r) = free_place(&mut tx, c.copy, how.position).await?
+        let mut done = Regrouped::default();
+        let mut taken: HashSet<Uuid> = HashSet::new();
+        let mut works: Vec<Uuid> = Vec::new();
+        for group in groups {
+            // The group's files, written: (id, place, renamed or new).
+            let mut files: Vec<(Uuid, i64, bool)> = Vec::with_capacity(group.parts.len());
+            for part in &group.parts {
+                let (id, moved) = match &part.file {
+                    GroupFile::Known { id, moved: None, .. } => (*id, false),
+                    GroupFile::Known { id, moved: Some(facts), renamed } => {
+                        sqlx::query!(
+                            "UPDATE files SET path = ?2, size = ?3, modified = ?4, version = ?5, missing_since = NULL,
+                                 change_seq = ?6
+                             WHERE id = ?1",
+                            id,
+                            facts.path,
+                            facts.size,
+                            facts.modified,
+                            facts.version,
+                            seq
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                        (*id, *renamed)
+                    }
+                    GroupFile::New(facts) => {
+                        done.added += 1;
+                        (insert_file(&mut tx, self.context.new_id(), location, facts, seq, now).await?, true)
+                    }
+                };
+                files.push((id, part.position, moved));
+            }
+            let Some(&(first, _, _)) = files.first() else { continue };
+            let ids: HashSet<Uuid> = files.iter().map(|f| f.0).collect();
+
+            // The copies the group could keep: its files', then the also's.
+            let mut candidates: Vec<Candidate> = Vec::new();
+            for &(id, _, moved) in &files {
+                let rows = sqlx::query!(
+                    r#"SELECT c.id AS "id!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+                       WHERE p.file_id = ?1 AND c.origin = 'scanned'"#,
+                    id
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+                for row in rows {
+                    let at = match candidates.iter().position(|c| c.id == row.id) {
+                        Some(at) => at,
+                        None => {
+                            candidates.push(Candidate::read(&mut tx, row.id, &group.guess).await?);
+                            candidates.len() - 1
+                        }
+                    };
+                    candidates[at].ours += 1;
+                    candidates[at].kept |= !moved;
+                }
+            }
+            for copy in &group.also {
+                if !candidates.iter().any(|c| c.id == *copy)
+                    && sqlx::query_scalar!(
+                        r#"SELECT 1 AS "x!: i64" FROM copies WHERE id = ?1 AND origin = 'scanned'"#,
+                        copy
+                    )
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .is_some()
+                    && present_parts(&mut tx, *copy).await?.is_empty()
                 {
-                    replaced = r;
+                    let mut left = Candidate::read(&mut tx, *copy, &group.guess).await?;
+                    left.left = true;
+                    candidates.push(left);
+                }
+            }
+            candidates.retain(|c| !taken.contains(&c.id));
+            candidates.sort_by(|a, b| b.ours.cmp(&a.ours).then(a.id.cmp(&b.id)));
+
+            // Kept as it is, its work too; else the name's work, found or
+            // made, which the copy takes if it's still the group's.
+            // A name that gives ids is looked up by them: it may be how
+            // the owner put a match right.
+            let named = |c: &Candidate| c.named && group.guess.ids.is_empty();
+            let kept = candidates
+                .iter()
+                .find(|c| !c.left && (c.by_owner || c.kept || named(c)))
+                .map(|c| (c.id, c.work, c.by_owner));
+            // With only a copy of missing files of the name, it's that one,
+            // and its work: no need to look the name up.
+            let only_left = candidates.iter().all(|c| c.left);
+            let kept =
+                kept.or_else(|| candidates.iter().find(|c| c.left && only_left).map(|c| (c.id, c.work, c.by_owner)));
+            let (copy, work, by_owner) = match kept {
+                Some(kept) => kept,
+                None => {
+                    let fingerprint = sqlx::query!("SELECT fingerprint, size FROM files WHERE id = ?1", first)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    let print = fingerprint.fingerprint.as_deref().map(|f| (f, fingerprint.size));
+                    let work = self.work_for(&mut tx, &library, &group.guess, print, Some(first), seq, now).await?;
+                    works.push(work);
+                    let mut chosen = None;
+                    for c in candidates.iter().filter(|c| !c.left) {
+                        let present = present_parts(&mut tx, c.id).await?;
+                        let whole = group.stack && !present.is_empty() && present.iter().all(|f| ids.contains(f));
+                        if c.work == work || c.ours >= 2 || whole {
+                            chosen = Some(c);
+                            break;
+                        }
+                    }
+                    // Else a copy of only missing files of the name, which
+                    // the group writes again: it keeps its work.
+                    let left = candidates.iter().find(|c| c.left);
+                    match (chosen, left) {
+                        (None, Some(c)) => (c.id, c.work, c.by_owner),
+                        (Some(c), _) => {
+                            if c.work != work {
+                                sqlx::query!("UPDATE copies SET work_id = ?2 WHERE id = ?1", c.id, work)
+                                    .execute(&mut *tx)
+                                    .await?;
+                            }
+                            (c.id, work, false)
+                        }
+                        (None, None) => {
+                            let copy = insert_copy(
+                                &mut tx,
+                                self.context.new_id(),
+                                work,
+                                group.guess.edition.as_deref(),
+                                seq,
+                                now,
+                            )
+                            .await?;
+                            (copy, work, false)
+                        }
+                    }
+                }
+            };
+            taken.insert(copy);
+            works.push(work);
+            works.extend(candidates.iter().map(|c| c.work));
+            if !by_owner {
+                let key = edition_key(group.guess.edition.as_deref());
+                sqlx::query!(
+                    "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1 AND NOT edition_by_owner",
+                    copy,
+                    group.guess.edition,
+                    key
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
+
+            // Its files leave other copies the scanner keeps.
+            for &(id, _, _) in &files {
+                sqlx::query!(
+                    "DELETE FROM copy_parts WHERE file_id = ?1 AND copy_id != ?2
+                         AND copy_id IN (SELECT id FROM copies WHERE origin = 'scanned')",
+                    id,
+                    copy
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            // Every part set aside, below 0, then put where it goes.
+            let parts = sqlx::query!(
+                r#"SELECT p.file_id AS "file!: Uuid", p.position, f.missing_since IS NOT NULL AS "missing!: bool"
+                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = ?1 ORDER BY p.position"#,
+                copy
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            for (n, part) in parts.iter().enumerate() {
+                let aside = -1 - i64::try_from(n).unwrap_or(0);
+                sqlx::query!(
+                    "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2",
+                    copy,
+                    part.file,
+                    aside
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            let ours: HashSet<i64> = files.iter().map(|f| f.1).collect();
+            for &(id, position, _) in &files {
+                if parts.iter().any(|p| p.file == id) {
                     sqlx::query!(
                         "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2",
-                        c.copy,
+                        copy,
                         id,
-                        how.position
+                        position
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                } else {
+                    sqlx::query!(
+                        "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, ?2, ?3)",
+                        copy,
+                        position,
+                        id
                     )
                     .execute(&mut *tx)
                     .await?;
                 }
-                availability(&mut tx, c.work, now).await?;
-                c.copy
             }
-            // A stack renamed: the whole copy goes, its parts together
-            // (its missing ones too); its other parts find it there.
-            Some(c) if how.whole && c.parts > 1 => {
-                sqlx::query!(
-                    "UPDATE copies SET work_id = ?2, edition = ?3, edition_key = ?4, seq = ?5 WHERE id = ?1",
-                    c.copy,
-                    work,
-                    guess.edition,
-                    edition_key,
-                    seq
-                )
-                .execute(&mut *tx)
-                .await?;
-                renumber(&mut tx, c.copy, &how.renumber).await?;
-                availability(&mut tx, c.work, now).await?;
-                availability(&mut tx, work, now).await?;
-                c.copy
-            }
-            current => {
-                if let Some(c) = &current {
-                    sqlx::query!("DELETE FROM copy_parts WHERE file_id = ?1", id).execute(&mut *tx).await?;
-                    remove_empty_copies(&mut tx, c.work).await?;
-                    availability(&mut tx, c.work, now).await?;
-                }
-                let mut joined = None;
-                for into in &how.into {
-                    let into_work =
-                        sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1"#, into)
-                            .fetch_optional(&mut *tx)
-                            .await?;
-                    if let Some(into_work) = into_work
-                        && let Some(r) = free_place(&mut tx, *into, how.position).await?
-                    {
-                        replaced = r;
-                        joined = Some((*into, into_work));
-                        break;
-                    }
-                }
-                let (copy, copy_work) = match joined {
-                    Some(joined) => joined,
-                    None => {
-                        let copy =
-                            insert_copy(&mut tx, self.context.new_id(), work, guess.edition.as_deref(), seq, now)
-                                .await?;
-                        (copy, work)
-                    }
+            // The copy's other files keep their places, unless one of the
+            // group's took it: a missing one then goes, and one that's
+            // there (another group's, in a later call) goes after the rest.
+            let mut after = parts.iter().map(|p| p.position).chain(ours.iter().copied()).max().unwrap_or(0).max(0);
+            for part in parts.iter().filter(|p| !ids.contains(&p.file)) {
+                let position = if !ours.contains(&part.position) {
+                    part.position
+                } else if part.missing {
+                    sqlx::query!("DELETE FROM files WHERE id = ?1", part.file).execute(&mut *tx).await?;
+                    done.replaced.push(part.file);
+                    continue;
+                } else {
+                    after += 1;
+                    after
                 };
                 sqlx::query!(
-                    "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, ?2, ?3)",
+                    "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2",
                     copy,
-                    how.position,
-                    id
+                    part.file,
+                    position
                 )
                 .execute(&mut *tx)
                 .await?;
-                sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
-                availability(&mut tx, copy_work, now).await?;
-                copy
             }
-        };
-        // A work its name was found or made for that it didn't go to:
-        // marked so, if it has no copies, for removing later.
-        availability(&mut tx, work, now).await?;
+        }
+        works.sort_unstable();
+        works.dedup();
+        for work in works {
+            remove_empty_copies(&mut tx, work).await?;
+            // A work its name was found or made for that it didn't go to
+            // is marked so, for removing later.
+            availability(&mut tx, work, now).await?;
+        }
         tx.commit().await?;
-        Ok(Moved { copy, replaced })
+        Ok(done)
     }
 
     /// Files the source no longer has: their copies show as unavailable
@@ -767,70 +870,54 @@ async fn works_of_file(tx: &mut Transaction<'static, Sqlite>, file: Uuid) -> Res
     .await?)
 }
 
-/// Makes `position` in `copy` free for a file: `None` when a file that's
-/// there holds it; else whether a missing file held it, which goes.
-async fn free_place(
-    tx: &mut Transaction<'static, Sqlite>,
-    copy: Uuid,
-    position: i64,
-) -> Result<Option<Option<Uuid>>, CatalogError> {
-    let holder = sqlx::query!(
-        r#"SELECT f.id AS "id!: Uuid", f.missing_since IS NOT NULL AS "missing!: bool"
-           FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = ?1 AND p.position = ?2"#,
-        copy,
-        position
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(match holder {
-        None => Some(None),
-        Some(h) if h.missing => {
-            sqlx::query!("DELETE FROM files WHERE id = ?1", h.id).execute(&mut **tx).await?;
-            Some(Some(h.id))
-        }
-        Some(_) => None,
-    })
+/// A copy a group could keep ([`Catalog::regroup`]).
+struct Candidate {
+    id: Uuid,
+    work: Uuid,
+    by_owner: bool,
+    /// Its work has the title and year the group's name gives.
+    named: bool,
+    /// How many of the group's files it has, and whether one of them
+    /// wasn't moved.
+    ours: usize,
+    kept: bool,
+    /// It has none of them, only missing files of the group's name.
+    left: bool,
 }
 
-/// Gives parts of `copy` new places, all at once: first each to a place
-/// of its own below 0, then each to its new place unless another part
-/// holds it; any left go after the rest, in order.
-async fn renumber(
-    tx: &mut Transaction<'static, Sqlite>,
-    copy: Uuid,
-    places: &[(Uuid, i64)],
-) -> Result<(), CatalogError> {
-    let mut parked = Vec::new();
-    for (n, (file, place)) in places.iter().enumerate() {
-        let temp = -1 - i64::try_from(n).unwrap_or(0);
-        let done =
-            sqlx::query!("UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2", copy, file, temp)
-                .execute(&mut **tx)
-                .await?
-                .rows_affected();
-        if done > 0 {
-            parked.push((*file, *place));
-        }
-    }
-    for (file, place) in parked {
-        sqlx::query!(
-            "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2
-                 AND NOT EXISTS (SELECT 1 FROM copy_parts q WHERE q.copy_id = ?1 AND q.position = ?3)",
+impl Candidate {
+    async fn read(tx: &mut Transaction<'static, Sqlite>, copy: Uuid, guess: &Guess) -> Result<Self, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT c.work_id AS "work!: Uuid", c.work_by_owner AS "by_owner!: bool",
+                      (w.title = ?2 COLLATE NOCASE AND w.year IS ?3) AS "named!: bool"
+               FROM copies c JOIN works w ON w.id = c.work_id WHERE c.id = ?1"#,
             copy,
-            file,
-            place
+            guess.title,
+            guess.year
         )
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await?;
+        Ok(Self {
+            id: copy,
+            work: row.work,
+            by_owner: row.by_owner,
+            named: row.named,
+            ours: 0,
+            kept: false,
+            left: false,
+        })
     }
-    sqlx::query!(
-        "UPDATE copy_parts SET position = (SELECT max(0, max(position)) FROM copy_parts WHERE copy_id = ?1) - position
-         WHERE copy_id = ?1 AND position < 0",
+}
+
+/// The files of `copy` that are there.
+async fn present_parts(tx: &mut Transaction<'static, Sqlite>, copy: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT p.file_id AS "f!: Uuid" FROM copy_parts p JOIN files f ON f.id = p.file_id
+           WHERE p.copy_id = ?1 AND f.missing_since IS NULL"#,
         copy
     )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Copies of `work` with no files left go (catalog.md#copies).

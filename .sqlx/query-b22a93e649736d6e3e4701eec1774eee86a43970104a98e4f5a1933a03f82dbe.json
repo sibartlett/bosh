@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.file_id AS \"file!: Uuid\", p.position, f.missing_since IS NOT NULL AS \"missing!: bool\"\n                   FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = ?1 ORDER BY p.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "missing!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b22a93e649736d6e3e4701eec1774eee86a43970104a98e4f5a1933a03f82dbe"
+}

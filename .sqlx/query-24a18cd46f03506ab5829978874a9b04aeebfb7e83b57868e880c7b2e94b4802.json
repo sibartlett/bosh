@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1 AND NOT edition_by_owner",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "24a18cd46f03506ab5829978874a9b04aeebfb7e83b57868e880c7b2e94b4802"
+}

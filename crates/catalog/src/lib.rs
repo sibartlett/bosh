@@ -16,8 +16,8 @@ pub use probed::{
     TrackKind, probe_again_after,
 };
 pub use scanned::{
-    FileFacts, Guess, KnownFile, MISSING_FOR, Move, Moved, NewPart, Placed, ScanTarget, WorkSummary, WorksPage,
-    edition_key, sort_title,
+    FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WorkSummary,
+    WorksPage, edition_key, sort_title,
 };
 
 /// The kinds a library can be (catalog.md#libraries).
