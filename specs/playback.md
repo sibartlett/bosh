@@ -599,7 +599,8 @@ them:
     to where they agree, else AAC, in the fewest channels any has, at
     48 kHz; a part without sound is left out of it. A transcoder that
     doesn't take the rate (no `audio_sample_rate`) isn't asked one, and
-    keeps each part's at 44.1 or 48 kHz: parts at both still play, the
+    keeps each part's at 44.1 or 48 kHz, so sound that differs only in
+    its rate isn't converted there: parts at both still play, the
     stream changing rate at the join as it did before the rate was asked
     (a player may glitch there), and the server warns that the
     transcoder lacks `audio_sample_rate`. The

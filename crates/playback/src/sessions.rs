@@ -2423,13 +2423,16 @@ fn plan_parts(
     // the one each would be converted to where they agree, else AAC, in as
     // few channels as the fewest, at 48 kHz. A part without sound is left
     // out of it: converting the others gives it none. A transcoder that
-    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: parts at
-    // both play there each at its own, the stream changing rate at the
+    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: there,
+    // the rate isn't made alike (converting would change nothing), and
+    // parts at two play each at its own, the stream changing rate at the
     // join, as before it took one (a player may glitch there).
+    let ignores_rate = input.converter.ignores_sample_rate;
     if lead.method.is_stream() {
         let sounds: Vec<String> = std::iter::once(heard(first, &lead))
             .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
             .flatten()
+            .map(|(what, rate)| if ignores_rate { what } else { format!("{what} {rate}") })
             .collect();
         if sounds.iter().any(|s| *s != sounds[0] || s.contains(UNKNOWN_SOUND)) {
             let mut parts: Vec<(Option<&MediaInfo>, &mut Decision)> = std::iter::once((first, &mut lead))
@@ -2454,28 +2457,6 @@ fn plan_parts(
                 _ => AudioCodec::Aac,
             };
             let channels = converted.iter().filter_map(|r| r.channels).min();
-            if input.converter.ignores_sample_rate {
-                // The rate each part's sound comes out at; one not known is
-                // as no other's.
-                let rates: Vec<Option<i64>> = parts
-                    .iter()
-                    .filter_map(|(media, decision)| {
-                        let audio = decision.stream.as_ref()?.audio.as_ref()?;
-                        let index = audio.stream_index.or(decision.audio);
-                        let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
-                        Some(source.and_then(|s| s.sample_rate).map(|rate| {
-                            if matches!(rate, 44_100 | 48_000) { rate } else { i64::from(JOINED_SAMPLE_RATE) }
-                        }))
-                    })
-                    .collect();
-                if rates.len() > 1 && rates.iter().any(|rate| rate.is_none() || *rate != rates[0]) {
-                    tracing::warn!(
-                        "a copy's parts play at their own sample rates, which may glitch where they join: the \
-                         transcoder doesn't take `sample_rate` (no `audio_sample_rate`); updating it makes them \
-                         one"
-                    );
-                }
-            }
             for (_, decision) in &mut parts {
                 let Some(audio) = decision.stream.as_mut().and_then(|s| s.audio.as_mut()) else { continue };
                 let stream_index = audio.stream_index.or(decision.audio);
@@ -2485,7 +2466,7 @@ fn plan_parts(
                     codec,
                     channels,
                     bitrate_kbps: None,
-                    sample_rate: (!input.converter.ignores_sample_rate).then_some(JOINED_SAMPLE_RATE),
+                    sample_rate: (!ignores_rate).then_some(JOINED_SAMPLE_RATE),
                 };
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;
@@ -2493,6 +2474,21 @@ fn plan_parts(
                 if !decision.reasons.contains(&Reason::SeveralParts) {
                     decision.reasons.push(Reason::SeveralParts);
                 }
+            }
+        }
+        // Said once a play, for the Original every play plans first.
+        if ignores_rate && quality.is_none() {
+            let rates: Vec<String> = std::iter::once(heard(first, &lead))
+                .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
+                .flatten()
+                .map(|(_, rate)| rate)
+                .collect();
+            if rates.iter().any(|r| *r != rates[0] || r == UNKNOWN_SOUND) && rates.len() > 1 {
+                tracing::warn!(
+                    "a copy's parts play at their own sample rates, which may glitch where they join: the \
+                     transcoder doesn't take `sample_rate` (no `audio_sample_rate`); updating it makes them \
+                     one"
+                );
             }
         }
     }
@@ -2554,18 +2550,20 @@ const UNKNOWN_SOUND: &str = "unknown";
 /// The sample rate the sound of parts made alike is converted at.
 const JOINED_SAMPLE_RATE: u32 = 48_000;
 
-/// What a part's stream sends as sound, for parts joined to be alike:
-/// copied, the source's codec, channels and sample rate; converted, what
-/// it's converted to, at the rate the transcoder makes (the source's at
-/// 44.1 or 48 kHz, else 48 kHz, unless asked); `None` without.
-fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<String> {
+/// What a part's stream sends as sound, for parts joined to be alike, and
+/// at which sample rate: copied, the source's codec, channels and rate;
+/// converted, what it's converted to, at the rate the transcoder makes
+/// (the source's at 44.1 or 48 kHz, else 48 kHz, unless asked); `None`
+/// without.
+fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<(String, String)> {
     let request = decision.stream.as_ref()?.audio.as_ref()?;
     let index = request.stream_index.or(decision.audio);
     let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
     Some(match request.mode {
         AudioMode::Copy => source.map_or_else(
-            || UNKNOWN_SOUND.to_owned(),
-            |s| format!("copied {} {:?} {:?}", s.codec, s.channels, s.sample_rate),
+            || (UNKNOWN_SOUND.to_owned(), UNKNOWN_SOUND.to_owned()),
+            // Copied, two not known are alike, as their files are.
+            |s| (format!("copied {} {:?}", s.codec, s.channels), format!("{:?}", s.sample_rate)),
         ),
         AudioMode::Transcode => {
             // Not known, it's as no other's, not even another not known:
@@ -2576,7 +2574,7 @@ fn heard(media: Option<&MediaInfo>, decision: &Decision) -> Option<String> {
                 (None, Some(_)) => JOINED_SAMPLE_RATE.to_string(),
                 (None, None) => UNKNOWN_SOUND.to_owned(),
             };
-            format!("converted {:?} {:?} {rate}", request.codec, request.channels)
+            (format!("converted {:?} {:?}", request.codec, request.channels), rate)
         }
     })
 }

@@ -1760,10 +1760,11 @@ async fn a_transcoder_that_ignores_the_rate_plays_parts_at_their_own_rates() {
     fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
     let s = two_parts(&fake).await;
     let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
-    assert_eq!(played.method, Method::Audio);
+    // Converting wouldn't make the rates one: copied as they are.
+    assert_eq!(played.method, Method::Remux);
     let jobs = fake.jobs.lock().unwrap().clone();
-    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.sample_rate)).collect();
-    assert_eq!(rates, [Some(None), Some(None)]);
+    let modes: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.mode)).collect();
+    assert_eq!(modes, [Some(transcoder_api::AudioMode::Copy); 2]);
 
     // Their sound unalike at one rate, it converts them as before, without
     // asking a rate it doesn't take.
@@ -1786,7 +1787,8 @@ async fn a_transcoder_that_ignores_the_rate_plays_a_part_whose_rate_isnt_known()
     let s = two_parts(&fake).await;
     s.play(sam_on(PHONE), browser()).await.unwrap();
     let jobs = fake.jobs.lock().unwrap().clone();
-    assert!(jobs.iter().all(|(_, j)| j.audio.as_ref().is_some_and(|a| a.sample_rate.is_none())));
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(None), Some(None)]);
 }
 
 #[tokio::test]
