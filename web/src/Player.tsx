@@ -446,16 +446,31 @@ function Playing(props: {
     // Of several parts played as it is, the one in the video, whose start is added to its time.
     const parts = playsParts(decision) ? decision.parts : null;
     let current = parts ? partAt(parts, decision.start_ms).index : 0;
+    // Where in a part just opened it goes once its file is read, in ms: its time until then.
+    let pending: number | null = null;
+    let opened = 0;
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
-    const position = () => (started ? partStart() + Math.round(video.currentTime * 1000) : decision.start_ms);
+    const position = () =>
+      started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms;
     where.current = position;
     /** Plays part `index` from `offset` ms into it. */
     const openPart = (index: number, offset: number) => {
       if (!parts) return;
       current = index;
       setPart(index);
+      pending = offset;
+      const opening = ++opened;
       video.src = new URL(parts[index]!.url!, globalThis.location.origin).href;
-      if (offset > 0) video.addEventListener("loadedmetadata", () => (video.currentTime = offset / 1000), { once: true });
+      video.addEventListener(
+        "loadedmetadata",
+        () => {
+          // A part opened since is another's to place.
+          if (opening !== opened) return;
+          if (offset > 0) video.currentTime = offset / 1000;
+          pending = null;
+        },
+        { once: true },
+      );
     };
     seekTo.current = (ms: number) => {
       if (!parts) {

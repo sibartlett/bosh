@@ -446,10 +446,21 @@ async fn direct_file(
         Some(play) => direct_request(work, copy.or(Some(play.copy)), Some(play.position_ms)),
         None => direct_request(work, copy, None),
     };
-    let (play, _) = start(jellyfin, &token, request, named.as_ref()).await.map_err(stream_error)?;
-    // A copy of several parts plays only as the stream that joins them,
-    // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
+    let (play, _) = match start(jellyfin, &token, request, named.as_ref()).await {
+        Ok(started) => started,
+        // A copy of several parts plays only as the stream that joins them,
+        // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
+        Err(PlayError::NotPlayable(reasons)) if reasons.contains(&playback::Reason::SeveralParts) => {
+            return Err(JfError::NotFound);
+        }
+        Err(err) => return Err(stream_error(err)),
+    };
     if !play.direct {
+        // Not a file after all: the session it started goes.
+        let stop = Report { position_ms: play.start_ms, state: PlayState::Stopped, measures: Default::default() };
+        if let Err(err) = jellyfin.inner.playback.report(play.profile, play.session, stop).await {
+            tracing::debug!("a stream started for a file can't be stopped: {err}");
+        }
         return Err(JfError::NotFound);
     }
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {

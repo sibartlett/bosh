@@ -38,7 +38,9 @@ use futures_util::stream::BoxStream;
 use integrations::Connections;
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
-use transcoder_api::{JobRequest, MediaInfo, MediaStream, SUBTITLES_COMPLETE_HEADER, SubtitleRequest};
+use transcoder_api::{
+    JobRequest, MediaInfo, MediaStream, SUBTITLES_COMPLETE_HEADER, SegmentFormat, SubtitleRequest, VideoMode,
+};
 use uuid::Uuid;
 
 use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
@@ -179,6 +181,11 @@ struct SessionPart {
     subtitle_file: Option<String>,
     /// Its own track of the subtitles that show, by its stream index.
     subtitle_track: Option<i64>,
+    /// Its stream started, or the player has asked for a file of it: until
+    /// then its job waits for the player, kept from expiring by the
+    /// session's reports; after, it's kept as any job is, by what the
+    /// player asks of it.
+    reached: bool,
 }
 
 /// What a session sends.
@@ -998,7 +1005,14 @@ impl Playback {
                 Some(Err(_)) => None,
             };
             sidecars.push(sidecar.is_some());
-            parts.push(SessionPart { start: 0, length: None, input, subtitle_file, subtitle_track: track });
+            parts.push(SessionPart {
+                start: 0,
+                length: None,
+                input,
+                subtitle_file,
+                subtitle_track: track,
+                reached: false,
+            });
         }
         let several = copy.parts.len() > 1;
         let (stream, lengths, adaptive) = match &decision.stream {
@@ -1041,6 +1055,7 @@ impl Playback {
                     None => None,
                 };
                 let mut jobs: Vec<String> = Vec::with_capacity(parts.len());
+                let mut reached = vec![false; parts.len()];
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
                 for (index, part) in parts.iter().enumerate() {
@@ -1048,6 +1063,7 @@ impl Playback {
                     let made = match &plan.stream {
                         Some(stream) => {
                             let from = starting.filter(|(at, _)| *at == index).map(|(_, offset)| offset);
+                            reached[index] = from.is_some();
                             self.create_job(&transcoder, work, candidate, part, sidecars[index], media, stream, from)
                                 .await
                         }
@@ -1069,6 +1085,9 @@ impl Playback {
                 }
                 if !several {
                     lengths = vec![lengths[0].or(duration)];
+                }
+                for (part, reached) in parts.iter_mut().zip(reached) {
+                    part.reached = reached;
                 }
                 (Stream::Hls { transcoder, jobs, variants }, lengths, variants > 0)
             }
@@ -1394,21 +1413,25 @@ impl Playback {
                 (Stream::Files(_), PlayState::Playing) => self.inner.transcoders.current(),
                 _ => None,
             };
-            // A paused player asks the transcoder for nothing: its job is
-            // kept from expiring; and a part's job before the player gets
-            // to it, likewise.
-            let touch = match (&session.stream, report.state) {
-                (Stream::Hls { transcoder, jobs, .. }, PlayState::Paused | PlayState::Buffering) => {
-                    Some((transcoder.clone(), jobs.clone()))
-                }
-                (Stream::Hls { transcoder, jobs, .. }, _) if jobs.len() > 1 => {
+            // A paused player asks the transcoder for nothing: the job it's
+            // in is kept from expiring; and a part's job the player hasn't
+            // reached, likewise. One it left isn't: its process stops when
+            // idle, and its job expires.
+            let touch = match &session.stream {
+                Stream::Hls { transcoder, jobs, .. } => {
+                    let paused = matches!(report.state, PlayState::Paused | PlayState::Buffering);
                     let starts: Vec<i64> = session.parts.iter().map(|p| p.start).collect();
                     let (playing, _) = parts::at(&starts, position);
-                    let waiting: Vec<String> =
-                        jobs.iter().enumerate().filter(|(i, _)| *i != playing).map(|(_, j)| j.clone()).collect();
-                    Some((transcoder.clone(), waiting))
+                    let kept: Vec<String> = jobs
+                        .iter()
+                        .zip(&session.parts)
+                        .enumerate()
+                        .filter(|(i, (_, part))| !part.reached || (paused && *i == playing))
+                        .map(|(_, (job, _))| job.clone())
+                        .collect();
+                    (!kept.is_empty()).then(|| (transcoder.clone(), kept))
                 }
-                _ => None,
+                Stream::Files(_) => None,
             };
             // At once at most once a second: more often waits for the tick.
             let write = (changed || seek) && since >= REPORT_EVERY;
@@ -1458,10 +1481,17 @@ impl Playback {
     /// playlists.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
         let (stream, subtitles, parts) = {
-            let state = self.state();
-            let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
+            let mut state = self.state();
+            let id = *state.keys.get(key).ok_or(StreamError::NotFound)?;
+            let session = state.sessions.get_mut(&id).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
+            }
+            // The player has got to a part.
+            if session.parts.len() > 1
+                && let Some(part) = parts::part_file(file).and_then(|(index, _)| session.parts.get_mut(index))
+            {
+                part.reached = true;
             }
             (session.stream.clone(), session.subtitles, session.parts.clone())
         };
@@ -1573,18 +1603,33 @@ impl Playback {
         let mut texts = Vec::with_capacity(parts.len());
         let mut complete = true;
         for part in parts {
-            if part.subtitle_track.is_none() {
+            // A part with none like the first's, or whose the transcoder
+            // can't read, has none.
+            let Some(track) = part.subtitle_track else { continue };
+            let readable =
+                if track >= sidecars::FIRST_INDEX { part.subtitle_file.is_some() } else { part.input.is_some() };
+            if !readable {
                 continue;
             }
             let response = match self.subtitles_of(part).await {
                 Ok(response) => response,
                 Err(StreamError::NotFound) => continue,
-                Err(err) => return Err(err),
+                // The others' show meanwhile; this part's are asked for
+                // again.
+                Err(err) => {
+                    tracing::debug!("a part's subtitles can't be read now: {err:?}");
+                    complete = false;
+                    continue;
+                }
             };
             complete &= response.headers().get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
-            let bytes =
-                response.bytes().await.map_err(|err| StreamError::Unavailable(err.without_url().to_string()))?;
-            texts.push((part.start, String::from_utf8_lossy(&bytes).into_owned()));
+            match response.bytes().await {
+                Ok(bytes) => texts.push((part.start, String::from_utf8_lossy(&bytes).into_owned())),
+                Err(err) => {
+                    tracing::debug!("a part's subtitles can't be read now: {}", err.without_url());
+                    complete = false;
+                }
+            }
         }
         let text = parts::join_webvtt(&texts);
         let length = u64::try_from(text.len()).ok();
@@ -2034,6 +2079,9 @@ fn candidates<'a>(
         } else {
             (decision, Vec::new())
         };
+        // At the Original, a part's video converted is converted at the
+        // server's own quality.
+        let original_at = if several && quality.is_none() { decision.converted_at } else { original_at };
         // Subtitles drawn in that convert video that would play otherwise:
         // the copy is tried again without them, after every other, should
         // the conversion not start (a limit, the transcoder).
@@ -2154,8 +2202,51 @@ fn plan_parts(
         lead = decide(&Input { asked: Some(Asked::Stream), quality, ..*input })?;
         others = decide_rest(&lead, Some(Asked::Stream))?;
     }
-    lead.method = others.iter().map(|p| p.decision.method).fold(lead.method, heavier);
+    // Joined, the parts' streams are alike: the same segments, and video
+    // of one codec, copied or converted alike. Else every part's video is
+    // converted, which makes them so.
+    let sent = sent(first, &lead);
+    if lead.method.is_stream() && others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent) {
+        lead = decide(&Input { asked: Some(Asked::Convert), quality, ..*input })?;
+        others = decide_rest(&lead, Some(Asked::Convert))?;
+    }
+    // Several sizes only where every part's video is the same size, each
+    // part then in the first's sizes: the joined stream's renditions are
+    // the first part's.
+    let size = |media: Option<&MediaInfo>| media.and_then(MediaInfo::video).map(|v| (v.width, v.height));
+    let same_size = others.iter().all(|p| size(p.media.as_ref()) == size(first));
+    let variants = match &lead.stream {
+        Some(stream) if same_size => stream.variants.clone(),
+        _ => Vec::new(),
+    };
+    if let Some(stream) = lead.stream.as_mut() {
+        stream.variants.clone_from(&variants);
+    }
+    for part in &mut others {
+        if let Some(stream) = part.decision.stream.as_mut() {
+            stream.variants.clone_from(&variants);
+        }
+        // What the copy plays by, and why: every part's.
+        lead.method = heavier(lead.method, part.decision.method);
+        lead.converted_at = lead.converted_at.or(part.decision.converted_at);
+        for reason in &part.decision.reasons {
+            if !lead.reasons.contains(reason) {
+                lead.reasons.push(*reason);
+            }
+        }
+    }
     Ok((lead, others))
+}
+
+/// What a part's stream sends, for parts joined to be alike: its segments,
+/// and its video's codec, and whether copied; `None` played as it is.
+fn sent(media: Option<&MediaInfo>, decision: &Decision) -> Option<(SegmentFormat, Option<(bool, String)>)> {
+    let stream = decision.stream.as_ref()?;
+    let video = stream.video.as_ref().map(|v| match v.mode {
+        VideoMode::Copy => (true, media.and_then(MediaInfo::video).map(|s| s.codec.clone()).unwrap_or_default()),
+        VideoMode::Transcode => (false, format!("{:?}", v.codec)),
+    });
+    Some((stream.segments, video))
 }
 
 /// Of two methods, the one that converts more.

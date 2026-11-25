@@ -76,6 +76,10 @@ pub enum Asked {
     Direct,
     /// Never the file as it is: a player whose direct play failed.
     Stream,
+    /// The video converted, whatever the device plays: the parts of a copy
+    /// that would stream unalike (one copied, one converted; MPEG-TS and
+    /// fMP4) stream alike this way (playback.md#streams).
+    Convert,
 }
 
 /// Why it plays as it does, as keys a client translates.
@@ -98,7 +102,8 @@ pub enum Reason {
     AudioTrack,
     /// The file hasn't been probed yet.
     NotProbed,
-    /// The copy is several files, which don't play yet.
+    /// The copy is several files, joined into one stream; or its parts'
+    /// video is converted, so they stream alike.
     SeveralParts,
     /// The device plays no HLS, and the file doesn't play as it is.
     NoStreams,
@@ -289,6 +294,10 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if input.quality.is_some() && video.is_some() {
         reasons.push(Reason::Quality);
     }
+    let convert = input.asked == Some(Asked::Convert) && video.is_some();
+    if convert {
+        reasons.push(Reason::SeveralParts);
+    }
     let as_it_is = reasons.is_empty() || input.asked == Some(Asked::Direct);
     let shown = subtitle.map(|t| show(t, input, video.is_some(), as_it_is));
     let burn = match &shown {
@@ -348,7 +357,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
 
     // Video copied? Never below the copy's quality, nor with subtitles
     // drawn in.
-    let as_it_is = video_fits.is_ok() && range_ok && input.quality.is_none() && burn.is_none();
+    let as_it_is = video_fits.is_ok() && range_ok && input.quality.is_none() && burn.is_none() && !convert;
     let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts, fmp4));
     let copy =
         CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
@@ -1089,6 +1098,10 @@ mod tests {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
         let d = decide(&Input { media: Some(&m), container: Some("mp4"), ..input(Asked::Stream) }).unwrap();
         assert_eq!((d.method, d.reasons), (Method::Remux, vec![Reason::AskedStream]));
+        // A part converted like the others converts its video it'd copy.
+        let d = decide(&Input { media: Some(&m), container: Some("mp4"), ..input(Asked::Convert) }).unwrap();
+        assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::SeveralParts]));
+        assert_eq!(d.stream.and_then(|s| s.video).map(|v| v.mode), Some(VideoMode::Transcode));
     }
 
     #[test]
