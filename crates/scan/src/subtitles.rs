@@ -101,8 +101,10 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let at = if first_is {
         Some(0)
     } else {
+        // The only word, after flags (`SDH.ENG`), in any case; else the last
+        // in lower case.
         last_word
-            .filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at], Capitals::No))
+            .filter(|&at| is_language(tokens[at]) && (words <= 1 || is_written_as_code(tokens[at], Capitals::No)))
             // `hi` with no language before it is Hindi's (`Commentary.hi`).
             .or_else(|| tokens.iter().rposition(|t| *t == "hi"))
     };
@@ -151,18 +153,17 @@ enum Capitals {
     ThreeLetters,
 }
 
-/// Whether `token` is written as codes are: in lower case (`en`, `pt-br`,
-/// `zh-Hant`), or in capitals as `capitals` allows (`ENG`, `PT-BR`).
+/// Whether `token` is written as codes are: in lower case, or in capitals
+/// as `capitals` allows (`en`, `ENG`), its region in capitals or its script
+/// capitalized (`pt-BR`, `zh-Hant`): a lower-case word after a hyphen is a
+/// title's (`lo-fi`, `co-op`).
 fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
     let mut parts = token.split('-');
     let language = parts.next().unwrap_or_default();
-    if language.bytes().all(|b| b.is_ascii_lowercase()) {
-        return true;
-    }
-    capitals == Capitals::ThreeLetters
-        && language.len() == 3
-        && language.bytes().all(|b| b.is_ascii_uppercase())
-        && parts.all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
+    let lower = language.bytes().all(|b| b.is_ascii_lowercase());
+    let in_capitals =
+        capitals == Capitals::ThreeLetters && language.len() == 3 && language.bytes().all(|b| b.is_ascii_uppercase());
+    (lower || in_capitals) && parts.all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
 }
 
 /// Whether `token` is a language's code ([`crate::languages`]), with a
@@ -223,7 +224,11 @@ mod tests {
             ("Heat (1995).DVD.PAL.srt", None, Some("DVD PAL")),
             ("Heat (1995).EE.en.srt", Some("en"), Some("EE")),
             ("Heat (1995).ENG.Commentary.srt", Some("ENG"), Some("Commentary")),
-            ("Heat (1995).Commentary.pt-br.srt", Some("pt-br"), Some("Commentary")),
+            ("Heat (1995).Commentary.pt-BR.srt", Some("pt-BR"), Some("Commentary")),
+            ("Heat (1995).commentary.lo-fi.srt", None, Some("commentary lo-fi")),
+            ("Heat (1995).no-go.cut.srt", None, Some("no-go cut")),
+            ("Heat (1995).SDH.ENG.srt", Some("ENG"), None),
+            ("Heat (1995).FORCED.ITA.srt", Some("ITA"), None),
             ("Heat (1995).Commentary.IT.srt", None, Some("Commentary IT")),
             ("Heat (1995).IT.srt", Some("IT"), None),
             ("Heat (1995).Eng.srt", Some("Eng"), None),

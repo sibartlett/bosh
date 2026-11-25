@@ -268,10 +268,12 @@ Read beside the file, and in its folder for the folder's work:
   Congress's list; the 639-3 codes in common use, such as `yue`; and
   withdrawn ones files still have, such as `iw`), with a region or script
   after a hyphen (`pt-BR`, `es-419`, `zh-Hant`). It's the first word after
-  the movie's name when that is written as a code (`en`, `pt-br`, three
-  capitals as `ENG`) or is the only word (`Eng`, `IT`), or else the last
+  the movie's name when that is written as a code (`en`, `pt-BR`, three
+  capitals as `ENG`) or is the only word but flags (`Eng`, `IT`,
+  `SDH.ENG`), or else the last
   word written in lower case (`Commentary.en`). So a title's words aren't
-  (`New.Cut`, `EE.en`, `The.Extended.Cut`, `Non-English`, `DVD.PAL`),
+  (`New.Cut`, `EE.en`, `The.Extended.Cut`, `Non-English`, `lo-fi`,
+  `DVD.PAL`),
   though a lower-case one may be (`commentary.by.dan`, Danish), and a
   language written otherwise before a title isn't (`Eng.Commentary`).
   Playback takes a withdrawn code as the one it became, `pob` as `pt-BR`,
