@@ -74,8 +74,7 @@ fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
     let path = path_of(root, &hash).ok_or_else(|| io::Error::other("a hash that isn't one"))?;
     // One already there is kept only if it's whole: a copy cut short is
     // written again.
-    let same_size = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
-    if same_size && std::fs::read(&path).is_ok_and(|there| there == bytes) {
+    if holds(&path, bytes) {
         return Ok(hash);
     }
     let folder = path.parent().ok_or_else(|| io::Error::other("a blob's path has no folder"))?;
@@ -83,8 +82,20 @@ fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
     let mut file = tempfile::Builder::new().prefix(".new-").tempfile_in(folder)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
-    file.persist(&path).map_err(|err| err.error)?;
-    Ok(hash)
+    match file.persist(&path) {
+        Ok(_) => Ok(hash),
+        // Windows won't rename over a file that's open: another writer of
+        // the same picture got there first, or a reader has it. Whole, it's
+        // the blob.
+        Err(_) if holds(&path, bytes) => Ok(hash),
+        Err(err) => Err(err.error),
+    }
+}
+
+/// Whether the file at `path` is `bytes`, whole.
+fn holds(path: &Path, bytes: &[u8]) -> bool {
+    let same_size = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+    same_size && std::fs::read(path).is_ok_and(|there| there == bytes)
 }
 
 #[cfg(test)]
