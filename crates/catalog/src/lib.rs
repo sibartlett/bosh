@@ -16,10 +16,10 @@ mod search;
 mod tracks;
 
 pub use artwork::{
-    FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
+    BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
-pub use local::{LocalFields, NameOf, Named, NfoSidecar};
+pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
@@ -275,6 +275,7 @@ impl Catalog {
             for work in works {
                 scanned::remove_empty_copies(&mut tx, work).await?;
                 scanned::availability(&mut tx, work, now).await?;
+                local::local_artwork(&mut tx, &self.context, work).await?;
             }
             next_seq(&mut tx).await?;
         }

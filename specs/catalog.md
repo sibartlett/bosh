@@ -13,7 +13,8 @@ listings use, each file's audio and subtitle tracks, a copy's duration
 from its parts, and why a file couldn't be probed; and what fetching
 artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
-blob gone from the data folder fetched again. The blob store itself is
+blob gone from the data folder fetched again; and pictures beside files,
+chosen as a work's `local` artwork over providers'. The blob store itself is
 in `crates/metadata`. Of people's data: progress and watched state, and
 the subtitles a profile chose, kept on the show for an episode and on the
 work otherwise, by what the track is like. And [search](#search) of works, by their titles,

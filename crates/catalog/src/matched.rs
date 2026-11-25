@@ -194,6 +194,7 @@ impl Catalog {
             Some(into) => {
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
+                crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata too.
                 let origin =

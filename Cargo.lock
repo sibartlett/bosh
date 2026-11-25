@@ -3548,6 +3548,7 @@ dependencies = [
  "futures-util",
  "integrations",
  "jobs",
+ "metadata",
  "quick-xml",
  "regex",
  "serde_json",

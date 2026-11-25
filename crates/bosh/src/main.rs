@@ -172,13 +172,21 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
+        // Pictures are fetched into `blobs/`, and served from there.
+        let blobs = metadata::Blobs::new(folder.path().join("blobs"));
         // A scan that finds new or changed files has them probed and its
-        // library's works matched.
+        // library's works matched; pictures beside them go to `blobs/` too,
+        // and a provider's chosen when one goes is fetched.
         let scanner = scan::Scanner::with_follow_ups(
             context.clone(),
             catalog.clone(),
             connections.clone(),
-            vec![scan::FollowUp::Location(playback::probe::PROBE), scan::FollowUp::Library(metadata::MATCH)],
+            vec![
+                scan::FollowUp::Location(playback::probe::PROBE),
+                scan::FollowUp::Library(metadata::MATCH),
+                scan::FollowUp::Server(metadata::FETCH),
+            ],
+            Some(blobs.clone()),
         );
         // Locations are watched where they can be, and walked on a schedule
         // (scanning.md#finding-changes).
@@ -186,8 +194,6 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
-        // Pictures are fetched into `blobs/`, and served from there.
-        let blobs = metadata::Blobs::new(folder.path().join("blobs"));
         let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());

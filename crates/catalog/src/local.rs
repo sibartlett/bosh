@@ -1,12 +1,15 @@
 //! What sidecars say (scanning.md#sidecars): an NFO beside a file gives
 //! its work ids, taken as certain, and fields at `local` rank
-//! (catalog.md#where-values-come-from). What the scan last read of each
-//! file's NFO is kept in its `sidecars`, so one that hasn't changed isn't
-//! read again.
+//! (catalog.md#where-values-come-from); pictures beside it are its work's
+//! local artwork, chosen over providers' (catalog.md#artwork). What the
+//! scan last read of each file's sidecars is kept in its `sidecars`, so
+//! one that hasn't changed isn't read again.
 
 use serde_json::{Map, Value};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
+
+use context::Context;
 
 use crate::matched::{kept_apart, merge, rank};
 use crate::scanned::{Guess, availability, library_of_file, sort_title};
@@ -120,6 +123,80 @@ impl NfoSidecar {
     }
 }
 
+/// A picture beside a file, as the scan last read it: its size and times,
+/// to tell when it changes, and the blob it was stored as.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtworkSidecar {
+    /// `poster`, `backdrop`, `logo`, `banner`, `disc`, `thumb`
+    /// (catalog.md#artwork).
+    pub kind: String,
+    /// In the location, as its files' paths are.
+    pub path: String,
+    pub size: i64,
+    pub modified: Option<i64>,
+    pub version: Option<String>,
+    /// Its SHA-256 in the blob store, with its width and height; `None`
+    /// for a file that isn't a picture the server keeps.
+    pub hash: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+}
+
+impl ArtworkSidecar {
+    fn to_json(&self) -> Value {
+        let mut entry = Map::new();
+        entry.insert("kind".into(), "artwork".into());
+        entry.insert("art".into(), self.kind.clone().into());
+        entry.insert("path".into(), self.path.clone().into());
+        entry.insert("size".into(), self.size.into());
+        entry.insert("modified".into(), self.modified.into());
+        entry.insert("version".into(), self.version.clone().into());
+        entry.insert("hash".into(), self.hash.clone().into());
+        entry.insert("width".into(), self.width.into());
+        entry.insert("height".into(), self.height.into());
+        Value::Object(entry)
+    }
+
+    fn from_json(entry: &Value) -> Option<Self> {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        // Only a hash as the blob store names them: it becomes a `blob:` row.
+        let hash = text("hash")
+            .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        Some(Self {
+            kind: text("art")?,
+            path: text("path")?,
+            size: entry.get("size")?.as_i64()?,
+            modified: entry.get("modified").and_then(Value::as_i64),
+            version: text("version"),
+            hash,
+            width: entry.get("width").and_then(Value::as_i64),
+            height: entry.get("height").and_then(Value::as_i64),
+        })
+    }
+}
+
+/// The pictures a file's `sidecars` names.
+pub(crate) fn artwork_of(sidecars: &str) -> Vec<ArtworkSidecar> {
+    let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(sidecars) else { return Vec::new() };
+    entries
+        .iter()
+        .filter(|e| e.get("kind").and_then(Value::as_str) == Some("artwork"))
+        .filter_map(ArtworkSidecar::from_json)
+        .collect()
+}
+
+/// `sidecars` with its pictures replaced by `artwork`; what else it names
+/// stays.
+fn with_artwork(sidecars: &str, artwork: &[ArtworkSidecar]) -> String {
+    let mut entries = match serde_json::from_str::<Value>(sidecars) {
+        Ok(Value::Array(entries)) => entries,
+        _ => Vec::new(),
+    };
+    entries.retain(|e| e.get("kind").and_then(Value::as_str) != Some("artwork"));
+    entries.extend(artwork.iter().map(ArtworkSidecar::to_json));
+    Value::Array(entries).to_string()
+}
+
 /// The NFO a file's `sidecars` names, if it names one.
 pub(crate) fn nfo_of(sidecars: &str) -> Option<NfoSidecar> {
     let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(sidecars) else { return None };
@@ -149,6 +226,32 @@ fn clash(a: &[(String, String)], b: &[(String, String)]) -> bool {
 pub type NameOf<'a> = &'a (dyn Fn(&str) -> Named + Sync);
 
 impl Catalog {
+    /// Records the pictures beside `file` now, and gives the work of its
+    /// copy its local artwork again ([`local_artwork`]). A file the catalog
+    /// doesn't have is skipped.
+    pub async fn set_artwork(&self, file: Uuid, artwork: &[ArtworkSidecar]) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        let Some(sidecars) =
+            sqlx::query_scalar!("SELECT sidecars FROM files WHERE id = ?1", file).fetch_optional(&mut *tx).await?
+        else {
+            return Ok(());
+        };
+        let written = with_artwork(&sidecars, artwork);
+        sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file, written).execute(&mut *tx).await?;
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT c.work_id AS "w!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+               WHERE p.file_id = ?1"#,
+            file
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for work in works {
+            local_artwork(&mut tx, &self.context, work).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Records the NFO `file` takes now, or that it has none, and writes
     /// what it says on the work of the file's copy: its ids, which move the
     /// copy to the work that has them (or merge the two, when the copy is
@@ -307,6 +410,7 @@ impl Catalog {
         if copies == 1 && !differs {
             // The same work by the ids: what people have of it goes along.
             merge(tx, work, into, seq, now).await?;
+            local_artwork(tx, &self.context, into).await?;
         } else {
             sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", at.copy, into, seq)
                 .execute(&mut **tx)
@@ -321,6 +425,9 @@ impl Catalog {
             let others = others_of(tx, work, at.file).await?;
             let keep = |field: &str| others.gives.iter().any(|f| f == field);
             forget(tx, work, &keep, !others.locked, name_of, seq).await?;
+            for changed in [work, into] {
+                local_artwork(tx, &self.context, changed).await?;
+            }
         }
         Ok(Some(into))
     }
@@ -678,6 +785,175 @@ async fn clear_field(tx: &mut Transaction<'static, Sqlite>, work: Uuid, field: &
         }
         _ => return Ok(()),
     };
+    Ok(())
+}
+
+/// What [`picture_missing`] found: the works whose local artwork it gave
+/// again, and the locations of the files that had the picture, to scan.
+#[derive(Debug, Default)]
+pub(crate) struct PictureMissing {
+    pub works: Vec<Uuid>,
+    pub locations: Vec<Uuid>,
+}
+
+/// Forgets the pictures stored as `hash` that files' `sidecars` name, and
+/// gives their works their local artwork again: the blob is gone from the
+/// store, so the next scan of their locations reads them again.
+pub(crate) async fn picture_missing(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    hash: &str,
+) -> Result<PictureMissing, CatalogError> {
+    let mut found = PictureMissing::default();
+    // Only a hash as the store names them is looked for.
+    if !(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        return Ok(found);
+    }
+    let files = sqlx::query!(
+        r#"SELECT id AS "id!: Uuid", location_id AS "location!: Uuid", sidecars FROM files
+           WHERE instr(sidecars, ?1) > 0"#,
+        hash
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for file in files {
+        let had = artwork_of(&file.sidecars);
+        let kept: Vec<ArtworkSidecar> = had.iter().filter(|a| a.hash.as_deref() != Some(hash)).cloned().collect();
+        if kept.len() == had.len() {
+            continue;
+        }
+        let written = with_artwork(&file.sidecars, &kept);
+        sqlx::query!("UPDATE files SET sidecars = ?2 WHERE id = ?1", file.id, written).execute(&mut **tx).await?;
+        found.locations.push(file.location);
+        found.works.extend(
+            sqlx::query_scalar!(
+                r#"SELECT c.work_id AS "w!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+                   WHERE p.file_id = ?1"#,
+                file.id
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+        );
+    }
+    let blob = format!("blob:{hash}");
+    found.works.extend(
+        sqlx::query_scalar!(
+            r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM artwork WHERE blob = ?1 AND source = 'local'"#,
+            blob
+        )
+        .fetch_all(&mut **tx)
+        .await?,
+    );
+    found.works.sort_unstable();
+    found.works.dedup();
+    found.locations.sort_unstable();
+    found.locations.dedup();
+    for work in &found.works {
+        local_artwork(tx, context, *work).await?;
+    }
+    Ok(found)
+}
+
+/// Gives `work` its local artwork again, from the pictures beside its
+/// files, the first copy's first: one of each kind. A missing file's
+/// count only for kinds no file there gives, as the scan doesn't look at
+/// them: a share half mounted keeps its works' pictures, and a file there
+/// whose picture changed isn't hidden by a missing one's. A kind's chosen
+/// picture is then the owner's, else the local one, else the one chosen
+/// before, else the provider's best (catalog.md#artwork).
+pub(crate) async fn local_artwork(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+) -> Result<(), CatalogError> {
+    let sidecars = sqlx::query_scalar!(
+        "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+         WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut wanted: Vec<ArtworkSidecar> = Vec::new();
+    for picture in sidecars.iter().flat_map(|s| artwork_of(s)) {
+        if picture.hash.is_some() && !wanted.iter().any(|w| w.kind == picture.kind) {
+            wanted.push(picture);
+        }
+    }
+    let had = sqlx::query!(
+        r#"SELECT kind, blob AS "blob!" FROM artwork WHERE work_id = ?1 AND source = 'local' AND blob IS NOT NULL
+           ORDER BY kind"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let blob = |p: &ArtworkSidecar| p.hash.as_ref().map(|h| format!("blob:{h}")).unwrap_or_default();
+    let mut now: Vec<(String, String)> = wanted.iter().map(|p| (p.kind.clone(), blob(p))).collect();
+    now.sort();
+    let before: Vec<(String, String)> = had.into_iter().map(|r| (r.kind, r.blob)).collect();
+    let mut changed = before != now;
+    if changed {
+        sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND source = 'local'", work).execute(&mut **tx).await?;
+        for picture in &wanted {
+            let id = context.new_id();
+            let blob = blob(picture);
+            sqlx::query!(
+                "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, rank, chosen)
+                 VALUES (?1, ?2, ?3, 'local', ?4, ?5, ?6, 0, 0)",
+                id,
+                work,
+                picture.kind,
+                blob,
+                picture.width,
+                picture.height
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    let kinds =
+        sqlx::query_scalar!("SELECT DISTINCT kind FROM artwork WHERE work_id = ?1", work).fetch_all(&mut **tx).await?;
+    for kind in kinds {
+        let chosen = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", source FROM artwork WHERE work_id = ?1 AND kind = ?2 AND chosen = 1 LIMIT 1"#,
+            work,
+            kind
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if chosen.as_ref().is_some_and(|c| c.source == "owner") {
+            continue;
+        }
+        let best = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = ?2
+               ORDER BY source = 'local' DESC, rank, id LIMIT 1"#,
+            work,
+            kind
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        // A local picture goes first; without one, a provider's chosen
+        // before stays.
+        let local =
+            sqlx::query_scalar!(r#"SELECT source = 'local' AS "local!: bool" FROM artwork WHERE id = ?1"#, best)
+                .fetch_one(&mut **tx)
+                .await?;
+        let pick = match &chosen {
+            Some(c) if !local && c.source != "local" => continue,
+            _ => best,
+        };
+        if chosen.as_ref().map(|c| c.id) != Some(pick) {
+            sqlx::query!("UPDATE artwork SET chosen = (id = ?3) WHERE work_id = ?1 AND kind = ?2", work, kind, pick)
+                .execute(&mut **tx)
+                .await?;
+            changed = true;
+        }
+    }
+    if changed {
+        let seq = next_seq(tx).await?;
+        sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 

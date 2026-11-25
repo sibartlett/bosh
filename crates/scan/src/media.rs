@@ -89,6 +89,18 @@ pub fn nfo_file(path: &SourcePath, ignored: &[SourcePath]) -> bool {
         && !ignored.iter().any(|folder| path.is_within(folder))
 }
 
+/// Whether the file at `path` is a picture a scan reads as artwork
+/// ([`crate::artwork`]): not hidden, and not under a folder a walk or an
+/// `.ignore` file leaves out.
+pub fn picture_file(path: &SourcePath, ignored: &[SourcePath]) -> bool {
+    let names: Vec<&str> = path.names().collect();
+    let Some((name, folders)) = names.split_last() else { return false };
+    !name.starts_with('.')
+        && extension(name).is_some_and(|ext| crate::artwork::EXTENSIONS.contains(&ext.as_str()))
+        && !folders.iter().any(|folder| left_out_folder(folder))
+        && !ignored.iter().any(|folder| path.is_within(folder))
+}
+
 fn extension(name: &str) -> Option<String> {
     name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, ext)| ext.to_ascii_lowercase())
 }

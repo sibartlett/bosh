@@ -23,6 +23,8 @@ struct Setup {
     clock: Arc<ManualClock>,
     catalog: Catalog,
     scanner: Arc<Scanner>,
+    context: Context,
+    connections: integrations::Connections,
     library: Uuid,
     location: Uuid,
 }
@@ -56,8 +58,21 @@ async fn setup() -> Setup {
         })
         .await
         .unwrap();
-    let scanner = Scanner::new(context, catalog.clone(), connections);
-    Setup { _dir: dir, library: added.library.id, location: added.locations[0].id, media, db, clock, catalog, scanner }
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let scanner =
+        Scanner::with_follow_ups(context.clone(), catalog.clone(), connections.clone(), Vec::new(), Some(blobs));
+    Setup {
+        context,
+        connections,
+        _dir: dir,
+        library: added.library.id,
+        location: added.locations[0].id,
+        media,
+        db,
+        clock,
+        catalog,
+        scanner,
+    }
 }
 
 impl Setup {
@@ -77,6 +92,38 @@ impl Setup {
         }
         std::fs::write(&full, bytes).unwrap();
         set_made(&full, made);
+    }
+
+    /// Scans as a job, with `follow_ups`; answers what it queued, as kinds
+    /// and subjects.
+    async fn scan_as_job(&self, follow_ups: Vec<scan::FollowUp>) -> Vec<(String, String)> {
+        let context = self.context.clone();
+        let blobs = metadata::Blobs::new(self._dir.path().join("blobs"));
+        let scanner = Scanner::with_follow_ups(
+            context.clone(),
+            self.catalog.clone(),
+            self.connections.clone(),
+            follow_ups,
+            Some(blobs),
+        );
+        let jobs = jobs::Jobs::builder(context, self.db.clone()).handler(scanner).build();
+        scan::queue(&jobs, &[self.location], jobs::Class::Waiting).await.unwrap();
+        tokio::spawn({
+            let jobs = jobs.clone();
+            async move { jobs.run().await.unwrap() }
+        });
+        let found = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let listed = jobs.list(100).await.unwrap();
+                if !listed.iter().any(|j| j.kind == scan::SCAN_LOCATION) {
+                    return listed;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        found.into_iter().map(|j| (j.kind, j.subject)).collect()
     }
 
     async fn scan(&self) -> Scanned {
@@ -1567,4 +1614,291 @@ async fn an_owners_work_keeps_what_its_nfo_gave_when_the_nfo_turns_to_another() 
     );
     s.scan().await;
     assert_eq!(s.work_fields("Heat").await.0.as_deref(), Some("Heat's."));
+}
+
+/// A PNG's first bytes, as far as its size: enough to be taken for one.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+    bytes
+}
+
+impl Setup {
+    /// Writes `bytes` at `path`, made at `OLD`.
+    fn picture(&self, path: &str, bytes: &[u8]) {
+        self.picture_at(path, bytes, OLD);
+    }
+
+    /// Writes `bytes` at `path`, made at `made`: a picture written again
+    /// has a new time, as some systems give a file no other sign of it.
+    fn picture_at(&self, path: &str, bytes: &[u8], made: u64) {
+        let full = self.media.path().join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, bytes).unwrap();
+        set_made(&full, made);
+    }
+
+    /// The artwork of the work titled `title`, as "kind source WxH", with
+    /// a `*` on the chosen; and whether each local one's blob is stored.
+    async fn artwork(&self, title: &str) -> Vec<String> {
+        type Row = (String, String, Option<String>, Option<i64>, Option<i64>, bool);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT a.kind, a.source, a.blob, a.width, a.height, a.chosen FROM artwork a JOIN works w ON w.id = a.work_id
+             WHERE w.title = ?1 ORDER BY a.kind, a.source",
+        )
+        .bind(title)
+        .fetch_all(self.db.read())
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(|(kind, source, blob, width, height, chosen)| {
+                if source == "local" {
+                    let hash = blob.as_deref().and_then(|b| b.strip_prefix("blob:")).unwrap();
+                    assert!(self._dir.path().join("blobs").join(&hash[..2]).join(hash).exists(), "{hash} is stored");
+                }
+                let star = if chosen { "*" } else { "" };
+                format!("{kind} {source} {}x{}{star}", width.unwrap_or(0), height.unwrap_or(0))
+            })
+            .collect()
+    }
+
+    /// Gives the work titled `title` a chosen picture of `kind` from
+    /// `source`.
+    async fn chosen_picture(&self, title: &str, kind: &str, source: &str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "UPDATE artwork SET chosen = 0 WHERE kind = ?2 AND work_id = (SELECT id FROM works WHERE title = ?1)",
+        )
+        .bind(title)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, url, width, height, chosen)
+             SELECT randomblob(16), id, ?2, ?3, 'https://example.com/a.jpg', 1, 1, 1 FROM works WHERE title = ?1",
+        )
+        .bind(title)
+        .bind(kind)
+        .bind(source)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn pictures_beside_a_movie_are_its_chosen_artwork() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.picture("Heat (1995)/Heat (1995)-fanart.png", &png(1920, 1080));
+    let scanned = s.scan().await;
+    assert_eq!(scanned.artwork, 1);
+    assert_eq!(s.artwork("Heat").await, ["backdrop local 1920x1080*", "poster local 1000x1500*"]);
+
+    // Unchanged, it isn't read again.
+    assert_eq!(s.scan().await.artwork, 0);
+}
+
+#[tokio::test]
+async fn a_picture_that_changes_or_goes_is_followed() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    s.chosen_picture("Heat", "backdrop", "provider").await;
+
+    s.picture_at("Heat (1995)/poster.jpg", &png(2000, 3000), OLD + 60);
+    s.picture("Heat (1995)/fanart.jpg", &png(1280, 720));
+    assert_eq!(s.scan().await.artwork, 1);
+    assert_eq!(
+        s.artwork("Heat").await,
+        ["backdrop local 1280x720*", "backdrop provider 1x1", "poster local 2000x3000*"],
+        "the local backdrop over the provider's"
+    );
+
+    std::fs::remove_file(s.media.path().join("Heat (1995)/fanart.jpg")).unwrap();
+    assert_eq!(s.scan().await.artwork, 1);
+    assert_eq!(s.artwork("Heat").await, ["backdrop provider 1x1*", "poster local 2000x3000*"], "the provider's again");
+}
+
+#[tokio::test]
+async fn the_owners_choice_stays_chosen() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.chosen_picture("Heat", "poster", "owner").await;
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500", "poster owner 1x1*"]);
+}
+
+#[tokio::test]
+async fn a_folders_pictures_are_its_one_movies_only() {
+    let s = setup().await;
+    s.file("Films/Heat (1995).mkv", 300_000);
+    s.file("Films/Ronin (1998).mkv", 300_000);
+    s.picture("Films/poster.jpg", &png(1000, 1500));
+    s.picture("Films/Ronin (1998)-poster.jpg", &png(500, 750));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, Vec::<String>::new());
+    assert_eq!(s.artwork("Ronin").await, ["poster local 500x750*"]);
+}
+
+#[tokio::test]
+async fn a_file_named_as_a_picture_that_isnt_one_is_left() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", b"<html>not a picture</html>");
+    assert_eq!(s.scan().await.artwork, 1, "kept as read");
+    assert_eq!(s.artwork("Heat").await, Vec::<String>::new());
+    assert_eq!(s.scan().await.artwork, 0, "and not read again");
+}
+
+#[tokio::test]
+async fn a_picture_still_being_written_waits() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    set_made(&s.media.path().join("Heat (1995)/poster.jpg"), NOW);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.artwork, scanned.settling), (0, 1));
+    assert_eq!(s.artwork("Heat").await, Vec::<String>::new());
+    s.clock.advance(Duration::from_secs(120));
+    assert_eq!(s.scan().await.artwork, 1);
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
+}
+
+#[tokio::test]
+async fn a_stacks_discs_share_its_pictures() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 300_000);
+    s.picture("Films/unrelated.jpg", &png(1, 1));
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(1000, 1500));
+    assert_eq!(s.scan().await.artwork, 2);
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
+}
+
+#[tokio::test]
+async fn a_name_that_isnt_a_picture_leaves_the_next_one() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-fanart.jpg", b"");
+    s.picture("Heat (1995)/fanart.png", &png(1920, 1080));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["backdrop local 1920x1080*"]);
+    assert_eq!(s.scan().await.artwork, 0, "neither is read again");
+}
+
+#[tokio::test]
+async fn a_missing_files_pictures_stay_unless_a_file_there_gives_its_kind() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 300_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(1000, 1500));
+    s.picture("Heat (1995)/Heat (1995)-fanart.jpg", &png(1920, 1080));
+    s.scan().await;
+    // Out of the library: missing, not moved.
+    let away = s._dir.path().join("away.mkv");
+    std::fs::rename(s.media.path().join("Heat (1995)/Heat (1995) - cd1.mkv"), &away).unwrap();
+    s.picture_at("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000), OLD + 60);
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995)-fanart.jpg")).unwrap();
+    s.scan().await;
+    assert_eq!(
+        s.artwork("Heat").await,
+        ["backdrop local 1920x1080*", "poster local 2000x3000*"],
+        "the disc there's poster; the missing one's backdrop"
+    );
+    std::fs::rename(&away, s.media.path().join("Heat (1995)/Heat (1995) - cd1.mkv")).unwrap();
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 2000x3000*"], "back, and read again");
+}
+
+#[tokio::test]
+async fn a_lost_blob_is_read_again() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.chosen_picture("Heat", "poster", "provider").await;
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
+    let blobs = s._dir.path().join("blobs");
+    let hash = std::fs::read_dir(std::fs::read_dir(&blobs).unwrap().next().unwrap().unwrap().path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap();
+    std::fs::remove_dir_all(&blobs).unwrap();
+    let missing = s.catalog.blob_missing(&hash).await.unwrap();
+    assert_eq!(missing.to_scan, [s.location], "to read it again");
+    assert_eq!(missing.works, 1, "its provider's to fetch");
+    assert_eq!(s.artwork("Heat").await, ["poster provider 1x1*"], "the provider's meanwhile");
+    assert_eq!(s.scan().await.artwork, 1);
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_picture_that_cant_be_read_is_passed_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    let locked = s.media.path().join("Heat (1995)/Heat (1995)-poster.jpg");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        return; // as root, everything can be read
+    }
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 2000x3000*"], "read once it can be");
+}
+
+#[tokio::test]
+async fn a_change_of_pictures_alone_queues_only_fetching() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    let queued = s
+        .scan_as_job(vec![
+            scan::FollowUp::Location("probe"),
+            scan::FollowUp::Library("match"),
+            scan::FollowUp::Server("fetch"),
+        ])
+        .await;
+    assert_eq!(queued, [("fetch".to_owned(), String::new())]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_picture_gone_isnt_kept_for_one_that_cant_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Heat (1995)/poster.jpg")).unwrap();
+    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    s.picture("Heat (1995)/folder.jpg", &png(500, 750));
+    let locked = s.media.path().join("Heat (1995)/Heat (1995)-poster.jpg");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        return; // as root, everything can be read
+    }
+    s.scan().await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(s.artwork("Heat").await, ["poster local 500x750*"]);
 }

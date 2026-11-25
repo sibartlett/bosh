@@ -190,8 +190,10 @@ impl Catalog {
 
     /// The blob `hash` isn't in the blob store, or isn't whole (the data
     /// folder restored without it, ops.md#restoring): every picture that
-    /// refers to it and has an address is fetched again. Returns how many.
-    pub async fn blob_missing(&self, hash: &str) -> Result<u64, CatalogError> {
+    /// refers to it and has an address is fetched again, and one beside a
+    /// file is read again at its location's next scan, the provider's
+    /// chosen meanwhile.
+    pub async fn blob_missing(&self, hash: &str) -> Result<BlobMissing, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
         let works = sqlx::query_scalar!(
@@ -202,17 +204,34 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        if works.is_empty() {
-            return Ok(0);
+        let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
+        let missing = BlobMissing { works: works.len() + local.works.len(), to_scan: local.locations };
+        if works.is_empty() && local.works.is_empty() {
+            tx.commit().await?;
+            return Ok(missing);
         }
+        let mut works = works;
+        works.extend(local.works);
+        works.sort_unstable();
+        works.dedup();
         // Their listings show no picture until it's fetched again.
         let seq = next_seq(&mut tx).await?;
         for work in &works {
             sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
         }
         tx.commit().await?;
-        Ok(u64::try_from(works.len()).unwrap_or(u64::MAX))
+        Ok(missing)
     }
+}
+
+/// What [`Catalog::blob_missing`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BlobMissing {
+    /// Works whose pictures changed: an address to fetch again, or a
+    /// provider's chosen in a local one's place, which may need fetching.
+    pub works: usize,
+    /// Locations with a picture beside a file stored as the blob, to scan.
+    pub to_scan: Vec<Uuid>,
 }
 
 /// `text` cut to at most `bytes`, on a character's boundary.
