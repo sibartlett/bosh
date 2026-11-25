@@ -11,7 +11,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { api, call, type Me } from "./api";
-import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
@@ -65,21 +65,24 @@ function Library({ id, me }: { id: string; me: Me }) {
   // first render of a round asks for its own.
   const [round, setRound] = useState({ scanning, n: 0 });
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
-  // A scan asked for here is queued until one that starts after the last
-  // ask has ended: one running when it was asked isn't it. Asks are counted
-  // as they're made, as the scan may start before the answer comes.
-  const was = useRef({ scanning: false, asks: 0, startedAfter: 0 });
+  // A scan asked for here is queued until more of the library's scans have
+  // ended than had started when it was asked (those running then end
+  // first), once the ask has succeeded. Counted as they're asked, as the
+  // scan may start, or even end, before the answer comes; counted by ends,
+  // as a scan can start and end between two renders.
+  const scans = useScans(id);
+  const { ended } = scans;
+  const now = useRef(scans);
+  now.current = scans;
+  const startedAtAsk = useRef(0);
   const askScan = () => {
-    was.current.asks += 1;
+    startedAtAsk.current = now.current.ended + now.current.running;
     scan.mutate();
   };
-  const { reset: forgetScan } = scan;
+  const { reset: forgetScan, isSuccess: asked } = scan;
   useEffect(() => {
-    const before = was.current;
-    if (!before.scanning && scanning) before.startedAfter = before.asks;
-    if (before.scanning && !scanning && before.asks > 0 && before.startedAfter === before.asks) forgetScan();
-    before.scanning = scanning;
-  }, [scanning, forgetScan]);
+    if (asked && ended > startedAtAsk.current) forgetScan();
+  }, [asked, ended, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) => worksPage(id, pageParam),

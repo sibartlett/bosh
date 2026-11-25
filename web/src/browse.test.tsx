@@ -644,12 +644,15 @@ test("a second ask while the first's scan runs stays queued after it", async () 
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
-test("a stream waiting to be tried again is tried at once when the server answers, and keeps its time over a hidden spell", async () => {
+test("a stream waiting to be tried again is tried at once when the server comes back, and keeps its time over a hidden spell", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();
   let hidden = false;
+  let down = false;
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
-  signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+  signedIn({
+    "GET /api/v1/server": () => (down ? { status: 502, raw: "Bad gateway" } : { status: 200, body: { version: "1" } }),
+  });
   const { client } = start("/");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
   // Refused twice: the next try waits 10 seconds.
@@ -657,15 +660,71 @@ test("a stream waiting to be tried again is tried at once when the server answer
   await vi.advanceTimersByTimeAsync(reopenAfter);
   stream.giveUp();
   expect(stream.opened).toHaveLength(2);
-  // Hidden and shown again meanwhile: still waiting.
+  // Hidden and shown again meanwhile, as the browser says it: still
+  // waiting, though the page asks the server again on its return.
+  const visibility = () => act(() => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   hidden = true;
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  visibility();
   hidden = false;
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  visibility();
+  await vi.advanceTimersByTimeAsync(100);
+  await client.refetchQueries({ queryKey: ["server"] });
   expect(stream.opened).toHaveLength(2);
-  // The server bar's check answers: tried now.
+  // The server out of reach, then back: tried now.
+  down = true;
+  await client.refetchQueries({ queryKey: ["server"] });
+  down = false;
   await client.refetchQueries({ queryKey: ["server"] });
   expect(stream.opened).toHaveLength(3);
+});
+
+test("a scan that starts and ends between two renders still ends the ask", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  // Both at once, as a stream opened again sends what it missed.
+  act(() => {
+    stream.send("scan_started", { library: "l1", location: "o1" });
+    stream.send("scan_finished", { library: "l1", location: "o1" });
+  });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a failed ask stays said when another scan ends, and a library's other locations' scans running count", async () => {
+  const stream = events();
+  let refuse = true;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => (refuse ? { status: 500, body: { code: "internal", message: "No scan today." } } : { status: 202, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText("No scan today.")).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  expect(screen.getByText("No scan today.")).toBeTruthy();
+
+  // Two of its locations scanned when it's asked: both end before its own.
+  refuse = false;
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o2" });
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  // Said as Scanning while they run.
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  await vi.waitFor(() => expect(screen.queryByText("No scan today.")).toBeNull());
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o2" });
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1" });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
 test("a first page that failed while a library was scanned isn't held against it once the scan has ended", async () => {

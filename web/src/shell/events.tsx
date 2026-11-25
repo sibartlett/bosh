@@ -8,8 +8,8 @@
 // last event seen, and gets what it missed, or `reset`, which reloads
 // what's shown. It waits longer each time it fails in a row, and asks who's
 // signed in, so an ended session goes to sign-in rather than asking on;
-// once the server answers again (the server bar's check, or the browser
-// back online), it tries at once.
+// once the server answers again after it didn't (the server bar's check,
+// or the browser back online), it tries at once.
 // A hidden page lets its stream go and opens it again when it's shown:
 // browsers allow a server only a few connections at once over HTTP/1.1,
 // and a stream held by each tab left open would use them up.
@@ -36,16 +36,32 @@ const names: Record<EventName, true> = {
 
 /** The libraries being scanned now, by their ids. */
 const Scanning = createContext<ReadonlySet<string>>(new Set());
+/** How many of each library's scans have ended since the page loaded, by its id. */
+const Ended = createContext<ReadonlyMap<string, number>>(new Map());
 
 /** The libraries being scanned now, by their ids, as the event stream says. */
 export function useScanning(): ReadonlySet<string> {
   return useContext(Scanning);
 }
 
+/** The locations being scanned now: each one's library, by the location. */
+const Running = createContext<ReadonlyMap<string, string>>(new Map());
+
+/**
+ * `library`'s scans: how many run now, and how many have ended since the
+ * page loaded, counted, so a scan that starts and ends between two renders
+ * still counts.
+ */
+export function useScans(library: string): { running: number; ended: number } {
+  const running = [...useContext(Running).values()].filter((of) => of === library).length;
+  return { running, ended: useContext(Ended).get(library) ?? 0 };
+}
+
 export function Events({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   // The scans running: each location's library, by the location.
   const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [ended, setEnded] = useState<ReadonlyMap<string, number>>(() => new Map());
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     let last: string | null = null;
@@ -80,6 +96,7 @@ export function Events({ children }: { children: ReactNode }) {
             now.delete(location);
             return now;
           });
+          setEnded((was) => new Map(was).set(library, (was.get(library) ?? 0) + 1));
           // What it found is in the library now: every page loaded, once.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });
@@ -151,8 +168,16 @@ export function Events({ children }: { children: ReactNode }) {
       wait = reopenAfter;
       open();
     };
+    // Only an answer after the check failed: it's asked again on every
+    // return to the page, which isn't the server coming back.
+    let lost = false;
     const answered = client.getQueryCache().subscribe((event) => {
-      if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "server") back();
+      if (event.type !== "updated" || event.query.queryKey[0] !== "server") return;
+      if (event.action.type === "error") lost = true;
+      if (event.action.type === "success" && lost) {
+        lost = false;
+        back();
+      }
     });
     document.addEventListener("visibilitychange", shown);
     globalThis.addEventListener("online", back);
@@ -165,5 +190,11 @@ export function Events({ children }: { children: ReactNode }) {
     };
   }, [client]);
   const libraries = useMemo(() => new Set(scans.values()), [scans]);
-  return <Scanning.Provider value={libraries}>{children}</Scanning.Provider>;
+  return (
+    <Scanning.Provider value={libraries}>
+      <Running.Provider value={scans}>
+        <Ended.Provider value={ended}>{children}</Ended.Provider>
+      </Running.Provider>
+    </Scanning.Provider>
+  );
 }
