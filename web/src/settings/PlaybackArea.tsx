@@ -36,13 +36,18 @@ function usePart(words = "Saved.") {
   const client = useQueryClient();
   const say = useSay();
   const [saved, setSaved] = useState(false);
-  // Each failure remounts what shows the value, so it shows what's saved.
-  const [failures, setFailures] = useState(0);
+  // Each field's failures, so what shows it shows what's saved again.
+  const [failures, setFailures] = useState<Record<string, number>>({});
   const save = useMutation({
     scope: { id: "playback-settings" },
     mutationFn: ({ change }: { change: Change; said?: string }) => call(api.PATCH("/api/v1/playback/settings", { body: change })),
     onMutate: () => setSaved(false),
-    onError: () => setFailures((n) => n + 1),
+    onError: (_error, { change }) =>
+      setFailures((was) => {
+        const now = { ...was };
+        for (const field of Object.keys(change)) now[field] = (now[field] ?? 0) + 1;
+        return now;
+      }),
     onSuccess: (answer, { said }) => {
       client.setQueryData(playbackQuery.queryKey, answer);
       setSaved(true);
@@ -106,7 +111,7 @@ function PlaybackForm({ view }: { view: View }) {
         </p>
         <div className="flex flex-wrap gap-6">
           <Stepper
-            key={`conversions-${limits.failures}`}
+            revision={limits.failures.video_conversions}
             label="Video conversions"
             limit={view.video_conversions}
             hint={(d) => `Default ${d}. Each one plays to one device.`}
@@ -114,7 +119,7 @@ function PlaybackForm({ view }: { view: View }) {
             onChange={(n) => limits.change({ video_conversions: n })}
           />
           <Stepper
-            key={`streams-${limits.failures}`}
+            revision={limits.failures.streams}
             label="All streams"
             limit={view.streams}
             hint={(d) => `Default ${d}: video conversions, and streams whose video plays as it is.`}
@@ -196,6 +201,7 @@ function Stepper(props: {
   limit: Limit;
   hint: (byDefault: number | string) => string;
   error?: string;
+  revision?: number;
   onChange: (n: number) => void;
 }) {
   const shown = props.limit.set ?? props.limit.value ?? props.limit.default ?? 1;
@@ -207,6 +213,7 @@ function Stepper(props: {
         min={1}
         max={props.limit.at_most}
         hint={props.hint(props.limit.default ?? "unknown until the transcoder runs")}
+        revision={props.revision}
         onChange={props.onChange}
       />
       {props.error && (

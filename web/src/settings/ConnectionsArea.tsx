@@ -100,6 +100,10 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
         );
       } else {
         await call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: connection.id } } }));
+        // Gone at once: the next key saved makes a connection again.
+        client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) =>
+          list ? { ...list, items: list.items.filter((c) => c.id !== connection.id) } : list,
+        );
       }
     },
     onSuccess: () => {

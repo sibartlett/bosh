@@ -1,7 +1,8 @@
 // Settings → Libraries, whole for phase 1a: the libraries in their shared
 // order, each with its folders and Scan now; adding one; and a library's
 // page, where its name, language and country save as they change, folders
-// are added (and scanned at once) or taken away, and the library removed.
+// are added (a movie library's scanned at once) or taken away, and the
+// library removed.
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -99,7 +100,7 @@ export function LibrariesArea() {
       {libraries.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}
       {libraries.data && items.length === 0 && (
         <EmptyState icon="libraries" title="No libraries yet">
-          A library is a kind of media and the folders it's in. Bosh scans them as soon as you add it.
+          A library is a kind of media and the folders it's in. Bosh scans a movie library as soon as it's added.
         </EmptyState>
       )}
       {items.length > 0 && (
@@ -219,7 +220,7 @@ export function LibraryPage({ id }: { id: string | null }) {
           area="libraries"
           title="Add a library"
           back={back}
-          line="Choose what kind it is and the folders it reads. Bosh scans them as soon as you add it."
+          line="Choose what kind it is and the folders it reads. Bosh scans a movie library as soon as it's added; other kinds fill in a later version."
         />
         <NewLibrary />
       </div>
@@ -238,7 +239,11 @@ export function LibraryPage({ id }: { id: string | null }) {
         area="libraries"
         title={detail.data?.name ?? "Library"}
         back={back}
-        line="Its name, language and folders. A folder added is scanned at once; one taken away takes its copies with it."
+        line={
+          detail.data && !scanned(detail.data.kind)
+            ? "Its name, language and folders. Bosh reads movie libraries for now; this one fills in a later version."
+            : "Its name, language and folders. A folder added is scanned at once; one taken away takes its copies with it."
+        }
       />
       {detail.error && <Problem error={detail.error} retry={() => void detail.refetch()} />}
       {detail.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
@@ -435,6 +440,8 @@ function EditLibrary({ library }: { library: Detail }) {
       return;
     }
     setEmpty(!trimmed);
+    // Sent already (Enter, then leaving the field): once is enough.
+    if (rename.isPending && rename.variables?.name === trimmed) return;
     if (trimmed) rename.mutate({ name: trimmed });
   };
   const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(rename.error, "name");

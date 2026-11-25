@@ -150,30 +150,43 @@ export function AskFirst(props: {
   // The safe choice has focus once the dialog is open (its own effect
   // opens it, before this one runs).
   const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => cancel.current?.focus(), []);
-  // Once it's sent, it happens: Cancel and Escape wait for the answer.
+  // Once it's sent, it happens: Cancel and Escape wait for the answer. If
+  // the browser shut the dialog all the same (a second Escape), it's shown
+  // again, so the answer, or what went wrong, is seen.
+  const box = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(0);
+  useEffect(() => cancel.current?.focus(), [shown]);
   const close = () => {
-    if (!props.busy) props.onCancel();
+    if (!props.busy) {
+      props.onCancel();
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (box.current?.querySelector("dialog")?.open === false) setShown((n) => n + 1);
+    });
   };
   return (
-    <Dialog
-      open
-      onClose={close}
-      title={props.title}
-      actions={
-        <>
-          <Button kind="danger" busy={props.busy} onClick={props.onConfirm}>
-            {props.confirm}
-          </Button>
-          <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
-            Cancel
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-2 text-base text-ink-soft">{props.children}</div>
-      {props.error != null && <Problem error={asError(props.error)} />}
-    </Dialog>
+    <div ref={box} className="contents">
+      <Dialog
+        key={shown}
+        open
+        onClose={close}
+        title={props.title}
+        actions={
+          <>
+            <Button kind="danger" busy={props.busy} onClick={props.onConfirm}>
+              {props.confirm}
+            </Button>
+            <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
+              Cancel
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-2 text-base text-ink-soft">{props.children}</div>
+        {props.error != null && <Problem error={asError(props.error)} />}
+      </Dialog>
+    </div>
   );
 }
 
@@ -214,17 +227,23 @@ export async function callWithReason<T>(request: Promise<{ data?: T; error?: unk
 }
 
 /**
- * Text being edited from a saved value: it follows the saved value while
- * it's unedited (a change from elsewhere), and keeps what's typed once
- * it's edited, so an earlier save's answer never wipes what came after.
+ * Text being edited from a saved value: it follows the saved value until
+ * it's edited (a change from elsewhere), and keeps what's typed once it
+ * is, so an earlier save's answer never wipes what came after; once the
+ * saved value is what's typed, it follows again.
  */
 export function useEdited(saved: string): [string, (text: string) => void] {
   const [text, setText] = useState(saved);
-  const last = useRef(saved);
+  const typed = useRef(saved);
+  const edited = useRef(false);
   useEffect(() => {
-    const was = last.current;
-    last.current = saved;
-    setText((now) => (now === was ? saved : now));
+    if (!edited.current) setText(saved);
+    else if (typed.current.trim() === saved) edited.current = false;
   }, [saved]);
-  return [text, setText];
+  const edit = useCallback((next: string) => {
+    edited.current = true;
+    typed.current = next;
+    setText(next);
+  }, []);
+  return [text, edit];
 }

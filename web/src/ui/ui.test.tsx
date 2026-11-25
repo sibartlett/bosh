@@ -448,3 +448,30 @@ test("a part that fails to load says so, with Reload, rather than blanking the p
   expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
   expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
 });
+
+test("a part with a fault says so and is logged, apart from one that didn't load", () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  function Broken(): never {
+    throw new TypeError("Cannot read properties of undefined");
+  }
+  render(
+    <LoadBoundary what="Settings">
+      <Broken />
+    </LoadBoundary>,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("Something went wrong showing Settings.");
+  expect(logged.mock.calls.some((call) => call[0] === "Settings failed:")).toBe(true);
+  logged.mockRestore();
+});
+
+test("a stepper shows its value again when what was set didn't hold, keeping focus", async () => {
+  function Failing() {
+    const [revision, setRevision] = useState(0);
+    return <NumberStepper label="Streams" value={4} min={1} max={8} revision={revision} onChange={() => setRevision((n) => n + 1)} />;
+  }
+  render(<Failing />);
+  const more = screen.getByRole("button", { name: "More: Streams" });
+  await userEvent.click(more);
+  expect((screen.getByLabelText("Streams") as HTMLInputElement).value).toBe("4");
+  expect(document.activeElement).toBe(more);
+});

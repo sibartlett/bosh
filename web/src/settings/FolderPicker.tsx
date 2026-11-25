@@ -40,7 +40,7 @@ export function FolderPicker({ onChoose, busy }: { onChoose: (path: string) => v
       {folders.error && (
         <>
           <Problem error={folders.error} retry={() => void folders.refetch()} />
-          {path !== undefined && (
+          {before.length > 0 && (
             <Button kind="secondary" icon="left" className="self-start" onClick={goBack}>
               Go back
             </Button>

@@ -426,6 +426,7 @@ test("a playback part that fails says so under itself, isn't 'Saved', and shows 
   expect(await within(limits).findByText("It couldn't be saved.")).toBeTruthy();
   expect(within(limits).queryByText("Saved")).toBeNull();
   expect((within(limits).getByLabelText("Video conversions") as HTMLInputElement).value).toBe("1");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More: Video conversions");
   // Another part saving doesn't hide it.
   fail = false;
   const subtitles = screen.getByRole("heading", { name: "Subtitles" }).closest("section") as HTMLElement;
@@ -516,4 +517,108 @@ test("typing after a name is sent isn't wiped by its answer", async () => {
   answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
   expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
   expect((field as HTMLInputElement).value).toBe("Films HD");
+});
+
+test("a dialog the browser shuts while its action is under way is shown again", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "DELETE" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  const dialog = (await screen.findByRole("dialog", { name: "Remove Movies?" })) as HTMLDialogElement;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove the library" }));
+  // The browser closes it by itself (a second Escape).
+  dialog.removeAttribute("open");
+  dialog.dispatchEvent(new Event("close"));
+  expect(await screen.findByRole("dialog", { name: "Remove Movies?" })).toBeTruthy();
+  answer(new Response(JSON.stringify({ code: "internal", message: "It couldn't be removed." }), { status: 500 }));
+  expect(await within(await screen.findByRole("dialog")).findByText("It couldn't be removed.")).toBeTruthy();
+});
+
+test("a name typed back to what it was, before the answer, is kept and sent", async () => {
+  let answer: (value: Response) => void = () => {};
+  const sent = signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method !== "PATCH") return served(request);
+    patches += 1;
+    if (patches === 1) return new Promise<Response>((resolve) => (answer = resolve));
+    return served(request);
+  });
+  start("/settings/libraries/l1");
+  const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter}");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Movies");
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect(field.value).toBe("Movies");
+  await userEvent.tab();
+  await waitFor(() => expect(patches).toBe(2));
+  expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1").length).toBeGreaterThan(0);
+});
+
+test("Enter and then leaving the field sends a name once", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", (request: Request) => {
+    if (request.method !== "PATCH") return served(request);
+    patches += 1;
+    return new Promise<Response>((resolve) => (answer = resolve));
+  });
+  start("/settings/libraries/l1");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter}");
+  await userEvent.tab();
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect(patches).toBe(1);
+});
+
+test("after your key and its connection are removed, a key saved makes one again", async () => {
+  let removed = false;
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+    "GET /api/v1/connections": () =>
+      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+    "DELETE /api/v1/connections/t": () => {
+      removed = true;
+      return { status: 204 };
+    },
+    "POST /api/v1/connections": () => ({ status: 201, body: { connection: tmdb(true), facts: [] } }),
+  });
+  start("/settings/connections");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove your key…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the key" }));
+  await userEvent.type(await screen.findByLabelText("TMDB API key"), "abcdefabcdefabcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/connections")).toHaveLength(1));
+  expect(sent.some((s) => s.route === "PATCH /api/v1/connections/t")).toBe(false);
+});
+
+test("going back from a top that can't be read", async () => {
+  let sentTops = 0;
+  signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/folders": (_, url) =>
+      url.searchParams.get("path") === "/media"
+        ? { status: 200, body: { path: "/media", parent: null, items: [], more: false } }
+        : sentTops++ === 0
+          ? { status: 200, body: { path: null, parent: null, items: [{ name: "media", path: "/media" }], more: false } }
+          : { status: 500, body: { code: "internal", message: "The top can't be read." } },
+  });
+  start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "media" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Up" }));
+  expect(await screen.findByText("The top can't be read.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(await screen.findByRole("button", { name: "Use this folder" })).toBeTruthy();
 });

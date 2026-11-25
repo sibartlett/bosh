@@ -78,6 +78,8 @@ function ServerForm(props: { name: string; language: string; country: string }) 
       return;
     }
     setEmpty(!trimmed);
+    // Sent already (Enter, then leaving the field): once is enough.
+    if (saveName.isPending && saveName.variables?.name === trimmed) return;
     if (trimmed) saveName.mutate({ name: trimmed });
   };
   const nameError = empty ? "Enter a name. People see it when they sign in." : fieldError(saveName.error, "name");
