@@ -1040,3 +1040,72 @@ async fn discs_swapped_through_another_name_play_in_their_new_order() {
     assert_eq!(sizes, [80_000, 70_000]);
     assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
 }
+
+#[tokio::test]
+async fn a_second_release_doesnt_fill_a_gap_in_the_first() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.mkv", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.mkv", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - cd2.mkv")).unwrap();
+    s.scan().await;
+    s.file("Heat (1995)/Heat (1995) - disc1.mkv", 71_000);
+    s.file("Heat (1995)/Heat (1995) - disc2.mkv", 81_000);
+    s.scan().await;
+    let mut copies = s.copies("Heat").await;
+    copies.sort();
+    assert_eq!(
+        copies,
+        [
+            (
+                None,
+                vec!["Heat (1995)/Heat (1995) - cd1.mkv".to_owned(), "Heat (1995)/Heat (1995) - cd2.mkv".to_owned()]
+            ),
+            (
+                None,
+                vec![
+                    "Heat (1995)/Heat (1995) - disc1.mkv".to_owned(),
+                    "Heat (1995)/Heat (1995) - disc2.mkv".to_owned()
+                ]
+            ),
+        ]
+    );
+    assert_eq!(s.works().await, ["Heat (1995): 2/1"]);
+}
+
+#[tokio::test]
+async fn a_file_written_again_into_a_matched_copy_makes_no_work() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) {tmdb-949}.mkv", 70_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'provider', title = 'Heat!'").execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM work_ids").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) {tmdb-949}.mkv")).unwrap();
+    s.scan().await;
+    s.file("Heat (1995)/Heat (1995) {tmdb-949}.avi", 71_000);
+    s.scan().await;
+    let works: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(works, 1, "no stray work");
+    assert_eq!(s.works().await, ["Heat! (1995): 1/1"]);
+}
+
+#[tokio::test]
+async fn discs_renamed_within_their_stack_keep_it_as_others_leave() {
+    let s = setup().await;
+    for n in 1..=4 {
+        s.file(&format!("Heat (1995)/Heat (1995) - cd{n}.avi"), 70_000 + n);
+    }
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET edition = 'Mine', edition_by_owner = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.rename("Heat (1995)/Heat (1995) - cd1.avi", "Heat (1995)/Heat (1995) - part1.avi");
+    s.rename("Heat (1995)/Heat (1995) - cd2.avi", "Heat (1995)/Heat (1995) - part2.avi");
+    s.rename("Heat (1995)/Heat (1995) - cd3.avi", "Alien (1979)/Alien (1979) - cd1.avi");
+    s.rename("Heat (1995)/Heat (1995) - cd4.avi", "Alien (1979)/Alien (1979) - cd2.avi");
+    assert_eq!(s.scan().await.moved, 4);
+    assert_eq!(s.copies("Heat").await[0].0.as_deref(), Some("Mine"), "the copy the edition was set on");
+    assert_eq!(s.works().await, ["Alien (1979): 1/1", "Heat (1995): 1/1"]);
+}

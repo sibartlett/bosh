@@ -299,11 +299,13 @@ impl Catalog {
     /// the copy its files are in when it's still theirs, else a copy their
     /// name gives them. Files moved here are written at their new paths and
     /// new files added. A copy stays a group's when the owner chose its work,
-    /// when one of the group's files wasn't moved, when its work has the
-    /// name's title and year, when the group has two or more of its files,
-    /// or when the group is a stack with every file of it that's there (a
-    /// folder renamed, its missing discs with it). Else the group's files
-    /// leave it, for the work their name says. One copy goes to one group;
+    /// when one of the group's files didn't move out of its stack (it stayed,
+    /// or took another extension or number), when its work has the name's
+    /// title and year, when the group has two or more of its files, or when
+    /// the group is a stack with every file of it that's there (a folder
+    /// renamed, its missing discs with it). Else the group's files leave it,
+    /// for the work their name says; or, when none of those is the group's,
+    /// for a copy of only missing files of the name, which keeps its work. One copy goes to one group;
     /// its files no group has keep their places, a missing one giving its
     /// place up to a group's file, which takes the place of it.
     pub async fn regroup(&self, location: Uuid, groups: &[Group]) -> Result<Regrouped, CatalogError> {
@@ -396,6 +398,11 @@ impl Catalog {
                 .iter()
                 .find(|c| !c.left && (c.by_owner || c.kept || named(c)))
                 .map(|c| (c.id, c.work, c.by_owner));
+            // With only a copy of missing files of the name, it's that one,
+            // and its work: no need to look the name up.
+            let only_left = candidates.iter().all(|c| c.left);
+            let kept =
+                kept.or_else(|| candidates.iter().find(|c| c.left && only_left).map(|c| (c.id, c.work, c.by_owner)));
             let (copy, work, by_owner) = match kept {
                 Some(kept) => kept,
                 None => {

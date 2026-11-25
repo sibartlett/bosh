@@ -353,7 +353,9 @@ impl Scanner {
             // those that moved, which leave theirs before new files look
             // for one.
             groups.sort_by_key(|g| {
-                let stayed = g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { moved: None, .. }));
+                let stayed = g.parts.iter().any(|p| {
+                    matches!(p.file, GroupFile::Known { moved: None, .. } | GroupFile::Known { renamed: false, .. })
+                });
                 let known = g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { .. }));
                 (!stayed, !known)
             });
@@ -646,7 +648,15 @@ fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid
             let ext = extension(file);
             let found = match file.copy {
                 Some(copy) => releases.iter_mut().find(|r| r.0 == Some(copy)),
-                None => releases.iter_mut().find(|r| r.1 == ext && !r.2.iter().any(|(p, _)| *p == place)),
+                // This scan's new discs together first; else a copy's gap.
+                None => {
+                    let fits =
+                        |r: &(Option<Uuid>, String, Discs<'_>)| r.1 == ext && !r.2.iter().any(|(p, _)| *p == place);
+                    match releases.iter().position(|r| r.0.is_none() && fits(r)) {
+                        Some(at) => releases.get_mut(at),
+                        None => releases.iter_mut().find(|r| fits(r)),
+                    }
+                }
             };
             match found {
                 Some(release) => release.2.push((place, file)),
