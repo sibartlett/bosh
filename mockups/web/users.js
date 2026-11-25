@@ -138,7 +138,7 @@
         ${p.role === 'admin' && viewerIsOwner() && p.main ? `<div class="hand-over"><p><strong>Hand ownership to ${esc(p.name)}.</strong> ${esc(p.name)} becomes the owner, and you stay an administrator. It asks for your password.</p><button type="button" class="btn secondary" data-hand-over="${pid}">Hand over ownership…</button></div>` : ''}`}
     </section>`;
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>
-      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}${p.main ? '' : ' from a profile that sees as much'}.`}</p>
+      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}.`}</p>
       ${p.pin ? `<button type="button" class="btn secondary" data-clear-pin="${pid}">Remove the PIN…</button>` : ''}</section>`;
     const back = ['#settings/users/a/' + aid, m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`];
     const head = A.areaHead('users', { title: p.name, back });

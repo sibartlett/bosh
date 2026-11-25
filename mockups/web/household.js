@@ -124,6 +124,7 @@
       hide: [...new Set([...T.hide, ...l.hide])],
       streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles,
       // What the main profile's limits add, for the summary to say.
+      show: l.show.filter(x => !T.hide.includes(x)), ceilingHidesUnrated: top !== null && !T.unrated,
       within: mainOf(accountOf(p.account)).name, onlyShown: T.showOnly && T.show.length ? T.show : null };
   }
 
@@ -201,11 +202,11 @@
     else {
       const how = l.age.how === 'birthday' ? ` Goes up with ${possessive(name)} birthday: ${birthdayNext(l)}` : l.age.how === 'rating' ? ` That's ${l.age.rating} in ${systems[l.age.country].short}.` : '';
       lines.push(['age', `Works rated for ${age ? `age ${age} and under` : 'all ages only'} (${ratingFor(age)}).${how}`]);
-      lines.push(['unrated', l.unrated ? 'Unrated works too.' : `No unrated works${l.show.length ? ', unless a label below shows them' : ''}.`]);
+      lines.push(['unrated', l.unrated ? 'Unrated works too.' : `No unrated works${l.show.length && !l.ceilingHidesUnrated ? ', unless a label below shows them' : ''}.`]);
     }
     if (l.hide.length) lines.push(['hide', `Never anything labeled ${l.hide.join(' or ')}.`]);
     if (l.show.length) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
-    if (l.onlyShown) lines.push(['show', `Only works labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
+    if (l.onlyShown) lines.push(['show', `${l.showOnly && l.show.length ? 'And also' : 'Only works'} labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
     return lines;
   }
@@ -351,16 +352,17 @@
     if (t.dataset.limLib) {
       const on = new Set(l.libraries === 'all' ? serverSample.libraries.map(x => x.id) : l.libraries);
       if (t.checked) on.add(t.dataset.limLib); else on.delete(t.dataset.limLib);
-      if (!on.size) { t.checked = true; A.say('Keep at least one library. To stop someone watching, disable their account.'); return; }
+      const T = ceilingOf(current);
+      if (![...on].some(x => !T || seesLib(T, x))) { t.checked = true; A.say('Keep at least one library. To stop someone watching, disable their account.'); return; }
       l.libraries = [...on]; return redraw('lib', `[data-lim-lib="${t.dataset.limLib}"]`);
     }
     if (t.name === 'lim-how') {
       const T = ceilingOf(current), top = T ? ageOf(T) : null;
-      const base = ageOf(l) ?? (top ?? 12);
+      const base = Math.min(ageOf(l) ?? (top ?? 12), top ?? 21);
       l.age = t.value === 'none' ? { how: 'none' } : t.value === 'age' ? { how: 'age', age: base } : t.value === 'rating' ? { how: 'rating', country: serverCountry, rating: [...systems[serverCountry].ratings].reverse().find(r => r[1] <= base)?.[0] || 'U' } : { how: 'birthday', month: 3, year: today.y - base };
       return redraw('age', `[name=lim-how][value=${t.value}]`);
     }
-    if (t.id === 'lim-country') { const held = ageOf(l) ?? 12; l.age.country = t.value; l.age.rating = ([...systems[t.value].ratings].reverse().find(r => r[1] <= held) || systems[t.value].ratings[0])[0]; return redraw('age', '#lim-country'); }
+    if (t.id === 'lim-country') { const T = ceilingOf(current), held = Math.min(ageOf(l) ?? 12, T && ageOf(T) !== null ? ageOf(T) : 21); l.age.country = t.value; l.age.rating = ([...systems[t.value].ratings].reverse().find(r => r[1] <= held) || systems[t.value].ratings[0])[0]; return redraw('age', '#lim-country'); }
     if (t.id === 'lim-rating') { l.age.rating = t.value; return redraw('age', '#lim-rating'); }
     if (t.id === 'lim-month') {
       l.age.month = Number(t.value);

@@ -803,7 +803,7 @@ root.addEventListener('click', e => {
     resume: () => { root.querySelector('.p-overlay').hidden = true; start(it.resumeAt); },
     'start-over': startOver,
     // Try again looks for the folder again, so it shows a moment's Starting before saying.
-    retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); setTimeout(() => fail('unavailable'), 900); return; } start(t); },
+    retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); clearTimeout(startTimer); startTimer = setTimeout(() => fail('unavailable'), 900); return; } start(t); },
     leave: () => leave(), 'leave-to-work': () => { stop(); location.hash = it.back; },
     'other-copy': () => { const q = b.dataset.copy; it.copy = { ...copyFor(q, 'SDR'), path: it.copy.path.replace('2160p', '1080p') }; it.sample = ''; P.hold = false; announce(`Playing the ${q} copy`); start(P.time); },
     // Casting picks its device on the work's page, from its Play button's ▾.
