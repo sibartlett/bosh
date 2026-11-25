@@ -266,7 +266,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             let (request, segments, at) = transcode_video(v, copy, profile, input.converter, input.quality, ts, fmp4);
             converted_at = Some(at);
             if hls.variants {
-                variants = quality::ladder(v.width, v.height, &request);
+                let (width, height) = shown_size(v);
+                variants = quality::ladder(width, height, &request);
             }
             (Some(Method::Transcode), Some(request), segments)
         }
@@ -495,9 +496,11 @@ fn transcode_video(
     let at = asked.unwrap_or_else(|| quality::server_choice(copy, most_lines));
     let lines = at.lines();
     let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
-    // The box stands as the picture does: a portrait video's on its side.
+    // The box stands as the picture is shown: a portrait video's on its
+    // side.
+    let (width, height) = shown_size(v);
     let (box_width, box_height) =
-        if v.height.unwrap_or(0) > v.width.unwrap_or(0) { (lines, box_width) } else { (box_width, lines) };
+        if height.unwrap_or(0) > width.unwrap_or(0) { (lines, box_width) } else { (box_width, lines) };
     let kbps = quality::video_kbps(at, copy);
     let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
     let request = VideoRequest {
@@ -511,6 +514,13 @@ fn transcode_video(
         ..VideoRequest::default()
     };
     (request, segments, at)
+}
+
+/// A video's width and height as it's shown, turned upright: a phone's
+/// portrait video is often stored sideways, to be turned on playing, and
+/// the transcoder turns it.
+fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
+    if v.shown_sideways() { (v.height, v.width) } else { (v.width, v.height) }
 }
 
 /// Converted audio: AAC at the device's channels up to 5.1; AC-3 or E-AC-3
@@ -997,6 +1007,17 @@ mod tests {
         assert_eq!((v.max_width, v.max_height), (Some(1080), Some(1920)), "not shrunk to 1080 lines tall");
         let sizes: Vec<_> = stream.variants.iter().map(|s| (s.max_width, s.max_height)).collect();
         assert!(sizes.contains(&(Some(720), Some(1280))), "{sizes:?}");
+    }
+
+    #[test]
+    fn a_phones_video_stored_sideways_is_fitted_upright() {
+        let mut v = video("hevc", 1920, 1080);
+        v.rotation = Some(90);
+        let mut m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        m.bitrate = Some(10_000_000);
+        let d = decided(&m, "mkv", &browser()).unwrap();
+        let v = d.stream.unwrap().video.unwrap();
+        assert_eq!((v.max_width, v.max_height), (Some(1080), Some(1920)));
     }
 
     #[test]

@@ -763,13 +763,19 @@ async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     assert_eq!(third.quality.playing, Some(QualityId::M4));
     assert!(matches!(s.playback.stream(&second.key, "0.ts").await, Err(StreamError::Gone)));
     assert_eq!(s.body(&first, "0.ts").await.unwrap(), "segment 0.ts", "still kept");
+    // The one it gave its Automatic to stops (it didn't get ready): asked
+    // again, the kept one gives on what it had.
+    s.report(who, &third, 0, PlayState::Stopped).await.unwrap();
+    let fourth = s.playback.play(who, step(first.session)).await.unwrap();
+    assert_eq!(fourth.quality.playing, Some(QualityId::M4));
+    let third = fourth;
     // Taken over on another device: none is kept.
     s.playback.play(sam_on(TV), step(third.session)).await.unwrap();
     assert!(matches!(s.playback.stream(&third.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
 #[tokio::test]
-async fn a_quality_is_kept_for_the_device_only_once_it_plays() {
+async fn a_quality_is_kept_for_the_device_only_once_its_session_starts() {
     let s = setup(Some(Fake::new(TOKEN))).await;
     let mut others = Vec::new();
     for device in [TV, Uuid::from_u128(12), Uuid::from_u128(13)] {

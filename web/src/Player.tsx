@@ -519,7 +519,8 @@ function Playing(props: {
     video.muted = false;
     try {
       void video.play()?.catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "NotAllowedError") muted();
+        // Only in taking over: a first stream refused waits for the play button.
+        if (props.handoff !== null && err instanceof DOMException && err.name === "NotAllowedError") muted();
       });
     } catch {
       // An old browser's play() returns nothing and throws nothing on refusal.

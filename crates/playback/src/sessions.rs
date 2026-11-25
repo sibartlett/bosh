@@ -315,7 +315,8 @@ pub enum StreamError {
 /// The quality a play request plays at.
 struct Asking {
     chosen: Quality,
-    /// The person chose it: it's kept for the device once it plays.
+    /// The person chose it: it's kept for the device once its session
+    /// starts.
     save: bool,
     /// The Automatic it carries on, from the session it replaces.
     carried: Option<Automatic>,
@@ -499,8 +500,9 @@ impl Playback {
         Asking { chosen, save, carried, remembered, forget }
     }
 
-    /// Once it plays: the quality asked for is kept as the device's choice,
-    /// and the network's memory forgotten for Automatic picked anew.
+    /// Once its session starts: the quality asked for is kept as the
+    /// device's choice, and the network's memory forgotten for Automatic
+    /// picked anew.
     async fn asked(&self, who: Who, asking: &Asking) {
         if let Some(id) = asking.forget {
             let now = self.now();
@@ -848,8 +850,9 @@ impl Playback {
                                 if request.keep_previous && Some(old) == replaces && kept.device == who.device =>
                             {
                                 let until = kept.kept.map_or(now + KEPT_FOR, |(_, until)| until);
+                                // Its Automatic stays, unused, for a request
+                                // that replaces it again once this one ended.
                                 kept.kept = Some((id, until));
-                                kept.auto = None;
                                 kept.change = None;
                             }
                             _ => ended.extend(end(&mut state, old, now)),
@@ -913,7 +916,10 @@ impl Playback {
                 _ => Observed::Interrupted,
             };
             let mut remember = None;
-            if let Some(auto) = session.auto.as_mut() {
+            // A session kept while another gets ready measures for none:
+            // its Automatic went to that one.
+            let kept = session.kept.is_some();
+            if let Some(auto) = session.auto.as_mut().filter(|_| !kept) {
                 if let Some(step) = auto.observe(now, observed, &report.measures) {
                     session.change = Some(Change { quality: step.to, reason: step.why });
                 }
@@ -1332,7 +1338,9 @@ fn candidates<'a>(
         // starts, and is what plays when a quality can't be made.
         let original = decide(&input);
         let original_at = original.as_ref().ok().and_then(|d| d.converted_at);
-        let original_kbps = original_at.map(QualityId::kbps).or(size.kbps());
+        // What the conversion gets: never above half again the copy's own.
+        let original_kbps =
+            original_at.map(|at| quality::video_kbps(at, size).saturating_add(quality::SOUND_KBPS)).or(size.kbps());
         // Without a transcoder no quality is made.
         let lowered = asking.on(&offered, original_kbps).filter(|_| can_convert).and_then(|q| {
             let decision = decide(&Input { quality: Some(q), ..input }).ok()?;
@@ -1349,7 +1357,12 @@ fn candidates<'a>(
             },
         };
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
-        found.push((candidate, part.height.unwrap_or(0)));
+        // Its shorter side, as the screen's: a portrait copy's width.
+        let lines = match (part.width, part.height) {
+            (Some(width), Some(height)) if width > 0 => width.min(height),
+            (_, height) => height.unwrap_or(0),
+        };
+        found.push((candidate, lines));
     }
     if found.is_empty() {
         if !reachable {

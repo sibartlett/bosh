@@ -127,7 +127,12 @@ pub struct Offered {
 /// 1080, 720 or 480, by its width too (a 1920×800 film is 1080p); 1080
 /// when neither is known.
 pub fn lines(width: Option<i64>, height: Option<i64>) -> u32 {
-    let (w, h) = (width.unwrap_or(0), height.unwrap_or(0));
+    // Measured as a landscape picture: a portrait one's lines are its
+    // width.
+    let (w, h) = match (width.unwrap_or(0), height.unwrap_or(0)) {
+        (w, h) if w > 0 && h > w => (h, w),
+        size => size,
+    };
     if w >= 3800 || h >= 2100 {
         2160
     } else if w >= 1800 || h >= 1000 || (w <= 0 && h <= 0) {
@@ -304,6 +309,14 @@ mod tests {
         assert_eq!(video_kbps(QualityId::M8, copy(1920, 1080, 20.0)), 7_808);
         assert_eq!(video_kbps(QualityId::M4, copy(1920, 1080, 2.0)), 2_808, "half again 2 Mbps");
         assert_eq!(video_kbps(QualityId::M2, CopySize::default()), 1_808);
+    }
+
+    #[test]
+    fn a_portrait_copys_lines_are_its_width() {
+        assert_eq!(lines(Some(720), Some(1280)), 720);
+        assert_eq!(lines(None, Some(1080)), 1080, "a height alone");
+        let o = offered(copy(1080, 1920, 10.0));
+        assert!(o.iter().all(|o| o.lines <= 1080), "{o:?}");
     }
 
     #[test]

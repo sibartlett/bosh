@@ -336,7 +336,8 @@ Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-
 - **Automatic** is Original until it doesn't play well ([below](#automatic)).
 - A quality fits the video into its box, keeping its shape, at its bitrate
   less 192 kbps for sound, never above half again the copy's own. A
-  portrait video's box stands on its side.
+  portrait video (as shown, turned upright) is named by its width, and its
+  box stands on its side.
 - A quality that can't be made for the device (no streams it takes, no
   transcoder running) plays the Original.
 - **Limits**: a profile's highest quality away from home, and whether it
