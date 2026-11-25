@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::local::{NfoSidecar, nfo_of};
+use crate::local::{ArtworkSidecar, NfoSidecar, artwork_of, local_artwork, nfo_of};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
@@ -58,6 +58,8 @@ pub struct KnownFile {
     pub position: Option<i64>,
     /// The NFO it took when last scanned.
     pub nfo: Option<NfoSidecar>,
+    /// The pictures beside it when last scanned.
+    pub artwork: Vec<ArtworkSidecar>,
 }
 
 /// A file of a [`Group`], as the scanner found it.
@@ -202,6 +204,7 @@ impl Catalog {
                 copy: r.copy,
                 position: r.position,
                 nfo: nfo_of(&r.sidecars),
+                artwork: artwork_of(&r.sidecars),
             })
             .collect())
     }
@@ -594,6 +597,8 @@ impl Catalog {
             // A work its name was found or made for that it didn't go to
             // is marked so, for removing later.
             availability(&mut tx, work, now).await?;
+            // Pictures beside files that came or went count for it.
+            local_artwork(&mut tx, &self.context, work).await?;
         }
         tx.commit().await?;
         Ok(done)
@@ -678,6 +683,7 @@ impl Catalog {
         for work in works {
             remove_empty_copies(&mut tx, work).await?;
             availability(&mut tx, work, now).await?;
+            local_artwork(&mut tx, &self.context, work).await?;
         }
         tx.commit().await?;
         Ok(removed)

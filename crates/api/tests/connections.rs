@@ -79,6 +79,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         catalog.clone(),
         connections.clone(),
         vec![scan::FollowUp::Library(metadata::MATCH)],
+        None,
     );
     let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).handler(matcher).build();

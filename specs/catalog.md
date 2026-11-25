@@ -13,7 +13,8 @@ listings use, each file's audio and subtitle tracks, a copy's duration
 from its parts, and why a file couldn't be probed; and what fetching
 artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
-blob gone from the data folder fetched again. The blob store itself is
+blob gone from the data folder fetched again; and pictures beside files,
+chosen as a work's `local` artwork over providers'. The blob store itself is
 in `crates/metadata`. And [search](#search) of works, by their titles,
 sort and original titles and aliases (kept in `search_names` by
 triggers), as typed and through slips, with the index of slips built in

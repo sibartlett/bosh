@@ -62,6 +62,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         catalog.clone(),
         connections.clone(),
         vec![scan::FollowUp::Location(playback::PROBE), scan::FollowUp::Library(metadata::MATCH)],
+        None,
     );
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).build();
     tokio::spawn({

@@ -6,10 +6,11 @@
 //! scanning.md#a-files-way-in).
 //!
 //! So far: movie libraries, by a full listing, with files' names,
-//! fingerprints and NFOs ([`nfo`]), when a location's watch nudges
-//! ([`watch`]), on its walk's schedule, and when asked. Other sidecars
-//! (artwork, subtitles) and extras follow.
+//! fingerprints, NFOs ([`nfo`]) and pictures ([`artwork`]), when a
+//! location's watch nudges ([`watch`]), on its walk's schedule, and when
+//! asked. Subtitle files and extras follow.
 
+pub mod artwork;
 mod fingerprint;
 pub mod media;
 pub mod names;
@@ -21,7 +22,8 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use catalog::{
-    Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, LocalFields, Named, NfoSidecar,
+    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, LocalFields,
+    Named, NfoSidecar,
 };
 use context::Context;
 use futures_util::StreamExt;
@@ -74,6 +76,8 @@ pub struct Scanned {
     pub moved: usize,
     /// Files whose NFO came, changed or went.
     pub nfos: usize,
+    /// Files whose pictures came, changed or went.
+    pub artwork: usize,
     /// Files the source no longer has, and ones it has again.
     pub missing: usize,
     pub returned: usize,
@@ -107,22 +111,27 @@ pub struct Scanner {
     catalog: Catalog,
     connections: Connections,
     follow_ups: Vec<FollowUp>,
+    /// Where pictures beside files are stored; without it, they aren't
+    /// read.
+    blobs: Option<metadata::Blobs>,
 }
 
 impl Scanner {
     pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Self::with_follow_ups(context, catalog, connections, Vec::new())
+        Self::with_follow_ups(context, catalog, connections, Vec::new(), None)
     }
 
     /// One whose jobs queue `follow_ups` after a scan that added, changed,
-    /// moved or found again any file.
+    /// moved or found again any file, and that stores pictures beside
+    /// files in `blobs`.
     pub fn with_follow_ups(
         context: Context,
         catalog: Catalog,
         connections: Connections,
         follow_ups: Vec<FollowUp>,
+        blobs: Option<metadata::Blobs>,
     ) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, follow_ups })
+        Arc::new(Self { context, catalog, connections, follow_ups, blobs })
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work.
@@ -433,6 +442,54 @@ impl Scanner {
             }
         }
 
+        // Pictures beside the files there now, once they're in their
+        // copies: one that came or changed is read, and its work's chosen
+        // pictures follow.
+        if let Some(blobs) = &self.blobs {
+            let one_movie = one_movie_folders(&listing.movies, max_year);
+            let listed = artwork::Listed { by_stem: &listing.pictures, one_movie: &one_movie };
+            let files = self.catalog.location_files(location).await?;
+            // A picture another file took as it is now isn't read again.
+            let taken: HashMap<&str, &ArtworkSidecar> =
+                files.iter().flat_map(|k| &k.artwork).map(|a| (a.path.as_str(), a)).collect();
+            let mut pictures = artwork::Pictures::default();
+            let mut settling: HashSet<&str> = HashSet::new();
+            let there = files
+                .iter()
+                .filter(|k| !k.missing && !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)));
+            for k in there {
+                if stop() {
+                    scanned.stopped = true;
+                    return Ok(scanned);
+                }
+                let mut now: Vec<ArtworkSidecar> = Vec::new();
+                for (kind, entry) in artwork::pictures_for(&listed, &k.path) {
+                    let had = k.artwork.iter().find(|a| a.kind == kind);
+                    let as_it_is = had
+                        .filter(|had| artwork::same(had, entry))
+                        .or_else(|| taken.get(entry.path.as_str()).copied().filter(|t| artwork::same(t, entry)));
+                    let read = match as_it_is {
+                        Some(read) => Some(ArtworkSidecar { kind: kind.to_owned(), ..read.clone() }),
+                        None if unsettled(entry) => {
+                            settling.insert(entry.path.as_str());
+                            None
+                        }
+                        None => pictures.read(source.as_ref(), blobs, kind, entry).await,
+                    };
+                    // One still being written, or that can't be read, leaves
+                    // what the file had until the next scan.
+                    if let Some(picture) = read.or_else(|| had.cloned()) {
+                        now.push(picture);
+                    }
+                }
+                if now != k.artwork {
+                    self.catalog.set_artwork(k.id, &now).await?;
+                    scanned.artwork += 1;
+                }
+            }
+            scanned.settling += settling.len();
+        }
+
         // Replaced files went: no longer missing.
         scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
         scanned.returned = returned.len();
@@ -491,6 +548,7 @@ impl Handler for Scanner {
                 changed = scanned.changed,
                 moved = scanned.moved,
                 nfos = scanned.nfos,
+                artwork = scanned.artwork,
                 missing = scanned.missing,
                 returned = scanned.returned,
                 removed = scanned.removed,
@@ -538,6 +596,8 @@ struct Listing {
     /// NFO files, by their paths in lower case: names that differ only in
     /// case are several.
     nfos: HashMap<String, Vec<Entry>>,
+    /// Pictures, by their paths without their extensions in lower case.
+    pictures: HashMap<String, Vec<Entry>>,
     unreadable: Vec<SourcePath>,
     /// Nothing at all was found under the root.
     empty: bool,
@@ -595,11 +655,20 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         by_path.entry(entry.path.as_str().to_lowercase()).or_default().push(entry);
     }
     let nfos = by_path;
+    let (pictures, files): (Vec<Entry>, Vec<Entry>) =
+        files.into_iter().partition(|entry| media::picture_file(&entry.path, &ignored));
+    let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
+    for entry in pictures {
+        let path = entry.path.as_str();
+        let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem).to_lowercase();
+        by_stem.entry(stem).or_default().push(entry);
+    }
+    let pictures = by_stem;
     let movies = files
         .into_iter()
         .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
         .collect();
-    Ok(Some(Listing { movies, nfos, unreadable, empty }))
+    Ok(Some(Listing { movies, nfos, pictures, unreadable, empty }))
 }
 
 async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>> {

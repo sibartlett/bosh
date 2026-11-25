@@ -7,7 +7,7 @@ schedule (every 6 hours, or daily for a watched one, not yet set by the
 owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, offline locations, and
-movies' NFOs (from Pley's `nfo.rs`). In
+movies' NFOs (from Pley's `nfo.rs`) and the pictures beside them. In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
@@ -23,7 +23,7 @@ queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Not yet: probing as a step of the scan
 itself, the list of files with problems, NFOs of other kinds than
-movies, artwork and subtitles beside files, extras as
+movies, subtitles beside files, extras as
 works, `.plexignore`, scanning only the folders that changed, an
 administrator confirming an
 offline location's files gone, the Needs a match screen, choosing
@@ -248,7 +248,15 @@ Read beside the file, and in its folder for the folder's work:
 - **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
   `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
   `<name>-thumb`, in JPEG, PNG or WebP; season artwork as
-  `season01-poster`.
+  `season01-poster`. A movie's are `<name>-poster` (or `<name>` alone),
+  `<name>-fanart` and so on beside it, else its stack's, else the plain
+  names in its folder when that holds one movie; `landscape` is its
+  `thumb`. Each is checked to be a picture by its own bytes, at most
+  20 MiB, and stored in the blob store; what was read is kept in the
+  file's `sidecars`, so it's read again only when its size or time
+  changes, and one still being written waits. The work's first copy's
+  picture of each kind is its `local` one, chosen unless the owner chose
+  another; when it goes, the provider's is chosen again.
 - **Subtitles**: `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
   WebVTT, ASS or PGS (`.sup`), attached to the copy.
 - Sidecars are read, never written: the server keeps what it makes in its

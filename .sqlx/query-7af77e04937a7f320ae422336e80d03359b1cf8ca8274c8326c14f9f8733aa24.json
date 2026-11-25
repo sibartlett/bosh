@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source = 'local' AS \"local!: bool\" FROM artwork WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "local!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7af77e04937a7f320ae422336e80d03359b1cf8ca8274c8326c14f9f8733aa24"
+}
