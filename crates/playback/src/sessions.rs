@@ -293,7 +293,7 @@ impl Playback {
             if candidate.decision.method.is_stream()
                 && let Err(err) = self.check_conversions(who, request.replaces, candidate.decision.method)
             {
-                no_stream = Some(err);
+                keep_first_limit(&mut no_stream, err);
                 continue;
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
@@ -307,7 +307,7 @@ impl Playback {
                     tracing::debug!(copy = %candidate.copy.id, "a copy didn't start: {reason}");
                     why = reason;
                 }
-                Err(NotStarted::NoStream(err)) => no_stream = Some(err),
+                Err(NotStarted::NoStream(err)) => keep_first_limit(&mut no_stream, err),
                 Err(NotStarted::Fail(err)) => return Err(err),
             }
         }
@@ -400,6 +400,10 @@ impl Playback {
         };
         let duration = copy.duration.or(candidate.media.as_ref().and_then(|m| m.duration_ms)).filter(|d| *d > 0);
         let start = self.start_at(who, work, copy, duration, start_ms).await.map_err(NotStarted::Fail)?;
+        // Taken up again past 90 % (a retry, another track, played again
+        // from there) of a work already watched: not watched twice.
+        let watched = past_watched(start, duration)
+            && self.inner.catalog.watched(who.profile, work.id).await.map_err(|err| NotStarted::Fail(err.into()))?;
         let decision = &candidate.decision;
         let (stream, duration) = match &decision.stream {
             None => {
@@ -484,7 +488,7 @@ impl Playback {
             position: start,
             state: PlayState::Buffering,
             dirty: false,
-            watched: false,
+            watched,
             last_report: now,
             ended: None,
         })
@@ -559,14 +563,15 @@ impl Playback {
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
-                    // Taken up again past 90 % after a session that marked
-                    // it watched (a retry, another track): not watched twice.
-                    let late = session.duration.is_some_and(|d| session.position as f64 >= d as f64 * WATCHED_AT);
-                    session.watched = late
-                        && state
-                            .sessions
-                            .values()
-                            .any(|s| s.watched && s.profile == who.profile && s.work == session.work);
+                    // As in `start`, for a session not yet written that
+                    // is, or will be, marked watched: one this replaces.
+                    if past_watched(session.position, session.duration) {
+                        session.watched |= state.sessions.values().any(|s| {
+                            s.profile == who.profile
+                                && s.work == session.work
+                                && (s.watched || past_watched(s.position, s.duration))
+                        });
+                    }
                     let replaced: Vec<Uuid> = state
                         .sessions
                         .values()
@@ -599,8 +604,9 @@ impl Playback {
     }
 
     /// A player's report (playback.md#sessions): where it is and whether
-    /// it plays. The position is written at once on a pause, a seek or a
-    /// stop, else with the next write; a stop ends the session.
+    /// it plays. The position is written at once on a change of state or a
+    /// seek, if the last report was a second or more before, else with the
+    /// next tick; a stop ends the session, and is always written.
     pub async fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<(), PlayError> {
         let now = self.now();
         let (write, ended, hold, touch) = {
@@ -847,6 +853,19 @@ impl Playback {
                 }
             }
         }
+    }
+}
+
+/// Whether `position` is past where a work counts as watched.
+fn past_watched(position: i64, duration: Option<i64>) -> bool {
+    duration.is_some_and(|d| d > 0 && position as f64 >= d as f64 * WATCHED_AT)
+}
+
+/// Keeps why no stream started: a limit reached, which names the sessions
+/// to stop, rather than a later copy's failure.
+fn keep_first_limit(kept: &mut Option<PlayError>, err: PlayError) {
+    if !matches!(kept, Some(PlayError::LimitReached { .. })) {
+        *kept = Some(err);
     }
 }
 

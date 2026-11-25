@@ -205,6 +205,18 @@ impl Catalog {
         Ok(row.map(|r| Progress { position: r.position, copy: r.copy, duration: r.duration }))
     }
 
+    /// Whether `profile` has watched `work`.
+    pub async fn watched(&self, profile: Uuid, work: Uuid) -> Result<bool, CatalogError> {
+        let watched = sqlx::query_scalar!(
+            r#"SELECT watched AS "w!: bool" FROM work_states WHERE profile_id = ?1 AND work_id = ?2"#,
+            profile,
+            work
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(watched.unwrap_or(false))
+    }
+
     /// Keeps where a profile got to (catalog.md#peoples-data): a resume
     /// point past the first minute; watched at 90 % of the duration. A
     /// work played again is no longer hidden from Continue Watching.

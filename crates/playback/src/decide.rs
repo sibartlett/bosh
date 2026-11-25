@@ -387,20 +387,23 @@ fn transcode_video(
 ) -> (VideoRequest, SegmentFormat) {
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
-    let decoder = profile.video.iter().find(|d| d.codec == name);
     // HDR is kept only as HEVC Main 10, which the transcoder must make and
-    // the device's HEVC decoder take.
-    let main10 = converter.hdr_hevc
-        && profile.video.iter().any(|d| {
-            d.codec == "hevc"
-                && (d.profiles.is_empty() || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main 10")))
-                && d.max_bit_depth.is_none_or(|b| b >= 10)
-        });
+    // one of the device's HEVC decoders take: that decoder's limits then.
+    let main10 = profile.video.iter().find(|d| {
+        hevc && converter.hdr_hevc
+            && d.codec == "hevc"
+            && (d.profiles.is_empty() || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main 10")))
+            && d.max_bit_depth.is_none_or(|b| b >= 10)
+    });
     let dynamic_range = match v.dynamic_range() {
-        _ if !hevc || !main10 => OutputRange::Sdr,
+        _ if main10.is_none() => OutputRange::Sdr,
         DynamicRange::Hlg if profile.shows(Hdr::Hlg) => OutputRange::Hlg,
         range if range.is_hdr() && profile.shows(Hdr::Hdr10) => OutputRange::Hdr10,
         _ => OutputRange::Sdr,
+    };
+    let decoder = match dynamic_range {
+        OutputRange::Sdr => profile.video.iter().find(|d| d.codec == name),
+        _ => main10,
     };
     let segments = match codec {
         VideoCodec::H264 if ts => SegmentFormat::Ts,
@@ -763,6 +766,39 @@ mod tests {
         assert_eq!(decided(&p, hardware), (VideoCodec::Hevc, OutputRange::Hdr10, SegmentFormat::Fmp4));
         let eight_bit = Converter { hdr_hevc: false, ..hardware };
         assert_eq!(decided(&p, eight_bit).1, OutputRange::Sdr, "the encoder doesn't make Main 10");
+    }
+
+    #[test]
+    fn hdr_kept_takes_the_limits_of_the_decoder_that_plays_it() {
+        let mut v = video("hevc", 3840, 2160);
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        v.profile = Some("Main 10".into());
+        let mut p = browser();
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main".into()],
+            max_width: Some(1280),
+            ..VideoDecoder::default()
+        });
+        p.video.push(VideoDecoder {
+            codec: "hevc".into(),
+            profiles: vec!["Main 10".into()],
+            max_width: Some(1920),
+            ..VideoDecoder::default()
+        });
+        p.hdr = vec![Hdr::Hdr10];
+        let m = media(vec![v, audio(1, "aac", 2, "eng")]);
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mkv"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+        })
+        .unwrap();
+        let video = d.stream.unwrap().video.unwrap();
+        assert_eq!((video.dynamic_range, video.max_width), (OutputRange::Hdr10, Some(1920)));
     }
 
     #[test]

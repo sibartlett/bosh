@@ -498,3 +498,19 @@ async fn taking_up_a_watched_session_again_isnt_watching_twice() {
     s.report(sam_on(TV), &again, HOUR * 96 / 100, PlayState::Stopped).await.unwrap();
     assert_eq!(s.times_watched().await, 1);
 }
+
+#[tokio::test]
+async fn a_retry_of_a_session_past_ninety_percent_not_yet_written_isnt_watching_twice() {
+    let s = setup(None).await;
+    let late = Some(HOUR * 95 / 100);
+    let played = s.playback.play(sam_on(TV), PlayRequest { start_ms: late, ..s.request(plays_it_all()) });
+    let played = played.await.unwrap();
+    // Within the second: held, not written.
+    s.report(sam_on(TV), &played, HOUR * 95 / 100, PlayState::Playing).await.unwrap();
+    let request = PlayRequest { start_ms: late, replaces: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(s.times_watched().await, 1, "the replaced session is written as it ends");
+    s.later(2);
+    s.report(sam_on(TV), &again, HOUR * 96 / 100, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.times_watched().await, 1);
+}

@@ -57,6 +57,11 @@ export function PlayerPage() {
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
 
+  // Another work: its failures start again.
+  useEffect(() => {
+    failures.current = 0;
+  }, [work]);
+
   useEffect(() => {
     if (!work) return;
     let cancelled = false;
@@ -107,6 +112,7 @@ export function PlayerPage() {
           key={decision.session}
           decision={decision}
           onEnded={setEnded}
+          onPlaying={() => (failures.current = 0)}
           onFailed={(position) => failed(position, decision.session)}
         />
       )}
@@ -146,7 +152,12 @@ function Problem({ error }: { error: Error }) {
 }
 
 /** The video, and its reports to the server while it plays. */
-function Playing(props: { decision: Decision; onEnded: (position: number) => void; onFailed: (position: number) => void }) {
+function Playing(props: {
+  decision: Decision;
+  onEnded: (position: number) => void;
+  onFailed: (position: number) => void;
+  onPlaying: () => void;
+}) {
   const { decision } = props;
   const ref = useRef<HTMLVideoElement>(null);
   // The latest callbacks, so a new render doesn't start the video again.
@@ -207,6 +218,7 @@ function Playing(props: { decision: Decision; onEnded: (position: number) => voi
 
     const playing = () => {
       started = true;
+      on.current.onPlaying();
       report("playing");
     };
     const paused = () => !video.ended && report("paused");
@@ -222,6 +234,8 @@ function Playing(props: { decision: Decision; onEnded: (position: number) => voi
     globalThis.addEventListener("pagehide", leaving);
     let pausedFor = 0;
     const every = setInterval(() => {
+      // Ended: the stop was reported, and the session is over.
+      if (video.ended) return;
       if (!video.paused) {
         pausedFor = 0;
         report("playing");

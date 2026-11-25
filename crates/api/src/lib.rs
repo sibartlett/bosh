@@ -54,6 +54,10 @@ pub const BODY_LIMIT: usize = 1024 * 1024;
 /// How long a request may run before it answers `503`, unless its route
 /// says it takes longer (streams).
 pub const REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
+/// What asking to play may take: starting a stream waits on the
+/// transcoder's job, up to a minute for a copy, and another copy may be
+/// tried.
+pub const PLAY_TIME_LIMIT: Duration = Duration::from_secs(150);
 /// How long `/health/ready` waits for the database.
 const READY_WAIT: Duration = Duration::from_secs(2);
 
@@ -233,9 +237,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(connections::remove))
         .routes(routes!(play::report))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
-        // Starting a stream waits on the transcoder's job, bounded by its
-        // own time limit (a minute: a remux reads the file's keyframes).
+        // Starting a stream waits on the transcoder's job (a remux reads
+        // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
+        .route_layer(axum::middleware::from_fn(layers::play_time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
         .routes(routes!(play::stream));

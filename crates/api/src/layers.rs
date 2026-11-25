@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use tracing::Instrument;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::{AppState, REQUEST_TIME_LIMIT};
+use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT};
 
 const HEADERS: [(HeaderName, &str); 4] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -139,7 +139,16 @@ fn in_the_error_shape(response: Response) -> Response {
 
 /// Answers `503` for a request still running after the limit.
 pub(crate) async fn time_limit(request: Request, next: Next) -> Response {
-    match tokio::time::timeout(REQUEST_TIME_LIMIT, next.run(request)).await {
+    limited(REQUEST_TIME_LIMIT, request, next).await
+}
+
+/// Asking to play's longer limit ([`PLAY_TIME_LIMIT`]).
+pub(crate) async fn play_time_limit(request: Request, next: Next) -> Response {
+    limited(PLAY_TIME_LIMIT, request, next).await
+}
+
+async fn limited(limit: std::time::Duration, request: Request, next: Next) -> Response {
+    match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
         Err(_) => ApiError::new(ErrorCode::Unavailable, "That took too long. Try again.").into_response(),
     }
