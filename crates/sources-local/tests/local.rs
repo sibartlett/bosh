@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use futures_util::{StreamExt, TryStreamExt};
+use futures_util::TryStreamExt;
 use integrations::BoxFuture;
 use sources_api::conformance::{self, Fixture};
 use sources_api::{Backend, Entry, Locator, Reader, Source, SourceError, SourcePath};
@@ -251,7 +251,7 @@ async fn a_folder_that_cant_be_read_fails_the_listing() {
     if permissions_hold(&shows) {
         let source = folder.source();
         let root = SourcePath::root();
-        let items: Vec<_> = source.walk(&root).collect::<Vec<_>>().await;
+        let items: Vec<_> = futures_util::StreamExt::collect::<Vec<_>>(source.walk(&root)).await;
         let unreadable: Vec<_> = items
             .iter()
             .filter_map(|item| match item {

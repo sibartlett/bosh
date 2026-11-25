@@ -256,6 +256,10 @@ fn normal_folder(path: &Path) -> Option<PathBuf> {
     let mut normal = PathBuf::new();
     for component in path.components() {
         match component {
+            // Windows drops a name's trailing dots and spaces, so `Movies `
+            // would open `Movies` but be kept as another root.
+            #[cfg(windows)]
+            Component::Normal(name) if name.to_str().is_none_or(|n| n.ends_with([' ', '.'])) => return None,
             Component::Prefix(_) | Component::RootDir | Component::Normal(_) => normal.push(component),
             Component::CurDir | Component::ParentDir => return None,
         }
