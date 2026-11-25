@@ -9,7 +9,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
-use transcoder_api::{API_VERSION, ErrorBody, MediaInfo, ProbeRequest, TranscoderInfo};
+use transcoder_api::{
+    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, MediaInfo, ProbeRequest, TranscoderInfo,
+};
 
 /// How long the transcoder may take to take a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -18,6 +20,16 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// How long the transcoder's information may take.
 const INFO_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long making a job may take: it reads the file's start, and its
+/// keyframes for a remux.
+const JOB_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a job's file may take to start coming: the transcoder waits
+/// 45 seconds for a segment before it answers `timeout`.
+const FILE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a small request (ending a job, a hold) may take.
+const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A job's id, as the transcoder makes them, at most.
+const JOB_ID_AT_MOST: usize = 128;
 /// The most of an answer read: a probe is kept only up to
 /// [`catalog::PROBE_AT_MOST`], and an error's message is short.
 const ANSWER_AT_MOST: usize = 256 * 1024;
@@ -120,6 +132,75 @@ impl Transcoder {
         Ok((info, body))
     }
 
+    /// Makes an HLS job (TRANSCODER.md#jobs): its segments are made as
+    /// they're asked for.
+    pub async fn create_job(&self, request: &JobRequest) -> Result<JobCreated, TranscoderError> {
+        let body = self.post("v1/jobs", request, JOB_TIMEOUT).await?;
+        let created: JobCreated =
+            serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
+        if !is_job_id(&created.id) {
+            return Err(TranscoderError::Unreadable("the job's id isn't one".into()));
+        }
+        Ok(created)
+    }
+
+    /// Ends a job: its process stops and its segments go. One already gone
+    /// is ended.
+    pub async fn delete_job(&self, id: &str) -> Result<(), TranscoderError> {
+        let url = self.job_url(id, None)?;
+        let response = self.client.delete(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        match answer(response).await {
+            Ok(_) => Ok(()),
+            Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// A job's file (a playlist, a segment, an fMP4 init), as it comes:
+    /// the caller reads its body. `file` is one of the names a job's
+    /// playlists give, checked by the caller.
+    pub async fn job_file(&self, id: &str, file: &str) -> Result<reqwest::Response, TranscoderError> {
+        let url = self.job_url(id, Some(file))?;
+        let response = self
+            .client
+            .get(url)
+            .bearer_auth(&*self.token)
+            .timeout(FILE_TIMEOUT)
+            .send()
+            .await
+            .map_err(|err| TranscoderError::Unreachable(err.without_url().to_string()))?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        // An error's body is short: read as any other answer's.
+        match answer(Ok(response)).await {
+            Err(err) => Err(err),
+            Ok(_) => Err(TranscoderError::Unreadable("a failure read as a success".into())),
+        }
+    }
+
+    /// Holds the transcoder's background work while a playback it doesn't
+    /// run itself (a direct play) goes on, for `ms` (a minute at most).
+    /// Transcoders before holds answer `404`, which is no failure.
+    pub async fn hold(&self, ms: u64) -> Result<(), TranscoderError> {
+        match self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await {
+            Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// `v1/jobs/{id}` or `v1/jobs/{id}/{file}`, the id and the file checked
+    /// to be names, so neither leaves the job's path.
+    fn job_url(&self, id: &str, file: Option<&str>) -> Result<Url, TranscoderError> {
+        if !is_job_id(id) || file.is_some_and(|f| !is_job_id(f)) {
+            return Err(TranscoderError::Unreadable("a job's id or file isn't a name".into()));
+        }
+        match file {
+            Some(file) => self.url(&format!("v1/jobs/{id}/{file}")),
+            None => self.url(&format!("v1/jobs/{id}")),
+        }
+    }
+
     async fn get_json<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
@@ -154,6 +235,15 @@ impl Transcoder {
     fn url(&self, path: &str) -> Result<Url, TranscoderError> {
         self.base.join(path).map_err(|err| TranscoderError::Unreachable(err.to_string()))
     }
+}
+
+/// Letters, digits, `-`, `_` and `.` but not leading: a name that can't
+/// leave the path it's joined to.
+fn is_job_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= JOB_ID_AT_MOST
+        && !id.starts_with('.')
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// The body of a successful answer, read up to [`ANSWER_AT_MOST`]; an

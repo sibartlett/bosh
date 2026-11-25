@@ -1,6 +1,6 @@
 [package]
 name = "playback"
-description = "Playback: so far, the managed transcoder, speaking to it, and probing scanned files with it"
+description = "Playback: device profiles, decisions, sessions and their streams, over the transcoder"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ bytes.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+futures-util.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 reqwest.workspace = true
