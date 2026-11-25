@@ -16,7 +16,7 @@ schemars.workspace = true
 serde_json.workspace = true
 sources-api.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 

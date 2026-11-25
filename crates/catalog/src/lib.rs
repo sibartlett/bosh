@@ -56,6 +56,45 @@ pub struct NewLibrary {
     pub locations: Vec<NewLocation>,
 }
 
+impl NewLibrary {
+    /// Whether it can be added, by its fields alone: callers check these
+    /// before the slower checks of its locations.
+    pub fn check(&self) -> Result<(), CatalogError> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err(invalid("name", "it's empty"));
+        }
+        if name.chars().count() > NAME_AT_MOST {
+            return Err(invalid("name", "it's too long"));
+        }
+        if !KINDS.contains(&self.kind.as_str()) {
+            return Err(invalid("kind", "there's no such kind"));
+        }
+        if !is_language(&self.language) {
+            return Err(invalid("language", "it isn't a language tag"));
+        }
+        if self.country.len() != 2 || !self.country.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err(invalid("country", "it isn't a two-letter country code"));
+        }
+        if self.locations.is_empty() {
+            return Err(invalid("locations", "a library needs at least one"));
+        }
+        if self.locations.len() > LOCATIONS_AT_MOST {
+            return Err(invalid("locations", "there are too many"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for location in &self.locations {
+            if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
+                return Err(invalid("locations", "a root is empty, too long, or has a NUL"));
+            }
+            if !seen.insert((location.connection, location.root.as_str())) {
+                return Err(invalid("locations", "a location is there twice"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewLocation {
     pub connection: Uuid,
@@ -100,9 +139,12 @@ impl Catalog {
 
     /// One library, with its locations in order.
     pub async fn library(&self, id: Uuid) -> Result<Option<LibraryDetail>, CatalogError> {
+        // One snapshot for both, so a library removed meanwhile isn't read
+        // without its locations.
+        let mut read = self.db.read().begin().await?;
         let Some(row) =
             sqlx::query!(r#"SELECT id AS "id!: Uuid", name, kind, language, country FROM libraries WHERE id = ?1"#, id)
-                .fetch_optional(self.db.read())
+                .fetch_optional(&mut *read)
                 .await?
         else {
             return Ok(None);
@@ -112,7 +154,7 @@ impl Catalog {
                FROM locations WHERE library_id = ?1 ORDER BY position"#,
             id
         )
-        .fetch_all(self.db.read())
+        .fetch_all(&mut *read)
         .await?
         .into_iter()
         .map(|row| Location { id: row.id, connection: row.connection, root: row.root, reachable: row.reachable })
@@ -127,38 +169,8 @@ impl Catalog {
 
     /// Adds a library, last in the shared order.
     pub async fn add_library(&self, new: NewLibrary) -> Result<LibraryDetail, CatalogError> {
+        new.check()?;
         let name = new.name.trim();
-        if name.is_empty() {
-            return Err(invalid("name", "it's empty"));
-        }
-        if name.chars().count() > NAME_AT_MOST {
-            return Err(invalid("name", "it's too long"));
-        }
-        if !KINDS.contains(&new.kind.as_str()) {
-            return Err(invalid("kind", "there's no such kind"));
-        }
-        if !is_language(&new.language) {
-            return Err(invalid("language", "it isn't a language tag"));
-        }
-        if new.country.len() != 2 || !new.country.bytes().all(|b| b.is_ascii_uppercase()) {
-            return Err(invalid("country", "it isn't a two-letter country code"));
-        }
-        if new.locations.is_empty() {
-            return Err(invalid("locations", "a library needs at least one"));
-        }
-        if new.locations.len() > LOCATIONS_AT_MOST {
-            return Err(invalid("locations", "there are too many"));
-        }
-        let mut seen = std::collections::HashSet::new();
-        for location in &new.locations {
-            if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
-                return Err(invalid("locations", "a root is empty, too long, or has a NUL"));
-            }
-            if !seen.insert((location.connection, location.root.as_str())) {
-                return Err(invalid("locations", "a location is there twice"));
-            }
-        }
-
         let id = self.context.new_id();
         let created = now_ms(&self.context);
         let mut tx = self.db.write().await?;

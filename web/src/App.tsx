@@ -289,7 +289,14 @@ function AddLibrary() {
           <button type="submit" disabled={!folder}>
             Add
           </button>{" "}
-          <button type="button" onClick={() => setOpen(false)}>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setFolder(null);
+              add.reset();
+            }}
+          >
             Cancel
           </button>
         </p>

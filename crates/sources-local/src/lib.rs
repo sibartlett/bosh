@@ -114,6 +114,10 @@ pub enum ThisComputerError {
 /// The connection that stands for this computer: saved the first time it's
 /// asked for, and open.
 pub async fn this_computer(connections: &integrations::Connections) -> Result<uuid::Uuid, ThisComputerError> {
+    // One at a time, so the start and a library being added at once save
+    // one connection, not two.
+    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = ONE_AT_A_TIME.lock().await;
     let saved = connections.store().list().await?.into_iter().find(|info| info.integration == "local");
     let id = match saved {
         Some(info) => info.id,
@@ -134,6 +138,8 @@ pub async fn this_computer(connections: &integrations::Connections) -> Result<uu
 
 /// The most folders [`browse`] lists from one folder.
 pub const BROWSE_AT_MOST: usize = 5000;
+/// The most entries [`browse`] reads from one folder, files included.
+const BROWSE_READ_AT_MOST: usize = 200_000;
 
 /// A folder's folders, for choosing a location's root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,30 +179,32 @@ pub async fn browse(path: Option<&Path>) -> io::Result<Folders> {
 
 fn browse_now(path: Option<PathBuf>) -> io::Result<Folders> {
     let (listed, real) = match path {
-        Some(path) if path.is_absolute() => {
+        Some(path) => {
+            let path = normal_folder(&path)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an absolute path, or has `..`"))?;
             let real = std::fs::canonicalize(&path)?;
             (Some(path), real)
         }
-        Some(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "not an absolute path")),
         None if cfg!(windows) => return Ok(drives()),
         None => (None, PathBuf::from("/")),
     };
-    let mut folders = Vec::new();
-    let mut more = false;
-    for found in std::fs::read_dir(&real)? {
+    // Every folder's name is read and sorted before the list is cut, so
+    // what's shown is the first in order; a folder holding more than a
+    // listing could ever need is read only so far.
+    let mut names = Vec::new();
+    for found in std::fs::read_dir(&real)?.take(BROWSE_READ_AT_MOST) {
         let Ok(found) = found else { continue };
         let Ok(name) = found.file_name().into_string() else { continue };
         if system_folder(&name) || !std::fs::metadata(found.path()).is_ok_and(|meta| meta.is_dir()) {
             continue;
         }
-        if folders.len() == BROWSE_AT_MOST {
-            more = true;
-            break;
-        }
-        let path = listed.as_deref().unwrap_or(Path::new("/")).join(&name);
-        folders.push(Folder { name, path });
+        names.push(name);
     }
-    folders.sort_by_cached_key(|folder| folder.name.to_lowercase());
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    let more = names.len() > BROWSE_AT_MOST;
+    names.truncate(BROWSE_AT_MOST);
+    let base = listed.as_deref().unwrap_or(Path::new("/"));
+    let folders = names.into_iter().map(|name| Folder { path: base.join(&name), name }).collect();
     let parent = listed.as_deref().and_then(Path::parent).map(Path::to_path_buf);
     let parent = if cfg!(windows) { parent } else { parent.filter(|_| listed.as_deref() != Some(Path::new("/"))) };
     Ok(Folders { path: listed, parent, folders, more })
@@ -228,6 +236,31 @@ impl Backend for LocalBackend {
         }
         Ok(Arc::new(LocalSource::new(path.to_path_buf())))
     }
+
+    /// An absolute folder, without `.`, `..`, doubled separators or a
+    /// trailing one. Links in it aren't resolved: the folder is kept as
+    /// the owner named it.
+    fn root(&self, given: &str) -> Result<String, SourceError> {
+        normal_folder(Path::new(given))
+            .and_then(|path| path.into_os_string().into_string().ok())
+            .ok_or_else(|| SourceError::BadRoot(given.to_owned()))
+    }
+}
+
+/// `path` written one way, if it's absolute and has no `.` or `..`.
+fn normal_folder(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) {
+        return None;
+    }
+    let mut normal = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => normal.push(component),
+            Component::CurDir | Component::ParentDir => return None,
+        }
+    }
+    Some(normal)
 }
 
 /// One folder on this computer, made only by [`LocalBackend::at`].

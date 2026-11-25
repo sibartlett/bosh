@@ -139,6 +139,23 @@ async fn a_library_needs_folders_that_can_be_read() {
 }
 
 #[tokio::test]
+async fn roots_are_stored_as_whole_normal_paths() {
+    let s = server(Some(OWNER)).await;
+    let root = s.root("Movies");
+    let added =
+        json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": format!("{root}/") }] })).await)
+            .await;
+    assert_eq!(added["locations"][0]["root"], root.as_str());
+
+    let up = format!("{}/Movies/../Shows", s.media.path().to_str().unwrap());
+    let spaced = format!("{root} ");
+    for root in [up, spaced] {
+        let response = s.add(json!({ "name": "Other", "kind": "movies", "locations": [{ "root": root }] })).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{root}");
+    }
+}
+
+#[tokio::test]
 async fn only_administrators_change_libraries_or_see_folders() {
     let owner = server(Some(OWNER)).await;
     let body = json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": owner.root("Movies") }] });

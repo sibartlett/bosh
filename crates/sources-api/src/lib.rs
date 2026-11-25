@@ -72,6 +72,13 @@ pub type Result<T, E = SourceError> = std::result::Result<T, E>;
 /// A connection's `Source` role: the store it reaches, and the locations
 /// opened in it.
 pub trait Backend: Send + Sync {
+    /// A root as the location keeps it, written one way, so the same place
+    /// is never two locations: a folder without a trailing separator, say.
+    /// Refuses what can't be a root.
+    fn root(&self, given: &str) -> Result<String> {
+        Ok(given.to_owned())
+    }
+
     /// Opens a location's root, as the location keeps it: a folder, a
     /// bucket and prefix, a share on a paired server. Opening doesn't read:
     /// a root that's offline opens, and reading it says so.

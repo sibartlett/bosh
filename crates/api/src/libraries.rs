@@ -162,20 +162,30 @@ pub(crate) async fn add(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "The body isn't a library.").into_response();
     };
+    // The fields first, with the roots as sent, so a wrong name is said
+    // before any folder is looked at.
+    let mut new = NewLibrary {
+        name: request.name,
+        kind: request.kind,
+        language: request.language.unwrap_or_else(|| "en".into()),
+        country: request.country.unwrap_or_else(|| "US".into()),
+        locations: request
+            .locations
+            .iter()
+            .map(|l| NewLocation { connection: l.connection.unwrap_or_default(), root: l.root.clone() })
+            .collect(),
+    };
+    if let Err(CatalogError::Invalid { field, why }) = new.check() {
+        return invalid(field, &sentence(why));
+    }
     let mut locations = Vec::with_capacity(request.locations.len());
-    for location in request.locations.into_iter().take(catalog::LOCATIONS_AT_MOST + 1) {
+    for location in request.locations {
         match checked_location(&state, location).await {
             Ok(location) => locations.push(location),
             Err(response) => return *response,
         }
     }
-    let new = NewLibrary {
-        name: request.name,
-        kind: request.kind,
-        language: request.language.unwrap_or_else(|| "en".into()),
-        country: request.country.unwrap_or_else(|| "US".into()),
-        locations,
-    };
+    new.locations = locations;
     match state.catalog.add_library(new).await {
         Ok(detail) => {
             publish(&state, detail.library.id);
@@ -196,13 +206,19 @@ async fn checked_location(state: &AppState, location: NewLocationRequest) -> Res
             Box::new(ApiError::new(ErrorCode::Internal, "This computer's folders can't be reached.").into_response())
         })?,
     };
-    let backend = state
-        .connections
-        .get(connection)
-        .and_then(|open| sources_api::source_of(open.as_ref()))
+    let Some(open) = state.connections.get(connection) else {
+        let saved = state.connections.store().get(connection).await.ok().flatten();
+        let why = match saved {
+            Some(_) => "That connection isn't open: it may still be starting, or offline. Try again in a moment.",
+            None => "There's no such connection.",
+        };
+        return Err(Box::new(invalid("locations", why)));
+    };
+    let backend = sources_api::source_of(open.as_ref())
         .ok_or_else(|| Box::new(invalid("locations", "That connection isn't one whose files can be read.")))?;
-    let root = location.root.trim().to_owned();
-    let source = backend.at(&root).map_err(|_| Box::new(invalid("locations", "Choose a folder by its whole path.")))?;
+    let bad_root = || Box::new(invalid("locations", "Choose a folder by its whole path, without `.` or `..`."));
+    let root = backend.root(&location.root).map_err(|_| bad_root())?;
+    let source = backend.at(&root).map_err(|_| bad_root())?;
     match source.stat(&SourcePath::root()).await {
         Ok(Some(entry)) if entry.kind == EntryKind::Folder => Ok(NewLocation { connection, root }),
         Ok(_) | Err(SourceError::Offline(_)) => {
@@ -369,7 +385,7 @@ async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Resp
 }
 
 fn invalid(field: &str, message: &str) -> Response {
-    ApiError::new(ErrorCode::Invalid, format!("Check the {field}: {message}"))
+    ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
         .with_details(serde_json::json!({ "fields": { field: message } }))
         .into_response()
 }
