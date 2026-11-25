@@ -248,6 +248,9 @@ A viewer asks for a channel; the server picks a feed:
 When a tuner's feed fails while people watch, the server moves them to the
 next feed of the channel without them asking, keeping their place in the
 pause buffer where it can.
+A stream read again, from the same feed or the next, can start its
+timestamps over; the web player takes that as Pley's does
+([web.md](web.md#live-tv)).
 
 ## Connections
 

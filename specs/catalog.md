@@ -81,7 +81,10 @@ locations, its settings, and who may see it.
 | `videos` | Home videos and other video, in groups |
 
 - **Locations**: one or more, each a connection's `Source` and a root in it
-  ([sources.md](sources.md)). Locations on any backends mix (SRC-8).
+  ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
+  keeps when its last full walk began apart from when it was last
+  scanned, since a scan may look only where things changed
+  ([scanning.md](scanning.md#scanning-what-changed)).
 - **Settings**: metadata language and country, which providers, whether
   to make seek previews and intro markers, import target for automation;
   `.strm` files on or off, and for them whether local addresses are
@@ -339,6 +342,11 @@ Works are refreshed from providers on a schedule that slows with age
 (daily for a show airing now, monthly for an old movie), when a person asks,
 and when a match changes. A refresh never removes a value the provider no
 longer has if the value came from elsewhere.
+
+A show counts as fetched only once its seasons are, and is fetched again
+when a scan adds episodes to it. A work a provider found nothing for is
+looked up again on a wait that grows from a day to a month; a provider's
+error isn't "found nothing" ([scanning.md](scanning.md#needs-a-match)).
 
 ### Where to watch
 
@@ -686,7 +694,9 @@ number of one catalog counter (`catalog_seq`), so that:
   - the age a content rating is for, worked out once and inherited by a
     show's episodes, so age limits filter on a number;
   - when each work's metadata and credits were last fetched, for the
-    refresh schedule;
+    refresh schedule, and for a work a provider found nothing for, when
+    it was last looked up, for the wait before the next
+    ([scanning.md](scanning.md#needs-a-match));
   - pairs the owner keeps apart, so a split survives matching alike;
   - a collection's position as a fraction, so a book sits at 2.5 in its
     series.
