@@ -236,35 +236,43 @@ impl Scanner {
         // there moved, to one stack: its folder renamed. One disc renamed
         // alone leaves it, for the stack its new name is in.
         let missing_now: HashSet<Uuid> = missing.iter().copied().collect();
-        let mut parts_of: HashMap<Uuid, usize> = HashMap::new();
-        for k in known.iter().filter(|k| !k.missing && !missing_now.contains(&k.id)) {
+        // Each copy's parts in all, and those there before this scan's
+        // moves (back this scan counts as there).
+        let mut parts_of: HashMap<Uuid, (usize, usize)> = HashMap::new();
+        for k in &known {
             if let Some(copy) = k.copy {
-                *parts_of.entry(copy).or_default() += 1;
+                let entry = parts_of.entry(copy).or_default();
+                entry.0 += 1;
+                if (!k.missing || returned.contains(&k.id)) && !missing_now.contains(&k.id) {
+                    entry.1 += 1;
+                }
             }
         }
-        let mut moved_of: HashMap<Uuid, (usize, HashSet<String>)> = HashMap::new();
+        let mut moved_of: HashMap<Uuid, MovedParts> = HashMap::new();
         for (k, file) in &moves {
             if let Some(copy) = k.copy {
                 let entry = moved_of.entry(copy).or_default();
-                entry.0 += 1;
-                entry.1.insert(names::stack_key(file.entry.path.as_str()));
+                entry.stacks.insert(names::stack_key(file.entry.path.as_str()));
+                entry.places.push((k.id, file.name.part.map_or(0, i64::from)));
             }
         }
+        let mut renumbered: HashSet<Uuid> = HashSet::new();
         for (k, file) in moves {
-            let whole = k.copy.is_some_and(|copy| {
-                let parts = parts_of.get(&copy).copied().unwrap_or(0);
-                moved_of.get(&copy).is_some_and(|(count, keys)| parts > 1 && *count == parts && keys.len() == 1)
+            let of = k.copy.and_then(|copy| Some((copy, parts_of.get(&copy)?, moved_of.get(&copy)?)));
+            let whole = of.is_some_and(|(_, (all, there), moved)| {
+                *all > 1 && moved.places.len() == *there && moved.stacks.len() == 1
             });
-            let key = names::stack_key(file.entry.path.as_str());
-            let how = Move {
-                whole,
-                position: file.name.part.map_or(0, i64::from),
-                into: if file.name.part.is_some() {
-                    known_stacks.get(&key).cloned().unwrap_or_default()
-                } else {
-                    Vec::new()
-                },
+            // The copy's new places, given with its first part to move.
+            let renumber = match of {
+                Some((copy, _, moved)) if whole && renumbered.insert(copy) => moved.places.clone(),
+                _ => Vec::new(),
             };
+            let key = names::stack_key(file.entry.path.as_str());
+            let into = match file.name.part {
+                Some(_) => known_stacks.get(&key).cloned().unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let how = Move { whole, position: file.name.part.map_or(0, i64::from), into, renumber };
             let guess = guess(&file.name);
             let went = self.catalog.file_moved(k.id, &facts(file.entry, Some(file.fingerprint)), &guess, &how).await?;
             replaced.extend(went.replaced);
@@ -505,6 +513,14 @@ fn facts(entry: &Entry, fingerprint: Option<Vec<u8>>) -> FileFacts {
         version: entry.version.clone(),
         fingerprint,
     }
+}
+
+/// The parts of a copy that moved in a scan: the stacks their new names
+/// are in, and each one's new place.
+#[derive(Default)]
+struct MovedParts {
+    stacks: HashSet<String>,
+    places: Vec<(Uuid, i64)>,
 }
 
 /// A new file, read: what its name says, and its fingerprint.

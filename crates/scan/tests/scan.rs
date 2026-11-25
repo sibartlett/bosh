@@ -730,3 +730,82 @@ async fn a_disc_added_as_its_stack_is_renamed_joins_it() {
     assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
     assert_eq!(s.parts("Heat").await, [3]);
 }
+
+#[tokio::test]
+async fn a_disc_renamed_into_a_matched_stack_leaves_no_work_behind() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - cd1.avi", 70_000);
+    s.file("Heat (1995)/Heat (1995) - cd2.avi", 80_000);
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'matched'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.rename("Heat (1995)/Heat (1995) - cd2.avi", "Heat (1995)/Heat (1995) - cd2.mkv");
+    s.scan().await;
+    assert_eq!(s.parts("Heat").await, [2], "it rejoined its stack");
+    let stray: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM works w WHERE w.copies_gone IS NULL
+         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id)",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(stray, 0, "a work made for it is marked for removing");
+}
+
+#[tokio::test]
+async fn a_disc_renamed_without_a_number_keeps_its_place() {
+    let s = setup().await;
+    s.file("Heat (2003)/Heat (2003) - cd1.avi", 70_000);
+    s.file("Heat (2003)/Heat (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Heat (2003).avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+}
+
+#[tokio::test]
+async fn two_discs_one_missing_move_whole() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Haet (2003)/Haet (2003) - cd2.avi")).unwrap();
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/0"]);
+    assert_eq!(s.parts("Heat").await, [2]);
+}
+
+#[tokio::test]
+async fn a_disc_back_where_it_was_stays_as_the_rest_move() {
+    let s = setup().await;
+    for n in 1..=3 {
+        s.file(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), 70_000 + n);
+    }
+    s.scan().await;
+    let aside = s.media.path().parent().unwrap().join(format!("cd3-{}", std::process::id()));
+    std::fs::rename(s.media.path().join("Haet (2003)/Haet (2003) - cd3.avi"), &aside).unwrap();
+    s.scan().await;
+    std::fs::rename(&aside, s.media.path().join("Haet (2003)/Haet (2003) - cd3.avi")).unwrap();
+    for n in 1..=2 {
+        s.rename(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), &format!("Heat (2003)/Heat (2003) - cd{n}.avi"));
+    }
+    s.scan().await;
+    assert_eq!(s.parts("Heat").await, [2]);
+    assert_eq!(s.copies("Haet").await, [(None, vec!["Haet (2003)/Haet (2003) - cd3.avi".to_owned()])]);
+}
+
+#[tokio::test]
+async fn a_stack_renamed_with_its_discs_renumbered_plays_in_its_new_order() {
+    let s = setup().await;
+    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
+    s.file("Haet (2003)/Haet (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd2.avi");
+    s.rename("Haet (2003)/Haet (2003) - cd2.avi", "Heat (2003)/Heat (2003) - cd1.avi");
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (2003): 1/1"]);
+    assert_eq!(s.copies("Heat").await[0].1, ["Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd2.avi"]);
+}

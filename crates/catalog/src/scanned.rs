@@ -63,6 +63,9 @@ pub struct Move {
     pub position: i64,
     /// Copies of the stack its new name is in, to join in this order.
     pub into: Vec<Uuid>,
+    /// With `whole`: each moved part of the copy and its new place, so a
+    /// stack renamed with its discs renumbered plays in its new order.
+    pub renumber: Vec<(Uuid, i64)>,
 }
 
 /// Where a moved file went.
@@ -347,7 +350,10 @@ impl Catalog {
             // A copy matched by hand stays where the owner put it; one its
             // new name still names stays too, renumbered if it can be.
             Some(c) if c.by_owner || (c.work == work && c.edition_key == edition_key) => {
+                // A disc of a stack renamed without a number keeps its
+                // place: 0 isn't a place in a stack.
                 if c.position != how.position
+                    && (how.position > 0 || c.parts == 1)
                     && let Some(r) = free_place(&mut tx, c.copy, how.position).await?
                 {
                     replaced = r;
@@ -376,6 +382,7 @@ impl Catalog {
                 )
                 .execute(&mut *tx)
                 .await?;
+                renumber(&mut tx, c.copy, &how.renumber).await?;
                 availability(&mut tx, c.work, now).await?;
                 availability(&mut tx, work, now).await?;
                 c.copy
@@ -422,6 +429,9 @@ impl Catalog {
                 copy
             }
         };
+        // A work its name was found or made for that it didn't go to:
+        // marked so, if it has no copies, for removing later.
+        availability(&mut tx, work, now).await?;
         tx.commit().await?;
         Ok(Moved { copy, replaced })
     }
@@ -767,6 +777,47 @@ async fn free_place(
     })
 }
 
+/// Gives parts of `copy` new places, all at once: first each to a place
+/// of its own below 0, then each to its new place unless another part
+/// holds it; any left go after the rest, in order.
+async fn renumber(
+    tx: &mut Transaction<'static, Sqlite>,
+    copy: Uuid,
+    places: &[(Uuid, i64)],
+) -> Result<(), CatalogError> {
+    let mut parked = Vec::new();
+    for (n, (file, place)) in places.iter().enumerate() {
+        let temp = -1 - i64::try_from(n).unwrap_or(0);
+        let done =
+            sqlx::query!("UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2", copy, file, temp)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+        if done > 0 {
+            parked.push((*file, *place));
+        }
+    }
+    for (file, place) in parked {
+        sqlx::query!(
+            "UPDATE copy_parts SET position = ?3 WHERE copy_id = ?1 AND file_id = ?2
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts q WHERE q.copy_id = ?1 AND q.position = ?3)",
+            copy,
+            file,
+            place
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query!(
+        "UPDATE copy_parts SET position = (SELECT max(0, max(position)) FROM copy_parts WHERE copy_id = ?1) - position
+         WHERE copy_id = ?1 AND position < 0",
+        copy
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Copies of `work` with no files left go (catalog.md#copies).
 pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
     sqlx::query!(
@@ -793,7 +844,8 @@ pub(crate) async fn availability(
     let rows = sqlx::query!(
         r#"WITH per_copy AS (
                SELECT c.id, c.added, l.library_id,
-                      CASE WHEN COUNT(*) > 1 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
+                      CASE WHEN c.origin = 'scanned' AND COUNT(*) > 1
+                                AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
                            ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
