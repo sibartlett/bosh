@@ -1,10 +1,13 @@
 # Hand checks
 
 Status: **draft**. Expect changes. Covers what's built so far: watching
-locations and the scheduled walks, scanning, movies' NFOs, search, play
-sessions and resume, and the Jellyfin API's first slice.
+locations and the scheduled walks, scanning, search, play sessions and
+resume, and the Jellyfin API's first slice. The NFO checks (SYN-5, and the
+NFO parts of WIN-2, MAC-1 and SHR-4) wait for movies' NFOs, in pull request
+#31, to merge.
 
-CI builds and tests on Linux, macOS and Windows, but its runners have none
+CI builds and tests on Linux and Windows, and on macOS when run by hand
+([practices.md](practices.md#ci)), but its runners have none
 of what real machines have: a Synology's inotify limit and `@eaDir`
 folders, shares that send no events, a disk unplugged, a slow SD card, an
 Apple TV. These checks are run by hand on those machines. Each has a name
@@ -46,8 +49,10 @@ it covers.
 ## Synology NAS
 
 **SYN-1 · Runs in Container Manager**
-- Set up: the Docker image in Container Manager, its data folder on
-  `/volume1`, a shared folder of movies mounted read-only.
+- Set up: the Docker image in a Container Manager project made from
+  `deploy/docker/compose.yaml` (it gives the 30 seconds to stop), its data
+  folder on `/volume1`, a shared folder of movies mounted read-only, and
+  `PUID` and `PGID` set to a DSM user who can read that folder.
 - Do: start it, sign in from a browser, add the library, stop the
   container, start it again.
 - Pass: it serves within 5 seconds of starting; the first scan lists the
@@ -58,14 +63,17 @@ it covers.
 
 **SYN-2 · Watches stay under inotify's limit**
 - Set up: a library on a shared folder that DSM has indexed, so it has
-  `@eaDir` folders. Note `cat /proc/sys/fs/inotify/max_user_watches`
-  (8,192 by default).
-- Do: wait for the first scan. Count the folders a scan reads:
-  `find <root> -type d -not -path '*/@eaDir*' -not -path '*/#snapshot*' -not -path '*/.*' | wc -l`.
+  `@eaDir` folders, with fewer than 7,000 folders (past nine tenths of the
+  limit it isn't watched: LIN-2). Note
+  `cat /proc/sys/fs/inotify/max_user_watches` (8,192 by default).
+- Do: wait for the first scan. Count the folders a scan reads, leaving out
+  those it skips (`media::left_out_folder`):
+  `find <root> -type d \( -name '.*' -o -iname '@eaDir' -o -iname '#snapshot' -o -iname '#recycle' -o -iname 'sample' -o -iname 'samples' -o -iname '_UNPACK_*' -o -iname 'lost+found' \) -prune -o -type d -print | wc -l`.
   Count the watches the server holds: the `inotify wd:` lines in
-  `/proc/<pid>/fdinfo/*` for its inotify descriptors.
-- Pass: the watches match the folders, give or take a few; none is under
-  `@eaDir` or `#snapshot`. The log has no "can't be watched".
+  `/proc/<pid>/fdinfo/*` for its inotify descriptors. To see which folder
+  a watch is, match its hex `ino:` with `find <root> -type d -printf '%i %p\n'`.
+- Pass: the watches match the folders; none is under `@eaDir`,
+  `#snapshot` or `#recycle`. The log has no "can't be watched".
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes),
   `crates/sources-local/src/watch.rs`.
 
@@ -84,7 +92,8 @@ it covers.
   visible" on, so `#snapshot` shows in it; `@eaDir` folders from indexing.
 - Do: take a snapshot while the server runs. Open "Add a library" and
   browse into the shared folder.
-- Pass: the snapshot queues no scan (the debug log shows none); no work
+- Pass: the snapshot causes no scan (no "a location was scanned" line for
+  the location follows it); no work
   comes from `#snapshot` or `@eaDir`; the folder browser doesn't list
   them.
 - Covers: [scanning.md: reading a file](scanning.md#reading-a-file),
@@ -155,7 +164,7 @@ console.
 
 **WIN-1 · Watching with ReadDirectoryChangesW**
 - Set up: a library on an NTFS folder.
-- Do: copy a movie in; rename a movie's folder; play a movie partway first.
+- Do: play a movie partway; rename its folder; copy a new movie in.
 - Pass: the new movie appears within 2 minutes; the renamed folder's movie
   keeps its work and resume point; nothing scans over and over while the
   folder sits still.
@@ -183,8 +192,9 @@ console.
 **WIN-4 · Stopping and the lock**
 - Do: start a second server on the same data folder. Then press Ctrl-C in
   the first one's console.
-- Pass: the second stops at once, naming the process that holds the lock;
-  Ctrl-C stops the first within 30 seconds.
+- Pass: the second stops at once, saying another Bosh uses the data
+  folder (Windows locks the whole file, so it can't name the process, as
+  Linux and macOS do); Ctrl-C stops the first within 30 seconds.
 - Covers: [ops.md: starting and stopping](ops.md#starting-and-stopping).
 
 ## Raspberry Pi
@@ -246,12 +256,17 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   (shares on this computer).
 
 **SHR-2 · A share that goes offline mid-scan**
-- Set up: a share with a few hundred movies, not yet scanned.
+- Set up: a share with a few hundred movies, not yet scanned, mounted
+  over SMB, and over NFS with `soft` (a `hard` mount, the default, makes
+  reads wait for the server instead: note whether the scan waits and
+  goes on).
 - Do: start the first scan, and partway through stop the NAS's SMB or NFS
-  service. Start it again after 10 minutes.
-- Pass: the location is marked offline; no movie is removed or shown
-  missing; once the share is back, a scan within about 10 minutes
-  finishes the library.
+  service. Press Scan now while it's down. Start the service again and
+  press Scan now.
+- Pass: no movie is removed or shown missing: folders the first scan
+  couldn't read keep what they had. The scan while it's down marks the
+  location offline. The last scan finishes the library. A share that
+  isn't watched isn't scanned again by itself before its 6-hour walk.
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes)
   (offline locations).
 
@@ -275,10 +290,14 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   [scanning.md: sidecars](scanning.md#sidecars).
 
 **SHR-5 · Remounting doesn't read everything again**
-- Do: on the Linux VM, unmount and mount the NFS share again, then press
-  Scan now.
+- Set up: on the Linux VM, the share mounted with
+  `mount -t cifs -o noserverino`, which numbers inodes afresh on each
+  mount (NFS and CIFS's default keep the server's numbers); a library on
+  it, scanned.
+- Do: note a file's `ls -i`, unmount and mount the share again, check
+  `ls -i` shows another number, then press Scan now.
 - Pass: the scan finds no changes: no file is fingerprinted or probed
-  again, though the mount numbered its inodes afresh.
+  again.
 - Covers: `version` in `crates/sources-local/src/lib.rs`.
 
 ## Clients
@@ -302,7 +321,8 @@ Against the Synology unless the results say otherwise.
   end.
 - Pass: the position still carries over to the web client; at the end
   the movie is marked watched once.
-- Covers: [playback.md: progress and markers](playback.md#progress-and-markers).
+- Covers: [playback.md: sessions](playback.md#sessions),
+  [playback.md: progress and markers](playback.md#progress-and-markers).
 
 **CLI-3 · Playing in browsers**
 - Set up: one movie that plays directly (H.264 in MP4) and one that
@@ -315,12 +335,13 @@ Against the Synology unless the results say otherwise.
   [web.md: browsers and devices](web.md#browsers-and-devices).
 
 **CLI-4 · Search on the reference machine**
-- Set up: the largest library at hand.
+- Set up: the largest library at hand; the server running for a few
+  minutes, so its index of words for slips is built.
 - Do: in a browser, search a title, a title with a slip (`matirx`), one
   with its year, one without its accent, and a single letter. Note each
   `/api/v1/search` time in the browser's network panel.
-- Pass: each finds what was meant, first; times are under 100 ms, the
-  listings' target. Search wasn't measured on the DS920+ before.
+- Pass: each finds what was meant, first; each answers in under 100 ms,
+  search's target. Search wasn't measured on the DS920+ before.
 - Covers: [catalog.md: search](catalog.md#search).
 
 ## Other systems
@@ -335,7 +356,8 @@ isn't a release platform)
 ## Results
 
 Each run is written up in `bench-results/`, one Markdown file per machine
-and day, named `<date>-<platform>.md` (`2026-12-01-synology.md`), from the
+and day, named `<date>-<platform>.md` (`2026-12-01-synology.md`; a second
+run that day, after a fix, adds `-2`), from the
 template in [bench-results/README.md](../bench-results/README.md). It
 records:
 
@@ -346,6 +368,6 @@ records:
   the app and version, what a client showed;
 - what failed, with a link to the issue or pull request that follows it.
 
-No addresses, host names, user names or keys go in it
-([practices.md](practices.md#from-pley)). A release's notes say which
+It names kinds of machine, never a person's: no addresses, host names,
+user names or keys ([practices.md](practices.md#from-pley)). A release's notes say which
 checks ran and on what ([practices.md](practices.md#releases)).

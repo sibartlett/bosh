@@ -48,6 +48,9 @@ Taken unchanged, with Pley's names replaced:
 - **Notes to the maintainer** (open questions, to-dos, test logs, a
   person's devices or addresses) only in ignored files
   (`docs/QUESTIONS.md`, `docs/*.local.md`), never in tracked ones.
+  Results of hand checks and measurements are tracked, in
+  `bench-results/` ([hand-checks.md](hand-checks.md#results)): they name
+  kinds of machine, never addresses, host names, user names or keys.
 - **Screenshots and recordings** are shown to the user before they go
   anywhere public.
 - **Licensing checks**: `cargo deny` and Pley's license script for Rust, and

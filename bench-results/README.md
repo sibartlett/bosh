@@ -5,9 +5,9 @@ Results of runs on real machines: the hand checks in
 iroh's.
 
 A hand-check run is one file per machine and day, named
-`<date>-<platform>.md` (`2026-12-01-synology.md`, `2026-12-01-windows-arm64.md`).
-Copy the template below. Record no addresses, host names, user names or
-keys.
+`<date>-<platform>.md` (`2026-12-01-synology.md`, `2026-12-01-windows-arm64.md`);
+a second run that day, after a fix, adds `-2`. Copy the template below.
+Record no addresses, host names, user names or keys.
 
 ```markdown
 # Hand checks: <platform>, <date>
