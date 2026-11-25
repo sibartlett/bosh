@@ -559,6 +559,55 @@ A box with an icon, a bold first sentence and what to do: **good**
 (`danger-soft`; wrong, refused, unavailable). Announced as `role="alert"`
 when they report an error the person caused, else `role="status"`.
 
+### The account list
+
+Settings → Users (`index.html#settings/users`): one row per account with
+its main profile's face and the others' small beside it, the name and
+sign-in name, a role pill (Owner, Administrator; members have none), and
+quiet facts: two-step or not, away from home or home only, Disabled, last
+seen. Above 8 accounts a search field appears; a segmented filter (Everyone,
+Administrators, No two-step, Not home, Disabled) is always there, so 3
+accounts and 30 read the same way (the mock's **30 accounts** switch).
+Tabs: Accounts, Invitations (with its count), Sign-in and home.
+
+### The limits editor
+
+A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
+for an account's main profile (`#account/profiles/kids`): the same editor
+in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
+away from home, conversion, subtitles); then what later phases add, drawn
+disabled with their phase pill (Live TV, Downloads) or as a line (Wanting
+and requests). Every change saves on its own and says "Saved".
+
+- **Age limit**: a segmented choice (No limit, A rating, An age, A
+  birthday). All three come down to an age, and a readout under it says so
+  in a numeral chip: "Kids is held to age 9. 10 on March 1, 2027, and the
+  limit ends at 21." A birthday is a month and year only.
+- **Labels**: two chip lists, "Never show works labeled" (`danger-soft`
+  chips) and "Show works labeled", each with an Add select. The shown
+  labels take a choice: **As well as everything else** (exceptions to the
+  age limit) or **Instead of everything else** (only those works). A line
+  says **Hidden wins**.
+- **Beside it, What Kids sees** (sticky on the desk, first on a phone): the
+  count of works the profile reaches and a bar of it against the whole
+  server, the limits as plain sentences, and **Check a title**, which says
+  whether one work would be shown and why. It's the editor's proof: change
+  a limit and the count moves.
+- **Narrow, never widen**: a member's other profiles are limited within
+  their main profile's limits. Where the main profile has a limit, the
+  editor opens with a notice saying so ("Priya's own limits are as far as
+  Mila can go", then those limits) and choices past them are grayed out,
+  not hidden.
+
+### Shown once
+
+A secret Bosh can't show again appears once, with a Copy button and what
+it's for: an invitation's link and an app password on their own page,
+with a trouble notice ("This is the only time the link is shown. Copy it
+now."); two-step's recovery codes in a dialog with Copy and Print, closed
+by **I've kept them**. There's no Show again: a lost one is withdrawn or
+replaced.
+
 ### The candidate list
 
 Used by Needs a match and a work's Fix the match
@@ -608,7 +657,62 @@ files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
 files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
-for the password, then not again for 4 hours of use (`index.html#settings`).
+for the password (and the code, with two-step), then again only after 4
+hours away from Settings (`index.html#settings`). Where single sign-on is
+set up, signing in again through it is the other way to confirm (the
+mock's "Single sign-on is set up" switch); a PIN never confirms.
+
+### Restoring
+
+Restoring replaces everything since the backup, so it asks harder than
+other confirmations, without asking anyone to type a name:
+
+- **The dialog** (`#settings/backups`, Restore…) first checks the backup,
+  then gives its facts (made, opens on this version, keys in it), the
+  passphrase field, and a `danger-soft` block: "Everything since November
+  24 at 3:00 AM is replaced", what that covers, how many are watching now,
+  and, last, that Bosh backs up the server as it is first. The action
+  says what it does: **Replace everything with November 24's backup**. A
+  wrong passphrase is a field error with **Restore without the keys
+  instead…**, which says what's lost without them.
+- **While it restores**, the whole window is one screen (`.restore-screen`)
+  with four steps (checking, unlocking the keys, putting it in place,
+  starting the restored server), ticks for each done, a spinner for the
+  current one, announced politely. Then the sign-in page says the server
+  was restored and everyone signs in again (`signin.html#signin/restored`).
+- **On a new server's first start** (`signin.html#restore`): "Restore it
+  from a backup" sits under the setup code. The setup code first, then the
+  file, the same facts and passphrase, and the same steps
+  (`#restore/check`, `#restore/going`). A backup copied into place by hand
+  starts the server asking for the setup code and the passphrase, or to
+  go on without the keys (`#restore/keys`).
+
+### What a limited profile sees
+
+A profile with limits sees a smaller server, never a fenced one. Home, the
+sidebar's libraries, search, collections, playlists and a work's page all
+come from the same works, so their counts agree, and the Availability
+filter and a library's count match. Nothing says what's left out: an
+address the profile can't see answers "Nothing here", as one that doesn't
+exist does. A copy it can't reach doesn't exist for it either: Toy Story
+5's 4K copy in Movies leaves no trace for Kids, whose only copy is on an
+unplugged disk, so for Kids it's unavailable (with no folder path: that's
+for administrators). Only administrators and an account's main profile
+see labels, limits and birthdays; a child's profile never does, in an
+error or anywhere else. A conversion or streams limit can be named in a
+playback error, since it's about the device, not the person; an age limit
+or a label never is. Try it with **See it as Kids** in the mock's
+"A limited profile" group.
+
+### Later phases on today's pages
+
+What a later phase adds is drawn where it will go, so the page doesn't
+reshuffle when it arrives: a disabled fieldset with a phase pill, or a
+`.later-note` (a dashed box with a clock) saying what comes and when.
+Single sign-on (phase 1d), passkeys, Quick Connect, Notifications and Your
+data use these. **Wanting and requests** (phases 7 and 8) get one line at
+the foot of the limits editor, not a drawn section: what they'll limit
+isn't settled enough to draw.
 
 ### Saving on its own
 
@@ -719,9 +823,13 @@ What the mockup uses, and the rules for the client:
   In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
   on `primary` with rounded corners, for the favicon and the phone's Home
-  link. **The app icons** (`app-icon.svg`, 192 and 512 PNGs, and the Apple
-  touch icon) are full-bleed for masking, listed in
-  [`manifest.webmanifest`](mockups/web/manifest.webmanifest).
+  link. **The app icons** come as two sets, declared separately in
+  [`manifest.webmanifest`](mockups/web/manifest.webmanifest):
+  `app-icon-any.svg` is the icon as drawn, rounded with clear corners, for
+  `purpose: any`; `app-icon-maskable.svg` is `primary` to every edge with
+  the ticket at 0.7, inside the safe zone's circle (40% of the width), for
+  `purpose: maskable`. Each has 192 and 512 PNGs. The Apple touch icon
+  stays full-bleed, since iOS rounds it.
 - Earlier ideas for the mark are in `mockups/brand/`.
 - **Credits**: TMDB's own logo ([`credits/tmdb.svg`](mockups/web/credits/tmdb.svg),
   its "primary short", unchanged, in its own colors) beside the line its
@@ -761,5 +869,17 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
+- **A birthday limit's month**: it goes up on the first of the birthday's
+  month, so a child born late in a month gets the next age early. Only
+  the month and year are kept, on purpose; is that early enough to
+  matter?
+- **Invitations' limits**: an invitation sets libraries and a fixed age
+  limit (a rating or an age), not a birthday or labels; those are set on
+  the new profile afterward. Enough?
+- **Home only**: an account's home setting is on the account's page and,
+  for all accounts at once, on Sign-in and home. Should it move to each
+  profile, as Watch away from home does?
+- **The restore's notice of who's watching** names a count, not who: is a
+  name useful there, or too much?
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

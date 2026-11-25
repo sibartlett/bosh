@@ -59,6 +59,10 @@ const serverSample = {
     ] },
     { id: 'kids-movies', name: 'Kids Movies', kind: 'movies', locations: [
       { id: 'loc-kids', path: '/volume1/media/Kids', finds: 'watching', online: true, lastScan: '2026-11-24T06:12', files: 0 },
+      // A USB disk unplugged: the household test (PLAN.md, phase 1b). Toy
+      // Story 5's HD copy is here; its 4K copy is in Movies, which Kids
+      // doesn't see. Simon can play it; for Kids it's unavailable.
+      { id: 'loc-kids-usb', path: '/mnt/usb/Kids', finds: 'polling', every: 'every hour', online: false, offlineSince: '2026-11-24T19:05', lastScan: '2026-11-24T18:00', files: 14 },
     ] },
     { id: 'shows', name: 'TV Shows', kind: 'shows', locations: [
       { id: 'loc-tv', path: '/volume1/media/TV', finds: 'watching', online: true, lastScan: '2026-11-24T06:14', files: 4810 },
@@ -84,6 +88,14 @@ const serverSample = {
   // A work's copies and their files, as probed (admin.js). A work not
   // listed has one copy, described by index.html's formats.
   copies: {
+    'film-6791110621': [
+      { id: 'toy5-4k', edition: 'Theatrical', resolution: '4K', hdr: 'HDR10', audio: 'Dolby Atmos 7.1', size: '24.1 GB', location: 'loc-movies',
+        file: { path: '/volume1/media/Movies/Toy Story 5 (2026)/Toy.Story.5.2026.2160p.UHD.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 23.976 fps · 21.4 Mbps', hdr: 'HDR10',
+          audio: ['English · Dolby TrueHD Atmos 7.1 (default)', 'English · AC-3 5.1'], subtitles: ['English · PGS'], runtime: '1h 42m', probed: '2026-11-21T03:00' } },
+      { id: 'toy5-1080', edition: 'Theatrical', resolution: '1080p', hdr: 'SDR', audio: 'Dolby Digital Plus 5.1', size: '5.8 GB', location: 'loc-kids-usb',
+        file: { path: '/mnt/usb/Kids/Toy Story 5 (2026)/Toy.Story.5.2026.1080p.WEB-DL.mkv', container: 'Matroska', video: 'H.264 High · 1920×1080 · 23.976 fps · 6.4 Mbps', hdr: 'None (SDR)',
+          audio: ['English · E-AC-3 5.1 (default)', 'English · AAC 2.0 · Audio description'], subtitles: ['English · SubRip', 'English · SubRip · SDH'], runtime: '1h 42m', probed: '2026-11-20T03:00' } },
+    ],
     'film-1538251548': [
       { id: 'tenet-4k', edition: 'Theatrical', resolution: '4K', hdr: 'Dolby Vision', audio: 'Dolby Atmos 7.1', size: '61.8 GB', location: 'loc-movies-4k',
         file: { path: '/mnt/nas/Movies 4K/Tenet (2020)/Tenet.2020.2160p.UHD.BluRay.REMUX.DV.mkv', container: 'Matroska', video: 'HEVC Main 10 · 3840×2160 · 23.976 fps · 68.4 Mbps', hdr: 'Dolby Vision profile 7, HDR10 fallback',

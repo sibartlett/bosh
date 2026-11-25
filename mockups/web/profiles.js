@@ -56,6 +56,10 @@
   function switchTo(id) {
     const p = sampleProfiles[id];
     try { sessionStorage.setItem('bosh-profile', id); } catch {}
+    // The mockup trims its sample catalog for a limited profile (kids.js),
+    // so a switch to or from one loads the page again. The client doesn't.
+    const limited = x => ['kids', 'theo'].includes(x);
+    if (limited(id) !== limited(mock.profile.id)) { location.reload(); return; }
     mock.profile = p;
     mock.admin = p.admin;
     // A switch is a new profile: its administration asks for the password again.
