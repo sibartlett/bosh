@@ -265,14 +265,17 @@ Read beside the file, and in its folder for the folder's work:
   those named after its file beside it (`Heat (1995).en.srt`, in any case),
   each the longest-named video's of its folder. A language is an ISO 639
   code (639-1's two letters or 639-2's three, from the Library of
-  Congress's list), with a region or script after a hyphen (`pt-BR`): the
-  first word after the movie's name when it's one, in any case, or else
-  the last word that's one written in lower case (`Commentary.en.srt`). A
-  title's words aren't (`The.Extended.Cut`, `Commentary.by.me`), though a
-  title ending in a word that is a code (`Heat.Alt.srt`, Southern Altai's)
-  still reads as that language.
+  Congress's list; the 639-3 codes in common use, such as `yue`; and
+  withdrawn ones files still have, such as `iw`), with a region or script
+  after a hyphen (`pt-BR`, `es-419`, `zh-Hant`). It's the first word after
+  the movie's name when that is written as a code (`en`, `ENG`) or is the
+  only word (`Eng`), or else the last word, written in lower case or as
+  three capitals (`Commentary.en`, `Commentary.ENG`). So a title's words
+  aren't (`New.Cut`, `The.Extended.Cut`, `Non-English`), though one that
+  ends in a lower-case code still is (`commentary.by.dan`, Danish).
   `forced` or `foreign` says forced; `sdh` and `cc` say SDH, and so does
-  `hi` after a language (with none before it, `hi` is Hindi); `default` says default;
+  `HI` in capitals, or `hi` after a language (with none before it, `hi`
+  is Hindi); `default` says default;
   the other words are its title. What a name says is kept in the file's
   `sidecars`, and one still being written waits; the file itself is read
   only when it plays.
