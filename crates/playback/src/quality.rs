@@ -152,7 +152,8 @@ pub fn lines(width: Option<i64>, height: Option<i64>) -> u32 {
 /// one when neither is known), named by the copy's own lines when it's
 /// shorter, and by no lines when its size isn't known
 /// ([`CopySize::lines`]); once for each bitrate and lines, tallest first
-/// then highest (by bitrate alone when the lines aren't named).
+/// then highest (by the quality's own lines where the copy's aren't
+/// named).
 pub fn offered(copy: CopySize) -> Vec<Offered> {
     let own = copy.lines();
     let kbps = copy.kbps();
@@ -170,8 +171,10 @@ pub fn offered(copy: CopySize) -> Vec<Offered> {
         }
         out.push(Offered { id, kbps: id.kbps(), lines: shown });
     }
-    // Unnamed lines are all alike: by bitrate alone.
-    out.sort_by(|a, b| b.lines.cmp(&a.lines).then(b.kbps.cmp(&a.kbps)));
+    // Unnamed, by the quality's own lines still: Automatic's steps down
+    // never raise them (automatic::rungs).
+    let tall = |o: &Offered| o.lines.unwrap_or(o.id.lines());
+    out.sort_by(|a, b| tall(b).cmp(&tall(a)).then(b.kbps.cmp(&a.kbps)));
     out
 }
 
@@ -298,7 +301,7 @@ mod tests {
     #[test]
     fn a_copy_of_unknown_size_and_bitrate_offers_every_quality() {
         let o = offered(CopySize::default());
-        assert_eq!(ids(&o), ["30m", "20m", "15m", "12m", "8m", "4m", "2m"], "by bitrate alone");
+        assert_eq!(ids(&o), ["30m", "15m", "20m", "12m", "8m", "4m", "2m"], "by the qualities' own lines");
         assert!(o.iter().all(|o| o.lines.is_none()), "named by bitrate alone: {o:?}");
     }
 

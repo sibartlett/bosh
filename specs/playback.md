@@ -317,12 +317,12 @@ Without a track asked for, the server chooses, as Pley does:
 - A track is named by its stream index, which is its copy's: a request
   naming one names the copy too, or the track isn't kept as the choice.
   A player asking again after a stream failed names neither, so another
-  copy may play. If the same copy plays, the track the replaced session
-  showed shows again, though another may be just like it (two untitled
-  English SubRip tracks), unless the person has since chosen one unlike
-  it or Off. A session kept while its replacement got ready counts as
-  that replacement. Another copy gets the track most like the choice
-  kept. A track asked for is kept as the choice even where it's
+  copy may play. If the same copy plays, it has what the replaced
+  session had: the subtitles asked for by name (a track, or Off), else
+  the track it showed, though another may be just like it (two untitled
+  English SubRip tracks). A profile's choice of Off still wins. A session
+  kept while its replacement got ready counts as that replacement.
+  Another copy gets the track most like the choice kept. A track asked for is kept as the choice even where it's
   left out: the choice is the person's, and another player may show it.
 - Languages are compared as one code, whichever the file gives
   (`fre`, `fra`, `fr`). A region or script (`pt-BR`, `zh-Hant-TW`) is

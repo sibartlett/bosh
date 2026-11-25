@@ -1065,3 +1065,33 @@ async fn a_retry_keeps_a_track_asked_for_but_not_kept() {
     s.later(1);
     assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None, "a new play: the file's flags");
 }
+
+#[tokio::test]
+async fn a_retry_keeps_a_track_asked_for_over_the_choice_kept() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let first = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    let english = PlayRequest {
+        copy: Some(first.copy),
+        subtitles: SubtitlesAsked::Track(2),
+        choose_subtitles: true,
+        replaces: Some(first.session),
+        ..s.request(shows_webvtt())
+    };
+    let kept = s.playback.play(sam_on(TV), english).await.unwrap();
+    // French asked for without its copy: shown, not kept.
+    s.later(1);
+    let french =
+        PlayRequest { subtitles: SubtitlesAsked::Track(3), replaces: Some(kept.session), ..s.request(shows_webvtt()) };
+    let played = s.playback.play(sam_on(TV), french).await.unwrap();
+    assert_eq!(played.subtitles.as_ref().map(|s| s.track), Some(3));
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(played.session), ..s.request(shows_webvtt()) };
+    let retried = s.playback.play(sam_on(TV), retry).await.unwrap();
+    assert_eq!(retried.subtitles.as_ref().map(|s| s.track), Some(3), "French still, not the English kept");
+    // Retried again: still French, asked for by name.
+    s.later(1);
+    let retry = PlayRequest { replaces: Some(retried.session), ..s.request(shows_webvtt()) };
+    assert_eq!(s.playback.play(sam_on(TV), retry).await.unwrap().subtitles.map(|s| s.track), Some(3));
+    s.later(1);
+    assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles.map(|s| s.track), Some(2), "kept");
+}
