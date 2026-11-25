@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "watched!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "watched"
+          }
+        }
+      },
+      {
+        "name": "times_watched",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "times_watched"
+          }
+        }
+      },
+      {
+        "name": "last_watched",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "last_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "230ab1b9eb6d8b476e43b5f7fe2c07bee19d7917cefc4c1c2e0ce65bc8b91018"
+}

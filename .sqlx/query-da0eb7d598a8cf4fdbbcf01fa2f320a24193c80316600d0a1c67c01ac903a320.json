@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE last_used < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "da0eb7d598a8cf4fdbbcf01fa2f320a24193c80316600d0a1c67c01ac903a320"
+}

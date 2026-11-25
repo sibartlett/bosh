@@ -7,6 +7,7 @@
 //! limits, PINs, two-step sign-in, single sign-on and apps' tokens come in
 //! phases 1b and 1d.
 
+mod jellyfin;
 mod limits;
 pub mod passwords;
 
@@ -19,6 +20,7 @@ use db::{Db, DbError};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
 use limits::Window;
 pub use passwords::{HashError, Passwords, WeakPassword, check_password};
 
@@ -160,6 +162,19 @@ impl From<WeakPassword> for AccountsError {
     fn from(err: WeakPassword) -> Self {
         Self::Invalid { field: "password", message: err.to_string() }
     }
+}
+
+/// An account whose password was right.
+struct Checked {
+    id: Uuid,
+    name: String,
+}
+
+/// The main profile of a [`Checked`] account.
+struct CheckedProfile {
+    id: Uuid,
+    name: String,
+    role: Role,
 }
 
 struct Setup {
@@ -360,6 +375,34 @@ impl Accounts {
     /// Signs in with a name and password, on `device`, as the account's
     /// main profile.
     pub async fn sign_in(&self, name: &str, password: &str, device: &Device) -> Result<SignedIn, AccountsError> {
+        let (account, profile) = self.right_password(name, password, device).await?;
+        let mut tx = self.inner.db.write().await?;
+        let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
+        // Every account's ended sessions go, not only this one's.
+        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut *tx)
+            .await?;
+        let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
+        tx.commit().await?;
+        let me = Me {
+            account: account.id,
+            account_name: account.name,
+            profile: profile.id,
+            profile_name: profile.name,
+            role: profile.role,
+        };
+        Ok(SignedIn { token, me })
+    }
+
+    /// Checks a name and password from `device`, by the attempt limits
+    /// (accounts.md#passwords): the account, and its main profile, if they
+    /// are right and the account isn't disabled.
+    async fn right_password(
+        &self,
+        name: &str,
+        password: &str,
+        device: &Device,
+    ) -> Result<(Checked, CheckedProfile), AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
         // The attempt is counted before the password is checked, so many
@@ -418,22 +461,10 @@ impl Accounts {
         .fetch_optional(self.inner.db.read())
         .await?
         .ok_or(AccountsError::WrongNameOrPassword)?;
-        let mut tx = self.inner.db.write().await?;
-        let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        // Every account's ended sessions go, not only this one's.
-        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
-            .execute(&mut *tx)
-            .await?;
-        let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
-        tx.commit().await?;
-        let me = Me {
-            account: account.id,
-            account_name: account.name,
-            profile: profile.id,
-            profile_name: profile.name,
-            role: Role::from_number(profile.role),
-        };
-        Ok(SignedIn { token, me })
+        Ok((
+            Checked { id: account.id, name: account.name },
+            CheckedProfile { id: profile.id, name: profile.name, role: Role::from_number(profile.role) },
+        ))
     }
 
     async fn insert_session(
