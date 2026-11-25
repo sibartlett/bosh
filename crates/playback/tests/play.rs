@@ -13,12 +13,13 @@ use catalog::{Catalog, NewLibrary, NewLocation};
 use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
 use futures_util::TryStreamExt;
-use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
+use playback::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use playback::{
     Delivery, Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality,
     QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, Transcoder, Transcoders, Who,
 };
 use reqwest::Url;
+use transcoder_api::OutputRange;
 use uuid::Uuid;
 
 const TOKEN: &str = "a-token-long-enough-to-take";
@@ -1471,7 +1472,13 @@ async fn a_session_ended_unplayed_leaves_no_progress_and_no_jobs() {
     let played = s.playback.play(sam_on(PHONE), request).await.unwrap();
     s.later(10);
     s.playback.discard(SAM, played.session).await;
-    assert!(fake.running.lock().unwrap().is_empty(), "both jobs end");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !fake.running.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(s.resume_point(SAM).await, None);
     assert!(matches!(s.playback.stream(&played.key, "index.m3u8").await, Err(StreamError::Gone)));
     let written: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM progress").fetch_one(s.db.read()).await.unwrap();
@@ -1570,4 +1577,25 @@ async fn one_parts_subtitles_unreadable_for_now_leave_the_others_showing() {
     assert!(!complete, "the second part's are asked for again");
     let text = s.body(&played, "subtitles.vtt").await.unwrap();
     assert_eq!(text, "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n\n");
+}
+
+#[tokio::test]
+async fn parts_converted_alike_but_for_their_range_are_all_made_sdr() {
+    let fake = Fake { hdr_hardware: true, ..Fake::new(TOKEN) };
+    fake.videos.lock().unwrap().push(("cd1.mkv".into(), "hevc-hdr10".into(), 1920, 1080));
+    fake.videos.lock().unwrap().push(("cd2.mkv".into(), "h264".into(), 1920, 1080));
+    let s = two_parts(&fake).await;
+    // A TV that shows HDR10 in HEVC and plays no H.264.
+    let tv = DeviceProfile {
+        hdr: vec![Hdr::Hdr10],
+        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false }),
+        ..plays_it_all()
+    };
+    let played = s.play(sam_on(TV), tv).await.unwrap();
+    assert_eq!(played.method, Method::Transcode);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let videos: Vec<_> =
+        jobs.iter().map(|(_, j)| j.video.as_ref().map(|v| (v.mode, v.codec, v.dynamic_range))).collect();
+    let sdr = Some((transcoder_api::VideoMode::Transcode, transcoder_api::VideoCodec::Hevc, OutputRange::Sdr));
+    assert_eq!(videos, [sdr, sdr], "the first part's HDR isn't kept for the second's SDR");
 }

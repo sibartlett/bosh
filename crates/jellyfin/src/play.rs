@@ -442,10 +442,8 @@ async fn direct_file(
     // (the play it names goes on from where it was, under its id), or
     // never asked `PlaybackInfo`.
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
-    let request = match &named {
-        Some(play) => direct_request(work, copy.or(Some(play.copy)), Some(play.position_ms)),
-        None => direct_request(work, copy, None),
-    };
+    let copy = copy.or(named.as_ref().map(|play| play.copy));
+    let request = direct_request(work, copy, named.as_ref().map(|play| play.position_ms));
     let (play, _) = match start(jellyfin, &token, request, named.as_ref()).await {
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
@@ -474,10 +472,11 @@ async fn direct_file(
 }
 
 /// Whether the copies a file was asked of (the one named, or every one
-/// of the work) are all of several parts: none is one file.
+/// of the work reachable now) are all of several parts: none is one file.
 async fn only_parts(jellyfin: &Jellyfin, work: Uuid, copy: Option<Uuid>) -> JfResult<bool> {
     let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
-    Ok(found.copies.iter().filter(|c| copy.is_none_or(|id| c.id == id)).all(|c| c.parts.len() > 1))
+    let mut tried = found.copies.iter().filter(|c| c.reachable() && copy.is_none_or(|id| c.id == id));
+    Ok(tried.all(|c| c.parts.len() > 1))
 }
 
 /// The file from a direct play alive for it: the one named, or the

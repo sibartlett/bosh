@@ -584,7 +584,8 @@ them:
     that would stream unalike (one copied and one converted, MPEG-TS and
     fMP4, or copies of other codecs, profiles, bit depths or ranges) are
     all converted (`several_parts` in the reasons), as a player takes the
-    first part's for all. The multivariant playlist is the first part's,
+    first part's for all; converted still unalike in range (one HDR kept,
+    one SDR), every part is made SDR. The multivariant playlist is the first part's,
     with its sizes only when every part's video is the same size. One session counts as
     one stream and one conversion, whatever its jobs. This is how Plex
     plays a stack (one media item of several parts, joined by its

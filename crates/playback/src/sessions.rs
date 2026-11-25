@@ -39,7 +39,8 @@ use integrations::Connections;
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{
-    JobRequest, MediaInfo, MediaStream, SUBTITLES_COMPLETE_HEADER, SegmentFormat, SubtitleRequest, VideoMode,
+    JobRequest, MediaInfo, MediaStream, OutputRange, SUBTITLES_COMPLETE_HEADER, SegmentFormat, SubtitleRequest,
+    VideoMode,
 };
 use uuid::Uuid;
 
@@ -1699,8 +1700,10 @@ impl Playback {
             session.dirty = false;
             end(&mut state, id, now)
         };
+        // In a task of its own, as `finish`: a caller gone meanwhile
+        // doesn't leave the jobs running.
         if let Some((transcoder, jobs)) = ended.and_then(|e| e.jobs) {
-            end_jobs(&transcoder, &jobs).await;
+            tokio::spawn(async move { end_jobs(&transcoder, &jobs).await });
         }
     }
 
@@ -2203,6 +2206,17 @@ fn plan_parts(
     if lead.method.is_stream() && others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent) {
         lead = decide(&Input { asked: Some(Asked::Convert), quality, ..*input })?;
         others = decide_rest(&lead, Some(Asked::Convert))?;
+        // Converted, they can still differ in range (one HDR kept, one
+        // SDR): every part is then made SDR.
+        let sent = self::sent(first, &lead);
+        if others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent) {
+            let videos = std::iter::once(&mut lead.stream)
+                .chain(others.iter_mut().map(|p| &mut p.decision.stream))
+                .filter_map(|s| s.as_mut()?.video.as_mut());
+            for video in videos {
+                video.dynamic_range = OutputRange::Sdr;
+            }
+        }
     }
     // Several sizes only where every part's video is the same size, each
     // part then in the first's sizes: the joined stream's renditions are
@@ -2243,12 +2257,13 @@ fn sent(media: Option<&MediaInfo>, decision: &Decision) -> Option<(SegmentFormat
         VideoMode::Copy => (
             true,
             source.map_or_else(String::new, |s| {
-                format!("{} {:?} {:?} {:?} {:?}", s.codec, s.profile, s.bit_depth, s.pix_fmt, s.dynamic_range())
+                format!("{} {:?} {:?} {:?}", s.codec, s.profile, s.bit_depth, s.dynamic_range())
             }),
         ),
         // Made SDR from SDR, whatever range it's asked in.
         VideoMode::Transcode => {
-            let range = source.filter(|s| s.dynamic_range().is_hdr()).map(|_| v.dynamic_range);
+            let hdr = source.is_some_and(|s| s.dynamic_range().is_hdr());
+            let range = if hdr { v.dynamic_range } else { OutputRange::Sdr };
             (false, format!("{:?} {range:?}", v.codec))
         }
     });
@@ -2379,9 +2394,16 @@ mod tests {
         let copy = copied(VideoMode::Copy);
         assert_eq!(sent(Some(&hdr), &copy), sent(Some(&hdr), &copy));
         assert_ne!(sent(Some(&hdr), &copy), sent(Some(&sdr), &copy));
-        // Converted, SDR from SDR whatever range it's asked in; HDR kept.
+        // Converted: HDR tone-mapped is SDR as SDR is, whatever range it's
+        // asked in; HDR kept isn't.
         let convert = copied(VideoMode::Transcode);
-        assert_ne!(sent(Some(&hdr), &convert), sent(Some(&sdr), &convert));
+        assert_eq!(sent(Some(&hdr), &convert), sent(Some(&sdr), &convert));
+        let mut kept = copied(VideoMode::Transcode);
+        if let Some(video) = kept.stream.as_mut().and_then(|s| s.video.as_mut()) {
+            video.dynamic_range = OutputRange::Hdr10;
+        }
+        assert_ne!(sent(Some(&hdr), &kept), sent(Some(&sdr), &kept));
+        assert_eq!(sent(Some(&sdr), &kept), sent(Some(&sdr), &convert));
         assert_ne!(sent(Some(&sdr), &copy), sent(Some(&sdr), &convert));
     }
 

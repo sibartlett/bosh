@@ -15,8 +15,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
-    API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, MediaInfo, MediaStream, ProbeRequest,
-    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
+    API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
+    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
+    VideoCodec,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -27,7 +28,8 @@ pub enum Token {
     InFile(PathBuf),
 }
 
-/// A file's video, by the end of its path: (end, codec, width, height).
+/// A file's video, by the end of its path: (end, codec, width, height); a
+/// codec `hevc-hdr10` is HEVC Main 10 in HDR10.
 pub type Video = (String, String, i64, i64);
 
 #[derive(Clone)]
@@ -46,6 +48,8 @@ pub struct Fake {
     /// Files, by the end of their path, whose video is another codec and
     /// size: (end, codec, width, height).
     pub videos: Arc<Mutex<Vec<Video>>>,
+    /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
+    pub hdr_hardware: bool,
     /// Files, by the end of their path, whose subtitles it can't read now.
     pub unreadable_subtitles: Arc<Mutex<Vec<String>>>,
     /// The most jobs it runs at once.
@@ -68,6 +72,7 @@ impl Fake {
             touched: Arc::default(),
             videos: Arc::default(),
             unreadable_subtitles: Arc::default(),
+            hdr_hardware: false,
             max_jobs: 8,
             subtitles: Arc::default(),
         }
@@ -123,6 +128,19 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
             fmp4_segments: true,
             subtitle_burn_image: true,
             subtitle_burn_text: true,
+            hdr_transcode: fake.hdr_hardware,
+            encoders: if fake.hdr_hardware {
+                vec![EncoderInfo {
+                    name: "hevc_nvenc".into(),
+                    codec: VideoCodec::Hevc,
+                    hardware: true,
+                    accel: HwAccel::Nvenc,
+                    main10: true,
+                    low_power: false,
+                }]
+            } else {
+                Vec::new()
+            },
             ..Capabilities::default()
         },
         limits: Limits { max_jobs: fake.max_jobs, max_hw_jobs: 0 },
@@ -152,6 +170,8 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
         .iter()
         .find(|(end, ..)| request.path.ends_with(end.as_str()))
         .map_or(("hevc".to_owned(), 1920, 1080), |(_, codec, w, h)| (codec.clone(), *w, *h));
+    let hdr = codec == "hevc-hdr10";
+    let codec = if hdr { "hevc".to_owned() } else { codec };
     Json(MediaInfo {
         container: Some("mkv".into()),
         duration_ms: Some(3_600_000),
@@ -163,6 +183,9 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
                 codec,
                 width: Some(width),
                 height: Some(height),
+                profile: hdr.then(|| "Main 10".into()),
+                bit_depth: hdr.then_some(10),
+                dynamic_range: hdr.then_some(DynamicRange::Hdr10),
                 ..MediaStream::default()
             },
             MediaStream {
