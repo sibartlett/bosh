@@ -10,7 +10,8 @@
 //! streams and progress ([`sessions`]), and Automatic quality
 //! ([`automatic`]) with the network's memory ([`network`]), and the
 //! subtitles chosen and how they show ([`subtitles`]), with the tracks'
-//! languages compared alike ([`language`]).
+//! languages compared alike ([`language`]), and copies of several parts
+//! played as one ([`parts`]).
 
 pub mod automatic;
 mod choices;
@@ -18,6 +19,7 @@ pub mod decide;
 pub mod language;
 pub mod managed;
 pub mod network;
+pub mod parts;
 pub mod probe;
 pub mod profile;
 pub mod quality;
@@ -34,8 +36,8 @@ pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober
 pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
 pub use sessions::{
-    Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedQuality, PlayedSubtitles, Report,
-    Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Who,
+    Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedPart, PlayedQuality, PlayedSubtitles,
+    Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Who,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};
 pub use transcoder::{Transcoder, TranscoderError, Transcoders};

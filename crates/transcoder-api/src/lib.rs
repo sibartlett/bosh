@@ -1259,6 +1259,11 @@ pub struct JobRequest {
     /// Start transcoding at this position right away (playback start / resume).
     #[serde(default)]
     pub start_ms: Option<i64>,
+    /// Made without starting: its first process starts at the first
+    /// segment asked for, not at `start_ms` (or 0) right away. For a stream
+    /// the player may reach later, or never (a copy's later part).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deferred: bool,
     #[serde(default)]
     pub options: TranscodeOptions,
     /// What a conversion's file is (`POST /v1/conversions` only): Matroska

@@ -269,6 +269,17 @@ pages.
   recorded in [Apps tested](#apps-tested).
 - Automatic quality ([playback.md](playback.md)) isn't offered: Jellyfin's
   apps choose their own bitrate, and the server converts to what they ask.
+- **Copies of several parts** (a movie on `cd1` and `cd2`) are one media
+  source of the whole runtime, never `SupportsDirectPlay` or
+  `SupportsDirectStream`: `PlaybackInfo` gives a `TranscodingUrl` to the
+  stream that joins the parts ([playback.md](playback.md#streams)),
+  copying what the app plays, and `/Videos/{id}/stream` answers `404` for
+  them. Positions are in the whole movie, so the resume point is shared
+  with the web client. Jellyfin itself makes each part an item of its own
+  (`PartCount`, `/Videos/{id}/AdditionalParts`), which jellyfin-web queues
+  one after the other with progress per part; this server gives no
+  `PartCount`, so every app plays one item and one timeline. An app that
+  sends no profile, taken to play files as they are, can't play one yet.
 
 ## Live TV
 

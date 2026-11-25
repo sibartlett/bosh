@@ -8,11 +8,14 @@
 // which plays on until the new one can take over from where it got to.
 // Subtitles are the server's choice too (specs/playback.md#subtitles): the
 // menu lists the copy's tracks, a pick is a new stream as a quality is,
-// and text comes beside the stream as WebVTT, shown by the browser.
+// and text comes beside the stream as WebVTT, shown by the browser. A copy
+// of several parts played as it is plays its files one after the other, in
+// one timeline (specs/playback.md#streams); streamed, the server joins them.
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
 import { Measurer } from "./measure";
+import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -53,7 +56,7 @@ const reasons: Record<string, string> = {
   audio_codec: "This browser doesn't play the audio's codec.",
   audio_track: "The audio chosen isn't the file's first, and this browser doesn't switch tracks.",
   not_probed: "The file hasn't been read yet.",
-  several_parts: "Copies of several files don't play yet.",
+  several_parts: "It's in several files, joined into one stream.",
   no_streams: "This browser plays no streams the server converts.",
   asked_direct: "Played as it is, as asked.",
   asked_stream: "Streamed, as asked.",
@@ -332,7 +335,10 @@ function SubtitleMenu(props: { decision: Decision; changing: boolean; onChoose: 
  * since added as they come. Not before `ready`: hls.js clears the
  * video's text tracks as it attaches.
  */
-function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean) {
+function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean, part: Part | null) {
+  // A part of several, played as it is: its own cues, at its own times.
+  const partStart = part?.start_ms ?? null;
+  const partLength = part?.duration_ms ?? null;
   useEffect(() => {
     const media = video.current;
     if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
@@ -347,7 +353,9 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
         ({ text, complete }) => {
           if (abort.signal.aborted) return;
           failures = 0;
-          addCues(track, shown, parseCues(text), (cue) => new VTTCue(cue.start, cue.end, cue.text));
+          const cues = parseCues(text);
+          const own = partStart === null ? cues : cuesOfPart(cues, { start_ms: partStart, duration_ms: partLength });
+          addCues(track, shown, own, (cue) => new VTTCue(cue.start, cue.end, cue.text));
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
         () => {
@@ -363,7 +371,7 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
       clearTimeout(again);
       track.mode = "disabled";
     };
-  }, [video, url, ready]);
+  }, [video, url, ready, partStart, partLength]);
 }
 
 function Problem({ error }: { error: Error }) {
@@ -409,7 +417,17 @@ function Playing(props: {
   const ref = useRef<HTMLVideoElement>(null);
   // hls.js has attached and read the playlist: text tracks added now stay.
   const [tracksReady, setTracksReady] = useState(false);
-  useBesideSubtitles(ref, decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null, tracksReady);
+  // A copy of several parts played as it is: the part playing.
+  const list = playsParts(decision);
+  const [part, setPart] = useState(() => (list ? partAt(decision.parts, decision.start_ms).index : 0));
+  useBesideSubtitles(
+    ref,
+    decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null,
+    tracksReady,
+    list ? (decision.parts[part] ?? null) : null,
+  );
+  // Moves the playhead to a time in the copy, in ms: into another part where it's there.
+  const seekTo = useRef<(ms: number) => void>(() => {});
   // Where it is, in ms, as the stream's own effect works it out.
   const where = useRef<() => number>(() => decision.start_ms);
   // The latest callbacks and props, so a new render doesn't start the video again.
@@ -425,8 +443,32 @@ function Playing(props: {
     let gone = false;
     // Until it plays, the position is where it starts, not 0.
     let started = false;
-    const position = () => (started ? Math.round(video.currentTime * 1000) : decision.start_ms);
+    // Of several parts played as it is, the one in the video, whose start is added to its time.
+    const parts = playsParts(decision) ? decision.parts : null;
+    let current = parts ? partAt(parts, decision.start_ms).index : 0;
+    const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
+    const position = () => (started ? partStart() + Math.round(video.currentTime * 1000) : decision.start_ms);
     where.current = position;
+    /** Plays part `index` from `offset` ms into it. */
+    const openPart = (index: number, offset: number) => {
+      if (!parts) return;
+      current = index;
+      setPart(index);
+      video.src = new URL(parts[index]!.url!, globalThis.location.origin).href;
+      if (offset > 0) video.addEventListener("loadedmetadata", () => (video.currentTime = offset / 1000), { once: true });
+    };
+    seekTo.current = (ms: number) => {
+      if (!parts) {
+        video.currentTime = ms / 1000;
+        return;
+      }
+      const at = partAt(parts, ms);
+      if (at.index === current) video.currentTime = at.offset / 1000;
+      else {
+        openPart(at.index, at.offset);
+        void video.play()?.catch(() => undefined);
+      }
+    };
     const shown = () => on.current.active && !document.hidden;
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active) return;
@@ -450,7 +492,11 @@ function Playing(props: {
 
     let destroy = () => {};
     const native = decision.method === "direct" || video.canPlayType("application/vnd.apple.mpegurl") !== "";
-    if (native) {
+    if (parts) {
+      const at = partAt(parts, decision.start_ms);
+      openPart(at.index, at.offset);
+      setTracksReady(true);
+    } else if (native) {
       video.src = url;
       setTracksReady(true);
       if (start > 0) video.addEventListener("loadedmetadata", () => (video.currentTime = start), { once: true });
@@ -543,6 +589,12 @@ function Playing(props: {
       report("buffering");
     };
     const ended = () => {
+      // A part that ends goes on to the next.
+      if (parts && current < parts.length - 1) {
+        openPart(current + 1, 0);
+        void video.play()?.catch(() => undefined);
+        return;
+      }
       report("stopped");
       gone = true;
       on.current.onEnded(position());
@@ -616,8 +668,8 @@ function Playing(props: {
     const video = ref.current;
     if (!video || !active) return;
     on.current.position.current = () => where.current();
-    if (props.handoff !== null && Math.abs(video.currentTime * 1000 - props.handoff) > 250) {
-      video.currentTime = props.handoff / 1000;
+    if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
+      seekTo.current(props.handoff);
     }
     // A browser that won't play sound without a gesture (Safari) plays it
     // muted rather than stop; failing that, it shows its own play button.
@@ -639,16 +691,23 @@ function Playing(props: {
   }, [active]);
 
   return (
-    <video
-      ref={ref}
-      controls={active}
-      autoPlay={active}
-      muted={!active}
-      playsInline
-      preload="auto"
-      style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
-      aria-label={active ? "Player" : undefined}
-      aria-hidden={!active}
-    />
+    <>
+      <video
+        ref={ref}
+        controls={active}
+        autoPlay={active}
+        muted={!active}
+        playsInline
+        preload="auto"
+        style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
+        aria-label={active ? "Player" : undefined}
+        aria-hidden={!active}
+      />
+      {list && active && (
+        <p>
+          Part {part + 1} of {decision.parts.length}
+        </p>
+      )}
+    </>
   );
 }

@@ -676,8 +676,10 @@ fn container_name(container: &str) -> String {
 }
 
 /// A copy as a media source, its id made for the caller's sign-in. Played
-/// as it is unless `PlaybackInfo` decides otherwise. Its path is the file's
-/// name alone, never where it is.
+/// as it is unless `PlaybackInfo` decides otherwise; a copy of several
+/// parts never is, as an app plays one file: its stream joins them
+/// (jellyfin.md#playing). Its path is the first file's name alone, never
+/// where it is.
 pub(crate) fn media_source(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -692,6 +694,7 @@ pub(crate) fn media_source(
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
     let file_name = part.and_then(|p| p.path.rsplit('/').next()).unwrap_or(title).to_owned();
     let stem = file_name.rsplit_once('.').map_or(file_name.as_str(), |(stem, _)| stem).to_owned();
+    let one_file = copy.parts.len() <= 1;
     MediaSource {
         protocol: "File",
         id,
@@ -708,8 +711,8 @@ pub(crate) fn media_source(
         ignore_index: false,
         gen_pts_input: false,
         supports_transcoding: true,
-        supports_direct_stream: true,
-        supports_direct_play: true,
+        supports_direct_stream: one_file,
+        supports_direct_play: one_file,
         is_infinite_stream: false,
         requires_opening: false,
         requires_closing: false,

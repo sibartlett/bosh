@@ -2,7 +2,8 @@
 
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
-resume, subtitles, the Jellyfin API's first slice, and movies' NFOs.
+resume, subtitles, copies of several parts, the Jellyfin API's first
+slice, and movies' NFOs.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
 ([practices.md](practices.md#ci)), but its runners have none
@@ -382,6 +383,25 @@ Against the Synology unless the results say otherwise.
   the retry the second English track shows, not the first.
 - Covers: [playback.md: device profiles](playback.md#device-profiles),
   [playback.md: subtitles](playback.md#subtitles).
+
+**CLI-7 · A movie on two files**
+- Set up: a movie split in two, `Movie (Year) - cd1.mkv` and
+  `- cd2.mkv`, scanned into one copy; one pair the browser plays as it
+  is (H.264 and AAC in MP4) and one it doesn't (HEVC in MKV); English
+  SubRip beside each part (`… - cd1.en.srt`, `… - cd2.en.srt`).
+- Do: play each pair in Safari and in Chrome or Firefox, with the
+  subtitles on; seek within the first part, then let it run past the end
+  of the first part, or play from a few minutes before it. Stop ten
+  minutes into the second part and open the movie in the other browser,
+  and in Swiftfin or Infuse on the Apple TV.
+- Pass: the MP4 pair plays as it is, file after file, the player saying
+  "Part 2 of 2" after the first ends, without a pause longer than a
+  moment; the MKV pair plays as one stream through the end of the first
+  part without stopping, its seek bar the whole movie's. The subtitles
+  show in both parts, on time. Each player resumes ten minutes into the
+  second part; the Apple TV shows the whole runtime.
+- Covers: [playback.md: streams](playback.md#streams),
+  [jellyfin.md: playing](jellyfin.md#playing).
 
 ## Other systems
 

@@ -81,6 +81,8 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     seamless_switch: hls,
     hls: hls ? { segments: ["ts", "fmp4"], variants: true } : null,
     screen,
+    // A copy of several parts plays as it is, file after file (Player.tsx).
+    part_lists: true,
   };
 }
 

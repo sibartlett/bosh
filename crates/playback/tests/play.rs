@@ -50,6 +50,12 @@ async fn setup(transcoder: Option<Fake>) -> Setup {
 
 /// The setup, with `beside` (subtitle files) beside the movie.
 async fn setup_with(transcoder: Option<Fake>, beside: &[&str]) -> Setup {
+    setup_files(transcoder, &["Heat (1995).mkv"], beside).await
+}
+
+/// The setup, the movie's folder holding `files` (each the same hour), with
+/// `beside` (subtitle files) beside the first.
+async fn setup_files(transcoder: Option<Fake>, files: &[&str], beside: &[&str]) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -77,12 +83,15 @@ async fn setup_with(transcoder: Option<Fake>, beside: &[&str]) -> Setup {
         })
         .await
         .unwrap();
-    let full = media.path().join("Heat (1995)").join("Heat (1995).mkv");
+    let full = media.path().join("Heat (1995)").join(files[0]);
     std::fs::create_dir_all(full.parent().unwrap()).unwrap();
     let bytes: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
-    std::fs::write(&full, &bytes).unwrap();
-    let file = std::fs::File::options().write(true).open(&full).unwrap();
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    for name in files {
+        let path = full.with_file_name(name);
+        std::fs::write(&path, &bytes).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    }
     for name in beside {
         let path = full.with_file_name(name);
         std::fs::write(&path, b"1\n00:00:00,000 --> 00:00:01,000\nHello\n").unwrap();
@@ -98,7 +107,7 @@ async fn setup_with(transcoder: Option<Fake>, beside: &[&str]) -> Setup {
     let url = Url::parse(&format!("http://{addr}/")).unwrap();
     let probing = Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap());
     let prober = Prober::new(catalog.clone(), connections.clone(), probing);
-    assert_eq!(prober.probe(None, || false).await.unwrap().probed, 1);
+    assert_eq!(prober.probe(None, || false).await.unwrap().probed, files.len());
     prober.recount_durations().await.unwrap();
 
     let transcoders = match &transcoder {
@@ -1280,4 +1289,142 @@ async fn with_video_conversion_off_only_what_plays_as_it_is_plays() {
     assert!(played.quality.offered.is_empty(), "no lower quality offered, none could be made");
     s.playback.set_settings(playback::Settings::default()).await.unwrap();
     assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "on again, it converts");
+}
+
+/// A movie on two files, each an hour.
+async fn two_parts(fake: &Fake) -> Setup {
+    setup_files(Some(fake.clone()), &["Heat (1995) - cd1.mkv", "Heat (1995) - cd2.mkv"], &[]).await
+}
+
+/// A player that plays files as they are, a list of them one after the
+/// other.
+fn plays_lists() -> DeviceProfile {
+    DeviceProfile { part_lists: true, ..plays_it_all() }
+}
+
+fn parts_of(played: &Played) -> Vec<(Option<&str>, i64, Option<i64>)> {
+    played.parts.iter().map(|p| (p.file.as_deref(), p.start_ms, p.duration_ms)).collect()
+}
+
+#[tokio::test]
+async fn a_copy_of_two_parts_streams_as_one_joining_both_parts_jobs() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+    assert_eq!(played.method, Method::Transcode);
+    assert_eq!(played.duration_ms, Some(2 * HOUR));
+    assert_eq!(parts_of(&played), [(None, 0, Some(HOUR)), (None, HOUR, Some(HOUR))]);
+    assert!(!played.reasons.contains(&Reason::SeveralParts), "it streams anyway");
+
+    let jobs = fake.jobs.lock().unwrap().clone();
+    assert_eq!(jobs.len(), 2, "a job per part");
+    assert!(jobs[0].1.input.ends_with("cd1.mkv") && jobs[1].1.input.ends_with("cd2.mkv"));
+    assert_eq!((jobs[0].1.start_ms, jobs[0].1.deferred), (Some(0), false), "the first starts at once");
+    assert_eq!((jobs[1].1.start_ms, jobs[1].1.deferred), (None, true), "the second when the player gets there");
+
+    assert_eq!(s.body(&played, "master.m3u8").await.unwrap(), "#EXTM3U\nindex.m3u8\n");
+    let index = s.body(&played, "index.m3u8").await.unwrap();
+    assert!(
+        index.ends_with("#EXTINF:6.000,\np1-0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:6.000,\np2-0.ts\n#EXT-X-ENDLIST\n"),
+        "{index}"
+    );
+    assert_eq!(s.body(&played, "p2-0.ts").await.unwrap(), "segment 0.ts");
+    for name in ["0.ts", "p3-0.ts", "p0-0.ts", "p1-index.m3u8", "v1.m3u8", "p1-../info"] {
+        assert!(matches!(s.playback.stream(&played.key, name).await, Err(StreamError::NotFound)), "{name}");
+    }
+
+    // Played into the second part: its job is kept meanwhile, and the
+    // position is in the whole movie.
+    s.later(10);
+    s.report(sam_on(PHONE), &played, 1_000, PlayState::Playing).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while *fake.touches.lock().unwrap() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the second part's job is kept while the first plays");
+    s.later(10);
+    s.report(sam_on(PHONE), &played, HOUR + 600_000, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.resume_point(SAM).await, Some(HOUR + 600_000));
+    assert!(fake.running.lock().unwrap().is_empty(), "both jobs end with it");
+
+    // Resumed in the second part: its job starts there, the first's waits.
+    s.later(1);
+    let again = s.play(sam_on(PHONE), browser()).await.unwrap();
+    assert_eq!(again.start_ms, HOUR + 600_000);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    assert_eq!((jobs[2].1.start_ms, jobs[2].1.deferred), (None, true));
+    assert_eq!((jobs[3].1.start_ms, jobs[3].1.deferred), (Some(600_000), false));
+}
+
+#[tokio::test]
+async fn a_copy_of_two_parts_is_watched_at_ninety_percent_of_both() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+    s.later(10);
+    s.report(sam_on(PHONE), &played, HOUR + 60_000, PlayState::Paused).await.unwrap();
+    assert_eq!(s.resume_point(SAM).await, Some(HOUR + 60_000), "past the first part, not watched");
+    s.later(10);
+    s.report(sam_on(PHONE), &played, 2 * HOUR * 9 / 10, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.resume_point(SAM).await, None, "watched");
+}
+
+#[tokio::test]
+async fn a_player_of_lists_plays_the_parts_as_they_are_one_after_the_other() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let mut request = s.request(plays_lists());
+    request.start_ms = Some(HOUR + 5_000);
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.method, Method::Direct);
+    assert_eq!(
+        (played.entry.as_str(), played.start_ms, played.duration_ms),
+        ("part1.mkv", HOUR + 5_000, Some(2 * HOUR))
+    );
+    assert_eq!(parts_of(&played), [(Some("part1.mkv"), 0, Some(HOUR)), (Some("part2.mkv"), HOUR, Some(HOUR))]);
+    assert!(fake.jobs.lock().unwrap().is_empty());
+    let StreamAnswer::File { path, .. } = s.playback.stream(&played.key, "part2.mkv").await.unwrap() else {
+        panic!("not the file")
+    };
+    assert!(path.as_str().ends_with("cd2.mkv"), "{}", path.as_str());
+    for name in ["file.mkv", "part3.mkv", "index.m3u8"] {
+        assert!(matches!(s.playback.stream(&played.key, name).await, Err(StreamError::NotFound)), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_player_of_one_file_gets_parts_it_plays_as_they_are_joined_in_a_remux() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert_eq!(played.method, Method::Remux);
+    assert_eq!(played.reasons, [Reason::SeveralParts]);
+    assert_eq!(fake.jobs.lock().unwrap().len(), 2);
+
+    // Without a stream it takes, it doesn't play, and says why.
+    let no_hls = DeviceProfile { hls: None, ..plays_it_all() };
+    match s.play(sam_on(TV), no_hls).await {
+        Err(PlayError::NotPlayable(reasons)) => {
+            assert!(reasons.contains(&Reason::SeveralParts) && reasons.contains(&Reason::NoStreams), "{reasons:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn subtitles_beside_a_copy_of_two_parts_are_both_parts_in_one_timeline() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let request = PlayRequest {
+        subtitles: SubtitlesAsked::Track(2),
+        ..s.request(DeviceProfile { subtitles: vec!["webvtt".into()], ..plays_it_all() })
+    };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.subtitles.as_ref().map(|s| (s.track, s.delivery)), Some((2, Delivery::Beside)));
+    let text = s.body(&played, "subtitles.vtt").await.unwrap();
+    assert_eq!(text, "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n\n01:00:00.000 --> 01:00:01.000\nHello\n\n");
+    let asked = fake.subtitles.lock().unwrap().clone();
+    assert!(asked[0].path.ends_with("cd1.mkv") && asked[1].path.ends_with("cd2.mkv"), "{asked:?}");
 }

@@ -181,6 +181,9 @@ pub(crate) struct ProfileBody {
     /// The HLS it plays; left out or null, none.
     hls: Option<HlsBody>,
     screen: Option<ScreenBody>,
+    /// It plays a list of files one after the other as one: a copy of
+    /// several parts plays as it is, at the decision's `parts`.
+    part_lists: bool,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -252,6 +255,7 @@ impl ProfileBody {
                 variants: h.variants,
             }),
             screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
+            part_lists: self.part_lists,
         }
         .bounded()
     }
@@ -279,10 +283,15 @@ pub(crate) struct Decision {
     /// The copy that plays.
     copy: Uuid,
     method: PlayMethod,
-    /// Where the stream is: the file for `direct`, else an HLS multivariant
-    /// playlist. On this server, and keyed for this session alone: it takes
-    /// no cookie or token, and answers `gone` once the session ends.
+    /// Where the stream is: the file for `direct` (its first part's, for a
+    /// copy of several), else an HLS multivariant playlist. On this server,
+    /// and keyed for this session alone: it takes no cookie or token, and
+    /// answers `gone` once the session ends.
     url: String,
+    /// What plays, in order, in one timeline: one part for a copy of one
+    /// file. A stream joins a copy's parts; played as it is, each part is
+    /// a file of its own, played one after the other.
+    parts: Vec<PartAnswer>,
     /// Whether the player may seek.
     seekable: bool,
     /// Where to start, in milliseconds: as asked, or the resume point.
@@ -298,7 +307,8 @@ pub(crate) struct Decision {
     /// Why it plays this way, as keys: `container`, `video_codec`,
     /// `video_profile`, `video_size`, `frame_rate`, `bit_depth`,
     /// `video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,
-    /// `audio_track`, `not_probed`, `several_parts`, `no_streams`,
+    /// `audio_track`, `not_probed`, `several_parts` (the copy is several
+    /// files, joined into one stream), `no_streams`,
     /// `asked_direct`, `asked_stream`, `quality` (a quality below the copy
     /// was chosen), `lowered_network` and `lowered_device` (Automatic
     /// lowered it for the connection, or for the device),
@@ -311,6 +321,18 @@ pub(crate) struct Decision {
     subtitles: Option<SubtitlesAnswer>,
     /// The copy's subtitle tracks, for the player's menu.
     subtitle_tracks: Vec<SubtitleTrackInfo>,
+}
+
+/// A part of the copy that plays.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PartAnswer {
+    /// Played as it is, the part's file, keyed as `url` is; null for a
+    /// stream, which joins the parts.
+    url: Option<String>,
+    /// Where it starts in the copy's timeline, in milliseconds.
+    start_ms: i64,
+    /// How long it is, in milliseconds; null when not known.
+    duration_ms: Option<i64>,
 }
 
 /// The subtitles a session shows.
@@ -401,6 +423,15 @@ impl Decision {
                 playback::Method::Transcode => PlayMethod::Transcode,
             },
             url: format!("{STREAMS}/{}/{}", played.key, played.entry),
+            parts: played
+                .parts
+                .iter()
+                .map(|p| PartAnswer {
+                    url: p.file.as_ref().map(|file| format!("{STREAMS}/{}/{file}", played.key)),
+                    start_ms: p.start_ms,
+                    duration_ms: p.duration_ms,
+                })
+                .collect(),
             seekable: true,
             start_ms: played.start_ms,
             duration_ms: played.duration_ms,

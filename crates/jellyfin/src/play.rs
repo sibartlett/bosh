@@ -447,6 +447,11 @@ async fn direct_file(
         None => direct_request(work, copy, None),
     };
     let (play, _) = start(jellyfin, &token, request, named.as_ref()).await.map_err(stream_error)?;
+    // A copy of several parts plays only as the stream that joins them,
+    // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
+    if !play.direct {
+        return Err(JfError::NotFound);
+    }
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => serve(answer, method, headers).await,
         Err(StreamError::Unavailable(why)) => {
