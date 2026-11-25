@@ -392,3 +392,39 @@ test("a stepper with a fractional step keeps to its steps exactly", async () => 
   await userEvent.tab();
   expect(changed).toHaveBeenCalledWith(0.3);
 });
+
+test("a press outside that ends without a click lets the next click through", async () => {
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  fireEvent.pointerDown(elsewhere);
+  fireEvent.pointerUp(document.body, { pointerType: "mouse" });
+  await new Promise((done) => setTimeout(done, 10));
+  fireEvent.click(elsewhere);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a stepper's buttons keep to its steps, and a step off from a fractional start", async () => {
+  const changed = vi.fn();
+  function Wrapped() {
+    const [n, setN] = useState(0.2);
+    return <NumberStepper label="Gain" value={n} min={0.05} max={2} step={0.1} onChange={(v) => (changed(v), setN(v))} />;
+  }
+  render(<Wrapped />);
+  const field = screen.getByLabelText("Gain");
+  expect(field.getAttribute("inputmode")).toBe("decimal");
+  await userEvent.click(screen.getByRole("button", { name: "More: Gain" }));
+  expect(changed).toHaveBeenLastCalledWith(0.35);
+  await userEvent.clear(field);
+  await userEvent.type(field, "0.15");
+  await userEvent.tab();
+  expect(changed).toHaveBeenLastCalledWith(0.15);
+});

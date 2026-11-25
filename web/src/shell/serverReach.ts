@@ -42,15 +42,22 @@ export function useServerReach() {
   });
   const lose = useCallback(() => setLostAt((at) => at ?? Date.now()), []);
 
-  useEffect(
-    () =>
-      client.getQueryCache().subscribe((event) => {
-        if (event.type !== "updated" || event.action.type !== "error") return;
-        const error = event.action.error;
-        if (error instanceof Failure && error.status === 0) lose();
-      }),
-    [client, lose],
-  );
+  // Any query or change that got no answer.
+  useEffect(() => {
+    const failed = (error: unknown) => {
+      if (error instanceof Failure && error.status === 0) lose();
+    };
+    const queries = client.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") failed(event.action.error);
+    });
+    const changes = client.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") failed(event.action.error);
+    });
+    return () => {
+      queries();
+      changes();
+    };
+  }, [client, lose]);
   useEffect(() => {
     const online = () => void server.refetch();
     window.addEventListener("offline", lose);

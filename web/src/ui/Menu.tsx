@@ -34,9 +34,16 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
         click.stopPropagation();
       };
       document.addEventListener("click", swallow, { capture: true, once: true });
-      const stop = () => document.removeEventListener("click", swallow, { capture: true });
-      // The click goes with it (`once`); if none comes, a touch that turned
-      // into a scroll ends it, or else a second.
+      // The click goes with it (`once`). If none comes: shortly after the
+      // press ends (a touch's click comes a little later than a mouse's),
+      // at once when a touch turns into a scroll, or else after a second.
+      const stop = () => {
+        document.removeEventListener("click", swallow, { capture: true });
+        document.removeEventListener("pointerup", ended);
+        document.removeEventListener("pointercancel", stop);
+      };
+      const ended = (up: PointerEvent) => setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
+      document.addEventListener("pointerup", ended, { once: true });
       document.addEventListener("pointercancel", stop, { once: true });
       setTimeout(stop, 1000);
     };
@@ -56,7 +63,7 @@ function drawn(element: HTMLElement): boolean {
 }
 
 /** Where focus starts in a menu: the chosen choice, else the first thing to press. */
-const starts = ["input:checked", "[aria-checked=true]", "a[aria-current=page], button[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+const starts = ["input:checked", "[aria-checked=true]", "[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
 
 export function Menu(props: {
   label: string;

@@ -3,10 +3,16 @@ import { IconButton } from "./Button";
 import { controlClass } from "./Field";
 import { cx } from "./cx";
 
+/** How many decimal places a number is written with, exponents too. */
+function decimals(n: number): number {
+  const [digits = "", exponent = "0"] = String(n).toLowerCase().split("e");
+  return Math.max(0, (digits.split(".")[1] ?? "").length - Number(exponent));
+}
+
 /** The step nearest `n`, counted from `min`, without the float's noise. */
 function nearestStep(n: number, min: number, step: number): number {
   if (!(step > 0)) return n;
-  const places = (String(step).split(".")[1] ?? "").length;
+  const places = Math.min(100, Math.max(decimals(step), decimals(min)));
   return Number((min + Math.round((n - min) / step) * step).toFixed(places));
 }
 
@@ -46,13 +52,13 @@ export function NumberStepper(props: {
           icon="minus"
           label={`Fewer: ${props.label}`}
           disabled={props.disabled || props.value <= min}
-          onClick={() => set(props.value - step)}
+          onClick={() => set(nearestStep(props.value - step, min, step))}
           className="border border-line-control"
         />
         <input
           id={id}
           type="number"
-          inputMode="numeric"
+          inputMode={Number.isInteger(step) && Number.isInteger(min) ? "numeric" : "decimal"}
           min={min}
           max={max}
           step={step}
@@ -71,7 +77,7 @@ export function NumberStepper(props: {
           icon="plus"
           label={`More: ${props.label}`}
           disabled={props.disabled || props.value >= max}
-          onClick={() => set(props.value + step)}
+          onClick={() => set(nearestStep(props.value + step, min, step))}
           className="border border-line-control"
         />
       </span>

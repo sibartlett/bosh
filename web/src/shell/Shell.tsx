@@ -20,6 +20,14 @@ export function isAdmin(me: Me): boolean {
   return me.profile.role !== "member";
 }
 
+/** Whether the shell was shown since the page loaded. */
+let shellShown = false;
+
+/** Forgets the shell was shown, as a newly loaded page would: for tests. */
+export function forgetShellShown() {
+  shellShown = false;
+}
+
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const libraries = useQuery(librariesQuery);
   const client = useQueryClient();
@@ -35,19 +43,25 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     [client],
   );
   const main = useRef<HTMLElement>(null);
-  const { pathname, key } = useLocation();
+  const { pathname } = useLocation();
   // After a route change, the new page starts at its top, and focus goes
-  // to it (DESIGN.md#focus-and-keyboard); the first page keeps the
-  // browser's.
-  // The page the browser opened is the router's first entry, "default"
-  // (also in StrictMode, and when the shell comes back from the player).
+  // to it (DESIGN.md#focus-and-keyboard). The page the browser loaded (or
+  // reloaded) keeps the browser's; the shell coming back from the player
+  // is a change.
+  const shown = useRef<string | null>(null);
   useEffect(() => {
-    if (key === "default") return;
+    const mounting = shown.current === null;
+    // StrictMode runs the effect twice on mount.
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (mounting && !shellShown) {
+      shellShown = true;
+      return;
+    }
     window.scrollTo(0, 0);
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
-    // Only when the page changes: typing a search changes the address, not the page.
   }, [pathname]);
   // `/` goes to search from anywhere but a field.
   useEffect(() => {

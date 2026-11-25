@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
 import { at, me, serve, start, type Handler } from "../testing";
 import { forgetPageVersion } from "./serverReach";
+import { forgetShellShown } from "./Shell";
 
 const library = { id: "l1", name: "Movies", kind: "movies" };
 
@@ -29,6 +30,7 @@ afterEach(() => {
   onlineManager.setOnline(true);
   focusManager.setFocused(undefined);
   forgetPageVersion();
+  forgetShellShown();
   delete document.documentElement.dataset.theme;
 });
 
@@ -217,5 +219,25 @@ test("the server's own 503 is its word, not out of reach; a proxy's is", async (
 test("a proxy's 502 is out of reach", async () => {
   signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 502, raw: "Bad Gateway" }) });
   start("/libraries/l1");
+  expect(await screen.findByText("Can't reach the server.", { selector: "strong" })).toBeTruthy();
+});
+
+test("going back to the first page moves focus to it too", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start("/", true);
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
+  (document.activeElement as HTMLElement).blur();
+  await user.click(within(nav).getByRole("link", { name: "Home" }));
+  expect(at.current).toBe("/");
+  expect(document.activeElement?.id).toBe("content");
+});
+
+test("a change that gets no answer says the server is out of reach", async () => {
+  signedIn({ "POST /api/v1/libraries/l1/scan": () => ({ status: 502, raw: "Bad Gateway" }) });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText("Can't reach the server.", { selector: "strong" })).toBeTruthy();
 });
