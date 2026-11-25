@@ -141,11 +141,15 @@ A Debian VM on Proxmox, the server run by the systemd unit in
   a second location with 2,000 empty folders
   (`mkdir -p big/{1..2000}`) and one movie.
 - Do: add both, restart the server, and copy a movie into each.
+  Then, the server running, make 1,800 folders in the small library's
+  folder (`mkdir -p x/{1..1800}` there) and copy another movie into it.
 - Pass: the log says the big location "can't be watched, so it's walked",
-  giving its folder count and the limit; the small one is still watched
-  and its new movie appears within 2 minutes; the big one's appears only
-  after Scan now. With the limit raised back and the server restarted,
-  both are watched.
+  giving how many watches were left for it and the limit; the small one is still
+  watched and its new movie appears within 2 minutes; the big one's appears
+  only after Scan now. Once the small one has grown past nine tenths, the
+  log says it "can't be watched", and its second movie appears only after
+  Scan now or its next walk. With the limit raised back and the server
+  restarted, both are watched.
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes).
 
 **LIN-3 · A watched disk unmounted**

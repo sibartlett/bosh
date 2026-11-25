@@ -111,9 +111,19 @@ Each location finds changes by what its backend can do
   it's listed, so the folders made in it at once (a copy, `mkdir -p`) are
   watched too, and when events were lost the whole tree is watched again;
   each folder counts once against the limit until it's removed or renamed
-  away. A location whose folders, with the watches other locations hold, would
-  pass nine tenths of that limit isn't watched at all, rather than taking
-  every watch there is. A watch that fails or stops (its root unmounted or renamed) leaves the location walked every
+  away, a folder renamed only by case once under its new name. Each
+  folder's watch is counted before it's taken, in one walk of the tree as
+  the watch starts, and locations start one at a time (one waits while
+  another's start keeps watching folders, but no more than a minute once
+  it stops, so a share that stopped answering holds up no other; a
+  watched location with no room left for a folder made waits a minute at
+  most for a start to give some back). The limit is read again at each
+  start. A location whose
+  folders, with the watches other locations hold, would pass nine tenths
+  of that limit isn't watched at all, rather than taking every watch there
+  is: one that gets there as it starts gives back the watches it took, and
+  one that grows past it while watched stops being watched, like a watch
+  that fails. A watch that fails or stops (its root unmounted or renamed) leaves the location walked every
   6 hours, and is tried again after 10 minutes, waiting twice as long
   after each failure in a row, up to 5 hours and 20 minutes; an offline location isn't watched until a scan finds it back.
   FreeBSD's kqueue would hold a file open for each file, so there nothing
