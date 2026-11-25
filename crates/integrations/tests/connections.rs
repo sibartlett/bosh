@@ -448,12 +448,13 @@ async fn a_change_that_doesnt_open_is_put_back() {
         .await
         .unwrap();
     s.connections.open(info.id).await.unwrap();
+    let open = s.connections.get(info.id).unwrap();
     let changed = s.connections.change(info.id, None, json!({ "region": "nowhere", "token": "second-token" })).await;
     assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
     let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
     assert_eq!(kept.config["region"], "eu");
-    until(|| s.connections.get(info.id).is_some()).await;
-    assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "opened again as it was");
+    assert!(Arc::ptr_eq(&s.connections.get(info.id).unwrap(), &open), "what was open stays open");
+    assert_eq!(s.connections.health().get(info.id), Some(Health::Online));
 
     let (renamed, _) = s.connections.change(info.id, Some("Renamed"), json!({ "region": "us" })).await.unwrap();
     assert_eq!(renamed.name, "Renamed");
@@ -510,8 +511,8 @@ async fn a_change_that_doesnt_open_answers_before_its_put_back_opens() {
         .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
         .await
         .unwrap();
-    s.connections.open(info.id).await.unwrap();
-    // The settings it had now take as long as they like to open again.
+    // Saved but not open, as one that couldn't open at start; its settings
+    // take as long as they like to open.
     *s.seen.slow.lock().unwrap() = Some("eu".into());
     let changed = tokio::time::timeout(
         Duration::from_secs(5),
@@ -535,4 +536,59 @@ async fn a_change_that_doesnt_open_answers_before_its_put_back_opens() {
     until(|| s.seen.closed.load(Ordering::SeqCst) > closed).await;
     assert!(Arc::ptr_eq(&s.connections.get(info.id).unwrap(), &open), "the later change's connection stays");
     assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "us");
+}
+
+#[tokio::test]
+async fn an_open_that_failed_doesnt_hold_back_an_earlier_one_that_opened() {
+    let s = setup().await;
+    let info = s
+        .connections
+        .store()
+        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
+        .await
+        .unwrap();
+    *s.seen.slow.lock().unwrap() = Some("eu".into());
+    let first = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.open(info.id).await }
+    });
+    // Waiting in the integration's open.
+    until(|| s.seen.roles.lock().unwrap().len() == 1).await;
+    // A later open fails meanwhile, as a retry might for a moment.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE connections SET config = json_set(config, '$.region', 'nowhere') WHERE id = ?1")
+        .bind(info.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(s.connections.open(info.id).await.is_err());
+    s.seen.gate.add_permits(1);
+    assert!(first.await.unwrap().is_ok());
+    assert!(s.connections.get(info.id).is_some(), "the one that opened holds");
+    assert_eq!(s.connections.health().get(info.id), Some(Health::Online));
+}
+
+#[tokio::test]
+async fn a_connection_closed_while_it_opens_again_stays_closed() {
+    let s = setup().await;
+    let info = s
+        .connections
+        .store()
+        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
+        .await
+        .unwrap();
+    *s.seen.slow.lock().unwrap() = Some("eu".into());
+    // Not open, so the change that's put back opens it again, slowly.
+    let changed = s.connections.change(info.id, None, json!({ "region": "nowhere" })).await;
+    assert!(changed.is_err());
+    until(|| s.seen.roles.lock().unwrap().len() == 1).await;
+    let closed = s.seen.closed.load(Ordering::SeqCst);
+    // Removed, as the API removes it: from the store, then closed.
+    s.connections.store().delete(info.id).await.unwrap();
+    s.connections.close(info.id).await;
+    s.seen.gate.add_permits(1);
+    until(|| s.seen.closed.load(Ordering::SeqCst) > closed).await;
+    assert!(s.connections.get(info.id).is_none());
+    assert!(s.connections.health().get(info.id).is_none());
 }

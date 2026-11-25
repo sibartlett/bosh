@@ -146,7 +146,7 @@ pub(crate) async fn change_server(
     // below.
     let mut tx = match state.db.write().await {
         Ok(tx) => tx,
-        Err(err) => return catalog_failed(&err.into()),
+        Err(err) => return save_failed(&err),
     };
     if let Some(name) = name
         && let Err(err) = Accounts::set_server_name_in(&mut tx, &name).await
@@ -159,7 +159,7 @@ pub(crate) async fn change_server(
         Err(err) => return catalog_failed(&err),
     };
     if let Err(err) = tx.commit().await {
-        return catalog_failed(&err.into());
+        return save_failed(&err);
     }
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
@@ -382,6 +382,11 @@ pub(crate) async fn change_playback(
 
 fn accounts_failed(err: &AccountsError) -> Response {
     tracing::error!("the server's name can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+}
+
+fn save_failed(err: &dyn std::fmt::Display) -> Response {
+    tracing::error!("the server's settings can't be saved: {err}");
     ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
 }
 

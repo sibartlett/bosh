@@ -175,11 +175,13 @@ rest.
   sending a secret keeps the saved one.
 - Changing a connection's settings opens it with them, as Test does. One
   that doesn't open is saved back as it was, and the answer says why at
-  once: it opens again with its old settings in the background, so the
-  answer waits on one open, never two. Opens of one connection keep their
-  order: one that started earlier (that reopening, a health check's
-  retry) never overtakes one that started later, and an open still going
-  when the connection closes stays closed.
+  once: what was open with the old settings stays open, and one that
+  wasn't opens again with them in the background, so the answer waits on
+  one open, never two. Opens of one connection keep their order: one that
+  started earlier never overtakes one that started later, except that a
+  later one that failed (a health check's retry, failing for a moment)
+  doesn't close what an earlier one opened; and an open still going when
+  the connection closes or is removed stays closed.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
 - A secret is a top-level setting of text that the schema marks

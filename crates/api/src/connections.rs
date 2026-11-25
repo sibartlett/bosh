@@ -432,8 +432,11 @@ pub(crate) async fn remove(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
+    // Gone from the store first, so no open that starts after can find it;
+    // closing then lets go of any still opening.
+    let deleted = state.connections.store().delete(id).await;
     state.connections.close(id).await;
-    match state.connections.store().delete(id).await {
+    match deleted {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
