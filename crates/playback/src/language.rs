@@ -219,6 +219,79 @@ const GROUPED: &[(&str, &str)] = &[
 mod tests {
     use super::*;
 
+    /// Codes of any shape, as a file or a person may give them, from a
+    /// seeded generator (SplitMix64) so every run tries the same: known
+    /// codes in any case, with subtags of any length after `-` or `_`, now
+    /// and then very many, and any characters. A small copy of the scan's
+    /// fuzz tests' generator (crates/scan/src/fuzz.rs), which this crate
+    /// can't reach: that one is built only for the scan's own tests.
+    struct Codes(u64);
+
+    impl Codes {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        fn code(&mut self) -> String {
+            const PIECES: &[&str] = &[
+                "-", "_", "x", "br", "BR", "419", "Hant", "hans", "TW", "und", "pb", "pob", "yue", "zh", "", " ", "İ",
+                "ß", "\u{301}", "😀",
+            ];
+            let (one, _, three) = LANGUAGES[self.below(LANGUAGES.len())];
+            let mut code = match self.below(4) {
+                0 => one.to_uppercase(),
+                1 => three.to_owned(),
+                2 => GROUPED[self.below(GROUPED.len())].0.to_owned(),
+                _ => String::new(),
+            };
+            let many = if self.below(30) == 0 { 2000 } else { 6 };
+            for _ in 0..self.below(many) {
+                if self.below(6) == 0 {
+                    code.push(char::from_u32(self.next() as u32 % 0x11_0000).unwrap_or('?'));
+                } else {
+                    code.push_str(PIECES[self.below(PIECES.len())]);
+                }
+            }
+            code
+        }
+    }
+
+    /// Whatever code is given, it reads at once, as one code, and is as
+    /// close to itself as its subtags make it.
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "a test's own time")]
+    fn any_code_reads() {
+        let started = std::time::Instant::now();
+        let mut codes = Codes(0x504C_4559);
+        for _ in 0..3000 {
+            let (wanted, found) = (codes.code(), codes.code());
+            let (normal, tagged) = (normalized(&wanted), tag(&wanted));
+            assert_eq!(normal.is_some(), tagged.is_some(), "{wanted:?}");
+            let language = |code: &str| code.split('-').next().map(str::to_owned);
+            assert_eq!(normal.as_deref().and_then(language), tagged.as_deref().and_then(language), "{wanted:?}");
+            // A code of letters, digits and hyphens is its own tag; one with
+            // spaces in it, which no file names, is no tag anyway.
+            if wanted.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                assert_eq!(tag(tagged.as_deref().unwrap_or("und")), tagged, "a tag is its own: {wanted:?}");
+            }
+            let subtags = tagged.as_deref().map_or(0, |t| t.split('-').count());
+            let own = closeness(Some(&wanted), Some(&wanted));
+            assert!(tagged.is_none() || own.is_some_and(|n| n <= subtags), "{wanted:?}: {own:?}");
+            let close = closeness(Some(&wanted), Some(&found));
+            assert!(close.is_none_or(|n| n <= subtags), "{wanted:?}, {found:?}: {close:?}");
+            closeness(None, Some(&found));
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
     #[test]
     fn one_language_is_one_whichever_code_the_file_gives() {
         for code in ["fre", "fra", "fr", "FR", "fr-CA"] {

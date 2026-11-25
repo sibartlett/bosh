@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/server/src/library/walk.rs
 // (https://github.com/pley-media-server/pley, commit 224a4fff5), Copyright (c)
-// 2026 the Pley authors: which files a walk keeps.
+// 2026 the Pley authors: which files a walk keeps; and the fuzz test of names
+// in a walk from commit 58a033afd.
 //! Which of a location's files are media, kept or skipped
 //! (scanning.md#reading-a-file): by extension; never hidden files, system
 //! folders, release samples, downloads still unpacking, or what an
@@ -155,6 +156,39 @@ pub fn movie_file(path: &SourcePath, size: u64, ignored: &[SourcePath]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuzz;
+    use crate::names::tests::{arbitrary_path, path_limit};
+
+    /// Any path a source gives is told what it is, quickly; and one under a
+    /// folder an `.ignore` file leaves out is never kept.
+    #[test]
+    fn any_name_is_told_what_it_is() {
+        fuzz::check("names in a walk", 2000, arbitrary_path, path_limit, |path| {
+            let Ok(path) = SourcePath::new(path.as_str()) else { return };
+            let names: Vec<&str> = path.names().collect();
+            for name in &names {
+                left_out_folder(name);
+            }
+            let size = path.as_str().len() as u64 * (1 << 20);
+            for kind in [EntryKind::File, EntryKind::Folder] {
+                ignored_change(&path, kind);
+            }
+            let found = movie_file(&path, size, &[]);
+            if let Some(Found::Extra(kind)) = found {
+                assert_eq!(names::extra_of(path.as_str()), Some(kind));
+            }
+            if let Some(parent) = path.parent().filter(|p| !p.is_root()) {
+                let ignored = [parent];
+                assert_eq!(movie_file(&path, size, &ignored), None);
+                assert!(!nfo_file(&path, &ignored) && !picture_file(&path, &ignored));
+                assert!(!subtitle_file(&path, &ignored));
+            }
+            nfo_file(&path, &[]);
+            picture_file(&path, &[]);
+            subtitle_file(&path, &[]);
+            is_sample(path.name().unwrap_or_default(), size);
+        });
+    }
 
     fn kept(path: &str) -> Option<Found> {
         movie_file(&SourcePath::new(path).unwrap(), 2 << 30, &[])

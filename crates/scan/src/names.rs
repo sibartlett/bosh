@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/server/src/library/parse.rs and walk.rs
 // (https://github.com/pley-media-server/pley, commit 224a4fff5), Copyright (c)
-// 2026 the Pley authors: their movie parts.
+// 2026 the Pley authors: their movie parts; and the fuzz test of names from
+// parse.rs at commit 58a033afd.
 //! What a movie's path says (scanning.md#names): its title and year, ids
 //! written in it, its edition, which part of a stack it is, and whether
 //! it's bonus material, following the naming people use for Plex and
@@ -296,31 +297,53 @@ fn prefix_end(text: &str, name: &str) -> Option<usize> {
     if wanted.is_empty() {
         return None;
     }
-    text.char_indices()
-        .map(|(i, c)| i + c.len_utf8())
-        .find(|&end| normalize_key(&text[..end]) == wanted)
-        .filter(|&end| !text[end..].starts_with(char::is_alphanumeric))
+    // `text` is keyed a character at a time, each key the last one and
+    // more, so the first end whose key is `wanted` is found in one pass,
+    // which stops where the key no longer starts `wanted`: keying each
+    // prefix anew took a second for a long name in a debug build.
+    let mut key = Key::default();
+    for (i, c) in text.char_indices() {
+        key.push(c);
+        if key.out == wanted {
+            let end = i + c.len_utf8();
+            return (!text[end..].starts_with(char::is_alphanumeric)).then_some(end);
+        }
+        if !wanted.starts_with(key.out.as_str()) {
+            return None;
+        }
+    }
+    None
 }
 
 /// Lower-case letters and digits, words apart by one space: `"The.Office
 /// (US)!"` → `"the office us"`. Apostrophes go, so "Gray's" is "grays".
 pub fn normalize_key(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut pending_space = false;
-    for ch in value.chars() {
+    let mut key = Key { out: String::with_capacity(value.len()), pending_space: false };
+    value.chars().for_each(|c| key.push(c));
+    key.out
+}
+
+/// A key as [`normalize_key`] makes it, a character at a time.
+#[derive(Default)]
+struct Key {
+    out: String,
+    pending_space: bool,
+}
+
+impl Key {
+    fn push(&mut self, ch: char) {
         if ch.is_alphanumeric() {
-            if pending_space && !out.is_empty() {
-                out.push(' ');
+            if self.pending_space && !self.out.is_empty() {
+                self.out.push(' ');
             }
-            pending_space = false;
-            out.extend(ch.to_lowercase());
+            self.pending_space = false;
+            self.out.extend(ch.to_lowercase());
         } else if ch == '\'' || ch == '\u{2019}' {
             // "Gray's" and "Greys" match.
         } else {
-            pending_space = true;
+            self.pending_space = true;
         }
     }
-    out
 }
 
 fn extract_ids(s: &str) -> (Option<i64>, Option<String>) {
@@ -449,10 +472,183 @@ pub fn stack_key(path: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::fuzz::{self, Rng};
 
     const MAX_YEAR: i32 = 2028;
+
+    /// What release names and folders are made of, in any order.
+    const PIECES: &[&str] = &[
+        "Some",
+        "Film",
+        "Title",
+        "The",
+        "Part",
+        "pt",
+        "Disc",
+        "CD",
+        "DVD",
+        "DVD5",
+        "cd1",
+        "part2",
+        "Sample",
+        "movie",
+        "title_t00",
+        "Trailers",
+        "Extras",
+        "Shorts",
+        "Other",
+        "Behind The Scenes",
+        "-trailer",
+        ".trailer",
+        "-deleted",
+        "-featurette",
+        "-scene",
+        "Director's",
+        "Directors",
+        "Cut",
+        "Extended",
+        "Uncut",
+        "IMAX",
+        "Final",
+        "Collector's",
+        "Edition",
+        "Remastered",
+        "1999",
+        "2024",
+        "1900",
+        "2049",
+        "2099",
+        "0",
+        "01",
+        "1",
+        "12",
+        "300",
+        "9999",
+        "12345",
+        "1080p",
+        "2160p",
+        "x264",
+        "BluRay",
+        "WEB-DL",
+        "HDR",
+        "DV",
+        "Remux",
+        "tt0000001",
+        "tt123456789",
+        "tmdb-123",
+        "tmdbid=9",
+        "tmdb-0",
+        "tmdb-99999999999999999999",
+        "{edition-Cut}",
+        "{edition-}",
+        "{edition-",
+        "tmdb-",
+        "imdbid-tt",
+        "{tmdb-1}",
+        "[tmdbid-2]",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "-",
+        " - ",
+        ".",
+        "..",
+        "_",
+        " ",
+        ",",
+        ":",
+        "!",
+        "#",
+        "&",
+        "'",
+        "\u{2019}",
+        "–",
+        "e\u{301}",
+        "İ",
+        "ß",
+        "日本",
+        "/",
+    ];
+    const EXTENSIONS: &[&str] = &["mkv", "MP4", "avi", "ts", "nfo", "srt", "en.srt", "jpg", "part", "", "x"];
+
+    /// A file's path in a location, from its root: folders and a name made
+    /// of [`PIECES`], with an extension; now and then one as long as a
+    /// path may be, of a piece over and over (what makes slow code slow),
+    /// or with a name that no source gives (empty, `..`, after a `/`).
+    pub(crate) fn arbitrary_path(rng: &mut Rng) -> String {
+        let mut path = String::new();
+        if rng.one_in(20) {
+            path.push('/');
+        }
+        for _ in 0..rng.len(6) {
+            path.push_str(&rng.text(PIECES, 12));
+            path.push('/');
+        }
+        if rng.one_in(30) {
+            let piece = rng.text(PIECES, 3);
+            let times = sources_api::MAX_PATH.saturating_sub(path.len() + 4) / piece.len().max(1);
+            path.push_str(&piece.repeat(times));
+        } else {
+            path.push_str(&rng.text(PIECES, 40));
+        }
+        let ext = rng.pick(EXTENSIONS);
+        if !ext.is_empty() {
+            path.push('.');
+            path.push_str(ext);
+        }
+        path
+    }
+
+    /// What reading a name may hold: some for the patterns' own caches, the
+    /// rest a few times the name's length.
+    #[allow(clippy::ptr_arg, reason = "a check's limit takes its input as it is made")]
+    pub(crate) fn path_limit(path: &String) -> usize {
+        (16 << 20) + 64 * path.len()
+    }
+
+    /// A name as long as a path may be, in a folder of another title, reads
+    /// at once: its start is keyed once, not each prefix of it anew (a
+    /// second a name in a debug build).
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "a test's own time")]
+    fn a_long_name_in_a_folder_reads_at_once() {
+        let started = std::time::Instant::now();
+        for piece in ["r", "Cut ", "1080p", "é", "Some-", "x'", "日本", "1900i", "ß.", "Disc"] {
+            let path = format!("Film/{}.mkv", piece.repeat(4000 / piece.len()));
+            assert_eq!(movie(&path).edition, None, "{piece}");
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert_eq!(prefix_end("Film Director's Cut", "film"), Some(4));
+        assert_eq!(prefix_end("Filmstar", "Film"), None);
+        assert_eq!(prefix_end("The.Film! Cut", "the film"), Some(8));
+        assert_eq!(prefix_end("Gray's Cut", "Grays"), Some(6));
+        assert_eq!(prefix_end("Other", "Film"), None);
+        assert_eq!(prefix_end("Film", "?"), None);
+    }
+
+    /// Any name, made of what names are made of, reads within its time
+    /// and memory, without a panic, and gives no more than it has.
+    #[test]
+    fn any_name_reads() {
+        fuzz::check("movie names", 2000, arbitrary_path, path_limit, |path| {
+            let name = parse_movie(path, MAX_YEAR);
+            assert!(name.title.len() <= path.len() + 16, "{name:?}");
+            assert!(name.tmdb_id.is_none_or(|id| id > 0), "{name:?}");
+            assert!(name.part.is_none_or(|part| (1..100).contains(&part)), "{name:?}");
+            extra_of(path);
+            stack_key(path);
+            for name in path.split('/') {
+                normalize_key(name);
+                title_and_year(name, MAX_YEAR);
+                super::edition(file_stem(name), path.rsplit('/').nth(1), MAX_YEAR);
+            }
+        });
+    }
 
     fn movie(path: &str) -> MovieName {
         parse_movie(path, MAX_YEAR)
@@ -631,67 +827,5 @@ mod tests {
         assert_eq!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Heat (1995)/Heat (1995) - CD2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Other/Heat (1995) - cd2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995).mkv"), stack_key("Heat (1995)/Heat (1995) 4K.mkv"));
-    }
-
-    /// Any name, made of what names are made of, reads without a panic.
-    #[test]
-    fn any_name_reads() {
-        const PIECES: &[&str] = &[
-            "Some",
-            "Film",
-            "Title",
-            "Part",
-            "pt",
-            "Disc",
-            "CD",
-            "Extras",
-            "Trailers",
-            "Sample",
-            "1999",
-            "2049",
-            "(",
-            ")",
-            "[",
-            "]",
-            "{",
-            "}",
-            "{edition-",
-            "tmdb-",
-            "imdbid-tt",
-            "-",
-            " - ",
-            ".",
-            "_",
-            " ",
-            "1080p",
-            "Director's",
-            "Cut",
-            "Extended",
-            "é",
-            "日本",
-            "\u{301}",
-            "/",
-            "'",
-            "’",
-            "-trailer",
-        ];
-        // SplitMix64: the same names every run.
-        let mut state = 0x504C_4559_u64;
-        let mut next = move || {
-            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^ (z >> 31)
-        };
-        for _ in 0..5000 {
-            let len = (next() % 24) as usize;
-            let mut path: String = (0..len).map(|_| PIECES[(next() % PIECES.len() as u64) as usize]).collect();
-            path.push_str(".mkv");
-            let m = parse_movie(&path, MAX_YEAR);
-            assert!(m.title.len() <= path.len() + 16, "{path:?}");
-            extra_of(&path);
-            stack_key(&path);
-        }
     }
 }

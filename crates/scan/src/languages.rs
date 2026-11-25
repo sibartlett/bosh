@@ -65,6 +65,35 @@ pub fn is_code(code: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuzz::{self, Rng};
+
+    /// A code, a word or anything: codes in any case, with a region or a
+    /// script, cut short or run on, and text.
+    fn code(rng: &mut Rng) -> String {
+        const PIECES: &[&str] = &["en", "EN", "eng", "pt", "-", "BR", "419", "Hant", "_", "x", "zh", "yue", "İ", "ß"];
+        match rng.below(4) {
+            0 => (*rng.pick(CODES)).to_owned(),
+            1 => rng.pick(CODES).to_uppercase(),
+            2 => rng.text(PIECES, 6),
+            _ => rng.text(&[], 4096),
+        }
+    }
+
+    /// Any word is told a code or not at once, in whatever case it is.
+    #[test]
+    fn any_word_is_told() {
+        fuzz::check(
+            "language codes",
+            3000,
+            code,
+            |code| (1 << 10) + 2 * code.len(),
+            |code| {
+                let known = is_code(code);
+                assert_eq!(known, CODES.contains(&code.to_ascii_lowercase().as_str()), "{code:?}");
+                assert_eq!(known, is_code(&code.to_ascii_uppercase()), "{code:?}");
+            },
+        );
+    }
 
     #[test]
     fn codes_are_in_order_and_known() {

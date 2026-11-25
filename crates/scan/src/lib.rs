@@ -13,8 +13,13 @@
 //! Each scan says when it starts and ends ([`Scanner::changes`]), for the
 //! event stream ([api.md](../../../specs/api.md#events)).
 
+// No `unsafe` but the test build's counting allocator (Cargo.toml).
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 pub mod artwork;
 mod fingerprint;
+#[cfg(test)]
+mod fuzz;
 mod languages;
 pub mod media;
 pub mod names;
