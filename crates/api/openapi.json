@@ -583,6 +583,38 @@
         "x-access": "session"
       }
     },
+    "/api/v1/home": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the\nlibraries' order. Rows with nothing in them are left out.",
+        "operationId": "get_home",
+        "responses": {
+          "200": {
+            "description": "Home's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Home"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/integrations": {
       "get": {
         "tags": [
@@ -1986,6 +2018,60 @@
         "x-access": "key"
       }
     },
+    "/api/v1/works/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A work with its copies, and the profile's place in it.",
+        "operationId": "get_work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/artwork/{kind}": {
       "get": {
         "tags": [
@@ -2141,6 +2227,50 @@
           "stream"
         ]
       },
+      "AudioTrackInfo": {
+        "type": "object",
+        "description": "An audio track of a copy.",
+        "required": [
+          "id",
+          "codec",
+          "default"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "codec": {
+            "type": "string",
+            "description": "FFprobe's name: `aac`, `ac3`, `eac3`, `truehd`, `dts`…"
+          },
+          "default": {
+            "type": "boolean",
+            "description": "The file marks it to play."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its stream index: what a play request's `audio` names."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the file names it (`eng`, `fre`…); null when undetermined."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ConnectionChangeRequest": {
         "type": "object",
         "properties": {
@@ -2240,6 +2370,93 @@
               "type": "string"
             },
             "description": "The names of the secrets it has saved."
+          }
+        }
+      },
+      "CopyInfo": {
+        "type": "object",
+        "description": "A copy of a work, with what it offers to choose before it plays.",
+        "required": [
+          "id",
+          "available",
+          "audio_tracks",
+          "subtitle_tracks"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio that plays unless another is asked for, by stream index."
+          },
+          "audio_tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioTrackInfo"
+            },
+            "description": "Its audio tracks; none until it's read."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether it plays now: every file of it there, and readable."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "dynamic_range": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`, once read."
+          },
+          "edition": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its edition (`Director's Cut`), if it has one."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What a play request's `copy` names."
+          },
+          "subtitle_tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackInfo"
+            },
+            "description": "Its subtitle tracks, in the file and beside it."
+          },
+          "subtitles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subtitles that show unless others are asked for: the profile's\nchoice for the work, else the file's flags. Null for none."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its picture's size, once known."
           }
         }
       },
@@ -2515,6 +2732,55 @@
             "type": "boolean",
             "description": "It moves between sizes by itself.",
             "default": false
+          }
+        }
+      },
+      "Home": {
+        "type": "object",
+        "description": "Home: its rows, in order, empty ones left out.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeRow"
+            }
+          }
+        }
+      },
+      "HomeRow": {
+        "type": "object",
+        "description": "A row of Home.",
+        "required": [
+          "kind",
+          "title",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            },
+            "description": "Its first works, each with its backdrop where it has one."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RowKind",
+            "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The library whose works it holds, for a library's row: its whole\nlist is that library."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, in the request's language."
           }
         }
       },
@@ -3483,6 +3749,27 @@
           "stopped"
         ]
       },
+      "ResumeInfo": {
+        "type": "object",
+        "description": "Where a profile may resume a work.",
+        "required": [
+          "position_ms"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The copy's duration, as played, when it's known."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "RoleName": {
         "type": "string",
         "description": "A profile's role.",
@@ -3490,6 +3777,14 @@
           "owner",
           "administrator",
           "member"
+        ]
+      },
+      "RowKind": {
+        "type": "string",
+        "description": "The kinds of Home's rows.",
+        "enum": [
+          "continue_watching",
+          "recently_added"
         ]
       },
       "ScreenBody": {
@@ -3955,6 +4250,121 @@
           }
         }
       },
+      "WorkDetail": {
+        "type": "object",
+        "description": "A work, as its page shows it.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "origin",
+          "available",
+          "watched",
+          "copies"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of its copies plays now."
+          },
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyInfo"
+            },
+            "description": "Its copies, newest first."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs: its newest copy's duration that's known."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkLibrary",
+                "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title in its own language, once matched."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where the profile may resume it, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "WorkInfo": {
         "type": "object",
         "description": "A work, as a list shows it.",
@@ -3965,12 +4375,24 @@
           "copies",
           "available",
           "origin",
-          "ids"
+          "ids",
+          "watched"
         ],
         "properties": {
           "available": {
             "type": "boolean",
             "description": "Whether one of them plays now: its files are there, and can be read."
+          },
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its backdrop, once fetched: in rows that show one (Home's first)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "copies": {
             "type": "integer",
@@ -4014,6 +4436,17 @@
               }
             ]
           },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where the profile may resume it, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "summary": {
             "type": [
               "string",
@@ -4023,12 +4456,37 @@
           "title": {
             "type": "string"
           },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          },
           "year": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "WorkLibrary": {
+        "type": "object",
+        "description": "A library a work is in.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

@@ -41,7 +41,7 @@ The web client is the only first-party client in version 1, and the server has i
 - Every word people read comes from i18next catalogs, never from the code. The client ships in American English until version 1. Text from the server, such as row titles, filter names and errors, arrives already translated, so layouts must allow for longer text.
 - Version 1 covers movies, TV, Live TV and DVR, and home videos. Music and audiobooks follow in phase 5, so screens must leave room for media kinds that arrive later.
 - Terms follow the [glossary](specs/overview.md#glossary): a *work* is a title in the catalog, a *copy* is a file, and a *connection* is one configured integration. "Account" always means a person's account.
-- The project is in phase 0 and isn't usable yet. The client in `web/` has the design's foundations (tokens, shared components, the shell) around thin pages that the browsing pages replace.
+- The project is in phase 0 and isn't usable yet. The client in `web/` has the design's foundations and the browsing pages: Home, the libraries, a work's page and search.
 
 ## Brand Commitments
 

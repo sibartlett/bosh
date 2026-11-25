@@ -6,8 +6,15 @@ import type { components, paths } from "./schema";
 
 export type Me = components["schemas"]["MeInfo"];
 export type Library = components["schemas"]["LibraryInfo"];
-/** A work as a list shows it: a library's, or what a search found. */
-export type WorkSummary = Pick<components["schemas"]["WorkInfo"], "id" | "title" | "year" | "available" | "poster">;
+/** A work as a list shows it: a library's or a row's. */
+export type WorkInfo = components["schemas"]["WorkInfo"];
+/** A work as a card shows it: a list's, or what a search found. */
+export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster"> &
+  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary">>;
+export type HomeRow = components["schemas"]["HomeRow"];
+export type WorkDetail = components["schemas"]["WorkDetail"];
+export type CopyInfo = components["schemas"]["CopyInfo"];
+export type Picture = components["schemas"]["PictureInfo"];
 type ErrorBody = components["schemas"]["Error"];
 
 export const api = createClient<paths>({

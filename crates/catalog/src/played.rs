@@ -399,7 +399,7 @@ impl Catalog {
 }
 
 /// Ids as a JSON array of hex, for one query for all of them.
-fn as_json(ids: &[Uuid]) -> String {
+pub(crate) fn as_json(ids: &[Uuid]) -> String {
     serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
         .to_string()
 }

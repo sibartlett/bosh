@@ -2,6 +2,7 @@
 //! them, and for administrators adding and removing them, with the folders
 //! on the server's computer to choose from.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use axum::Json;
@@ -619,7 +620,7 @@ pub(crate) struct WorkList {
 /// A work, as a list shows it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WorkInfo {
-    id: Uuid,
+    pub(crate) id: Uuid,
     /// `movie`, `show`, `artist`, `book`, `podcast` or `video_group`.
     kind: String,
     title: String,
@@ -641,6 +642,68 @@ pub(crate) struct WorkInfo {
     /// Its poster, once fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<PictureInfo>,
+    /// Its backdrop, once fetched: in rows that show one (Home's first).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backdrop: Option<PictureInfo>,
+    /// Whether the profile has watched it.
+    watched: bool,
+    /// Where the profile may resume it, if anywhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resume: Option<ResumeInfo>,
+}
+
+/// Where a profile may resume a work.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ResumeInfo {
+    position_ms: i64,
+    /// The copy's duration, as played, when it's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<i64>,
+}
+
+impl From<catalog::Resume> for ResumeInfo {
+    fn from(resume: catalog::Resume) -> Self {
+        Self { position_ms: resume.position, duration_ms: resume.duration }
+    }
+}
+
+/// `works` as lists show them to `profile`, in the same order, with their
+/// backdrops where `backdrops`. A work merged away meanwhile is left out:
+/// the work it went into is read next time.
+pub(crate) async fn cards(
+    state: &AppState,
+    profile: Uuid,
+    works: Vec<catalog::WorkSummary>,
+    backdrops: bool,
+) -> Result<Vec<WorkInfo>, CatalogError> {
+    let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+    let mut facts = state.catalog.work_facts(&ids).await?;
+    let mut posters = state.catalog.chosen_pictures(&ids, "poster").await?;
+    let mut backdrop = if backdrops { state.catalog.chosen_pictures(&ids, "backdrop").await? } else { HashMap::new() };
+    let mut data = state.catalog.people_data(profile, &ids).await?;
+    Ok(works
+        .into_iter()
+        .filter_map(|w| {
+            let facts = facts.remove(&w.id)?;
+            let data = data.remove(&w.id).unwrap_or_default();
+            Some(WorkInfo {
+                id: w.id,
+                kind: w.kind,
+                title: w.title,
+                year: w.year,
+                copies: w.copies,
+                available: w.reachable > 0,
+                origin: facts.origin,
+                original_title: facts.original_title,
+                summary: facts.summary,
+                ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
+                poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
+                backdrop: backdrop.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
+                watched: data.watched,
+                resume: data.resume.map(ResumeInfo::from),
+            })
+        })
+        .collect())
 }
 
 /// An id a provider knows a work by.
@@ -673,9 +736,9 @@ pub(crate) async fn works(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<WorksQuery>, QueryRejection>,
 ) -> Response {
-    if state.auth.viewer(&headers).await.is_none() {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
-    }
+    };
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -702,42 +765,12 @@ pub(crate) async fn works(
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
-    let ids: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
-    let mut facts = match state.catalog.work_facts(&ids).await {
-        Ok(facts) => facts,
+    let items = match cards(&state, viewer.profile, page.items, false).await {
+        Ok(items) => items,
         Err(err) => return internal(&err),
     };
-    let mut posters = match state.catalog.chosen_pictures(&ids, "poster").await {
-        Ok(posters) => posters,
-        Err(err) => return internal(&err),
-    };
-    Json(WorkList {
-        // A work merged away between the two reads is left out: the next
-        // page's read has the work it went into.
-        items: page
-            .items
-            .into_iter()
-            .filter_map(|w| {
-                let facts = facts.remove(&w.id)?;
-                Some(WorkInfo {
-                    id: w.id,
-                    kind: w.kind,
-                    title: w.title,
-                    year: w.year,
-                    copies: w.copies,
-                    available: w.reachable > 0,
-                    origin: facts.origin,
-                    original_title: facts.original_title,
-                    summary: facts.summary,
-                    ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
-                    poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
-                })
-            })
-            .collect(),
-        next: page.next.map(|(title, id)| cursor::write(&title, id)),
-        total: page.total,
-    })
-    .into_response()
+    Json(WorkList { items, next: page.next.map(|(title, id)| cursor::write(&title, id)), total: page.total })
+        .into_response()
 }
 
 /// Where a page of works starts, as an opaque `next` (api.md#listings): the

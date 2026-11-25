@@ -1,0 +1,265 @@
+//! What the web client's watching pages read: Home's rows, a work with its
+//! copies and what each offers, and the profile's place in lists.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Request, StatusCode};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, PlayedTo, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+struct Signed(Option<Viewer>);
+
+impl Auth for Signed {
+    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(std::future::ready(self.0))
+    }
+}
+
+const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
+const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    db: db::Db,
+    context: Context,
+    catalog: catalog::Catalog,
+    connections: integrations::Connections,
+    library: Uuid,
+    heat: Uuid,
+    ronin: Uuid,
+}
+
+fn stream(index: i64, kind: StreamKind, codec: &str, language: Option<&str>) -> MediaStream {
+    MediaStream { index, kind, codec: codec.into(), language: language.map(Into::into), ..MediaStream::default() }
+}
+
+/// A movie library with Heat, read, with a French subtitle file beside
+/// it, and Ronin, not yet read; Sam is 2 minutes into Heat.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    std::fs::write(media.path().join("Heat (1995).mkv"), b"heat").unwrap();
+    std::fs::write(media.path().join("Heat (1995).fr.srt"), b"1\n00:00:01,000 --> 00:00:02,000\nBonjour\n").unwrap();
+    std::fs::write(media.path().join("Ronin (1998).mkv"), b"ronin").unwrap();
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    scan::Scanner::new(context.clone(), catalog.clone(), connections.clone()).scan(location, || false).await.unwrap();
+    let mut video = stream(0, StreamKind::Video, "h264", None);
+    (video.width, video.height) = (Some(1920), Some(800));
+    let mut main = stream(1, StreamKind::Audio, "eac3", Some("eng"));
+    (main.channels, main.default) = (Some(6), true);
+    let mut commentary = stream(2, StreamKind::Audio, "aac", Some("eng"));
+    (commentary.channels, commentary.title) = (Some(2), Some("Commentary".into()));
+    let mut forced = stream(3, StreamKind::Subtitle, "subrip", Some("eng"));
+    forced.forced = true;
+    let info = MediaInfo {
+        container: Some("matroska".into()),
+        duration_ms: Some(600_000),
+        streams: vec![video, main, commentary, forced],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        if !file.path.starts_with("Heat") {
+            continue;
+        }
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    let work = |title: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM works WHERE title = ?1")
+                .bind(title)
+                .fetch_one(db.read())
+                .await
+                .unwrap()
+        }
+    };
+    let (heat, ronin) = (work("Heat").await, work("Ronin").await);
+    let copy: Uuid =
+        sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1").bind(heat).fetch_one(db.read()).await.unwrap();
+    let played = PlayedTo {
+        profile: SAM.profile,
+        work: heat,
+        copy,
+        edition_key: String::new(),
+        position: 120_000,
+        duration: Some(600_000),
+    };
+    catalog.played_to(&played).await.unwrap();
+    Server { _dir: dir, _media: media, db, context, catalog, connections, library: library.library.id, heat, ronin }
+}
+
+impl Server {
+    async fn get(&self, viewer: Option<Viewer>, uri: &str) -> Response {
+        let jobs = jobs::Jobs::builder(self.context.clone(), self.db.clone()).build();
+        let api = Api::new(
+            self.context.clone(),
+            self.db.clone(),
+            accounts::Accounts::new(self.context.clone(), self.db.clone()),
+            self.catalog.clone(),
+            self.connections.clone(),
+            jobs,
+            Arc::new(Signed(viewer)),
+        );
+        let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        api.router().oneshot(request).await.unwrap()
+    }
+
+    async fn json(&self, viewer: Viewer, uri: &str) -> Value {
+        let response = self.get(Some(viewer), uri).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&body).unwrap()
+    }
+}
+
+fn titles(row: &Value) -> Vec<&str> {
+    row["items"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
+    let s = server().await;
+    let home = s.json(SAM, "/api/v1/home").await;
+    let rows = home["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{home}");
+    assert_eq!(
+        (rows[0]["kind"].as_str(), rows[0]["title"].as_str()),
+        (Some("continue_watching"), Some("Continue Watching"))
+    );
+    assert_eq!(titles(&rows[0]), ["Heat"]);
+    assert_eq!(rows[0]["items"][0]["resume"]["position_ms"], 120_000);
+    assert_eq!(rows[0]["items"][0]["resume"]["duration_ms"], 600_000);
+    assert!(rows[0].get("library").is_none());
+    assert_eq!(rows[1]["kind"], "recently_added");
+    assert_eq!(rows[1]["title"], "Recently Added in Movies");
+    assert_eq!(rows[1]["library"], s.library.to_string());
+    let mut arrived = titles(&rows[1]);
+    arrived.sort_unstable();
+    assert_eq!(arrived, ["Heat", "Ronin"]);
+
+    // Another profile's place isn't this one's.
+    let other = s.json(ALEX, "/api/v1/home").await;
+    let rows = other["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|r| r["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["recently_added"]);
+    assert!(rows[0]["items"].as_array().unwrap().iter().all(|w| w.get("resume").is_none()));
+}
+
+#[tokio::test]
+async fn a_watched_work_leaves_continue_watching() {
+    let s = server().await;
+    let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
+        .bind(s.heat)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let played = PlayedTo {
+        profile: SAM.profile,
+        work: s.heat,
+        copy,
+        edition_key: String::new(),
+        position: 590_000,
+        duration: Some(600_000),
+    };
+    s.catalog.played_to(&played).await.unwrap();
+    let home = s.json(SAM, "/api/v1/home").await;
+    assert_eq!(home["rows"][0]["kind"], "recently_added", "{home}");
+    let heat = home["rows"][0]["items"].as_array().unwrap().iter().find(|w| w["title"] == "Heat").unwrap();
+    assert_eq!(heat["watched"], true);
+}
+
+#[tokio::test]
+async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
+    let s = server().await;
+    let heat = s.json(SAM, &format!("/api/v1/works/{}", s.heat)).await;
+    assert_eq!((heat["title"].as_str(), heat["year"].as_i64()), (Some("Heat"), Some(1995)));
+    assert_eq!(heat["available"], true);
+    assert_eq!(heat["watched"], false);
+    assert_eq!(heat["resume"]["position_ms"], 120_000);
+    assert_eq!(heat["duration_ms"], 600_000);
+    assert_eq!(heat["library"]["name"], "Movies");
+    assert_eq!(heat["library"]["id"], s.library.to_string());
+    let copies = heat["copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 1);
+    let copy = &copies[0];
+    assert_eq!((copy["width"].as_i64(), copy["height"].as_i64()), (Some(1920), Some(800)));
+    assert_eq!(copy["dynamic_range"], "sdr");
+    assert_eq!(copy["available"], true);
+    let audio: Vec<i64> = copy["audio_tracks"].as_array().unwrap().iter().map(|a| a["id"].as_i64().unwrap()).collect();
+    assert_eq!(audio, [1, 2]);
+    assert_eq!(copy["audio_tracks"][0]["channels"], 6);
+    assert_eq!(copy["audio_tracks"][1]["title"], "Commentary");
+    assert_eq!(copy["audio"], 1, "the file's default");
+    let subtitles = copy["subtitle_tracks"].as_array().unwrap();
+    assert_eq!(subtitles.len(), 2, "the file's and the one beside it: {subtitles:?}");
+    assert_eq!(subtitles[0]["forced"], true);
+    assert_eq!(subtitles[1]["external"], true);
+    assert_eq!(copy["subtitles"], 3, "forced, in the audio's language");
+
+    // Not yet read: no tracks, and nothing shows.
+    let ronin = s.json(SAM, &format!("/api/v1/works/{}", s.ronin)).await;
+    assert!(ronin.get("resume").is_none());
+    assert_eq!(ronin["copies"][0]["audio_tracks"], Value::Array(Vec::new()));
+    assert_eq!(ronin["copies"][0]["subtitles"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_work_that_isnt_there_or_unsigned_is_refused() {
+    let s = server().await;
+    let missing = s.get(Some(SAM), &format!("/api/v1/works/{}", Uuid::from_u128(99))).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    let garbled = s.get(Some(SAM), "/api/v1/works/heat").await;
+    assert_eq!(garbled.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.get(None, &format!("/api/v1/works/{}", s.heat)).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(s.get(None, "/api/v1/home").await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_library_lists_the_profiles_place_in_each_work() {
+    let s = server().await;
+    let list = s.json(SAM, &format!("/api/v1/libraries/{}/works", s.library)).await;
+    let heat = list["items"].as_array().unwrap().iter().find(|w| w["title"] == "Heat").unwrap();
+    assert_eq!(heat["resume"]["position_ms"], 120_000);
+    assert_eq!(heat["watched"], false);
+    assert!(heat.get("backdrop").is_none(), "lists don't carry backdrops");
+    let theirs = s.json(ALEX, &format!("/api/v1/libraries/{}/works", s.library)).await;
+    assert!(theirs["items"].as_array().unwrap().iter().all(|w| w.get("resume").is_none()));
+}

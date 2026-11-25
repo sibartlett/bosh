@@ -37,7 +37,7 @@ afterEach(() => {
 test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
   signedIn();
   const user = userEvent.setup();
-  start("/", true);
+  start("/", { strict: true });
   const nav = await screen.findByRole("navigation", { name: "Main navigation" });
   // The first page keeps the browser's focus.
   expect(document.activeElement).toBe(document.body);
@@ -121,14 +121,14 @@ test("a server out of reach says so, keeps the page, and says when it's back", a
   vi.stubGlobal("fetch", (request: Request) => (down ? Promise.reject(new TypeError("Failed to fetch")) : answer(request)));
   const user = userEvent.setup();
   start("/libraries/l1");
-  expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
   await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/server")).toBe(true));
 
   down = true;
   window.dispatchEvent(new Event("offline"));
   expect(await screen.findByText(/Can't reach the server\./)).toBeTruthy();
   // What's on screen stays.
-  expect(screen.getByText("Nothing here yet.")).toBeTruthy();
+  expect(screen.getByText("Nothing here yet")).toBeTruthy();
 
   down = false;
   await user.click(screen.getByRole("button", { name: "Try now" }));
@@ -166,14 +166,14 @@ test("a server behind a proxy that can't reach it is out of reach too, and the p
     down ? Promise.resolve(new Response("Bad Gateway", { status: 502 })) : answer(request),
   );
   start("/libraries/l1");
-  expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
   down = true;
   // Coming back to the tab asks who's signed in again; it fails.
   focusManager.setFocused(false);
   focusManager.setFocused(true);
   expect(await screen.findByText(/Can't reach the server\./)).toBeTruthy();
   expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
-  expect(screen.getByText("Nothing here yet.")).toBeTruthy();
+  expect(screen.getByText("Nothing here yet")).toBeTruthy();
 });
 
 test("Settings opens in the shell", async () => {
@@ -199,11 +199,11 @@ test("a scan's word stays with its library", async () => {
   const user = userEvent.setup();
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
-  expect(await screen.findByText("Scan queued.")).toBeTruthy();
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
   await user.click(within(nav).getByRole("link", { name: "Films" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
-  expect(screen.queryByText("Scan queued.")).toBeNull();
+  expect(screen.queryByText(/A scan is queued/)).toBeNull();
 });
 
 test("the server's own 503 is its word, not out of reach; a proxy's is", async () => {
@@ -226,7 +226,7 @@ test("a proxy's 502 is out of reach", async () => {
 test("going back to the first page moves focus to it too", async () => {
   signedIn();
   const user = userEvent.setup();
-  start("/", true);
+  start("/", { strict: true });
   const nav = await screen.findByRole("navigation", { name: "Main navigation" });
   await user.click(await within(nav).findByRole("link", { name: "Movies" }));
   (document.activeElement as HTMLElement).blur();

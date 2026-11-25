@@ -383,6 +383,22 @@ pub(crate) struct SubtitleTrackInfo {
     external: bool,
 }
 
+impl From<&playback::SubtitleTrack> for SubtitleTrackInfo {
+    fn from(t: &playback::SubtitleTrack) -> Self {
+        Self {
+            id: t.index,
+            codec: t.codec.clone(),
+            language: t.language.clone(),
+            title: t.title.clone(),
+            forced: t.forced,
+            default: t.default,
+            hearing_impaired: t.hearing_impaired,
+            picture: !t.text,
+            external: t.external,
+        }
+    }
+}
+
 /// The quality it plays at.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct QualityAnswer {
@@ -459,21 +475,7 @@ impl Decision {
                 },
                 url: s.file.map(|file| format!("{STREAMS}/{}/{file}", played.key)),
             }),
-            subtitle_tracks: played
-                .subtitle_tracks
-                .iter()
-                .map(|t| SubtitleTrackInfo {
-                    id: t.index,
-                    codec: t.codec.clone(),
-                    language: t.language.clone(),
-                    title: t.title.clone(),
-                    forced: t.forced,
-                    default: t.default,
-                    hearing_impaired: t.hearing_impaired,
-                    picture: !t.text,
-                    external: t.external,
-                })
-                .collect(),
+            subtitle_tracks: played.subtitle_tracks.iter().map(SubtitleTrackInfo::from).collect(),
         }
     }
 }

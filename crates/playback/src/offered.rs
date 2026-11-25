@@ -1,0 +1,187 @@
+//! What a copy offers to choose before it plays (web.md#a-works-page, How
+//! it plays): its picture, its audio tracks and its subtitle tracks (those
+//! in the file and the files beside it), numbered as a play request names
+//! them, with what plays when nothing is asked: the file's default audio,
+//! and the subtitles the profile's choice finds (else the file's flags), as
+//! [`crate::subtitles::choose`] decides at play.
+
+use catalog::{CopyToPlay, SubtitleChoice};
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+
+use crate::sessions::SubtitleTrack;
+use crate::subtitles::{self, Wanted};
+
+/// A copy's choices.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Offer {
+    /// Its picture's size, from its first video stream.
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// `sdr`, `hdr10`, `hlg`, `dolby_vision`…; `None` until it's read.
+    pub dynamic_range: Option<String>,
+    pub audio: Vec<AudioTrack>,
+    pub subtitles: Vec<SubtitleTrack>,
+    /// The audio that plays unless another is asked for: the one the file
+    /// marks default, else the first.
+    pub audio_plays: Option<i64>,
+    /// The subtitles that show unless others are asked for.
+    pub subtitles_show: Option<i64>,
+}
+
+/// An audio track of a copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioTrack {
+    /// By stream index, as a play request's `audio` names it.
+    pub index: i64,
+    /// FFprobe's name: `aac`, `ac3`, `eac3`, `truehd`, `dts`…
+    pub codec: String,
+    /// As the file names it; `None` when undetermined.
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub channels: Option<i64>,
+    pub default: bool,
+}
+
+/// What `copy` offers, with `chosen` the profile's kept subtitle choice for
+/// the work. A copy of several files, or one not yet read, offers its size
+/// as the scan found it and no tracks.
+pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>) -> Offer {
+    let [part] = copy.parts.as_slice() else {
+        // Several files: the first one's size, as the scan found it.
+        let first = copy.parts.first();
+        return Offer { width: first.and_then(|p| p.width), height: first.and_then(|p| p.height), ..Offer::default() };
+    };
+    let Some(mut media) = part.probe.as_deref().and_then(|probe| serde_json::from_str::<MediaInfo>(probe).ok()) else {
+        return Offer { width: part.width, height: part.height, ..Offer::default() };
+    };
+    crate::sidecars::join(&mut media, &part.subtitles);
+    let video = media.video();
+    let audio_plays = media.default_audio();
+    let audio_language = audio_plays.and_then(subtitles::language);
+    let shown = subtitles::choose(&media, &Wanted::kept(chosen), audio_language.as_deref());
+    Offer {
+        width: video.and_then(|v| v.width).or(part.width),
+        height: video.and_then(|v| v.height).or(part.height),
+        dynamic_range: video.map(|v| v.dynamic_range().as_str().to_owned()),
+        audio: media.streams.iter().filter(|s| s.kind == StreamKind::Audio).map(audio_track).collect(),
+        subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
+        audio_plays: audio_plays.map(|a| a.index),
+        subtitles_show: shown.map(|s| s.index),
+    }
+}
+
+fn audio_track(stream: &MediaStream) -> AudioTrack {
+    AudioTrack {
+        index: stream.index,
+        codec: stream.codec.clone(),
+        language: stream
+            .language
+            .as_deref()
+            .filter(|_| subtitles::language(stream).is_some())
+            .map(|l| l.trim().replace('_', "-")),
+        title: stream.title.clone().filter(|t| !t.is_empty()),
+        channels: stream.channels,
+        default: stream.default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use catalog::{PartToPlay, SubtitleSidecar, TrackLike};
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn stream(index: i64, kind: StreamKind, codec: &str, language: &str) -> MediaStream {
+        MediaStream {
+            index,
+            kind,
+            codec: codec.into(),
+            language: Some(language.into()).filter(|l: &String| !l.is_empty()),
+            ..MediaStream::default()
+        }
+    }
+
+    fn copy(media: Option<&MediaInfo>, subtitles: Vec<SubtitleSidecar>, parts: usize) -> CopyToPlay {
+        let part = PartToPlay {
+            file: Uuid::from_u128(1),
+            connection: Uuid::from_u128(2),
+            root: "/media".into(),
+            path: "Heat (1995).mkv".into(),
+            size: 1,
+            reachable: true,
+            container: Some("matroska".into()),
+            width: Some(1920),
+            height: Some(800),
+            probe: media.map(|m| serde_json::to_string(m).unwrap_or_default()),
+            start: None,
+            end: None,
+            subtitles,
+        };
+        CopyToPlay {
+            id: Uuid::from_u128(3),
+            edition: None,
+            edition_key: String::new(),
+            duration: Some(1),
+            added: 0,
+            parts: vec![part; parts],
+        }
+    }
+
+    fn media() -> MediaInfo {
+        let mut video = stream(0, StreamKind::Video, "hevc", "");
+        video.width = Some(3840);
+        video.height = Some(1600);
+        let mut commentary = stream(2, StreamKind::Audio, "aac", "eng");
+        commentary.title = Some("Commentary".into());
+        let mut main = stream(1, StreamKind::Audio, "eac3", "eng");
+        main.channels = Some(6);
+        main.default = true;
+        let mut forced = stream(4, StreamKind::Subtitle, "subrip", "eng");
+        forced.forced = true;
+        MediaInfo {
+            container: Some("matroska".into()),
+            streams: vec![video, main, commentary, stream(3, StreamKind::Subtitle, "subrip", "fre"), forced],
+            ..MediaInfo::default()
+        }
+    }
+
+    #[test]
+    fn a_copy_offers_its_tracks_and_what_plays_unasked() {
+        let sidecar = SubtitleSidecar {
+            path: "Heat (1995).de.srt".into(),
+            codec: "subrip".into(),
+            language: Some("ger".into()),
+            ..SubtitleSidecar::default()
+        };
+        let offer = offer(&copy(Some(&media()), vec![sidecar], 1), None);
+        assert_eq!((offer.width, offer.height), (Some(3840), Some(1600)), "the video's own size");
+        assert_eq!(offer.dynamic_range.as_deref(), Some("sdr"));
+        assert_eq!(offer.audio.iter().map(|a| a.index).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(offer.audio[0].channels, Some(6));
+        assert_eq!(offer.audio[1].title.as_deref(), Some("Commentary"));
+        assert_eq!(offer.audio_plays, Some(1), "the default");
+        assert_eq!(offer.subtitles.len(), 3, "the file's two and the one beside it");
+        assert!(offer.subtitles[2].external);
+        assert_eq!(offer.subtitles_show, Some(4), "with no choice, forced in the audio's language");
+    }
+
+    #[test]
+    fn the_profiles_choice_finds_its_track() {
+        let like = TrackLike { language: Some("fre".into()), ..TrackLike::default() };
+        let offer = offer(&copy(Some(&media()), Vec::new(), 1), Some(SubtitleChoice::Like(like)));
+        assert_eq!(offer.subtitles_show, Some(3));
+        let off = super::offer(&copy(Some(&media()), Vec::new(), 1), Some(SubtitleChoice::Off));
+        assert_eq!(off.subtitles_show, None);
+    }
+
+    #[test]
+    fn a_copy_not_read_or_of_several_files_offers_no_tracks() {
+        let unread = offer(&copy(None, Vec::new(), 1), None);
+        assert_eq!((unread.width, unread.height), (Some(1920), Some(800)), "as the scan found it");
+        assert!(unread.audio.is_empty() && unread.subtitles.is_empty());
+        let parts = offer(&copy(Some(&media()), Vec::new(), 2), None);
+        assert_eq!((parts.width, parts.height), (Some(1920), Some(800)), "the first file's, as the scan found it");
+        assert!(parts.audio.is_empty() && parts.subtitles.is_empty());
+    }
+}

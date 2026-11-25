@@ -27,21 +27,25 @@ export function serve(routes: Record<string, Handler>) {
 }
 
 /** Where the client is, as its address bar would show it. */
-export const at = { current: "" };
+export const at: { current: string; state: unknown } = { current: "", state: null };
 
 function Where() {
   const location = useLocation();
   at.current = location.pathname + location.search;
+  at.state = location.state;
   return null;
 }
 
-/** The client at `path`; `strict` runs it in StrictMode, as `bun run dev` does, effects twice on mount. */
-export function start(path = "/", strict = false) {
+/**
+ * The client at `path`, with `state` as a link would leave it; `strict`
+ * runs it in StrictMode, as `bun run dev` does, effects twice on mount.
+ */
+export function start(path = "/", { strict = false, state }: { strict?: boolean; state?: unknown } = {}) {
   const Wrap = strict ? StrictMode : Fragment;
   render(
     <Wrap>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter initialEntries={[{ pathname: new URL(path, "http://x").pathname, search: new URL(path, "http://x").search, state }]}>
           <App />
           <Where />
         </MemoryRouter>

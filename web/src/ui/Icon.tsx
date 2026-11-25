@@ -49,11 +49,11 @@ export function kindIcon(kind: string): IconName {
   return icons[kind] ?? "libraries";
 }
 
-/** A drawn icon, 24px unless `className` sizes it, in the text's color. */
+/** A drawn icon, in the text's color, 18px unless `className` sizes it. */
 export function Icon({ name, className }: { name: IconName; className?: string }) {
   return (
     <svg
-      className={cx(!className?.includes("size-") && "size-6", "shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]", className)}
+      className={cx("icon shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]", className)}
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"

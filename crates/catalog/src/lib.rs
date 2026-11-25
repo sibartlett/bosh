@@ -7,6 +7,7 @@ use db::Db;
 use uuid::Uuid;
 
 mod artwork;
+mod browse;
 mod libraries;
 mod local;
 mod matched;
