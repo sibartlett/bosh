@@ -13,9 +13,10 @@
 //! - [`Locator`], how a role says where others can read what it has.
 //!
 //! Each role's traits come in their own crates (`sources-api`, `live-api`…)
-//! with the first integration that has the role; [`Connection`] gains an
-//! accessor for each as they do. The read proxy comes with the transcoder's
-//! use of it.
+//! with the first integration that has the role. A connection hands each
+//! out through [`Connection::role`], type-erased, since those crates build on
+//! this one; each gives a typed accessor over it (`sources_api::source_of`).
+//! The read proxy comes with the transcoder's use of it.
 
 pub mod budget;
 mod connections;
@@ -131,9 +132,20 @@ pub trait Integration: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Opened, OpenError>>;
 }
 
+/// What a connection hands out for one of its roles: that role's crate
+/// knows the type inside.
+pub type RoleHandle = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
 /// One open connection, and the roles it has.
 pub trait Connection: Send + Sync {
     fn health(&self) -> BoxFuture<'_, Health>;
+
+    /// What it does for `role`, if it takes it. Read through the role's own
+    /// crate, never downcast elsewhere.
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        let _ = role;
+        None
+    }
 
     /// Called when its settings change or it's removed.
     fn close(&self) -> BoxFuture<'_, ()> {

@@ -1,0 +1,29 @@
+[package]
+name = "sources-local"
+description = "The local source backend: folders on this computer, shares it mounts included"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+cap-std.workspace = true
+futures-util.workspace = true
+integrations.workspace = true
+schemars.workspace = true
+serde_json.workspace = true
+sources-api.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+tracing.workspace = true
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+db.workspace = true
+sources-api = { workspace = true, features = ["conformance"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "sources-api"
+description = "The traits every source backend implements, and the suite each must pass"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+futures-util.workspace = true
+integrations.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `conformance`: the shared suite, for each backend's tests.
+conformance = []

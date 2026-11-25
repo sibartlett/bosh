@@ -1,6 +1,8 @@
 # Sources
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far: the traits and the shared
+test suite (`crates/sources-api`), and the `local` backend
+(`crates/sources-local`), finding changes by walking.
 Meets SRC-7 to SRC-10 in the [overview](overview.md#sources-src).
 
 A source is anywhere files live. Each kind of source is a *backend*: an
@@ -35,7 +37,9 @@ store gets a backend of its own only when the `object_store` crate can't do
 what it needs.
 
 A library has one or more *locations*, each a backend and a root within it
-(a folder, a bucket and prefix, a connection's whole store). A library can
+(a folder, a bucket and prefix, a connection's whole store). The `local`
+backend has one connection, this computer, with no settings; its
+locations' roots are absolute folders. A library can
 mix any of them: shows on the NAS, on a seedbox and in a debrid service, in
 one library. Each copy follows its own backend's capabilities and costs, and
 playback prefers a local copy over a remote one
@@ -44,53 +48,64 @@ playback prefers a local copy over a remote one
 ## The traits
 
 The `sources-api` crate holds the traits. A backend is an integration whose
-connections return a `Source`
-([integrations.md](integrations.md#the-traits)): settings, secrets, the
-"Test" button, health and budgets come from the shared layer, and the
-backend implements only what follows. The `sources` crate, with the rules
-(change cursors for list-only backends, the read cache, concurrency per
-source), sits above it.
+connections hand out a `Backend` for the `Source` role
+([integrations.md](integrations.md#the-traits)), read with
+`sources_api::source_of(&connection)`: settings, secrets, the "Test"
+button, health and budgets come from the shared layer, and the backend
+implements only what follows. A location opens a `Source` at its root, and
+every path the source takes and gives is relative to that root. The
+`sources` crate, with the rules (the read cache, concurrency per source),
+sits above it when the first of those is built.
 
 ```rust
-/// One configured source: the Source role of a connection.
-#[async_trait]
+/// A connection's Source role.
+pub trait Backend: Send + Sync {
+    /// Opens a location's root, as the location keeps it. Opening doesn't
+    /// read: an offline root opens, and reading it says so.
+    fn at(&self, root: &str) -> Result<Arc<dyn Source>>;
+}
+
+/// One location: a root in a backend.
 pub trait Source: Send + Sync {
     fn capabilities(&self) -> &Capabilities;
-    async fn health(&self) -> Health;
 
-    /// Every file and folder under `root`, as a stream, for a full scan.
-    fn walk(&self, root: &SourcePath) -> BoxStream<'_, Result<Entry>>;
-    async fn stat(&self, path: &SourcePath) -> Result<Option<Entry>>;
+    /// Every file and folder under `under` (the root for a full scan).
+    fn walk<'a>(&'a self, under: &'a SourcePath) -> BoxStream<'a, Result<Entry>>;
+    fn stat<'a>(&'a self, path: &'a SourcePath) -> BoxFuture<'a, Result<Option<Entry>>>;
 
     /// What changed since `cursor` ([Finding changes](#finding-changes)).
-    async fn changes(&self, root: &SourcePath, cursor: Option<Cursor>) -> Result<Changes>;
+    fn changes(&self, cursor: Option<Cursor>) -> BoxFuture<'_, Result<Changes>>;
     /// Wakes the caller when changes are waiting, for backends that can push.
-    fn watch(&self, root: &SourcePath) -> Option<BoxStream<'_, Nudge>>;
+    fn watch(&self) -> Option<BoxStream<'_, Nudge>> { None }
 
     /// Reads bytes: the whole file or a range.
-    async fn read(&self, path: &SourcePath, range: Option<Range<u64>>) -> Result<ByteStream>;
+    fn read<'a>(&'a self, path: &'a SourcePath, range: Option<Range<u64>>) -> BoxFuture<'a, Result<ByteStream>>;
     /// How someone else can read the file ([Reading files](#reading-files)).
-    async fn locate(&self, path: &SourcePath, reader: Reader) -> Result<Locator>;
+    fn locate<'a>(&'a self, path: &'a SourcePath, reader: Reader) -> BoxFuture<'a, Result<Locator>>;
 
     /// Only where `capabilities().write` says so.
     fn writer(&self) -> Option<&dyn SourceWriter> { None }
 }
 
 pub struct Entry {
-    pub path: SourcePath,          // relative to the source's root, '/'-separated
+    pub path: SourcePath,          // relative to the location's root, '/'-separated
     pub kind: EntryKind,           // File or Folder
     pub size: u64,
-    pub modified: Option<DateTime>,
+    pub modified: Option<i64>,     // milliseconds since 1970
     pub version: Option<String>,   // an ETag, an inode and mtime, a seq: anything that changes when the file does
-    pub hints: Option<Hints>,      // what the source already knows: ids, identification state (the server backend)
+    pub hints: Option<Hints>,      // what the source already knows: ids, identification state (the server backend, phase 2)
 }
 ```
 
-- `async fn` in traits used through `dyn` needs boxing; the traits use
-  `async_trait` (or the `trait_variant` pattern) until the language makes
-  that unnecessary.
-- `SourcePath` is always relative and checked: no `..`, no absolute paths,
-  no NUL, at most 1,024 bytes. A backend can't name a file outside its root.
+- The traits return boxed futures, as the integrations layer's do, so
+  they can be used through `dyn` without `async_trait`.
+- Health is the connection's (`Connection::health`), not the source's. A
+  location whose root can't be read says so on reading: `walk` and `stat`
+  give `Offline`, and the scanner marks the location offline.
+- `SourcePath` is always relative and checked: no `..` or `.`, no empty
+  names, no absolute paths, no NUL, at most 4,096 bytes
+  ([scanning.md](scanning.md#limits)). A backend can't name a file outside
+  its root. The `local` backend leaves out names that aren't UTF-8.
 - `hints` is how the `server` backend passes on a source server's
   identification ([federation.md](federation.md#identification)); other
   backends leave it empty, and the scanner identifies files as usual.
@@ -113,7 +128,7 @@ pub struct Capabilities {
 
 | Backend | Changes | Random access | Locators | Write | Cost |
 |---|---|---|---|---|---|
-| `local` | Push (file system events), with a Cursor fallback by polling for shares that don't send events | Yes | Path | Yes, hard links within one file system | Free |
+| `local` | Push (file system events, with the scanner), with ListOnly for shares that don't send events; ListOnly until then | Yes | Path (Proxy for a client) | Yes, hard links within one file system | Free |
 | `server` | Cursor and Push (its change feed and nudges) | Yes | Proxy (a server grant over iroh); URL (a player grant) where the source has a player address | No | Limited (the pairing's limits) |
 | `object`, buckets | ListOnly (or Push with bucket notifications, later) | Yes | URL (presigned) | Yes, no hard links | Metered |
 | `object`, WebDAV | ListOnly | Usually | Proxy | Yes | Free |
@@ -143,11 +158,14 @@ pub struct Changes {
 - **Cursor** backends answer `changes` from their own record of what
   changed (the federation change feed, a debrid service's list by time
   added).
-- **ListOnly** backends have no record. The `sources` crate gives them one:
-  it walks the root, compares each entry's `version` with the last walk's,
-  and answers with the difference. The backend only implements `walk`.
+- **ListOnly** backends have no record. `changes` answers with a full
+  listing marked `reset`, and the scanner compares each entry's size,
+  time and `version` with what the catalog has
+  ([scanning.md](scanning.md#finding-changes)). The backend only
+  implements `walk`.
 
-So the scanner always sees one thing: a cursor, and the changes since.
+So the scanner always sees one thing: a cursor, and the changes since, or
+a full listing to compare.
 
 ## Reading files
 
@@ -194,13 +212,12 @@ Only automation writes: importing a download, renaming, deleting an upgraded
 copy.
 
 ```rust
-#[async_trait]
 pub trait SourceWriter: Send + Sync {
-    async fn create(&self, path: &SourcePath, data: ByteStream) -> Result<Entry>;
-    async fn rename(&self, from: &SourcePath, to: &SourcePath) -> Result<Entry>;
-    async fn delete(&self, path: &SourcePath) -> Result<()>;
+    fn create<'a>(&'a self, path: &'a SourcePath, data: ByteStream) -> BoxFuture<'a, Result<Entry>>;
+    fn rename<'a>(&'a self, from: &'a SourcePath, to: &'a SourcePath) -> BoxFuture<'a, Result<Entry>>;
+    fn delete<'a>(&'a self, path: &'a SourcePath) -> BoxFuture<'a, Result<()>>;
     /// Hard link `from` (on another source) when both are on one file system.
-    async fn link_from(&self, from: &Locator, to: &SourcePath) -> Result<Option<Entry>>;
+    fn link_from<'a>(&'a self, from: &'a Locator, to: &'a SourcePath) -> BoxFuture<'a, Result<Option<Entry>>>;
 }
 ```
 

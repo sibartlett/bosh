@@ -1,0 +1,569 @@
+//! The `local` backend ([sources.md](../../../specs/sources.md#backends)):
+//! folders on this computer, network shares it mounts (SMB, NFS) included.
+//! It's the only part of the server that touches the file system for media.
+//!
+//! One connection stands for this computer and takes no settings; each
+//! location's root is an absolute folder. Everything is read inside that
+//! root: a path can't name `..` ([`SourcePath`]), and a symbolic link is
+//! followed only where it leads to somewhere inside the root, so one that
+//! leads out is neither walked nor read. A link to a folder isn't walked
+//! at all: inside the root, its folder is walked where it really is, so
+//! each file has one path whatever order folders are read in.
+//!
+//! Every file and folder is opened beneath an open handle on the root
+//! (`cap-std`: `openat2` with `RESOLVE_BENEATH` on Linux, one name at a time
+//! without following links elsewhere), so a folder swapped for a link to
+//! elsewhere while it's read can't take a read or a walk out of the root.
+//! A link is found with its path first, since one may name its file by an
+//! absolute path inside the root, and then opened beneath the root like
+//! anything else. What's left: a `Path` handed to the transcoder is opened
+//! later, by it.
+//!
+//! Changes are found by walking, for now ([`ChangeSupport::ListOnly`]); file
+//! system events come with the scanner.
+
+use std::collections::VecDeque;
+use std::io::{self, SeekFrom};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use bytes::BytesMut;
+use cap_std::fs::{Dir, Metadata};
+use futures_util::stream::{self, BoxStream, StreamExt};
+use integrations::{
+    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Role, RoleHandle,
+    Secrets, Summary,
+};
+use schemars::Schema;
+use sources_api::{
+    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Locator, LocatorSupport, PathError,
+    Reader, Source, SourceError, SourcePath,
+};
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+/// How deep a walk goes below a location's root.
+const MAX_DEPTH: usize = 64;
+/// The most a read asks the file system for at once.
+const CHUNK: usize = 64 * 1024;
+
+/// The `local` integration.
+#[derive(Debug, Default)]
+pub struct Local;
+
+impl Integration for Local {
+    fn id(&self) -> &'static str {
+        "local"
+    }
+
+    fn roles(&self) -> &'static [Role] {
+        &[Role::Source]
+    }
+
+    /// No settings: the connection is this computer.
+    fn config_schema(&self) -> Schema {
+        let mut schema = serde_json::Map::new();
+        schema.insert("type".into(), "object".into());
+        schema.insert("additionalProperties".into(), false.into());
+        Schema::from(schema)
+    }
+
+    fn open<'a>(
+        &'a self,
+        _cx: ConnectionContext,
+        _config: Config,
+        _secrets: Secrets,
+    ) -> BoxFuture<'a, Result<Opened, OpenError>> {
+        let backend: Arc<dyn Backend> = Arc::new(LocalBackend);
+        let opened = Opened { connection: Arc::new(LocalConnection { backend }), summary: Summary::default() };
+        Box::pin(std::future::ready(Ok(opened)))
+    }
+}
+
+struct LocalConnection {
+    backend: Arc<dyn Backend>,
+}
+
+impl Connection for LocalConnection {
+    /// This computer is always there; a location that isn't says so
+    /// itself.
+    fn health(&self) -> BoxFuture<'_, Health> {
+        Box::pin(std::future::ready(Health::Online))
+    }
+
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        (role == Role::Source).then(|| sources_api::backend_handle(self.backend.clone()))
+    }
+}
+
+/// The folders of this computer.
+#[derive(Debug, Default)]
+pub struct LocalBackend;
+
+impl Backend for LocalBackend {
+    /// `root` is an absolute folder. It needn't be there: a root that's
+    /// gone opens, and reading it says it's offline. A share unmounted from
+    /// a mount point that stays behind, empty, reads as empty; telling that
+    /// from a library emptied is the scanner's (scanning.md#finding-changes).
+    fn at(&self, root: &str) -> Result<Arc<dyn Source>, SourceError> {
+        let path = Path::new(root);
+        if root.contains('\0') || !path.is_absolute() {
+            return Err(SourceError::BadRoot(root.to_owned()));
+        }
+        Ok(Arc::new(LocalSource::new(path.to_path_buf())))
+    }
+}
+
+/// One folder on this computer, made only by [`LocalBackend::at`].
+#[derive(Debug)]
+struct LocalSource {
+    root: PathBuf,
+    capabilities: Capabilities,
+}
+
+/// The root, opened: where it really is, and a handle everything else is
+/// opened beneath.
+#[derive(Clone)]
+struct Root {
+    real: Arc<PathBuf>,
+    dir: Arc<Dir>,
+}
+
+/// Where a path really is, relative to the root, with no links in it.
+type Resolved = Option<(PathBuf, Metadata)>;
+
+impl LocalSource {
+    fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            capabilities: Capabilities {
+                changes: ChangeSupport::ListOnly,
+                random_access: true,
+                locators: LocatorSupport { path: true, url: false, proxy: true },
+                // Hard links within a file system, once automation writes.
+                write: None,
+                cost: CostClass::Free,
+                max_concurrency: 16,
+                expiring_locations: false,
+            },
+        }
+    }
+
+    /// The root, opened; offline if it can't be.
+    async fn open_root(&self) -> Result<Root, SourceError> {
+        let root = self.root.clone();
+        blocking(move || {
+            let real = std::fs::canonicalize(&root).map_err(SourceError::Offline)?;
+            let dir = Dir::open_ambient_dir(&real, cap_std::ambient_authority()).map_err(SourceError::Offline)?;
+            Ok(Root { real: Arc::new(real), dir: Arc::new(dir) })
+        })
+        .await
+    }
+
+    async fn resolve(&self, path: &SourcePath) -> Result<(Root, Resolved), SourceError> {
+        let root = self.open_root().await?;
+        let host = host_path(&root.real, path)?;
+        let resolved = blocking({
+            let (root, path) = (root.clone(), path.clone());
+            move || resolve(&root, &host, &path)
+        })
+        .await?;
+        Ok((root, resolved))
+    }
+
+    async fn file(&self, path: &SourcePath) -> Result<(Root, PathBuf), SourceError> {
+        match self.resolve(path).await? {
+            (root, Some((rel, meta))) if meta.is_file() => Ok((root, rel)),
+            _ => Err(SourceError::NotFound),
+        }
+    }
+}
+
+/// Where `path` (at `host`, the root's real path joined with its names)
+/// really is: a file or a folder inside the root. `None` if it isn't there,
+/// leads outside, or is something else (a pipe, a socket, a device).
+fn resolve(root: &Root, host: &Path, path: &SourcePath) -> Result<Resolved, SourceError> {
+    let real = match std::fs::canonicalize(host) {
+        Ok(real) => real,
+        Err(err) if gone(&err) => return Ok(None),
+        Err(err) => return Err(unreadable(path, err)),
+    };
+    let Ok(rel) = real.strip_prefix(&*root.real) else {
+        tracing::debug!(path = %path, "a link leads outside the location");
+        return Ok(None);
+    };
+    let meta = if rel.as_os_str().is_empty() { root.dir.dir_metadata() } else { root.dir.metadata(rel) };
+    match meta {
+        Ok(meta) if meta.is_file() || meta.is_dir() => Ok(Some((rel.to_path_buf(), meta))),
+        Ok(_) => Ok(None),
+        Err(err) if gone(&err) || escaped(&err) => Ok(None),
+        Err(err) => Err(unreadable(path, err)),
+    }
+}
+
+impl Source for LocalSource {
+    fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    /// A folder or entry that can't be read gives an error and the walk
+    /// goes on, so the listing is known to be incomplete: a full listing
+    /// ([`Source::changes`]) then fails rather than leave it out.
+    fn walk<'a>(&'a self, under: &'a SourcePath) -> BoxStream<'a, Result<Entry, SourceError>> {
+        let walker = Walker {
+            source: self,
+            under: Some(under.clone()),
+            root: None,
+            waiting: Vec::new(),
+            ready: VecDeque::new(),
+        };
+        stream::unfold(walker, |mut walker| async move { walker.next().await.map(|entry| (entry, walker)) }).boxed()
+    }
+
+    fn stat<'a>(&'a self, path: &'a SourcePath) -> BoxFuture<'a, Result<Option<Entry>, SourceError>> {
+        Box::pin(async move { Ok(self.resolve(path).await?.1.map(|(_, meta)| entry(path.clone(), &meta))) })
+    }
+
+    fn read<'a>(
+        &'a self,
+        path: &'a SourcePath,
+        range: Option<Range<u64>>,
+    ) -> BoxFuture<'a, Result<ByteStream, SourceError>> {
+        Box::pin(async move {
+            let (start, end) = match range {
+                Some(range) if range.start > range.end => return Err(SourceError::BadRange),
+                Some(range) => (range.start, range.end),
+                None => (0, u64::MAX),
+            };
+            let (root, rel) = self.file(path).await?;
+            let file = blocking({
+                let path = path.clone();
+                move || {
+                    let file = root.dir.open(&rel).map_err(|err| match gone(&err) || escaped(&err) {
+                        true => SourceError::NotFound,
+                        false => unreadable(&path, err),
+                    })?;
+                    let file = file.into_std();
+                    match file.metadata() {
+                        Ok(meta) if meta.is_file() => Ok(file),
+                        Ok(_) => Err(SourceError::NotFound),
+                        Err(err) => Err(unreadable(&path, err)),
+                    }
+                }
+            })
+            .await?;
+            let mut file = File::from_std(file);
+            file.seek(SeekFrom::Start(start)).await.map_err(|err| unreadable(path, err))?;
+            let reader = file.take(end - start);
+            let chunks = stream::try_unfold(reader, |mut reader| async move {
+                let mut buf = BytesMut::with_capacity(CHUNK);
+                match reader.read_buf(&mut buf).await? {
+                    0 => Ok(None),
+                    _ => Ok(Some((buf.freeze(), reader))),
+                }
+            });
+            Ok(chunks.boxed())
+        })
+    }
+
+    fn locate<'a>(&'a self, path: &'a SourcePath, reader: Reader) -> BoxFuture<'a, Result<Locator, SourceError>> {
+        Box::pin(async move {
+            let (root, rel) = self.file(path).await?;
+            Ok(match reader {
+                Reader::Server | Reader::Transcoder => Locator::Path(root.real.join(rel)),
+                // A player is streamed by the server.
+                Reader::Client => Locator::Proxy,
+            })
+        })
+    }
+}
+
+/// Runs file system calls off the async threads, as `tokio::fs` does.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, SourceError> {
+    tokio::task::spawn_blocking(work).await.map_err(|err| SourceError::Io(io::Error::other(err)))?
+}
+
+/// `path` under the root's real path, refusing on Windows a name that would
+/// split it or name a drive.
+fn host_path(root: &Path, path: &SourcePath) -> Result<PathBuf, SourceError> {
+    let mut host = root.to_path_buf();
+    for name in path.names() {
+        host.push(checked_name(name)?);
+    }
+    Ok(host)
+}
+
+/// `path` relative to the root, as names to open beneath it.
+fn relative(path: &SourcePath) -> PathBuf {
+    path.names().collect()
+}
+
+fn checked_name(name: &str) -> Result<&str, SourceError> {
+    if cfg!(windows) && name.contains(['\\', ':']) {
+        return Err(PathError::BadName.into());
+    }
+    Ok(name)
+}
+
+fn gone(err: &io::Error) -> bool {
+    matches!(err.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// `cap-std` refused to leave the root: what was a folder is now a link to
+/// elsewhere. Its error carries no system error code, as a refusal by the
+/// system does.
+fn escaped(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied && err.raw_os_error().is_none()
+}
+
+fn unreadable(path: &SourcePath, err: io::Error) -> SourceError {
+    SourceError::Unreadable { path: path.clone(), err }
+}
+
+fn entry(path: SourcePath, meta: &Metadata) -> Entry {
+    let kind = if meta.is_dir() { EntryKind::Folder } else { EntryKind::File };
+    let size = if kind == EntryKind::File { meta.len() } else { 0 };
+    let modified = meta.modified().ok().and_then(|time| time.into_std().duration_since(UNIX_EPOCH).ok());
+    Entry {
+        path,
+        kind,
+        size,
+        modified: modified.and_then(|since| i64::try_from(since.as_millis()).ok()),
+        version: (kind == EntryKind::File).then(|| version(meta, modified.map_or(0, |since| since.as_nanos()))),
+    }
+}
+
+/// What changes when the file does: its time, the time its inode last
+/// changed (which no one can set), and its size. Not the inode itself,
+/// which some network mounts number afresh each time they're mounted.
+#[cfg(unix)]
+fn version(meta: &Metadata, nanos: u128) -> String {
+    use cap_std::fs::MetadataExt;
+    format!("{nanos}:{}.{}:{}", meta.ctime(), meta.ctime_nsec(), meta.len())
+}
+
+#[cfg(not(unix))]
+fn version(meta: &Metadata, nanos: u128) -> String {
+    format!("{nanos}:{}", meta.len())
+}
+
+/// A walk, a folder at a time, each folder listed beneath the root. Links
+/// to folders aren't followed, so it can't loop.
+struct Walker<'a> {
+    source: &'a LocalSource,
+    /// Where the walk starts, until it has.
+    under: Option<SourcePath>,
+    root: Option<Root>,
+    /// Folders to list: where each is beneath the root, its path, its depth.
+    waiting: Vec<(PathBuf, SourcePath, usize)>,
+    /// What the last folder listed gave, still to give.
+    ready: VecDeque<Result<Entry, SourceError>>,
+}
+
+impl Walker<'_> {
+    async fn next(&mut self) -> Option<Result<Entry, SourceError>> {
+        if let Some(under) = self.under.take()
+            && let Err(err) = self.start(under).await
+        {
+            return Some(Err(err));
+        }
+        loop {
+            if let Some(item) = self.ready.pop_front() {
+                return Some(item);
+            }
+            let (rel, folder, depth) = self.waiting.pop()?;
+            let root = self.root.clone()?;
+            let listed = blocking(move || Ok(list(&root, &rel, &folder, depth))).await;
+            match listed {
+                Ok(listing) => {
+                    for item in listing {
+                        match item {
+                            Listed::Entry(entry) => self.ready.push_back(Ok(entry)),
+                            Listed::Folder(entry, rel) => {
+                                self.waiting.push((rel, entry.path.clone(), depth + 1));
+                                self.ready.push_back(Ok(entry));
+                            }
+                            Listed::Failed(err) => self.ready.push_back(Err(err)),
+                        }
+                    }
+                }
+                Err(err) => return Some(Err(err)),
+            }
+        }
+    }
+
+    async fn start(&mut self, under: SourcePath) -> Result<(), SourceError> {
+        let (root, resolved) = self.source.resolve(&under).await?;
+        let depth = under.names().count();
+        match resolved {
+            Some((rel, meta)) if meta.is_dir() => {
+                // The root itself that can't be listed is offline: a share
+                // whose credentials expired, a stale handle.
+                if rel.as_os_str().is_empty() {
+                    let dir = root.dir.clone();
+                    blocking(move || dir.entries().map(drop).map_err(SourceError::Offline)).await?;
+                }
+                self.waiting.push((rel, under, depth));
+                self.root = Some(root);
+                Ok(())
+            }
+            Some(_) => Ok(()),
+            None => Err(SourceError::NotFound),
+        }
+    }
+}
+
+enum Listed {
+    Entry(Entry),
+    /// A folder, and where it is beneath the root, to list next.
+    Folder(Entry, PathBuf),
+    Failed(SourceError),
+}
+
+/// One folder's entries, opened beneath the root.
+fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Listed> {
+    let opened = if rel.as_os_str().is_empty() { root.dir.try_clone() } else { root.dir.open_dir(rel) };
+    let dir = match opened {
+        Ok(dir) => dir,
+        Err(err) if gone(&err) || escaped(&err) => return Vec::new(),
+        Err(err) => return vec![Listed::Failed(unreadable(folder, err))],
+    };
+    let entries = match dir.entries() {
+        Ok(entries) => entries,
+        Err(err) => return vec![Listed::Failed(unreadable(folder, err))],
+    };
+    let mut listing = Vec::new();
+    for found in entries {
+        let found = match found {
+            Ok(found) => found,
+            Err(err) => {
+                listing.push(Listed::Failed(unreadable(folder, err)));
+                break;
+            }
+        };
+        let Ok(name) = found.file_name().into_string() else {
+            tracing::debug!(folder = %folder, "a name that isn't UTF-8 is left out");
+            continue;
+        };
+        let path = match checked_name(&name).map(|name| folder.join(name)) {
+            Ok(Ok(path)) => path,
+            _ => {
+                tracing::debug!(folder = %folder, "a name that can't be a path is left out");
+                continue;
+            }
+        };
+        match visit(root, &dir, &found, &name, path, depth) {
+            Ok(Some(listed)) => listing.push(listed),
+            Ok(None) => {}
+            Err(err) => listing.push(Listed::Failed(err)),
+        }
+    }
+    listing
+}
+
+fn visit(
+    root: &Root,
+    dir: &Dir,
+    found: &cap_std::fs::DirEntry,
+    name: &str,
+    path: SourcePath,
+    depth: usize,
+) -> Result<Option<Listed>, SourceError> {
+    let kind = match found.file_type() {
+        Ok(kind) => kind,
+        Err(err) if gone(&err) => return Ok(None),
+        Err(err) => return Err(unreadable(&path, err)),
+    };
+    if kind.is_symlink() {
+        // A link counts only as the file it leads to inside the root.
+        let host = host_path(&root.real, &path)?;
+        return Ok(match resolve(root, &host, &path)? {
+            Some((_, meta)) if meta.is_file() => Some(Listed::Entry(entry(path, &meta))),
+            Some(_) => {
+                tracing::debug!(path = %path, "a link to a folder isn't walked");
+                None
+            }
+            None => None,
+        });
+    }
+    // Windows answers a listing's metadata from the folder's index, which
+    // it updates lazily (a folder's time lags the files added to it), so
+    // there each entry is looked at itself. Elsewhere the listing's is.
+    let meta = if cfg!(windows) { dir.symlink_metadata(name) } else { found.metadata() };
+    let meta = match meta {
+        Ok(meta) => meta,
+        Err(err) if gone(&err) => return Ok(None),
+        Err(err) => return Err(unreadable(&path, err)),
+    };
+    if meta.is_dir() {
+        if depth + 1 >= MAX_DEPTH {
+            tracing::warn!(path = %path, "a folder deeper than {MAX_DEPTH} isn't walked");
+            return Ok(Some(Listed::Entry(entry(path, &meta))));
+        }
+        let rel = relative(&path);
+        return Ok(Some(Listed::Folder(entry(path, &meta), rel)));
+    }
+    // Sockets, pipes and devices are left out.
+    Ok(meta.is_file().then(|| Listed::Entry(entry(path, &meta))))
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// A root holding `Movies/Heat.mkv`, and a folder outside it holding
+    /// `secret.txt`.
+    fn setup() -> (tempfile::TempDir, Root, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(root.join("Movies")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join("Movies/Heat.mkv"), b"heat").unwrap();
+        std::fs::write(outside.join("secret.txt"), b"not yours").unwrap();
+        let real = std::fs::canonicalize(&root).unwrap();
+        let handle = Dir::open_ambient_dir(&real, cap_std::ambient_authority()).unwrap();
+        (dir, Root { real: Arc::new(real), dir: Arc::new(handle) }, outside)
+    }
+
+    /// `Movies` swapped for a link to the outside folder, after it was
+    /// resolved and before it's opened.
+    fn swap(root: &Root, outside: &Path) {
+        std::fs::remove_dir_all(root.real.join("Movies")).unwrap();
+        symlink(outside, root.real.join("Movies")).unwrap();
+    }
+
+    #[test]
+    fn a_read_cant_follow_a_folder_swapped_for_a_link() {
+        let (_dir, root, outside) = setup();
+        let resolved = resolve(&root, &root.real.join("Movies/Heat.mkv"), &SourcePath::new("Movies/Heat.mkv").unwrap());
+        assert!(resolved.unwrap().is_some());
+        swap(&root, &outside);
+        std::fs::write(outside.join("Heat.mkv"), b"outside").unwrap();
+        let err = root.dir.open("Movies/Heat.mkv").unwrap_err();
+        assert!(escaped(&err), "{err:?}");
+    }
+
+    #[test]
+    fn a_walk_cant_list_a_folder_swapped_for_a_link() {
+        let (_dir, root, outside) = setup();
+        let movies = SourcePath::new("Movies").unwrap();
+        assert_eq!(list(&root, Path::new("Movies"), &movies, 1).len(), 1);
+        swap(&root, &outside);
+        assert!(list(&root, Path::new("Movies"), &movies, 1).is_empty());
+    }
+
+    #[test]
+    fn a_real_refusal_isnt_taken_for_an_escape() {
+        let refused = io::Error::from_raw_os_error(13);
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!escaped(&refused));
+    }
+}
