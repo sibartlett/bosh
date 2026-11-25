@@ -154,37 +154,31 @@ impl Catalog {
     }
 
     /// Writes what `provider` says `work` is, if the work is still waiting
-    /// to be identified at `revision`. Fields come from the provider only
-    /// where their value came from a source it outranks or equals
+    /// to be identified as it was read: at its revision, with the ids it
+    /// had (a scan may give it one from a new file's name meanwhile, which
+    /// is then looked up instead). Fields come from the provider only where
+    /// their value came from a source it outranks or equals
     /// (catalog.md#where-values-come-from).
     pub async fn write_match(
         &self,
-        work: Uuid,
-        revision: i64,
+        work: &Unmatched,
         provider: &str,
         found: &Metadata,
     ) -> Result<Written, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let Some(current) = sqlx::query!(r#"SELECT kind, origin, revision FROM works WHERE id = ?1"#, work)
-            .fetch_optional(&mut *tx)
-            .await?
-        else {
-            return Ok(Written::Stale);
-        };
-        if current.revision != revision || current.origin != "unidentified" {
+        if !as_read(&mut tx, work).await? {
             return Ok(Written::Stale);
         }
-        let kind = current.kind;
         let mut other = None;
         for (id_provider, value) in &found.ids {
             other = sqlx::query_scalar!(
                 r#"SELECT work_id AS "w!: Uuid" FROM work_ids
                    WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,
                 id_provider,
-                kind,
+                work.kind,
                 value,
-                work
+                work.id
             )
             .fetch_optional(&mut *tx)
             .await?;
@@ -192,28 +186,26 @@ impl Catalog {
                 break;
             }
         }
-        let seq = next_seq(&mut tx).await?;
         let written = match other {
-            Some(into) if kept_apart(&mut tx, work, into).await? => {
-                record_attempt(&mut tx, work, provider, &[], now).await?;
-                sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
-                    .execute(&mut *tx)
-                    .await?;
+            Some(into) if kept_apart(&mut tx, work.id, into).await? => {
+                record_attempt(&mut tx, work.id, provider, &[], now).await?;
                 Written::KeptApart
             }
             Some(into) => {
-                merge(&mut tx, work, into, seq, now).await?;
+                let seq = next_seq(&mut tx).await?;
+                merge(&mut tx, work.id, into, seq, now).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata too.
                 let origin =
                     sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", into).fetch_one(&mut *tx).await?;
                 if origin == "unidentified" {
-                    apply(&mut tx, &self.context, into, &kind, found, seq, now).await?;
+                    apply(&mut tx, &self.context, into, &work.kind, found, seq, now).await?;
                 }
                 Written::Merged { into }
             }
             None => {
-                apply(&mut tx, &self.context, work, &kind, found, seq, now).await?;
+                let seq = next_seq(&mut tx).await?;
+                apply(&mut tx, &self.context, work.id, &work.kind, found, seq, now).await?;
                 Written::Matched
             }
         };
@@ -227,48 +219,72 @@ impl Catalog {
     /// meanwhile.
     pub async fn match_failed(
         &self,
-        work: Uuid,
-        revision: i64,
+        work: &Unmatched,
         provider: &str,
         candidates: &[MatchCandidate],
     ) -> Result<bool, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let still = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND revision = ?2 AND origin = 'unidentified'"#,
-            work,
-            revision
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .is_some();
+        let still = as_read(&mut tx, work).await?;
         if still {
-            record_attempt(&mut tx, work, provider, candidates, now).await?;
+            record_attempt(&mut tx, work.id, provider, candidates, now).await?;
             tx.commit().await?;
         }
         Ok(still)
     }
 
     /// What listings show of `works` beyond their summaries, by id; a work
-    /// not there is left out.
+    /// not there (merged away meanwhile) is left out.
     pub async fn work_facts(&self, works: &[Uuid]) -> Result<HashMap<Uuid, WorkFacts>, CatalogError> {
+        // The ids as a JSON array of hex, for one query for all of them.
+        let wanted = Value::Array(works.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         let mut read = self.db.read().begin().await?;
-        let mut facts = HashMap::with_capacity(works.len());
-        for &work in works {
-            let Some(row) = sqlx::query!("SELECT origin, original_title, summary FROM works WHERE id = ?1", work)
-                .fetch_optional(&mut *read)
-                .await?
-            else {
-                continue;
+        let mut facts: HashMap<Uuid, WorkFacts> = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", origin, original_title, summary FROM works
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let facts = WorkFacts {
+                origin: row.origin,
+                original_title: row.original_title,
+                summary: row.summary,
+                ids: Vec::new(),
             };
-            let ids = ids_of(&mut read, work).await?;
-            facts.insert(
-                work,
-                WorkFacts { origin: row.origin, original_title: row.original_title, summary: row.summary, ids },
-            );
+            (row.id, facts)
+        })
+        .collect();
+        let ids = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", provider, value FROM work_ids
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY provider, value"#,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in ids {
+            if let Some(work) = facts.get_mut(&row.work) {
+                work.ids.push((row.provider, row.value));
+            }
         }
         Ok(facts)
     }
+}
+
+/// Whether `work` is still waiting to be identified as it was read: at its
+/// revision, with the same ids.
+async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Result<bool, CatalogError> {
+    let still = sqlx::query_scalar!(
+        r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND revision = ?2 AND origin = 'unidentified'"#,
+        work.id,
+        work.revision
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some();
+    Ok(still && ids_of(tx, work.id).await? == work.ids)
 }
 
 async fn ids_of(read: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Vec<(String, String)>, CatalogError> {
@@ -342,12 +358,42 @@ async fn merge(
     sqlx::query!("UPDATE OR IGNORE work_aliases SET work_id = ?2 WHERE work_id = ?1", from, into)
         .execute(&mut **tx)
         .await?;
-    sqlx::query!("UPDATE OR IGNORE work_states SET work_id = ?2, seq = ?3 WHERE work_id = ?1", from, into, seq)
+    // People's data is counted per profile (catalog.md#changes), each
+    // profile's moved rows at its counter's next value.
+    let profiles = sqlx::query_scalar!(
+        r#"SELECT profile_id AS "p!: Uuid" FROM work_states WHERE work_id = ?1
+           UNION SELECT profile_id FROM progress WHERE work_id = ?1"#,
+        from
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for profile in profiles {
+        let changed = sqlx::query_scalar!(
+            r#"INSERT INTO profile_seq (profile_id, value) VALUES (?1, 1)
+               ON CONFLICT (profile_id) DO UPDATE SET value = value + 1 RETURNING value AS "v!: i64""#,
+            profile
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE OR IGNORE work_states SET work_id = ?2, seq = ?4 WHERE work_id = ?1 AND profile_id = ?3",
+            from,
+            into,
+            profile,
+            changed
+        )
         .execute(&mut **tx)
         .await?;
-    sqlx::query!("UPDATE OR IGNORE progress SET work_id = ?2, seq = ?3 WHERE work_id = ?1", from, into, seq)
+        sqlx::query!(
+            "UPDATE OR IGNORE progress SET work_id = ?2, seq = ?4 WHERE work_id = ?1 AND profile_id = ?3",
+            from,
+            into,
+            profile,
+            changed
+        )
         .execute(&mut **tx)
         .await?;
+    }
     sqlx::query!("UPDATE history SET work_id = ?2 WHERE work_id = ?1", from, into).execute(&mut **tx).await?;
     sqlx::query!("UPDATE wants SET work_id = ?2, seq = ?3 WHERE work_id = ?1", from, into, seq)
         .execute(&mut **tx)

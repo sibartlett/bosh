@@ -243,7 +243,9 @@ async fn the_same_movie_twice_is_one_work() {
     let searched = s.add("Heat", Some(1995), &[]).await;
     assert_ne!(named, searched);
     let matched = s.run().await;
-    assert_eq!(matched.matched + matched.merged, 2, "{matched:?}");
+    // Which is written first decides whether the second merges or finds
+    // the first already matched.
+    assert!(matched.matched + matched.merged >= 1, "{matched:?}");
     let page = s.catalog.library_works(s.library, None, 10).await.unwrap();
     assert_eq!(page.items.len(), 1, "{:?}", page.items);
     assert_eq!(page.items[0].title, "Heat");
@@ -309,10 +311,19 @@ async fn a_stale_result_is_dropped() {
     let s = setup().await;
     let work = s.add("Heat", Some(1995), &[]).await;
     let found = Metadata { ids: vec![("tmdb".into(), "949".into())], title: "Heat".into(), ..Metadata::default() };
-    let unmatched = s.catalog.unmatched_works(s.library, "movie", 0, None, 10).await.unwrap();
-    let revision = unmatched[0].revision;
-    assert_eq!(s.catalog.write_match(work, revision + 1, "tmdb", &found).await.unwrap(), Written::Stale);
-    assert_eq!(s.catalog.write_match(work, revision, "tmdb", &found).await.unwrap(), Written::Matched);
-    assert_eq!(s.catalog.write_match(work, revision, "tmdb", &found).await.unwrap(), Written::Stale, "matched already");
-    assert!(!s.catalog.match_failed(work, revision, "tmdb", &[]).await.unwrap());
+    let read = s.catalog.unmatched_works(s.library, "movie", 0, None, 10).await.unwrap().remove(0);
+    assert_eq!(read.id, work);
+    let mut changed = read.clone();
+    changed.revision += 1;
+    assert_eq!(s.catalog.write_match(&changed, "tmdb", &found).await.unwrap(), Written::Stale);
+
+    // A scan gives it an id from a new file's name meanwhile: that's
+    // looked up instead.
+    assert_eq!(s.add("Heat", Some(1995), &[("imdb", "tt0113277")]).await, work);
+    assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Stale);
+    assert!(!s.catalog.match_failed(&read, "tmdb", &[]).await.unwrap());
+
+    let read = s.catalog.unmatched_works(s.library, "movie", 0, None, 10).await.unwrap().remove(0);
+    assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Matched);
+    assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Stale, "matched already");
 }

@@ -25,7 +25,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use catalog::{Catalog, CatalogError, MatchCandidate, Metadata, NewArtwork, Unmatched, Written};
 use context::Context;
 use futures_util::{StreamExt, stream};
-use integrations::{Connections, Role, StoreError};
+use integrations::{Connections, Health, Role, StoreError};
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
@@ -102,18 +102,24 @@ impl Matcher {
         }
     }
 
-    /// The open TMDB connection, if there's one: the movie libraries'
-    /// provider (scanning.md#providers).
+    /// An open TMDB connection, if there's one: the movie libraries'
+    /// provider (scanning.md#providers). One that isn't offline (its key
+    /// refused) goes before one that is.
     async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
+        let mut offline = None;
         for info in self.connections.store().list().await? {
             if info.integration != "tmdb" || !info.roles.contains(&Role::MetadataProvider) {
                 continue;
             }
-            if let Some(provider) = self.connections.get(info.id).and_then(|open| provider_of(open.as_ref())) {
-                return Ok(Some(provider));
+            let Some(provider) = self.connections.get(info.id).and_then(|open| provider_of(open.as_ref())) else {
+                continue;
+            };
+            match self.connections.health().get(info.id) {
+                Some(Health::Offline { .. }) => offline = offline.or(Some(provider)),
+                _ => return Ok(Some(provider)),
             }
         }
-        Ok(None)
+        Ok(offline)
     }
 
     /// Matches what's waiting in every movie library.
@@ -191,10 +197,7 @@ impl Matcher {
                 let Some(work) = works.get(n) else { continue };
                 match outcome {
                     Ok(Outcome::Found(movie)) => {
-                        let written = self
-                            .catalog
-                            .write_match(work.id, work.revision, provider.provider(), &metadata(&movie))
-                            .await?;
+                        let written = self.catalog.write_match(work, provider.provider(), &metadata(&movie)).await?;
                         match written {
                             Written::Matched => matched.matched += 1,
                             Written::Merged { .. } => matched.merged += 1,
@@ -203,7 +206,7 @@ impl Matcher {
                         }
                     }
                     Ok(Outcome::Waiting(candidates)) => {
-                        if self.catalog.match_failed(work.id, work.revision, provider.provider(), &candidates).await? {
+                        if self.catalog.match_failed(work, provider.provider(), &candidates).await? {
                             matched.waiting += 1;
                         } else {
                             matched.stale += 1;
@@ -224,14 +227,34 @@ impl Matcher {
     }
 }
 
-/// The language a provider is asked in: the library's, with its country
-/// where it names none (`en` and `US` as `en-US`).
+/// The language a provider is asked in, as TMDB takes it: the library's
+/// language and region, with its country where the tag names no region
+/// (`en` and `US` as `en-US`, `zh-Hant` and `TW` as `zh-TW`).
 fn provider_language(language: &str, country: &str) -> String {
-    if language.contains('-') { language.to_owned() } else { format!("{language}-{country}") }
+    let mut subtags = language.split('-');
+    let primary = subtags.next().unwrap_or_default().to_ascii_lowercase();
+    let region = subtags
+        .find(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map_or_else(|| country.to_ascii_uppercase(), str::to_ascii_uppercase);
+    format!("{primary}-{region}")
 }
 
-/// Which movie `work` is, and what the provider knows of it.
+/// Which movie `work` is, and what the provider knows of it. An answer
+/// about this work alone that can't be read (or a request refused for it)
+/// won't be read on the next try either: the work waits, and is tried again
+/// later, rather than holding up every work after it. Only what's wrong
+/// with the provider as a whole fails the run.
 async fn identify(provider: &dyn MetadataProvider, work: &Unmatched, language: &str) -> Result<Outcome, ProviderError> {
+    match find(provider, work, language).await {
+        Err(ProviderError::Malformed(why)) => {
+            tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
+            Ok(Outcome::Waiting(Vec::new()))
+        }
+        outcome => outcome,
+    }
+}
+
+async fn find(provider: &dyn MetadataProvider, work: &Unmatched, language: &str) -> Result<Outcome, ProviderError> {
     let own = provider.provider();
     let named = |name: &str| work.ids.iter().find(|(p, _)| p == name).map(|(_, v)| v.as_str());
     // An id from the work's names is taken as certain: looked up, never
@@ -250,17 +273,10 @@ async fn identify(provider: &dyn MetadataProvider, work: &Unmatched, language: &
             Err(candidates) => return Ok(Outcome::Waiting(candidates)),
         },
     };
-    match provider.movie(&id, language).await {
-        Ok(Some(movie)) => Ok(Outcome::Found(Box::new(movie))),
-        Ok(None) => Ok(Outcome::Waiting(Vec::new())),
-        // What can't be read now won't be read on the next try either:
-        // the work waits, and is tried again later.
-        Err(ProviderError::Malformed(why)) => {
-            tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
-            Ok(Outcome::Waiting(Vec::new()))
-        }
-        Err(err) => Err(err),
-    }
+    Ok(match provider.movie(&id, language).await? {
+        Some(movie) => Outcome::Found(Box::new(movie)),
+        None => Outcome::Waiting(Vec::new()),
+    })
 }
 
 /// Searches for `work` by its title and year: the provider's id of the one
@@ -389,5 +405,7 @@ mod tests {
     fn the_provider_is_asked_in_the_librarys_language_and_country() {
         assert_eq!(provider_language("en", "US"), "en-US");
         assert_eq!(provider_language("pt-BR", "PT"), "pt-BR");
+        assert_eq!(provider_language("zh-Hant", "TW"), "zh-TW");
+        assert_eq!(provider_language("sr-Latn-RS", "BA"), "sr-RS");
     }
 }

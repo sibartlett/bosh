@@ -343,14 +343,15 @@ pub(crate) async fn scan(
         Err(err) => return internal(&err),
     };
     let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-    let queued = match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
-        // Matching after it, as new files are: what this run misses, the
-        // next one, on its schedule, takes.
-        Ok(()) => metadata::queue(&state.jobs, id, jobs::Class::New).await,
-        Err(err) => Err(err),
-    };
-    match queued {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
+    match scan::queue(&state.jobs, &locations, jobs::Class::Waiting).await {
+        Ok(()) => {
+            // Matching after it, as new files are: what this run misses,
+            // the next one, on its schedule, takes.
+            if let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::New).await {
+                tracing::error!(library = %id, "matching can't be queued: {err}");
+            }
+            StatusCode::ACCEPTED.into_response()
+        }
         Err(err) => {
             tracing::error!(library = %id, "a scan can't be queued: {err}");
             ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()
@@ -403,8 +404,16 @@ pub(crate) struct WorkInfo {
     original_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    /// Its providers' ids, by provider: `{"tmdb": "949", "imdb": "tt0113277"}`.
-    ids: std::collections::BTreeMap<String, String>,
+    /// Its providers' ids, by provider and then value.
+    ids: Vec<ProviderId>,
+}
+
+/// An id a provider knows a work by.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProviderId {
+    /// `tmdb`, `imdb`…
+    provider: String,
+    value: String,
 }
 
 /// A library's works, by title. Until one is matched online, it's titled as
@@ -464,12 +473,14 @@ pub(crate) async fn works(
         Err(err) => return internal(&err),
     };
     Json(WorkList {
+        // A work merged away between the two reads is left out: the next
+        // page's read has the work it went into.
         items: page
             .items
             .into_iter()
-            .map(|w| {
-                let facts = facts.remove(&w.id).unwrap_or_default();
-                WorkInfo {
+            .filter_map(|w| {
+                let facts = facts.remove(&w.id)?;
+                Some(WorkInfo {
                     id: w.id,
                     kind: w.kind,
                     title: w.title,
@@ -479,8 +490,8 @@ pub(crate) async fn works(
                     origin: facts.origin,
                     original_title: facts.original_title,
                     summary: facts.summary,
-                    ids: facts.ids.into_iter().collect(),
-                }
+                    ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
+                })
             })
             .collect(),
         next: page.next.map(|(title, id)| cursor::write(&title, id)),

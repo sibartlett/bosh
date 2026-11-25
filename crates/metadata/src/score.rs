@@ -70,15 +70,24 @@ fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> i64 {
             if !wanted.is_empty() && title == wanted {
                 SAME_TITLE
             } else {
-                // Words in common, as a share of both titles' words.
+                // Words in common (each word of theirs counted once), as
+                // a share of both titles' words: never as much as the
+                // same title.
                 let ours: Vec<&str> = wanted.split(' ').filter(|w| !w.is_empty()).collect();
-                let theirs: Vec<&str> = title.split(' ').filter(|w| !w.is_empty()).collect();
-                let shared = ours.iter().filter(|w| theirs.contains(w)).count();
+                let mut theirs: Vec<&str> = title.split(' ').filter(|w| !w.is_empty()).collect();
                 let all = ours.len() + theirs.len();
+                let mut shared: usize = 0;
+                for word in &ours {
+                    if let Some(at) = theirs.iter().position(|w| w == word) {
+                        theirs.swap_remove(at);
+                        shared += 1;
+                    }
+                }
                 if all == 0 {
                     0
                 } else {
-                    i64::try_from(shared * 2).unwrap_or(0) * LIKE_TITLE / i64::try_from(all).unwrap_or(1)
+                    let like = i64::try_from(shared * 2).unwrap_or(0) * LIKE_TITLE / i64::try_from(all).unwrap_or(1);
+                    like.min(LIKE_TITLE)
                 }
             }
         })
@@ -98,22 +107,15 @@ fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> i64 {
 /// A title folded for comparing: lower case, without accents or
 /// punctuation, `&` as "and", and without a leading article.
 pub fn fold(title: &str) -> String {
-    let plain: String = title
-        .nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .flat_map(char::to_lowercase)
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c
-            } else if c == '&' {
-                '&'
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    let mut words: Vec<&str> =
-        plain.split(' ').filter(|w| !w.is_empty()).map(|w| if w == "&" { "and" } else { w }).collect();
+    let mut plain = String::with_capacity(title.len());
+    for c in title.nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase) {
+        match c {
+            c if c.is_alphanumeric() => plain.push(c),
+            '&' => plain.push_str(" and "),
+            _ => plain.push(' '),
+        }
+    }
+    let mut words: Vec<&str> = plain.split(' ').filter(|w| !w.is_empty()).collect();
     if words.len() > 1 && matches!(words.first(), Some(&("the" | "a" | "an"))) {
         words.remove(0);
     }
@@ -141,6 +143,7 @@ mod tests {
         assert_eq!(fold("Amélie"), "amelie");
         assert_eq!(fold("Léon: The Professional"), "leon the professional");
         assert_eq!(fold("Fast & Furious"), "fast and furious");
+        assert_eq!(fold("Fast&Furious"), "fast and furious");
         assert_eq!(fold("Se7en"), "se7en");
         assert_eq!(fold("The"), "the");
         assert_eq!(fold("Wall·E"), "wall e");
@@ -164,6 +167,12 @@ mod tests {
         let twins = [movie("1", "Twins", Some(1988)), movie("2", "Twins", Some(1988))];
         assert_eq!(taken(&decide("Twins", Some(1988), &twins)), None, "two alike");
         assert_eq!(taken(&decide("Heat", Some(1995), &[])), None);
+        let tora = [movie("4", "Tora", Some(1970))];
+        assert_eq!(
+            taken(&decide("Tora! Tora! Tora!", Some(1970), &tora)),
+            None,
+            "a word said thrice is still one word"
+        );
         let unlike = [movie("3", "Something Else", Some(1995))];
         assert_eq!(taken(&decide("Heat", Some(1995), &unlike)), None, "a year alone isn't enough");
     }

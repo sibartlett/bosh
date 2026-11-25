@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"p!: Uuid\" FROM work_states WHERE work_id = ?1\n           UNION SELECT profile_id FROM progress WHERE work_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f65f1a6204b5d72812cf5654640dadfdb58988616a9693a8903afebb9e8cdbb4"
+}

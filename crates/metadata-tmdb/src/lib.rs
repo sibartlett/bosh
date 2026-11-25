@@ -46,7 +46,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The project's key, where the build was given one.
 fn project_key() -> Option<&'static str> {
-    option_env!("BOSH_TMDB_KEY").filter(|key| !key.trim().is_empty())
+    option_env!("BOSH_TMDB_KEY").map(str::trim).filter(|key| !key.is_empty())
 }
 
 /// The `tmdb` integration.
@@ -243,6 +243,11 @@ impl Client {
             status if status.is_success() => {
                 self.refused.store(false, Ordering::Relaxed);
                 Ok(Some(answer.body))
+            }
+            // Another refusal is of this request, not the connection: what
+            // it asked for won't be answered on the next try either.
+            status if status.is_client_error() => {
+                Err(ProviderError::Malformed(format!("TMDB answered {}", status.as_u16())))
             }
             status => Err(ProviderError::Unavailable(format!("TMDB answered {}", status.as_u16()))),
         }

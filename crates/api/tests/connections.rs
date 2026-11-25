@@ -167,7 +167,10 @@ async fn an_administrator_adds_tmdb_and_movies_are_matched() {
     assert_eq!(work["title"], "Heat");
     assert_eq!(work["original_title"], "Heat");
     assert_eq!(work["summary"], "Bank robbers.");
-    assert_eq!(work["ids"], json!({ "imdb": "tt0113277", "tmdb": "949" }));
+    assert_eq!(
+        work["ids"],
+        json!([{ "provider": "imdb", "value": "tt0113277" }, { "provider": "tmdb", "value": "949" }])
+    );
 
     let removed = s.send(Method::DELETE, &format!("/api/v1/connections/{id}"), None).await;
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);

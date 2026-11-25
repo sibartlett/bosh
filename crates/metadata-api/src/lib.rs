@@ -34,7 +34,8 @@ pub enum ProviderError {
     /// The service couldn't be reached, or failed: worth trying later.
     #[error("the service can't be reached: {0}")]
     Unavailable(String),
-    /// The service answered with something that isn't what it should be.
+    /// The service answered this request with something that isn't what
+    /// it should be, or refused it alone: asking again won't help.
     #[error("the service's answer can't be read: {0}")]
     Malformed(String),
 }

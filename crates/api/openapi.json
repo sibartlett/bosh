@@ -1401,6 +1401,23 @@
           }
         }
       },
+      "ProviderId": {
+        "type": "object",
+        "description": "An id a provider knows a work by.",
+        "required": [
+          "provider",
+          "value"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`, `imdb`…"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "RoleName": {
         "type": "string",
         "description": "A profile's role.",
@@ -1513,14 +1530,11 @@
             "format": "uuid"
           },
           "ids": {
-            "type": "object",
-            "description": "Its providers' ids, by provider: `{\"tmdb\": \"949\", \"imdb\": \"tt0113277\"}`.",
-            "additionalProperties": {
-              "type": "string"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderId"
             },
-            "propertyNames": {
-              "type": "string"
-            }
+            "description": "Its providers' ids, by provider and then value."
           },
           "kind": {
             "type": "string",

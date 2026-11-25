@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT origin, original_title, summary FROM works WHERE id = ?1",
+  "query": "SELECT id AS \"id!: Uuid\", origin, original_title, summary FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
-        "name": "origin",
+        "name": "id!: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "original_title",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "summary",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -41,10 +52,11 @@
       "Right": 1
     },
     "nullable": [
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "ccc8880a72e9db039194158a4f24c1510d7454172bbb381efa8e45c6c54fb73a"
+  "hash": "7086cac7832d776bdd044f2f746100cdaf7f8b306d6af56df7a832c1b1e9fac2"
 }

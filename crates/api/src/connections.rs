@@ -9,7 +9,9 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use integrations::{ConnectionInfo, Health, OpenFailed, Role, StoreError};
+use std::sync::Arc;
+
+use integrations::{ConnectionInfo, Connections, Health, Integration, OpenFailed, Role, StoreError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -162,28 +164,19 @@ pub(crate) async fn add(
     };
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
     let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
-    let roles = integration.roles();
-    let info = match state.connections.store().create(integration.as_ref(), &name, roles, settings).await {
-        Ok(info) => info,
-        Err(StoreError::Name) => return invalid("name", "A name is 1 to 100 characters."),
-        Err(StoreError::Settings(err)) => return invalid("settings", &format!("{}.", sentence(&err.to_string()))),
-        Err(err) => return internal(&err),
-    };
-    let summary = match state.connections.open(info.id).await {
-        Ok(summary) => summary,
+    // Saved, opened, and removed if it doesn't open, in a task of its own,
+    // so a request dropped meanwhile (the client gone, the time limit)
+    // never leaves one saved that didn't open.
+    let adding = tokio::spawn({
+        let connections = state.connections.clone();
+        async move { add_and_open(&connections, integration, &name, settings).await }
+    });
+    let (info, summary) = match adding.await {
+        Ok(Ok(added)) => added,
+        Ok(Err(response)) => return *response,
         Err(err) => {
-            let reason = match &err {
-                OpenFailed::Open(open) => open.reason.key.clone(),
-                _ => "cant_connect".to_owned(),
-            };
-            tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
-            state.connections.close(info.id).await;
-            if let Err(err) = state.connections.store().delete(info.id).await {
-                tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
-            }
-            return ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
-                .with_details(serde_json::json!({ "reason": reason }))
-                .into_response();
+            tracing::error!("adding a connection failed: {err}");
+            return ApiError::new(ErrorCode::Internal, "The connection couldn't be added.").into_response();
         }
     };
     if info.roles.contains(&Role::MetadataProvider)
@@ -193,6 +186,44 @@ pub(crate) async fn add(
     }
     let added = AddedConnection { connection: view(&state, info), facts: summary.facts };
     (StatusCode::CREATED, Json(added)).into_response()
+}
+
+/// Saves a connection of `integration` and opens it; one that doesn't open
+/// is removed, and the answer says why.
+async fn add_and_open(
+    connections: &Connections,
+    integration: Arc<dyn Integration>,
+    name: &str,
+    settings: serde_json::Value,
+) -> Result<(ConnectionInfo, integrations::Summary), Box<Response>> {
+    let roles = integration.roles();
+    let info = match connections.store().create(integration.as_ref(), name, roles, settings).await {
+        Ok(info) => info,
+        Err(StoreError::Name) => return Err(Box::new(invalid("name", "A name is 1 to 100 characters."))),
+        Err(StoreError::Settings(err)) => {
+            return Err(Box::new(invalid("settings", &format!("{}.", sentence(&err.to_string())))));
+        }
+        Err(err) => return Err(Box::new(internal(&err))),
+    };
+    match connections.open(info.id).await {
+        Ok(summary) => Ok((info, summary)),
+        Err(err) => {
+            let reason = match &err {
+                OpenFailed::Open(open) => open.reason.key.clone(),
+                _ => "cant_connect".to_owned(),
+            };
+            tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
+            connections.close(info.id).await;
+            if let Err(err) = connections.store().delete(info.id).await {
+                tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+            }
+            Err(Box::new(
+                ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
+                    .with_details(serde_json::json!({ "reason": reason }))
+                    .into_response(),
+            ))
+        }
+    }
 }
 
 /// Removes a connection and its secrets. This computer's connection is the
