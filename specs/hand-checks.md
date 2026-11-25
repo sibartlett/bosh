@@ -2,9 +2,7 @@
 
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
-resume, and the Jellyfin API's first slice. The NFO checks (SYN-5, and the
-NFO parts of WIN-2, MAC-1 and SHR-4) wait for movies' NFOs, in pull request
-#31, to merge.
+resume, the Jellyfin API's first slice, and movies' NFOs.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
 ([practices.md](practices.md#ci)), but its runners have none
