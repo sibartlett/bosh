@@ -346,7 +346,7 @@ async fn drain(nudges: &mut futures_util::stream::BoxStream<'static, sources_api
 const EVENT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn nothing_ignored() -> sources_api::Ignore {
-    Arc::new(|_: &SourcePath| false)
+    Arc::new(|_: &SourcePath, _| false)
 }
 
 #[tokio::test]
@@ -367,7 +367,7 @@ async fn changes_the_caller_ignores_are_no_nudge() {
     let folder = Folder::new();
     folder.put("@eaDir/Old (2001).mkv/THUMB.jpg", b"old").await;
     let source = folder.source();
-    let ignore: sources_api::Ignore = Arc::new(|path: &SourcePath| path.names().any(|name| name == "@eaDir"));
+    let ignore: sources_api::Ignore = Arc::new(|path: &SourcePath, _| path.names().any(|name| name == "@eaDir"));
     let mut nudges = source.watch(ignore).unwrap();
     assert!(matches!(nudge_within(&mut nudges, EVENT_WAIT).await, Some(Some(_))));
     drain(&mut nudges, std::time::Duration::from_secs(1)).await;

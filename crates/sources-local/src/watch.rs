@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::time::Duration;
 
-use notify::event::{ModifyKind, RemoveKind};
+use notify::event::ModifyKind;
 use notify::{Config, ErrorKind, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
-use sources_api::{Ignore, Nudge, SourceError, SourcePath};
+use sources_api::{EntryKind, Ignore, Nudge, SourceError, SourcePath};
 use tokio::sync::mpsc;
 
 use crate::MAX_DEPTH;
@@ -43,7 +43,16 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
     let mut watcher = RecommendedWatcher::new(events, config).map_err(failed)?;
     let watching = Watching { real, ignore, nudges };
     if PER_FOLDER {
-        watching.add_tree(&mut watcher, &watching.real)?;
+        let folders = watching.folders_under(&watching.real);
+        // Taking every watch there is, to fail at the last, would leave
+        // none for other locations and programs.
+        if let Some(limit) = watch_limit().filter(|limit| folders.len() > *limit) {
+            return Err(SourceError::Io(std::io::Error::other(format!(
+                "it has {} folders, more than the {limit} inotify allows (fs.inotify.max_user_watches)",
+                folders.len()
+            ))));
+        }
+        watching.watch_all(&mut watcher, &folders)?;
     } else {
         watcher.watch(&watching.real, RecursiveMode::Recursive).map_err(failed)?;
     }
@@ -100,7 +109,8 @@ impl Watching {
             }
             if PER_FOLDER && matches!(event.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))) {
                 for path in &event.paths {
-                    if let Err(err) = self.add_tree(&mut watcher, path) {
+                    let folders = self.folders_under(path);
+                    if let Err(err) = self.watch_all(&mut watcher, &folders) {
                         tracing::warn!(root = %self.real.display(), "the location can't be watched: {err}");
                         self.nudge();
                         return;
@@ -118,7 +128,7 @@ impl Watching {
     /// its file system unmounted.
     fn root_gone(&self, event: &Event) -> bool {
         match event.kind {
-            EventKind::Remove(RemoveKind::Other) if event.info() == Some("unmount") => true,
+            // Unmounting a file system mounted inside isn't the root going.
             EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => event.paths.contains(&self.real),
             _ => false,
         }
@@ -126,14 +136,20 @@ impl Watching {
 
     /// Whether the caller doesn't read `path`: changes there aren't
     /// nudges, and a folder there isn't watched.
+    /// A path gone is taken as a file's.
     fn ignored(&self, path: &Path) -> bool {
-        relative(&self.real, path).is_some_and(|path| (self.ignore)(&path))
+        let kind = match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_dir() => EntryKind::Folder,
+            _ => EntryKind::File,
+        };
+        relative(&self.real, path).is_some_and(|path| (self.ignore)(&path, kind))
     }
 
-    /// Watches the folder at `path` and every folder under it, one by one,
-    /// leaving out those ignored and links. A folder gone meanwhile is no
-    /// failure; reaching the system's limit is.
-    fn add_tree(&self, watcher: &mut RecommendedWatcher, path: &Path) -> Result<(), SourceError> {
+    /// The folder at `path` and every folder under it, leaving out those
+    /// ignored and links: a link to a folder is watched where it really
+    /// is, if that's inside the root.
+    fn folders_under(&self, path: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
         let mut folders = vec![path.to_path_buf()];
         while let Some(folder) = folders.pop() {
             let Ok(meta) = std::fs::symlink_metadata(&folder) else { continue };
@@ -141,25 +157,34 @@ impl Watching {
             if !meta.is_dir() || depth > MAX_DEPTH || (depth > 0 && self.ignored(&folder)) {
                 continue;
             }
-            match watcher.watch(&folder, RecursiveMode::NonRecursive) {
+            if let Ok(entries) = std::fs::read_dir(&folder) {
+                folders.extend(entries.flatten().filter(|e| e.file_type().is_ok_and(|k| k.is_dir())).map(|e| e.path()));
+            }
+            found.push(folder);
+        }
+        found
+    }
+
+    /// Watches each of `folders` by itself. A folder gone meanwhile is no
+    /// failure; reaching the system's limit is.
+    fn watch_all(&self, watcher: &mut RecommendedWatcher, folders: &[PathBuf]) -> Result<(), SourceError> {
+        for folder in folders {
+            match watcher.watch(folder, RecursiveMode::NonRecursive) {
                 Ok(()) => {}
                 Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(failed(err)),
-                Err(err) => {
-                    tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
-                    continue;
-                }
-            }
-            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-            for entry in entries.flatten() {
-                // Not following links: a link to a folder is watched where
-                // it really is, if that's inside the root.
-                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    folders.push(entry.path());
-                }
+                Err(err) => tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}"),
             }
         }
         Ok(())
     }
+}
+
+/// How many folders inotify lets one user watch, where the system says.
+fn watch_limit() -> Option<usize> {
+    if !PER_FOLDER {
+        return None;
+    }
+    std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches").ok()?.trim().parse().ok()
 }
 
 /// `path` relative to `root`, as a source path; `None` for the root itself,

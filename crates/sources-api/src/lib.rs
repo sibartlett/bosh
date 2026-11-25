@@ -247,8 +247,9 @@ pub struct Changes {
     pub reset: bool,
 }
 
-/// The paths whose changes a watch's caller doesn't want ([`Source::watch`]).
-pub type Ignore = Arc<dyn Fn(&SourcePath) -> bool + Send + Sync>;
+/// The paths whose changes a watch's caller doesn't want
+/// ([`Source::watch`]), by what's there: a path gone is taken as a file's.
+pub type Ignore = Arc<dyn Fn(&SourcePath, EntryKind) -> bool + Send + Sync>;
 
 /// Changes are waiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
