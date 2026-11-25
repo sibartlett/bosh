@@ -879,6 +879,9 @@ fn play_error(err: PlayError) -> Response {
                 Limit::Conversions | Limit::VideoConversions => {
                     "The server is converting as many streams as it can. Try again when one ends."
                 }
+                Limit::NoVideoConversion => {
+                    "This server doesn't convert video, and this device can't play the video as it is. An administrator can turn video conversion on in Settings → Playback."
+                }
             };
             ApiError::new(ErrorCode::LimitReached, message)
                 .with_details(serde_json::json!({ "limit": limit.as_str(), "sessions": sessions }))

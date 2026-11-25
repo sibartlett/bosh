@@ -10,6 +10,7 @@
 mod jellyfin;
 mod limits;
 pub mod passwords;
+mod server_name;
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

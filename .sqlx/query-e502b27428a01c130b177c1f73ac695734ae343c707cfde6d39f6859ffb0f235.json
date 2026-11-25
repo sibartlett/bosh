@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE match_attempts SET tried = 0 WHERE work_id IN\n           (SELECT w.id FROM library_works lw JOIN works w ON w.id = lw.work_id\n            WHERE lw.library_id = ?1 AND w.origin = 'unidentified')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e502b27428a01c130b177c1f73ac695734ae343c707cfde6d39f6859ffb0f235"
+}

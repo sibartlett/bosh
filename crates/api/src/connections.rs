@@ -1,8 +1,10 @@
 //! Connections ([integrations.md](../../../specs/integrations.md)): for
-//! administrators, listing them with their health, adding one (opened at
-//! once, as "Test" does, and kept only if it opens), and removing one. So
-//! far for TMDB's key; editing a connection, and listing the integrations
-//! with their settings' forms, come with the settings screens.
+//! administrators, the integrations this build has, and the connections
+//! with their health; adding one or changing it (opened at once, as "Test"
+//! does, and kept only if it opens), and removing one. Secrets are never
+//! sent back: only which are set, and their last four characters. So far
+//! for TMDB's key; the integrations' settings' forms come with the other
+//! connections.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -33,6 +35,10 @@ pub(crate) struct ConnectionView {
     config: serde_json::Map<String, serde_json::Value>,
     /// The names of the secrets it has saved.
     secrets_set: Vec<String>,
+    /// The last four characters of the secrets its integration marks as
+    /// shown by their ending (TMDB's key), by name, so people can tell
+    /// which they set; none for a short one, and none of any other secret.
+    secret_endings: std::collections::BTreeMap<String, String>,
     health: Option<HealthView>,
 }
 
@@ -68,8 +74,14 @@ fn role_name(role: Role) -> String {
     }
 }
 
-fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
+async fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
+    let shown = state.connections.registry().get(&info.integration).map(|i| i.secrets_shown_by_ending()).unwrap_or(&[]);
+    let secret_endings = state.connections.store().secret_endings(info.id, shown).await.unwrap_or_else(|err| {
+        tracing::warn!(connection = %info.id, "a connection's secrets can't be read: {err}");
+        std::collections::BTreeMap::new()
+    });
     ConnectionView {
+        secret_endings,
         health: state.connections.health().get(info.id).map(HealthView::new),
         id: info.id,
         integration: info.integration,
@@ -99,7 +111,11 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     }
     match state.connections.store().list().await {
         Ok(infos) => {
-            Json(ConnectionList { items: infos.into_iter().map(|info| view(&state, info)).collect() }).into_response()
+            let mut items = Vec::with_capacity(infos.len());
+            for info in infos {
+                items.push(view(&state, info).await);
+            }
+            Json(ConnectionList { items }).into_response()
         }
         Err(err) => internal(&err),
     }
@@ -113,7 +129,7 @@ pub(crate) struct NewConnectionRequest {
     name: Option<String>,
     /// Its settings, secrets included (a secret is never sent back); none
     /// if not sent.
-    #[schema(value_type = Option<Object>)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
     settings: Option<serde_json::Value>,
 }
 
@@ -188,7 +204,7 @@ pub(crate) async fn add(
             return ApiError::new(ErrorCode::Internal, "The connection couldn't be added.").into_response();
         }
     };
-    let added = AddedConnection { connection: view(&state, info), facts: summary.facts };
+    let added = AddedConnection { connection: view(&state, info).await, facts: summary.facts };
     (StatusCode::CREATED, Json(added)).into_response()
 }
 
@@ -228,6 +244,156 @@ async fn add_and_open(
             ))
         }
     }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectionChangeRequest {
+    /// As administrators see it; kept if not sent.
+    name: Option<String>,
+    /// Its settings. One not sent keeps its value, and one sent as null is
+    /// removed (TMDB then uses the project's key, where the build has
+    /// one).
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    settings: Option<serde_json::Value>,
+}
+
+/// Changes a connection, and opens it with the change, as "Test" does: one
+/// that doesn't open goes back to what it had, and the answer says why.
+#[utoipa::path(
+    patch,
+    path = "/connections/{id}",
+    operation_id = "change_connection",
+    tag = "connections",
+    params(("id" = Uuid, Path, description = "The connection's id")),
+    request_body = ConnectionChangeRequest,
+    responses(
+        (status = 200, description = "Changed and open", body = AddedConnection),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such connection", body = ApiError),
+        (status = 409, description = "It's this computer's, which doesn't change", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<ConnectionChangeRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a connection.").into_response();
+    };
+    match state.connections.store().get(id).await {
+        Ok(Some(info)) if info.integration == "local" => {
+            return ApiError::new(ErrorCode::Conflict, "This computer's connection doesn't change.").into_response();
+        }
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
+    // In a task of its own, as adding is: a request dropped meanwhile never
+    // leaves a change saved that didn't open.
+    let changing = tokio::spawn({
+        let (connections, jobs) = (state.connections.clone(), state.jobs.clone());
+        async move {
+            let changed = connections.change(id, request.name.as_deref(), settings).await;
+            if let Ok((info, _)) = &changed
+                && info.roles.contains(&Role::MetadataProvider)
+                && let Err(err) = metadata::queue_all(&jobs, jobs::Class::Waiting).await
+            {
+                tracing::error!("matching can't be queued: {err}");
+            }
+            changed
+        }
+    });
+    match changing.await {
+        Ok(Ok((info, summary))) => {
+            Json(AddedConnection { connection: view(&state, info).await, facts: summary.facts }).into_response()
+        }
+        Ok(Err(OpenFailed::NotFound)) => ApiError::not_found().into_response(),
+        Ok(Err(OpenFailed::Store(StoreError::Name))) => invalid("name", "A name is 1 to 100 characters."),
+        Ok(Err(OpenFailed::Store(StoreError::Settings(err)))) => {
+            invalid("settings", &format!("{}.", sentence(&err.to_string())))
+        }
+        Ok(Err(OpenFailed::Store(err))) => internal(&err),
+        Ok(Err(err)) => {
+            let reason = match &err {
+                OpenFailed::Open(open) => open.reason.key.clone(),
+                _ => "cant_connect".to_owned(),
+            };
+            tracing::info!(connection = %id, "a changed connection didn't open: {err}");
+            ApiError::new(
+                ErrorCode::Invalid,
+                "The connection didn't open with that change, so it's as it was. Check its settings.",
+            )
+            .with_details(serde_json::json!({ "reason": reason }))
+            .into_response()
+        }
+        Err(err) => {
+            tracing::error!("changing a connection failed: {err}");
+            ApiError::new(ErrorCode::Internal, "The connection couldn't be changed.").into_response()
+        }
+    }
+}
+
+/// An integration this build has: a kind of connection.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct IntegrationView {
+    /// `local`, `tmdb`…
+    id: &'static str,
+    /// The roles its connections take.
+    roles: Vec<String>,
+    /// The secrets this build carries for it, by name (TMDB's project key:
+    /// `api_key`), used when a connection has none of its own. Never their
+    /// values.
+    built_in: Vec<&'static str>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct IntegrationList {
+    items: Vec<IntegrationView>,
+}
+
+/// The integrations this build has, and the secrets it carries for them.
+#[utoipa::path(
+    get,
+    path = "/integrations",
+    operation_id = "list_integrations",
+    tag = "connections",
+    responses(
+        (status = 200, description = "The integrations", body = IntegrationList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn integrations(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let mut items: Vec<IntegrationView> = state
+        .connections
+        .registry()
+        .all()
+        .map(|integration| IntegrationView {
+            id: integration.id(),
+            roles: integration.roles().iter().copied().map(role_name).collect(),
+            built_in: integration.built_in_secrets(),
+        })
+        .collect();
+    items.sort_by_key(|i| i.id);
+    Json(IntegrationList { items }).into_response()
 }
 
 /// Removes a connection and its secrets. This computer's connection is the

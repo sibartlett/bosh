@@ -1213,3 +1213,71 @@ async fn subtitle_files_beside_the_movie_play_as_its_tracks() {
     let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
     assert!(job.subtitle.is_none());
 }
+
+#[tokio::test]
+async fn the_limits_an_administrator_sets_hold_over_the_hardwares() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let defaults = s.playback.default_limits().unwrap();
+    assert_eq!(s.playback.conversion_limits(), Some(defaults), "the defaults until one is set");
+    let set = playback::Settings { video_conversions: Some(1), streams: Some(5), ..playback::Settings::default() };
+    s.playback.set_settings(set).await.unwrap();
+    assert_eq!(s.playback.conversion_limits(), Some((5, 1)));
+    let other = playback::Settings { streams: Some(2), ..set };
+    assert_eq!(s.playback.conversion_limits_with(other), Some((2, 1)), "what other settings would give");
+    s.play(sam_on(PHONE), browser()).await.unwrap();
+    let Err(PlayError::LimitReached { limit, .. }) = s.play(Who { profile: ALEX, device: TV }, browser()).await else {
+        panic!("a second video conversion")
+    };
+    assert_eq!(limit, Limit::VideoConversions);
+
+    // Kept: read again at the next start.
+    let again = Playback::new(
+        Context::new(s.clock.clone(), Arc::new(SeededRandom::new(8))),
+        s.db.clone(),
+        s.catalog.clone(),
+        integrations::Connections::new(
+            Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))),
+            s.db.clone(),
+            integrations::Registry::new(),
+            integrations::SecretKey::derive(&[1; 32]),
+            s.media.path().join("cache"),
+        ),
+        s.transcoders.clone(),
+    );
+    assert_eq!(again.settings(), playback::Settings::default(), "the defaults until read");
+    assert_eq!(again.load_settings().await.unwrap(), set);
+    assert_eq!(again.conversion_limits(), Some((5, 1)));
+
+    let wrong = playback::Settings { video_conversions: Some(0), ..set };
+    assert!(matches!(s.playback.set_settings(wrong).await, Err(playback::SettingsError::Invalid { .. })));
+    let wrong = playback::Settings { streams: Some(65), ..set };
+    assert!(matches!(s.playback.set_settings(wrong).await, Err(playback::SettingsError::Invalid { .. })));
+    assert_eq!(s.playback.settings(), set, "nothing wrong is kept");
+
+    // Two changes close together: each changes what the other saved.
+    let (a, b) = tokio::join!(
+        s.playback.change_settings(|now| now.video_conversions = Some(3)),
+        s.playback.change_settings(|now| now.convert_video = false),
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let both = playback::Settings { video_conversions: Some(3), convert_video: false, ..set };
+    assert!(a == both || b == both, "the later one holds both");
+    assert_eq!(s.playback.settings(), both);
+    assert_eq!(playback::Settings::read(&s.db).await.unwrap(), both, "as saved");
+}
+
+#[tokio::test]
+async fn with_video_conversion_off_only_what_plays_as_it_is_plays() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let off = playback::Settings { convert_video: false, ..playback::Settings::default() };
+    s.playback.set_settings(off).await.unwrap();
+    let Err(PlayError::LimitReached { limit, sessions }) = s.play(sam_on(PHONE), browser()).await else {
+        panic!("the video is converted")
+    };
+    assert_eq!(limit, Limit::NoVideoConversion);
+    assert!(sessions.is_empty(), "stopping nothing would help");
+    let played = s.play(sam_on(TV), plays_it_all()).await.expect("a copy that plays as it is still does");
+    assert!(played.quality.offered.is_empty(), "no lower quality offered, none could be made");
+    s.playback.set_settings(playback::Settings::default()).await.unwrap();
+    assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "on again, it converts");
+}

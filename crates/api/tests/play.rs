@@ -1,5 +1,6 @@
 //! Playing through the API: the decision, the stream at its keyed address
-//! with ranges, reports, and what doesn't play.
+//! with ranges, reports, what doesn't play, and the server's playback
+//! settings.
 
 #![allow(clippy::unwrap_used)]
 
@@ -29,6 +30,7 @@ impl Auth for Signed {
 }
 
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(5), profile: Uuid::from_u128(6), admin: true };
 const DEVICE: &str = "00000000-0000-0000-0000-00000000000a";
 
 struct Server {
@@ -249,4 +251,48 @@ async fn playing_needs_a_sign_in_and_playback() {
     assert_eq!(s.play(browser()).await.status(), StatusCode::UNAUTHORIZED);
     let s = server(Some(SAM), false).await;
     assert_eq!(s.play(browser()).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn an_administrator_changes_how_the_server_plays() {
+    let s = server(Some(OWNER), true).await;
+    let read = s.send(Method::GET, "/api/v1/playback/settings", None, &[]).await;
+    assert_eq!(read.status(), StatusCode::OK);
+    let read = json(read).await;
+    assert!(read["transcoder"].is_null(), "none is running");
+    assert_eq!(read["video_conversions"], json!({ "value": null, "set": null, "default": null, "at_most": 32 }));
+    assert_eq!(read["streams"]["at_most"], 64);
+    assert_eq!((read["convert_video"].as_bool(), read["picture_subtitles"].as_str()), (Some(true), Some("burn")));
+
+    let body = json!({ "video_conversions": 2, "streams": 6, "convert_video": false, "picture_subtitles": "off" });
+    let changed = s.send(Method::PATCH, "/api/v1/playback/settings", Some(body), &[]).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    let changed = json(changed).await;
+    assert_eq!((changed["video_conversions"]["set"].as_u64(), changed["streams"]["set"].as_u64()), (Some(2), Some(6)));
+    assert_eq!((changed["convert_video"].as_bool(), changed["picture_subtitles"].as_str()), (Some(false), Some("off")));
+    let back = s.send(Method::PATCH, "/api/v1/playback/settings", Some(json!({ "streams": null })), &[]).await;
+    let back = json(back).await;
+    assert!(back["streams"]["set"].is_null(), "null follows the default again");
+    assert_eq!(back["video_conversions"]["set"], 2, "a field not sent stays");
+
+    for (body, field) in [
+        (json!({ "video_conversions": 0 }), "video_conversions"),
+        (json!({ "streams": 65 }), "streams"),
+        (json!({ "picture_subtitles": "sometimes" }), "picture_subtitles"),
+    ] {
+        let bad = s.send(Method::PATCH, "/api/v1/playback/settings", Some(body.clone()), &[]).await;
+        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(json(bad).await["details"]["fields"][field].is_string(), "{body}");
+    }
+    let unknown = s.send(Method::PATCH, "/api/v1/playback/settings", Some(json!({ "scratch": "/tmp" })), &[]).await;
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+
+    let member = server(Some(SAM), true).await;
+    let refused = member.send(Method::GET, "/api/v1/playback/settings", None, &[]).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused = member.send(Method::PATCH, "/api/v1/playback/settings", Some(json!({})), &[]).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let none = server(Some(OWNER), false).await;
+    let unavailable = none.send(Method::GET, "/api/v1/playback/settings", None, &[]).await;
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

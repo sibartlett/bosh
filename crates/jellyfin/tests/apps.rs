@@ -37,6 +37,7 @@ struct Server {
     cookie: String,
     work: Uuid,
     bytes: Vec<u8>,
+    accounts: accounts::Accounts,
 }
 
 /// A server with one account and one movie, an MP4 of H.264 and AAC,
@@ -121,10 +122,11 @@ async fn server() -> Server {
     );
     let jellyfin =
         jellyfin::Jellyfin::new(context.clone(), accounts.clone(), catalog.clone(), playback.clone(), None, &[5; 32]);
+    let named = accounts.clone();
     let api = Api::new(context, db, accounts.clone(), catalog, connections, jobs, Arc::new(SessionAuth::new(accounts)))
         .with_playback(playback)
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
-    Server { _dir: dir, _media: media, clock, router: api.router(), cookie, work, bytes }
+    Server { _dir: dir, _media: media, clock, router: api.router(), cookie, work, bytes, accounts: named }
 }
 
 impl Server {
@@ -202,6 +204,10 @@ async fn an_app_finds_the_server_and_signs_in_with_a_password() {
     let public = json(public).await;
     shapes::check("PublicSystemInfo", &public);
     assert_eq!(public["ProductName"], "Jellyfin Server");
+    assert_eq!(public["ServerName"], "Bosh", "until it's named");
+    s.accounts.set_server_name("Home").await.unwrap();
+    let named = json(s.send(Method::GET, "/System/Info/Public", None, &[]).await).await;
+    assert_eq!(named["ServerName"], "Home", "the name an administrator gave it");
     assert!(public["StartupWizardCompleted"].as_bool().unwrap());
     let server_id = public["Id"].as_str().unwrap().to_owned();
     assert_eq!(server_id.len(), 32);

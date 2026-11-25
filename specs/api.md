@@ -11,7 +11,13 @@ work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
 with the session's cookie until keyed addresses come), searching works
 by their names (`/api/v1/search`, titles only so far), the folders on the
-server's computer to make them from (`/api/v1/folders`), the `library_changed` event, and serving the web
+server's computer to make them from (`/api/v1/folders`), changing a
+library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,
+`/locations`, `PUT /api/v1/libraries/order`), the server's name, language
+and country (`/api/v1/server/settings`), how it plays
+(`/api/v1/playback/settings`), the integrations (`/api/v1/integrations`)
+and changing a connection (`PATCH /api/v1/connections/{id}`), the
+`library_changed` event, and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 

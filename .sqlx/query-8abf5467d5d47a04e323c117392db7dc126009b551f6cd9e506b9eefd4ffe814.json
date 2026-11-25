@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT video_conversions, streams, convert_video AS \"convert_video: bool\", picture_subtitles\n               FROM playback_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "video_conversions",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playback_settings",
+            "name": "video_conversions"
+          }
+        }
+      },
+      {
+        "name": "streams",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playback_settings",
+            "name": "streams"
+          }
+        }
+      },
+      {
+        "name": "convert_video: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "playback_settings",
+            "name": "convert_video"
+          }
+        }
+      },
+      {
+        "name": "picture_subtitles",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playback_settings",
+            "name": "picture_subtitles"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8abf5467d5d47a04e323c117392db7dc126009b551f6cd9e506b9eefd4ffe814"
+}

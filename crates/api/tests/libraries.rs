@@ -1,5 +1,6 @@
-//! Adding, reading and removing libraries, and the folders to make them
-//! from.
+//! Adding, reading, changing and removing libraries, their folders and
+//! their order, the folders to make them from, and the server's language
+//! and country, which libraries follow.
 
 #![allow(clippy::unwrap_used)]
 
@@ -271,6 +272,208 @@ async fn folders_are_listed_for_choosing_a_root() {
     assert!(top["path"].is_null());
     let missing = s.send(Method::GET, &format!("/api/v1/folders?path={}", urlencode(&s.root("Nothing"))), None).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_library_is_renamed_and_its_language_changed() {
+    let s = server(Some(OWNER)).await;
+    let added =
+        json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
+            .await;
+    let uri = format!("/api/v1/libraries/{}", added["id"].as_str().unwrap());
+    let changed =
+        s.send(Method::PATCH, &uri, Some(json!({ "name": " Films ", "language": "fr", "country": "FR" }))).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    let changed = json(changed).await;
+    assert_eq!((changed["name"].as_str(), changed["kind"].as_str()), (Some("Films"), Some("movies")));
+    assert_eq!((changed["language"].as_str(), changed["country"].as_str()), (Some("fr"), Some("FR")));
+    assert_eq!(changed["locations"], added["locations"], "its folders stay");
+    let renamed = json(s.send(Method::PATCH, &uri, Some(json!({ "name": "Movies" }))).await).await;
+    assert_eq!(renamed["language"], "fr", "a field not sent stays");
+
+    for (body, field) in [
+        (json!({ "name": "" }), "name"),
+        (json!({ "language": "French" }), "language"),
+        (json!({ "country": "fr" }), "country"),
+    ] {
+        let bad = s.send(Method::PATCH, &uri, Some(body.clone())).await;
+        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(json(bad).await["details"]["fields"][field].is_string(), "{body}");
+    }
+    let kind = s.send(Method::PATCH, &uri, Some(json!({ "kind": "shows" }))).await;
+    assert_eq!(kind.status(), StatusCode::BAD_REQUEST, "its kind stays what it was made as");
+    let gone =
+        s.send(Method::PATCH, &format!("/api/v1/libraries/{}", Uuid::from_u128(9)), Some(json!({ "name": "x" }))).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn folders_are_added_to_a_library_and_taken_away() {
+    let s = server(Some(OWNER)).await;
+    let added =
+        json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
+            .await;
+    let id = added["id"].as_str().unwrap().to_owned();
+    let first = added["locations"][0]["id"].as_str().unwrap().to_owned();
+    let locations = format!("/api/v1/libraries/{id}/locations");
+
+    let more = s.send(Method::POST, &locations, Some(json!({ "root": s.root("Shows") }))).await;
+    assert_eq!(more.status(), StatusCode::CREATED);
+    let more = json(more).await;
+    assert_eq!(more["root"], s.root("Shows").as_str());
+    let twice = s.send(Method::POST, &locations, Some(json!({ "root": s.root("Shows") }))).await;
+    assert_eq!(twice.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let missing = s.send(Method::POST, &locations, Some(json!({ "root": s.root("Nothing") }))).await;
+    assert_eq!(missing.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    assert_eq!(read["locations"].as_array().unwrap().len(), 2);
+
+    // Heat, found in the first folder, goes with it.
+    let mut found = false;
+    for _ in 0..500 {
+        let works = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/works"), None).await).await;
+        if works["total"] == 1 {
+            found = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(found, "the first scan finds Heat");
+    let removed = s.send(Method::DELETE, &format!("{locations}/{first}"), None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let works = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/works"), None).await).await;
+    assert_eq!(works["total"], 0);
+    assert!(s.media.path().join("Movies/Heat (1995)/Heat (1995).mkv").exists(), "nothing on disk is touched");
+    let again = s.send(Method::DELETE, &format!("{locations}/{first}"), None).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    let last = s.send(Method::DELETE, &format!("{locations}/{}", more["id"].as_str().unwrap()), None).await;
+    assert_eq!(last.status(), StatusCode::CONFLICT, "a library keeps a folder");
+    let elsewhere = s
+        .send(
+            Method::POST,
+            &format!("/api/v1/libraries/{}/locations", Uuid::from_u128(9)),
+            Some(json!({ "root": s.root("Movies") })),
+        )
+        .await;
+    assert_eq!(elsewhere.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_libraries_are_put_in_order() {
+    let s = server(Some(OWNER)).await;
+    let mut ids = Vec::new();
+    for (name, root) in [("Movies", "Movies"), ("Shows", "Shows")] {
+        let added =
+            json(s.add(json!({ "name": name, "kind": "movies", "locations": [{ "root": s.root(root) }] })).await).await;
+        ids.push(added["id"].as_str().unwrap().to_owned());
+    }
+    let ordered = s.send(Method::PUT, "/api/v1/libraries/order", Some(json!({ "libraries": [ids[1], ids[0]] }))).await;
+    assert_eq!(ordered.status(), StatusCode::OK);
+    let names: Vec<String> = json(ordered).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["Shows", "Movies"]);
+    let list = json(s.send(Method::GET, "/api/v1/libraries", None).await).await;
+    assert_eq!(list["items"][0]["name"], "Shows");
+    for body in [
+        json!({ "libraries": [ids[0]] }),
+        json!({ "libraries": [ids[0], ids[0]] }),
+        json!({ "libraries": [ids[0], ids[1], Uuid::from_u128(9)] }),
+    ] {
+        let bad = s.send(Method::PUT, "/api/v1/libraries/order", Some(body.clone())).await;
+        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn libraries_follow_the_servers_language_and_country() {
+    let s = server(Some(OWNER)).await;
+    let settings = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!(settings, json!({ "name": null, "language": "en", "country": "US" }));
+    let following =
+        json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
+            .await;
+    let own = json(
+        s.add(
+            json!({ "name": "Shows", "kind": "shows", "language": "de", "locations": [{ "root": s.root("Shows") }] }),
+        )
+        .await,
+    )
+    .await;
+
+    let changed =
+        s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "name": "  Home  ", "language": "fr" }))).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    let changed = json(changed).await;
+    assert_eq!(changed["settings"], json!({ "name": "Home", "language": "fr", "country": "US" }));
+    assert_eq!(changed["refetch"], json!([{ "what": "titles", "libraries": [following["id"]] }]));
+    let movies =
+        json(s.send(Method::GET, &format!("/api/v1/libraries/{}", following["id"].as_str().unwrap()), None).await)
+            .await;
+    assert_eq!(movies["language"], "fr");
+    let shows =
+        json(s.send(Method::GET, &format!("/api/v1/libraries/{}", own["id"].as_str().unwrap()), None).await).await;
+    assert_eq!((shows["language"].as_str(), shows["country"].as_str()), (Some("de"), Some("US")), "its own stays");
+
+    let country = json(s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "country": "GB" }))).await).await;
+    let both: Vec<&Value> = country["refetch"][0]["libraries"].as_array().unwrap().iter().collect();
+    assert_eq!((country["refetch"][0]["what"].as_str(), both.len()), (Some("ratings"), 2));
+    let same = json(s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "country": "GB" }))).await).await;
+    assert_eq!(same["refetch"], json!([]), "nothing changed, nothing is fetched again");
+    let added = json(
+        s.add(json!({ "name": "More", "kind": "movies", "locations": [{ "root": s.root("Movies/Heat (1995)") }] }))
+            .await,
+    )
+    .await;
+    assert_eq!(
+        (added["language"].as_str(), added["country"].as_str()),
+        (Some("fr"), Some("GB")),
+        "a new one takes the server's"
+    );
+
+    let server = json(s.send(Method::GET, "/api/v1/server", None).await).await;
+    assert_eq!(server["name"], "Home", "the sign-in page names it");
+    for (body, field) in [
+        (json!({ "name": "" }), "name"),
+        (json!({ "name": "x".repeat(65) }), "name"),
+        (json!({ "language": "French" }), "language"),
+        (json!({ "country": "gb", "name": "Never saved" }), "country"),
+        (json!({ "language": "en-12", "name": "Never saved" }), "language"),
+    ] {
+        let bad = s.send(Method::PATCH, "/api/v1/server/settings", Some(body.clone())).await;
+        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(json(bad).await["details"]["fields"][field].is_string(), "{body}");
+    }
+    let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!(kept, json!({ "name": "Home", "language": "fr", "country": "GB" }), "nothing wrong is saved");
+}
+
+#[tokio::test]
+async fn only_administrators_see_or_change_the_servers_settings() {
+    let member = server(Some(MEMBER)).await;
+    assert_eq!(member.send(Method::GET, "/api/v1/server/settings", None).await.status(), StatusCode::FORBIDDEN);
+    let change = member.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "name": "Mine" }))).await;
+    assert_eq!(change.status(), StatusCode::FORBIDDEN);
+    let id = Uuid::from_u128(9);
+    for (method, uri, body) in [
+        (Method::PATCH, format!("/api/v1/libraries/{id}"), json!({ "name": "x" })),
+        (Method::POST, format!("/api/v1/libraries/{id}/locations"), json!({ "root": "/" })),
+        (Method::DELETE, format!("/api/v1/libraries/{id}/locations/{id}"), json!(null)),
+        (Method::PUT, "/api/v1/libraries/order".to_owned(), json!({ "libraries": [] })),
+    ] {
+        let refused = member.send(method.clone(), &uri, Some(body)).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    let nobody = server(None).await;
+    assert_eq!(nobody.send(Method::GET, "/api/v1/server/settings", None).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        nobody.send(Method::GET, "/api/v1/server", None).await.status(),
+        StatusCode::OK,
+        "what the server is is public"
+    );
 }
 
 fn urlencode(text: &str) -> String {
