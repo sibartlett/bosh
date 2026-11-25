@@ -263,11 +263,24 @@ Read beside the file, and in its folder for the folder's work:
 - **Subtitles**: `<name>.<language>[.forced][.sdh][.default].<ext>`, in
   SubRip, WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are
   those named after its file beside it (`Heat (1995).en.srt`, in any case),
-  each the longest-named video's of its folder. The language is the first
-  word after the movie's name, or else the last word that is a language
-  code written in lower case (`Commentary.en.srt`, `Commentary.pt-BR.srt`), so a title such as `Extended.Cut` gives none.
+  each the longest-named video's of its folder. A language is an ISO 639
+  code (639-1's two letters or 639-2's three, from the Library of
+  Congress's list; the 639-3 codes in common use, such as `yue`; and
+  withdrawn ones files still have, such as `iw`), with a region or script
+  after a hyphen (`pt-BR`, `es-419`, `zh-Hant`). It's the first word after
+  the movie's name when that is written as a code (`en`, `pt-BR`, three
+  capitals as `ENG`) or is the only word but flags (`Eng`, `IT`,
+  `SDH.ENG`), or else the last
+  word written in lower case (`Commentary.en`). So a title's words aren't
+  (`New.Cut`, `EE.en`, `The.Extended.Cut`, `Non-English`, `lo-fi`,
+  `DVD.PAL`),
+  though a lower-case one may be (`commentary.by.dan`, Danish), and a
+  language written otherwise before a title isn't (`Eng.Commentary`).
+  Playback takes a withdrawn code as the one it became, `pob` as `pt-BR`,
+  and a 639-3 language as one of its group's (`yue` as Chinese).
   `forced` or `foreign` says forced; `sdh` and `cc` say SDH, and so does
-  `hi` after a language (with none before it, `hi` is Hindi); `default` says default;
+  `HI` in any case but `hi`, or `hi` after a language (with none before it, `hi`
+  is Hindi); `default` says default;
   the other words are its title. What a name says is kept in the file's
   `sidecars`, and one still being written waits; the file itself is read
   only when it plays.

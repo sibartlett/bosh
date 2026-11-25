@@ -6,9 +6,13 @@
 /// terminology code (`fra`, `deu`), for its bibliographic one (`fre`,
 /// `ger`, as Matroska has them) or a two-letter one (`fr`, as MP4 often
 /// has), in lower case; the language alone, any region or script after it
-/// left off. `None` when undetermined.
+/// left off, but a language its group's code names with it (`zho-yue`,
+/// Cantonese, isn't `zho`, Chinese, for which audio a track is in).
+/// `None` when undetermined.
 pub fn normalized(code: &str) -> Option<String> {
-    tagged(code).map(|(language, _)| language)
+    let (language, rest) = tagged(code)?;
+    let first = rest.split('-').next().unwrap_or_default();
+    Some(if GROUPED.contains(&(first, language.as_str())) { format!("{language}-{first}") } else { language })
 }
 
 /// A language code as [`normalized`] gives it, with any region or script
@@ -57,6 +61,21 @@ fn tagged(code: &str) -> Option<(String, String)> {
     let (code, rest) = code.split_once('-').unwrap_or((&code, ""));
     if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
         return None;
+    }
+    // Downloaders' Brazilian Portuguese, as `pt-BR` is.
+    if matches!(code, "pb" | "pob") {
+        let region = if rest.is_empty() || rest == "br" || rest.starts_with("br-") {
+            rest.to_owned()
+        } else {
+            format!("br-{rest}")
+        };
+        return Some(("por".to_owned(), if region.is_empty() { "br".to_owned() } else { region }));
+    }
+    // A language ISO 639-3 names that 639-2 groups, as its group's with it
+    // after, as BCP 47 writes it (`zh-yue`): another of the group's to one
+    // who wants the group, the closest to one who wants it.
+    if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
+        return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
     }
     let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
     Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
@@ -169,6 +188,31 @@ const LANGUAGES: &[(&str, &str, &str)] = &[
     ("yo", "yor", "yor"),
     ("zh", "chi", "zho"),
     ("zu", "zul", "zul"),
+    // Codes withdrawn that files still have, as the code they became
+    // (`iw`, as YouTube writes Hebrew), and downloaders' Brazilian
+    // Portuguese.
+    ("iw", "heb", "heb"),
+    ("ji", "yid", "yid"),
+    ("jw", "jav", "jav"),
+    ("mo", "mol", "ron"),
+    // Serbo-Croatian, written in Latin letters as Croatian is.
+    ("sh", "scr", "hrv"),
+    ("sr", "scc", "srp"),
+];
+
+/// ISO 639-3's languages that files name and 639-2 groups, with their
+/// group's terminology code.
+const GROUPED: &[(&str, &str)] = &[
+    ("cmn", "zho"),
+    ("yue", "zho"),
+    ("wuu", "zho"),
+    ("hak", "zho"),
+    ("nan", "zho"),
+    ("pes", "fas"),
+    ("prs", "fas"),
+    ("arz", "ara"),
+    ("ckb", "kur"),
+    ("kmr", "kur"),
 ];
 
 #[cfg(test)]
@@ -185,6 +229,21 @@ mod tests {
         assert_eq!(tag("pt_BR").as_deref(), Some("por-br"));
         assert_eq!(tag("zh-Hant-TW").as_deref(), Some("zho-hant-tw"));
         assert_eq!(normalized("bn"), normalized("ben"));
+        for (old, new) in
+            [("iw", "he"), ("ji", "yi"), ("jw", "jv"), ("mo", "ro"), ("mol", "ro"), ("scr", "hr"), ("scc", "sr")]
+        {
+            assert_eq!(normalized(old), normalized(new), "{old}");
+        }
+        assert_eq!((tag("pob").as_deref(), tag("pb").as_deref()), (Some("por-br"), Some("por-br")));
+        assert_eq!(tag("yue").as_deref(), Some("zho-yue"));
+        assert_eq!(tag("pb-BR").as_deref(), Some("por-br"));
+        assert_eq!(normalized("yue").as_deref(), Some("zho-yue"), "Cantonese audio isn't Chinese subtitles'");
+        assert_eq!(normalized("zh-yue"), normalized("yue"));
+        assert_eq!(normalized("zh-Hant").as_deref(), Some("zho"));
+        assert_eq!(closeness(Some("zh"), Some("yue")), Some(0), "another of the group's");
+        assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
+        assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
+        assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
             assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
         }
