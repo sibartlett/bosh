@@ -3,9 +3,12 @@
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
 libraries and their locations, added, read, changed (name, language,
 country, locations, the shared order) and removed; the server's language
-and country, which a library takes when added and follows while it has the
-same (a library that moves to another forgets when its waiting works were
-last looked up, so they are looked up again at once) (everyone sees all
+and country, which a library follows when it's added without its own, or
+when it's set to follow them again (it records which of its language and
+country follow the server's: one set for it stays, even set to the
+server's own) (a library that moves to another forgets when its waiting
+works were last looked up, so they are looked up again at once) (everyone
+sees all
 of them until profiles' limits), and what a scan of a movie library writes:
 unidentified works with their copies, files and parts, a file's fingerprint,
 moves, files missing for a day and then removed, and each work's
@@ -320,7 +323,10 @@ unlock one to take the providers' value again.
 ### Languages
 
 - Each library has a metadata language and country; works are fetched in
-  them.
+  them. Each either follows the server's (Settings → Server), taking the
+  new one when it changes, or is set for the library and stays. A library
+  added without its own follows the server's; one set, even to what the
+  server has, stays set until it's made to follow again.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has

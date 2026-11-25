@@ -16,10 +16,13 @@ place and watched state in listings, searching works
 by their names (`/api/v1/search`, titles only so far), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
 library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,
+where a language or country sent as `null` follows the server's again;
 `/locations`, `PUT /api/v1/libraries/order`), the server's name, language
-and country (`/api/v1/server/settings`), how it plays
-(`/api/v1/playback/settings`), the integrations (`/api/v1/integrations`)
-and changing a connection (`PATCH /api/v1/connections/{id}`), the
+and country (`/api/v1/server/settings`, saved together or not at all), how
+it plays (`/api/v1/playback/settings`), the integrations
+(`/api/v1/integrations`) and changing a connection
+(`PATCH /api/v1/connections/{id}`, which answers why one that doesn't open
+didn't once it's put back, without waiting for it to open again), the
 `library_changed` event, and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).

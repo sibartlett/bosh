@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO libraries (id, name, kind, position, language, country, language_follows, country_follows,\n                                    created, seq)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "bd724997afc662460018b3c9e3961b0d40a65907a574b240a5c8ff2ac79a4973"
+}

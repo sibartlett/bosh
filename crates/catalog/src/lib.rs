@@ -21,7 +21,7 @@ pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
-pub use libraries::{Defaults, DefaultsChanged, LibraryChange};
+pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use played::{
@@ -63,6 +63,9 @@ pub struct LibraryDetail {
     /// BCP 47 language and ISO 3166 country its metadata is fetched in.
     pub language: String,
     pub country: String,
+    /// Which of them follow the server's, taking its new one when it
+    /// changes, rather than being set for the library.
+    pub follows: Follows,
     pub locations: Vec<Location>,
 }
 
@@ -177,10 +180,14 @@ impl Catalog {
         // One snapshot for both, so a library removed meanwhile isn't read
         // without its locations.
         let mut read = self.db.read().begin().await?;
-        let Some(row) =
-            sqlx::query!(r#"SELECT id AS "id!: Uuid", name, kind, language, country FROM libraries WHERE id = ?1"#, id)
-                .fetch_optional(&mut *read)
-                .await?
+        let Some(row) = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", name, kind, language, country,
+                          language_follows AS "language_follows!: bool", country_follows AS "country_follows!: bool"
+                   FROM libraries WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(&mut *read)
+        .await?
         else {
             return Ok(None);
         };
@@ -198,30 +205,54 @@ impl Catalog {
             library: Library { id: row.id, name: row.name, kind: row.kind },
             language: row.language,
             country: row.country,
+            follows: Follows { language: row.language_follows, country: row.country_follows },
             locations,
         }))
     }
 
-    /// Adds a library, last in the shared order.
+    /// Adds a library, last in the shared order, with the language and
+    /// country it's given set for it.
     pub async fn add_library(&self, new: NewLibrary) -> Result<LibraryDetail, CatalogError> {
+        self.add_library_following(new, Follows::default()).await
+    }
+
+    /// Adds a library, last in the shared order. What `follows` names is
+    /// the server's, and follows it; the rest is as `new` gives it.
+    pub async fn add_library_following(
+        &self,
+        mut new: NewLibrary,
+        follows: Follows,
+    ) -> Result<LibraryDetail, CatalogError> {
         new.check()?;
-        let name = new.name.trim();
+        let name = new.name.trim().to_owned();
         let id = self.context.new_id();
         let created = now_ms(&self.context);
         let mut tx = self.db.write().await?;
+        // The server's, as it is in this transaction.
+        let defaults =
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
+        if follows.language {
+            new.language = defaults.language;
+        }
+        if follows.country {
+            new.country = defaults.country;
+        }
         let seq = next_seq(&mut tx).await?;
         let position = sqlx::query_scalar!(r#"SELECT COALESCE(MAX(position), 0) + 1 AS "p!: i64" FROM libraries"#)
             .fetch_one(&mut *tx)
             .await?;
         sqlx::query!(
-            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO libraries (id, name, kind, position, language, country, language_follows, country_follows,
+                                    created, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             id,
             name,
             new.kind,
             position,
             new.language,
             new.country,
+            follows.language,
+            follows.country,
             created,
             seq
         )
@@ -250,9 +281,10 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(LibraryDetail {
-            library: Library { id, name: name.to_owned(), kind: new.kind },
+            library: Library { id, name, kind: new.kind },
             language: new.language,
             country: new.country,
+            follows,
             locations,
         })
     }

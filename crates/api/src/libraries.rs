@@ -10,7 +10,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, LibraryChange, LibraryDetail, NewLibrary, NewLocation};
+use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, NewLibrary, NewLocation};
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType};
+use crate::settings::present;
 use crate::{AppState, Viewer};
 
 /// A library, as a list shows it.
@@ -47,6 +48,11 @@ pub(crate) struct LibraryDetailInfo {
     language: String,
     /// The ISO 3166 country its ratings and providers' regions follow.
     country: String,
+    /// Whether its language follows the server's, taking the new one when
+    /// that changes, rather than being set for it.
+    language_follows: bool,
+    /// Whether its country follows the server's.
+    country_follows: bool,
     /// Where its files are; for administrators only.
     #[serde(skip_serializing_if = "Option::is_none")]
     locations: Option<Vec<LocationInfo>>,
@@ -78,6 +84,8 @@ impl LibraryDetailInfo {
             kind: detail.library.kind,
             language: detail.language,
             country: detail.country,
+            language_follows: detail.follows.language,
+            country_follows: detail.follows.country,
             locations,
         }
     }
@@ -117,11 +125,11 @@ pub(crate) struct NewLibraryRequest {
     name: String,
     /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
     kind: String,
-    /// The BCP 47 language for titles and summaries; the server's if not
-    /// sent.
+    /// The BCP 47 language for titles and summaries, set for it; if not
+    /// sent, or null, the server's, which it follows.
     language: Option<String>,
-    /// The ISO 3166 country for ratings and providers' regions; the
-    /// server's if not sent.
+    /// The ISO 3166 country for ratings and providers' regions, set for
+    /// it; if not sent, or null, the server's, which it follows.
     country: Option<String>,
     /// At least one.
     locations: Vec<NewLocationRequest>,
@@ -169,6 +177,7 @@ pub(crate) async fn add(
         Ok(defaults) => defaults,
         Err(err) => return internal(&err),
     };
+    let follows = Follows { language: request.language.is_none(), country: request.country.is_none() };
     // The fields first, with the roots as sent, so a wrong name is said
     // before any folder is looked at.
     let mut new = NewLibrary {
@@ -193,7 +202,7 @@ pub(crate) async fn add(
         }
     }
     new.locations = locations;
-    match state.catalog.add_library(new).await {
+    match state.catalog.add_library_following(new, follows).await {
         Ok(detail) => {
             publish(&state, detail.library.id);
             // Its first scan, as upkeep: it fills in over the minutes after,
@@ -283,14 +292,22 @@ pub(crate) async fn get(
 pub(crate) struct LibraryChangeRequest {
     /// 1 to 100 characters.
     name: Option<String>,
-    /// The BCP 47 language for titles and summaries.
-    language: Option<String>,
-    /// The ISO 3166 country for ratings and providers' regions.
-    country: Option<String>,
+    /// The BCP 47 language for titles and summaries, set for it even if
+    /// it's the server's; null follows the server's again.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    language: Option<Option<String>>,
+    /// The ISO 3166 country for ratings and providers' regions, set for it
+    /// even if it's the server's; null follows the server's again.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    country: Option<Option<String>>,
 }
 
-/// Changes a library's name, language or country. What's waiting for a
-/// match in it is looked up again in the background.
+/// Changes a library's name, language or country. A language or country
+/// that's set stays when the server's changes; one sent as null follows the
+/// server's again. What's waiting for a match in it is looked up again in
+/// the background.
 #[utoipa::path(
     patch,
     path = "/libraries/{id}",

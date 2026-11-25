@@ -17,10 +17,20 @@ impl Accounts {
 
     /// Names the server: 1 to 64 printable characters, trimmed.
     pub async fn set_server_name(&self, name: &str) -> Result<String, AccountsError> {
-        let name = check_name("name", name)?;
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE server_name SET name = ?1 WHERE id = 1", name).execute(&mut *tx).await?;
+        let name = Self::set_server_name_in(&mut tx, name).await?;
         tx.commit().await?;
+        Ok(name)
+    }
+
+    /// [`Accounts::set_server_name`] within a transaction another part's
+    /// change is in, so both are saved or neither; the caller commits it.
+    pub async fn set_server_name_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        name: &str,
+    ) -> Result<String, AccountsError> {
+        let name = check_name("name", name)?;
+        sqlx::query!("UPDATE server_name SET name = ?1 WHERE id = 1", name).execute(&mut **tx).await?;
         Ok(name)
     }
 }

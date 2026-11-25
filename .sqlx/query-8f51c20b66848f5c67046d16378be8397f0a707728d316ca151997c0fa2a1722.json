@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE libraries SET country = ?2 WHERE country = ?1 RETURNING id AS \"id!: Uuid\"",
+  "query": "UPDATE libraries SET language = ?1 WHERE language_follows = 1 AND language != ?1\n                   RETURNING id AS \"id!: Uuid\"",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       true
     ]
   },
-  "hash": "34b2039f0adf7f2bdbdcdca0fa08b523ab583aece8d3df239c226da365516839"
+  "hash": "8f51c20b66848f5c67046d16378be8397f0a707728d316ca151997c0fa2a1722"
 }

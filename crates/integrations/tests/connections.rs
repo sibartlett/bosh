@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use context::{Context, ManualClock, SeededRandom};
 use integrations::{
@@ -15,11 +16,25 @@ use serde_json::json;
 use uuid::Uuid;
 
 /// What the fake integration was given when it last opened.
-#[derive(Default)]
 struct Seen {
     token: Mutex<Option<String>>,
     roles: Mutex<Vec<Role>>,
     closed: AtomicUsize,
+    /// A region whose opens wait for a permit from `gate`.
+    slow: Mutex<Option<String>>,
+    gate: tokio::sync::Semaphore,
+}
+
+impl Default for Seen {
+    fn default() -> Self {
+        Self {
+            token: Mutex::default(),
+            roles: Mutex::default(),
+            closed: AtomicUsize::default(),
+            slow: Mutex::default(),
+            gate: tokio::sync::Semaphore::new(0),
+        }
+    }
 }
 
 struct Fake {
@@ -81,6 +96,10 @@ impl Integration for Fake {
             cx.log.info(&format!("opening with {}", token.clone().unwrap_or_default()));
             *self.seen.token.lock().unwrap() = token;
             *self.seen.roles.lock().unwrap() = cx.roles.clone();
+            let slow = self.seen.slow.lock().unwrap().clone();
+            if slow.is_some_and(|slow| config.as_map()["region"] == slow.as_str()) {
+                self.seen.gate.acquire().await.unwrap().forget();
+            }
             if config.as_map()["region"] == "nowhere" {
                 return Err(OpenError::new(Reason::new("no_such_region")));
             }
@@ -433,8 +452,8 @@ async fn a_change_that_doesnt_open_is_put_back() {
     assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
     let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
     assert_eq!(kept.config["region"], "eu");
+    until(|| s.connections.get(info.id).is_some()).await;
     assert_eq!(s.seen.token.lock().unwrap().as_deref(), Some("first-token-here"), "opened again as it was");
-    assert!(s.connections.get(info.id).is_some());
 
     let (renamed, _) = s.connections.change(info.id, Some("Renamed"), json!({ "region": "us" })).await.unwrap();
     assert_eq!(renamed.name, "Renamed");
@@ -469,4 +488,51 @@ async fn a_change_that_doesnt_open_is_put_back() {
     assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "eu");
     let missing = s.connections.change(Uuid::from_u128(9), None, json!({})).await;
     assert!(matches!(missing, Err(OpenFailed::NotFound)));
+}
+
+/// Waits, a few seconds at most, for what happens in the background.
+async fn until(done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it never happened");
+}
+
+#[tokio::test]
+async fn a_change_that_doesnt_open_answers_before_its_put_back_opens() {
+    let s = setup().await;
+    let info = s
+        .connections
+        .store()
+        .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu" }))
+        .await
+        .unwrap();
+    s.connections.open(info.id).await.unwrap();
+    // The settings it had now take as long as they like to open again.
+    *s.seen.slow.lock().unwrap() = Some("eu".into());
+    let changed = tokio::time::timeout(
+        Duration::from_secs(5),
+        s.connections.change(info.id, None, json!({ "region": "nowhere" })),
+    )
+    .await
+    .expect("answered without waiting for what it had to open again");
+    assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
+    assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "eu", "put back");
+
+    // A change after it isn't held up by it, nor overtaken: what it opens
+    // stays open when the one put back opens after.
+    let (_, _) =
+        tokio::time::timeout(Duration::from_secs(5), s.connections.change(info.id, None, json!({ "region": "us" })))
+            .await
+            .expect("not held up")
+            .unwrap();
+    let open = s.connections.get(info.id).unwrap();
+    let closed = s.seen.closed.load(Ordering::SeqCst);
+    s.seen.gate.add_permits(1);
+    until(|| s.seen.closed.load(Ordering::SeqCst) > closed).await;
+    assert!(Arc::ptr_eq(&s.connections.get(info.id).unwrap(), &open), "the later change's connection stays");
+    assert_eq!(s.connections.store().get(info.id).await.unwrap().unwrap().config["region"], "us");
 }

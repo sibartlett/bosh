@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE libraries SET name = COALESCE(?2, name), language = ?3, country = ?4, language_follows = ?5,\n                    country_follows = ?6, seq = ?7\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "9632e70f1d631d97c7b3df0dcd5479370ddaba642742a40267f9e04179a6849a"
+}
