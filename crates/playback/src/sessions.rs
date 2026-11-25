@@ -919,7 +919,7 @@ impl Playback {
                 burn_pictures: caps.subtitle_burn_image && self.settings().picture_subtitles == PictureSubtitles::Burn,
                 burn_text: caps.subtitle_burn_text,
                 text_subtitles: true,
-                sample_rate: caps.audio_sample_rate,
+                ignores_sample_rate: !caps.audio_sample_rate,
             }
         })
     }
@@ -2453,16 +2453,25 @@ fn plan_parts(
                 _ => AudioCodec::Aac,
             };
             let channels = converted.iter().filter_map(|r| r.channels).min();
-            if !input.converter.sample_rate {
-                let mut rates = parts.iter().filter_map(|(media, decision)| {
-                    let audio = decision.stream.as_ref()?.audio.as_ref()?;
-                    let index = audio.stream_index.or(decision.audio)?;
-                    let rate = (*media)?.streams.iter().find(|s| s.index == index)?.sample_rate?;
-                    Some(if matches!(rate, 44_100 | 48_000) { rate } else { i64::from(JOINED_SAMPLE_RATE) })
-                });
-                if let Some(first) = rates.next()
-                    && rates.any(|rate| rate != first)
-                {
+            if input.converter.ignores_sample_rate {
+                // The rate each part's sound comes out at; one not known is
+                // as no other's.
+                let rates: Vec<Option<i64>> = parts
+                    .iter()
+                    .filter_map(|(media, decision)| {
+                        let audio = decision.stream.as_ref()?.audio.as_ref()?;
+                        let index = audio.stream_index.or(decision.audio);
+                        let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == index));
+                        Some(source.and_then(|s| s.sample_rate).map(|rate| {
+                            if matches!(rate, 44_100 | 48_000) { rate } else { i64::from(JOINED_SAMPLE_RATE) }
+                        }))
+                    })
+                    .collect();
+                if rates.iter().any(|rate| rate.is_none() || *rate != rates[0]) {
+                    tracing::warn!(
+                        "a copy's parts can't be joined at one sample rate: the transcoder doesn't take \
+                         `sample_rate` (no `audio_sample_rate`); updating it lets them play"
+                    );
                     return Err(NotPlayable(vec![Reason::SeveralParts]));
                 }
             }
@@ -2475,7 +2484,7 @@ fn plan_parts(
                     codec,
                     channels,
                     bitrate_kbps: None,
-                    sample_rate: input.converter.sample_rate.then_some(JOINED_SAMPLE_RATE),
+                    sample_rate: (!input.converter.ignores_sample_rate).then_some(JOINED_SAMPLE_RATE),
                 };
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;

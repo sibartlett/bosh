@@ -1778,6 +1778,30 @@ async fn a_transcoder_that_ignores_the_rate_doesnt_join_parts_at_two_rates() {
 }
 
 #[tokio::test]
+async fn a_transcoder_that_ignores_the_rate_doesnt_join_a_part_whose_rate_isnt_known() {
+    let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, Some(44_100)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 2, None));
+    let s = two_parts(&fake).await;
+    assert!(matches!(s.play(sam_on(PHONE), browser()).await, Err(PlayError::NotPlayable(_))));
+    assert!(fake.jobs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn parts_at_two_rates_without_a_transcoder_wait_for_it() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "aac".into(), 2, Some(44_100)));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
+    let s = two_parts(&fake).await;
+    s.transcoders.set(None);
+    // Not "no copy plays here": it plays once the transcoder is back.
+    match s.play(sam_on(TV), plays_it_all()).await {
+        Err(PlayError::Unavailable(_)) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn a_part_without_sound_leaves_the_others_sound_as_it_is() {
     let fake = Fake::new(TOKEN);
     fake.audios.lock().unwrap().push(("cd2.mkv".into(), "none".into(), 0, None));

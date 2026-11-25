@@ -175,6 +175,9 @@ pub struct JobManager {
     /// hardware encoder failed.
     capabilities: Option<PathBuf>,
     hardware_failures: AtomicU32,
+    /// Held while an init is made ahead ([`JobManager::init_ahead`]): one
+    /// at a time, whatever the jobs.
+    ahead: tokio::sync::Mutex<()>,
     pub limits: Limits,
     pub slots: Arc<Slots>,
     /// Background work, held while jobs start.
@@ -663,6 +666,7 @@ impl JobManager {
             shader_cache,
             capabilities,
             hardware_failures: AtomicU32::new(0),
+            ahead: tokio::sync::Mutex::new(()),
             limits,
             jobs: Mutex::default(),
             memory: OnceLock::new(),
@@ -872,8 +876,15 @@ impl JobManager {
             tokio::spawn(async move {
                 tokio::time::sleep(INIT_AHEAD_AFTER).await;
                 for rendition in job.renditions() {
+                    // One at a time, and not while a stream starts: the
+                    // transcoder is the streams' first.
+                    let _one = this.ahead.lock().await;
+                    let waiting = Instant::now() + SEGMENT_WAIT;
+                    while this.background.starting() && Instant::now() < waiting {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
                     // Its player came meanwhile: the transcoder is its.
-                    if job.renditions().iter().any(|r| r.asked.load(Relaxed)) {
+                    if job.closed.load(Relaxed) || job.renditions().iter().any(|r| r.asked.load(Relaxed)) {
                         break;
                     }
                     this.init_ahead(&rendition).await;
@@ -945,6 +956,7 @@ impl JobManager {
         k: usize,
         n: u32,
     ) -> ApiResult<(Arc<Job>, PathBuf)> {
+        self.stop_ahead(job, k).await;
         let (rendition, _) = job.activate(k)?;
         let path = self.segment(&rendition, n).await?;
         // Asked for before its player moved on: made, and stopped again.
@@ -964,6 +976,7 @@ impl JobManager {
         if !rendition.fmp4() {
             return Err(ApiError::NotFound("its segments are MPEG-TS: it has no init.mp4".into()));
         }
+        self.stop_ahead(job, k).await;
         self.settle_ahead(&rendition).await;
         if rendition.has_init() {
             job.touch();
@@ -1052,34 +1065,63 @@ impl JobManager {
         }
     }
 
+    /// Stops the processes making `job`'s other renditions' inits ahead
+    /// ([`JobManager::init_ahead`]): its player has come, on rendition `k`.
+    async fn stop_ahead(&self, job: &Arc<Job>, k: usize) {
+        for (i, rendition) in job.renditions().iter().enumerate() {
+            if i == k || !rendition.ahead.load(Relaxed) {
+                continue;
+            }
+            let mut guard = rendition.process.lock().await;
+            if rendition.ahead.load(Relaxed)
+                && !rendition.asked.load(Relaxed)
+                && let Some(process) = guard.take()
+            {
+                process.stop().await;
+            }
+        }
+    }
+
     /// Commits to a rendition's init made ahead ([`JobManager::init_ahead`])
     /// when its player first asks it something (the init, or a segment):
     /// kept when a process starting now would make its video as the one
     /// that made it (the same encoder, hardware session and preset), else
     /// forgotten, with whatever its process made, so that the next process
     /// makes the init of now. A copied video's init holds no encoder: kept.
+    /// The process making it ahead stops first: it isn't the player's, and
+    /// mustn't count in what a process would get now. Decided under the
+    /// process lock, `ahead` cleared only once it is, so a request at the
+    /// same time waits for it rather than take an init about to go.
     async fn settle_ahead(self: &Arc<Self>, job: &Arc<Job>) {
-        if !job.ahead.swap(false, Relaxed) {
+        if !job.ahead.load(Relaxed) {
             return;
         }
         let mut guard = job.process.lock().await;
+        if !job.ahead.load(Relaxed) {
+            return;
+        }
+        let made = job.init_encoder.lock().clone();
         // Not made yet: the process making it carries on for the player.
-        let Some(made) = job.init_encoder.lock().clone() else { return };
-        if job.plan.encoder().is_none() {
-            return;
-        }
-        let now = self.would_encode(job);
-        if now.as_ref() == Some(&made) {
-            return;
-        }
-        tracing::debug!(
-            job = %job.id,
-            "the init made ahead ({made:?}) isn't what a process would make now ({now:?}): made again"
-        );
-        if let Some(process) = guard.take() {
+        if made.is_some()
+            && let Some(process) = guard.take()
+        {
             process.stop().await;
         }
-        job.forget_init();
+        if let Some(made) = made
+            && job.plan.encoder().is_some()
+            // None: no process could start now; the init stays for one that
+            // can.
+            && let Some(now) = self.would_encode(job)
+            && now != made
+        {
+            tracing::debug!(
+                job = %job.id,
+                "the init made ahead ({made:?}) isn't what a process would make now ({now:?}): made again"
+            );
+            job.forget_init();
+        }
+        job.asked.store(true, Relaxed);
+        job.ahead.store(false, Relaxed);
     }
 
     /// What a process of `job` starting now with nothing ready ahead of its
@@ -3810,6 +3852,54 @@ mod tests {
         jobs.rendition_segment(&job, 1, 100).await.unwrap();
         jobs.rendition_segment(&job, 1, 101).await.unwrap();
         assert_eq!(jobs.metrics.processes_started.load(Relaxed), 3, "the segment starts it, once");
+        jobs.remove(&job.id).await;
+    }
+
+    /// Two requests at once for an init made ahead that isn't what a
+    /// process would make now both get the one made again, never the one
+    /// thrown away. Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn requests_at_once_for_an_init_made_again_both_get_the_new_one() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        made_ahead(&job).await;
+        let now = jobs.would_encode(&job).unwrap();
+        *job.init_encoder.lock() = Some(InitEncoder { preset: Some(now.preset.map_or(0, |p| (p + 1) % 6)), ..now });
+        let stale = std::fs::read(job.init_path()).unwrap();
+        // The new init differs from the stale one: another preset's.
+        std::fs::write(job.init_path(), b"stale").unwrap();
+        *job.init.lock() = Some(Arc::from(&b"stale"[..]));
+        let (a, b) = tokio::join!(jobs.rendition_init(&job, 0), jobs.rendition_init(&job, 0));
+        let (a, b) = (std::fs::read(a.unwrap().1).unwrap(), std::fs::read(b.unwrap().1).unwrap());
+        assert_eq!(a, b);
+        assert_ne!(a, b"stale");
+        assert_eq!(a, stale, "the init of now");
+        jobs.remove(&job.id).await;
+    }
+
+    /// The player coming to one rendition stops the process making
+    /// another's init ahead: it would hold a slot, and count in what the
+    /// player's process gets. Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_player_coming_stops_another_renditions_init_made_ahead() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        let lower = job.rendition(1).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !(job.has_init() && lower.process.lock().await.as_ref().is_some_and(Proc::running)) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        jobs.rendition_init(&job, 0).await.unwrap();
+        assert!(lower.process.lock().await.is_none(), "stopped");
         jobs.remove(&job.id).await;
     }
 
