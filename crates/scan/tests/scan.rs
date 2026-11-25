@@ -1628,10 +1628,16 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 impl Setup {
     /// Writes `bytes` at `path`, made at `OLD`.
     fn picture(&self, path: &str, bytes: &[u8]) {
+        self.picture_at(path, bytes, OLD);
+    }
+
+    /// Writes `bytes` at `path`, made at `made`: a picture written again
+    /// has a new time, as some systems give a file no other sign of it.
+    fn picture_at(&self, path: &str, bytes: &[u8], made: u64) {
         let full = self.media.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(&full, bytes).unwrap();
-        set_made(&full, OLD);
+        set_made(&full, made);
     }
 
     /// The artwork of the work titled `title`, as "kind source WxH", with
@@ -1706,7 +1712,7 @@ async fn a_picture_that_changes_or_goes_is_followed() {
     s.scan().await;
     s.chosen_picture("Heat", "backdrop", "provider").await;
 
-    s.picture("Heat (1995)/poster.jpg", &png(2000, 3000));
+    s.picture_at("Heat (1995)/poster.jpg", &png(2000, 3000), OLD + 60);
     s.picture("Heat (1995)/fanart.jpg", &png(1280, 720));
     assert_eq!(s.scan().await.artwork, 1);
     assert_eq!(
@@ -1800,7 +1806,7 @@ async fn a_missing_files_pictures_stay_unless_a_file_there_gives_its_kind() {
     // Out of the library: missing, not moved.
     let away = s._dir.path().join("away.mkv");
     std::fs::rename(s.media.path().join("Heat (1995)/Heat (1995) - cd1.mkv"), &away).unwrap();
-    s.picture("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000));
+    s.picture_at("Heat (1995)/Heat (1995)-poster.jpg", &png(2000, 3000), OLD + 60);
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995)-fanart.jpg")).unwrap();
     s.scan().await;
     assert_eq!(
