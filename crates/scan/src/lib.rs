@@ -467,7 +467,7 @@ impl Scanner {
         let mut videos: HashMap<String, Vec<String>> = HashMap::new();
         for entry in &listing.movies {
             let (folder, name) = subtitles::split(entry.path.as_str());
-            videos.entry(folder.to_owned()).or_default().push(subtitles::stem(name).to_lowercase());
+            videos.entry(folder.to_owned()).or_default().push(subtitles::fold(subtitles::stem(name)));
         }
         let listed = subtitles::Listed { by_folder: &listing.subtitles, videos: &videos };
         let mut settling: HashSet<&str> = HashSet::new();
@@ -755,7 +755,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_folder: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
     for entry in subtitles {
         let (folder, name) = subtitles::split(entry.path.as_str());
-        let (folder, name) = (folder.to_owned(), name.to_lowercase());
+        let (folder, name) = (folder.to_owned(), subtitles::fold(name));
         by_folder.entry(folder).or_default().push((name, entry));
     }
     let subtitles = by_folder;

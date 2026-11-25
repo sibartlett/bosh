@@ -1,7 +1,8 @@
 //! Subtitle files beside a movie's file (scanning.md#sidecars):
-//! `<name>.<ext>`, or `<name>.<language>[.forced][.sdh].<ext>`, in SubRip,
-//! WebVTT, ASS or PGS. What a name says is kept in the file's `sidecars`;
-//! the file itself is read only when it plays.
+//! `<name>.<ext>`, or `<name>.<language>[.forced][.sdh][.default].<ext>`
+//! with a title's words around the language, in SubRip, WebVTT, ASS or
+//! PGS. What a name says is kept in the file's `sidecars`; the file itself
+//! is read only when it plays.
 
 use std::collections::HashMap;
 
@@ -22,6 +23,12 @@ pub struct Listed<'a> {
     pub videos: &'a HashMap<String, Vec<String>>,
 }
 
+/// `name` in lower case a character at a time, as names are matched: a
+/// Greek capital sigma is `σ` wherever it comes, as it is in a longer name.
+pub fn fold(name: &str) -> String {
+    name.chars().flat_map(char::to_lowercase).collect()
+}
+
 /// The folder and the name of `path`.
 pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
@@ -37,7 +44,7 @@ pub fn stem(name: &str) -> &str {
 /// is `Heat.mkv`'s, `Heat 2.en.srt` isn't).
 pub fn subtitles_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<&'a Entry> {
     let (folder, file) = split(path);
-    let own = stem(file).to_lowercase();
+    let own = fold(stem(file));
     let others = listed.videos.get(folder);
     let mut found: Vec<&Entry> = listed
         .by_folder
@@ -85,7 +92,10 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let at = if first_is {
         Some(0)
     } else {
-        last_word.filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at]))
+        last_word
+            .filter(|&at| is_language(tokens[at]) && is_written_as_code(tokens[at]))
+            // `hi` with no language before it is Hindi's (`Commentary.hi`).
+            .or_else(|| tokens.iter().rposition(|t| t.eq_ignore_ascii_case("hi")))
     };
     let mut title: Vec<&str> = Vec::new();
     for (n, token) in tokens.iter().enumerate() {
@@ -109,7 +119,7 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
 /// How far into `name` its first characters are `prefix`, alike but for
 /// case; all of it when they're not.
 fn past(name: &str, prefix: &str) -> usize {
-    let wanted = prefix.to_lowercase();
+    let wanted = fold(prefix);
     let mut read = String::new();
     for (at, c) in name.char_indices() {
         if read == wanted {
@@ -177,6 +187,12 @@ mod tests {
         );
         let turkish = read_name(&entry("Heat/i\u{307}stanbul.en.srt"), "İstanbul").unwrap();
         assert_eq!((turkish.language.as_deref(), turkish.title), (Some("en"), None));
+        let hindi = named("Heat (1995).Commentary.hi.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.title.as_deref()), (Some("hi"), Some("Commentary")));
+        let hindi = named("Heat (1995).hi.forced.srt");
+        assert_eq!((hindi.language.as_deref(), hindi.forced, hindi.hearing_impaired), (Some("hi"), true, false));
+        let greek = read_name(&entry("Heat/ΟΔΥΣΣΕΑΣ (2020).en.forced.srt"), "ΟΔΥΣΣΕΑΣ (2020)").unwrap();
+        assert_eq!((greek.language.as_deref(), greek.forced, greek.title), (Some("en"), true, None));
         let numbered = named("Heat (1995).2.en.srt");
         assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
         let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();
@@ -190,17 +206,21 @@ mod tests {
 
     #[test]
     fn a_file_is_the_longest_named_videos() {
-        let lower = |path: &str| (split(path).1.to_lowercase(), entry(path));
+        let lower = |path: &str| (fold(split(path).1), entry(path));
         let subtitles: HashMap<String, Vec<(String, Entry)>> = [
             (
                 "Films".to_owned(),
                 vec![lower("Films/Heat.en.srt"), lower("Films/Heat 2.en.srt"), lower("Films/Heat.Extended.en.srt")],
             ),
             ("films".to_owned(), vec![lower("films/Heat.fr.srt")]),
+            ("Greek".to_owned(), vec![lower("Greek/ΟΔΥΣΣΕΑΣ.en.srt")]),
         ]
         .into();
-        let videos: HashMap<String, Vec<String>> =
-            [("Films".to_owned(), vec!["heat".to_owned(), "heat 2".to_owned(), "heat.extended".to_owned()])].into();
+        let videos: HashMap<String, Vec<String>> = [
+            ("Films".to_owned(), vec!["heat".to_owned(), "heat 2".to_owned(), "heat.extended".to_owned()]),
+            ("Greek".to_owned(), vec![fold("ΟΔΥΣΣΕΑΣ")]),
+        ]
+        .into();
         let listed = Listed { by_folder: &subtitles, videos: &videos };
         let of = |video: &str| -> Vec<String> {
             subtitles_for(&listed, video).iter().map(|e| e.path.as_str().to_owned()).collect()
@@ -208,5 +228,6 @@ mod tests {
         assert_eq!(of("Films/Heat.mkv"), ["Films/Heat.en.srt"], "not another folder's, named alike");
         assert_eq!(of("Films/Heat 2.mkv"), ["Films/Heat 2.en.srt"]);
         assert_eq!(of("Films/Heat.Extended.mkv"), ["Films/Heat.Extended.en.srt"]);
+        assert_eq!(of("Greek/ΟΔΥΣΣΕΑΣ.mkv"), ["Greek/ΟΔΥΣΣΕΑΣ.en.srt"], "a final sigma as any other");
     }
 }
