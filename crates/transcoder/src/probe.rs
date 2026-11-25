@@ -23,6 +23,11 @@ use crate::metrics::Metrics;
 use crate::plan::MAX_DURATION_MS;
 use crate::util::{file_key, input_arg, input_options};
 
+/// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
+/// raised whenever probes read more of a file than before, so the server
+/// probes again what this one probed.
+pub const VERSION: u32 = 1;
+
 const CACHE_ENTRIES: usize = 4096;
 /// Packets read from the start of an MP4 or MOV file with its streams, for
 /// the times they carry (see [`MediaStream::decode_order_times`]).

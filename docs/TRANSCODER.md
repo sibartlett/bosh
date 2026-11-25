@@ -233,6 +233,7 @@ before using what it names:
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`); `0` from older transcoders |
 | `trickplay_runs` | how many seek-preview sets it makes at once; `0` from older transcoders, which make one at a time and give a set up after an hour of running |
 | `remote_inputs` | probes, jobs, conversions and subtitle tracks take an `http://` address in place of a path ([Remote inputs](#remote-inputs)) |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file (1: the first), and a server probes again what an older version probed; `0` from older transcoders |
 
 ### Media
 

@@ -627,6 +627,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
             trickplay_version: trickplay::VERSION,
             trickplay_runs: runs,
             remote_inputs: true,
+            probe_version: probe::VERSION,
             ..own_capabilities(&ff.caps)
         },
         limits,

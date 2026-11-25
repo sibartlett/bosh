@@ -756,6 +756,12 @@ pub struct Capabilities {
     /// elsewhere (what a `.strm` file names).
     #[serde(default)]
     pub remote_inputs: bool,
+    /// The version of what `POST /v1/probe` reads: a transcoder that reads
+    /// more of a file (HDR10+ in the frames, Dolby Vision's layers) has a
+    /// higher one, and the server probes again what an older one probed.
+    /// Older transcoders lack it (0).
+    #[serde(default)]
+    pub probe_version: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -2024,6 +2030,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(caps.trickplay_runs, 0);
+        assert_eq!(caps.probe_version, 0);
         let old = r#"{"version":"0.1.0","uptime_secs":5,"ffmpeg_version":null,"max_jobs":8,"running_processes":0,
             "hw_processes":0,"max_hw_jobs":2,"work_dir_bytes":0,"counters":{"jobs_created":0,"jobs_failed":0,
             "processes_started":0,"process_failures":0,"segments_produced":0,"segments_served":0,"bytes_served":0,
