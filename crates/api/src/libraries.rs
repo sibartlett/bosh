@@ -15,6 +15,7 @@ use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType};
 use crate::{AppState, Viewer};
@@ -405,6 +406,9 @@ pub(crate) struct WorkInfo {
     summary: Option<String>,
     /// Its providers' ids, by provider and then value.
     ids: Vec<ProviderId>,
+    /// Its poster, once fetched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
 }
 
 /// An id a provider knows a work by.
@@ -471,6 +475,10 @@ pub(crate) async fn works(
         Ok(facts) => facts,
         Err(err) => return internal(&err),
     };
+    let mut posters = match state.catalog.chosen_pictures(&ids, "poster").await {
+        Ok(posters) => posters,
+        Err(err) => return internal(&err),
+    };
     Json(WorkList {
         // A work merged away between the two reads is left out: the next
         // page's read has the work it went into.
@@ -490,6 +498,7 @@ pub(crate) async fn works(
                     original_title: facts.original_title,
                     summary: facts.summary,
                     ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
+                    poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
                 })
             })
             .collect(),

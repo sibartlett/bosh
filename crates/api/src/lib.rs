@@ -8,6 +8,7 @@
 //! says otherwise, and an `X-Request-Id`; errors have the one shape in
 //! [`ApiError`].
 
+mod artwork;
 mod auth;
 mod connections;
 mod error;
@@ -19,8 +20,8 @@ mod web;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use accounts::Accounts;
@@ -96,6 +97,8 @@ pub(crate) struct Inner {
     pub(crate) catalog: Catalog,
     pub(crate) connections: Connections,
     pub(crate) jobs: jobs::Jobs,
+    /// Where pictures are: set by [`Api::with_blobs`].
+    pub(crate) blobs: OnceLock<metadata::Blobs>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -128,11 +131,18 @@ impl Api {
             catalog,
             connections,
             jobs,
+            blobs: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
         }));
         Self { state }
+    }
+
+    /// Serves pictures from `blobs`; without it, none are.
+    pub fn with_blobs(self, blobs: metadata::Blobs) -> Self {
+        let _ = self.state.blobs.set(blobs);
+        self
     }
 
     /// Where the server's parts publish events.
@@ -205,6 +215,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::folders))
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
+        .routes(routes!(artwork::get))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::remove))
         .route_layer(axum::middleware::from_fn(layers::time_limit))

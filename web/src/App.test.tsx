@@ -225,7 +225,15 @@ test("a library opens to its works, and an administrator scans it", async () => 
       body: {
         total: 2,
         items: [
-          { id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true },
+          {
+            id: "w1",
+            kind: "movie",
+            title: "Heat",
+            year: 1995,
+            copies: 1,
+            available: true,
+            poster: { address: "/api/v1/works/w1/artwork/poster?v=ab", width: 780, height: 1170, hash: "ab" },
+          },
           { id: "w2", kind: "movie", title: "Home Video", year: null, copies: 1, available: false },
         ],
       },
@@ -238,6 +246,10 @@ test("a library opens to its works, and an administrator scans it", async () => 
   await user.click(await screen.findByRole("button", { name: "Movies (movies)" }));
   expect(await screen.findByText("Heat (1995)")).toBeTruthy();
   expect(screen.getByText("Home Video — unavailable")).toBeTruthy();
+  const posters = [...document.querySelectorAll("img.poster")];
+  expect(posters.map((p) => [p.getAttribute("src"), p.getAttribute("height")])).toEqual([
+    ["/api/v1/works/w1/artwork/poster?v=ab", "138"],
+  ]);
   expect(screen.getByText("2 titles")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Scan now" }));
   expect(await screen.findByText("Scan queued.")).toBeTruthy();

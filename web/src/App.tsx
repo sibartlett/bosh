@@ -1,5 +1,5 @@
 // A thin web client: first-start setup, signing in and out, and the
-// libraries with their works, which administrators can add and scan. Just enough to prove the path from the generated client to a
+// libraries with their works and posters, which administrators can add and scan. Just enough to prove the path from the generated client to a
 // signed-in page; the real client replaces it after the design pass
 // (specs/web.md).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -261,6 +261,17 @@ function Library({ library, admin }: { library: { id: string; name: string; kind
                 <ul>
                   {works.data.items.map((work) => (
                     <li key={work.id}>
+                      {work.poster && (
+                        // The title beside it says what it is.
+                        <img
+                          className="poster"
+                          src={work.poster.address}
+                          alt=""
+                          loading="lazy"
+                          width={posterWidth}
+                          height={posterHeight(work.poster)}
+                        />
+                      )}
                       {work.year == null ? work.title : `${work.title} (${work.year})`}
                       {!work.available && " — unavailable"}
                     </li>
@@ -272,6 +283,15 @@ function Library({ library, admin }: { library: { id: string; name: string; kind
       )}
     </li>
   );
+}
+
+/** How wide a poster is shown in a list. */
+const posterWidth = 92;
+
+/** A poster's height at {@link posterWidth}, as tall as its picture is for its width; 2:3 when its size isn't known. */
+function posterHeight(poster: { width?: number | null; height?: number | null }): number {
+  if (!poster.width || !poster.height) return Math.round(posterWidth * 1.5);
+  return Math.round((posterWidth * poster.height) / poster.width);
 }
 
 const kinds = [
