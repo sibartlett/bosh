@@ -14,13 +14,17 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hdr, Hls, Screen, Segments, VideoDecoder};
-use playback::{Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
+use playback::{
+    Asked, Downloaded, Limit, Lowered, Measures, PlayError, PlayRequest, PlayState, Played, Quality, QualityId, Report,
+    StreamAnswer, StreamError, Wait, Who,
+};
 use serde::{Deserialize, Serialize};
 use sources_api::SourceError;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::auth::PeerAddress;
 use crate::error::{ApiError, ErrorCode};
 
 /// Where the API's stream addresses start.
@@ -44,8 +48,88 @@ pub(crate) struct PlayBody {
     /// `direct` to play the file as it is whatever the decision, `stream`
     /// never to.
     method: Option<AskedMethod>,
-    /// The session this one takes over from.
+    /// The session this one takes over from: a step of Automatic, another
+    /// quality or track, a retry.
     replaces: Option<Uuid>,
+    /// The replaced session plays on until this one first plays (its first
+    /// `playing` report), for 30 seconds at most, so the player can switch
+    /// on its last picture.
+    #[serde(default)]
+    keep_previous: bool,
+    /// The quality, kept as the choice for this profile on this device;
+    /// left out, the one chosen last on it, else `auto`.
+    quality: Option<QualityName>,
+}
+
+/// A quality of the menu (playback.md#quality): `original`, `auto`, or a
+/// ceiling on bitrate and lines.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QualityName {
+    /// The file as it is, converting only what the device can't play.
+    #[serde(rename = "original")]
+    Original,
+    /// The Original until it doesn't play well.
+    #[serde(rename = "auto")]
+    Auto,
+    /// 30 Mbps 4K.
+    #[serde(rename = "30m")]
+    M30,
+    /// 15 Mbps 4K.
+    #[serde(rename = "15m")]
+    M15,
+    /// 20 Mbps 1080p.
+    #[serde(rename = "20m")]
+    M20,
+    /// 12 Mbps 1080p.
+    #[serde(rename = "12m")]
+    M12,
+    /// 8 Mbps 1080p.
+    #[serde(rename = "8m")]
+    M8,
+    /// 4 Mbps 720p.
+    #[serde(rename = "4m")]
+    M4,
+    /// 2 Mbps 480p.
+    #[serde(rename = "2m")]
+    M2,
+}
+
+impl QualityName {
+    fn quality(self) -> Quality {
+        match self {
+            Self::Original => Quality::Original,
+            Self::Auto => Quality::Auto,
+            Self::M30 => Quality::Fixed(QualityId::M30),
+            Self::M15 => Quality::Fixed(QualityId::M15),
+            Self::M20 => Quality::Fixed(QualityId::M20),
+            Self::M12 => Quality::Fixed(QualityId::M12),
+            Self::M8 => Quality::Fixed(QualityId::M8),
+            Self::M4 => Quality::Fixed(QualityId::M4),
+            Self::M2 => Quality::Fixed(QualityId::M2),
+        }
+    }
+
+    fn of(quality: Quality) -> Self {
+        match quality {
+            Quality::Original => Self::Original,
+            Quality::Auto => Self::Auto,
+            Quality::Fixed(id) => Self::fixed(Some(id)),
+        }
+    }
+
+    /// A fixed quality, or the Original for none.
+    fn fixed(id: Option<QualityId>) -> Self {
+        match id {
+            None => Self::Original,
+            Some(QualityId::M30) => Self::M30,
+            Some(QualityId::M15) => Self::M15,
+            Some(QualityId::M20) => Self::M20,
+            Some(QualityId::M12) => Self::M12,
+            Some(QualityId::M8) => Self::M8,
+            Some(QualityId::M4) => Self::M4,
+            Some(QualityId::M2) => Self::M2,
+        }
+    }
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -76,6 +160,10 @@ pub(crate) struct ProfileBody {
     subtitles: Vec<String>,
     /// It switches a file's audio tracks itself.
     audio_track_switching: bool,
+    /// It moves to a new stream on the old one's last picture rather than
+    /// going black between them: Automatic changes its stream while it
+    /// plays.
+    seamless_switch: bool,
     /// The HLS it plays; left out or null, none.
     hls: Option<HlsBody>,
     screen: Option<ScreenBody>,
@@ -136,6 +224,7 @@ impl ProfileBody {
             audio_channels: self.audio_channels.unwrap_or(2),
             subtitles: self.subtitles,
             audio_track_switching: self.audio_track_switching,
+            seamless_switch: self.seamless_switch,
             hls: self.hls.map(|h| Hls {
                 segments: h
                     .segments
@@ -187,12 +276,46 @@ pub(crate) struct Decision {
     duration_ms: Option<i64>,
     /// The audio track that plays, by its stream index.
     audio: Option<i64>,
+    quality: QualityAnswer,
+    /// The stream comes in several sizes the player moves between.
+    adaptive: bool,
+    /// The server converts no video: the Original alone is offered.
+    original_only: bool,
     /// Why it plays this way, as keys: `container`, `video_codec`,
     /// `video_profile`, `video_size`, `frame_rate`, `bit_depth`,
     /// `video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,
     /// `audio_track`, `not_probed`, `several_parts`, `no_streams`,
-    /// `asked_direct`, `asked_stream`.
+    /// `asked_direct`, `asked_stream`, `quality` (a quality below the copy
+    /// was chosen), `lowered_network` and `lowered_device` (Automatic
+    /// lowered it for the connection, or for the device).
     reasons: Vec<String>,
+}
+
+/// The quality it plays at.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QualityAnswer {
+    /// The quality chosen.
+    chosen: QualityName,
+    /// What plays: `original`, or a fixed quality.
+    playing: QualityName,
+    /// The fixed qualities the copy offers besides `original` and `auto`,
+    /// in the menu's order, each named by the bitrate and lines it plays at
+    /// for this copy.
+    offered: Vec<OfferedQuality>,
+    /// The server's own quality for the copy, when it converts the
+    /// Original's video; `original` when the Original plays unconverted.
+    server_choice: QualityName,
+}
+
+/// A quality a copy offers.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OfferedQuality {
+    id: QualityName,
+    /// Kilobits a second.
+    kbps: u32,
+    /// Its height in lines: 2160, 1080, 720 or 480, or the copy's own
+    /// when shorter.
+    lines: u32,
 }
 
 impl Decision {
@@ -211,6 +334,19 @@ impl Decision {
             start_ms: played.start_ms,
             duration_ms: played.duration_ms,
             audio: played.audio,
+            quality: QualityAnswer {
+                chosen: QualityName::of(played.quality.chosen),
+                playing: QualityName::fixed(played.quality.playing),
+                offered: played
+                    .quality
+                    .offered
+                    .iter()
+                    .map(|o| OfferedQuality { id: QualityName::fixed(Some(o.id)), kbps: o.kbps, lines: o.lines })
+                    .collect(),
+                server_choice: QualityName::fixed(played.quality.server_choice),
+            },
+            adaptive: played.adaptive,
+            original_only: played.original_only,
             reasons: played.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
         }
     }
@@ -239,6 +375,7 @@ impl Decision {
 pub(crate) async fn play(
     State(state): State<AppState>,
     headers: HeaderMap,
+    address: PeerAddress,
     body: Result<Json<PlayBody>, JsonRejection>,
 ) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
@@ -261,6 +398,10 @@ pub(crate) async fn play(
             AskedMethod::Stream => Asked::Stream,
         }),
         replaces: body.replaces,
+        keep_previous: body.keep_previous,
+        quality: body.quality.map(QualityName::quality),
+        choose_quality: true,
+        address: address.0,
     };
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => Json(Decision::new(played)).into_response(),
@@ -268,12 +409,72 @@ pub(crate) async fn play(
     }
 }
 
-/// Where a player is.
+/// Where a player is, and what it measured since its last report, for
+/// Automatic (playback.md#automatic). Measure only while it plays or waits
+/// for data to play (not paused, seeking or starting a stream); leave out
+/// what it can't measure.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct ReportBody {
     /// Its position, in milliseconds.
     position_ms: i64,
     state: ReportState,
+    /// Milliseconds loaded ahead of the position.
+    buffered_ms: Option<i64>,
+    /// Waits for data that ended since the last report (at most 32).
+    #[serde(default)]
+    waits: Vec<WaitBody>,
+    /// A wait for data under way.
+    waiting: Option<WaitBody>,
+    /// Seconds of video arriving a second, over the last 20 seconds.
+    delivery: Option<f64>,
+    /// What it downloaded since the last report.
+    downloaded: Option<DownloadedBody>,
+    /// Frames dropped, and frames shown and dropped, since the last report.
+    dropped_frames: Option<u64>,
+    frames: Option<u64>,
+    /// Decoder errors since the last report.
+    decoder_errors: Option<u32>,
+}
+
+/// A wait for data while the player was meant to play.
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+pub(crate) struct WaitBody {
+    /// How long it lasted, or has so far.
+    duration_ms: i64,
+    /// Milliseconds loaded ahead when it began.
+    ahead_ms: Option<i64>,
+}
+
+/// Bytes downloaded, the milliseconds they took from each answer's first
+/// byte, and how many answers.
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+pub(crate) struct DownloadedBody {
+    bytes: u64,
+    ms: u64,
+    count: u32,
+}
+
+/// Waits a report carries at most.
+const WAITS_AT_MOST: usize = 32;
+/// A wait, or what's loaded ahead, is counted up to a day.
+const MS_AT_MOST: i64 = 86_400_000;
+
+impl ReportBody {
+    /// What it measured, bounded.
+    fn measures(&self) -> Measures {
+        let ms = |n: i64| n.clamp(0, MS_AT_MOST);
+        let wait = |w: &WaitBody| Wait { duration_ms: ms(w.duration_ms), ahead_ms: w.ahead_ms.map(ms) };
+        Measures {
+            buffered_ms: self.buffered_ms.map(ms),
+            waits: self.waits.iter().take(WAITS_AT_MOST).map(wait).collect(),
+            waiting: self.waiting.as_ref().map(wait),
+            delivery: self.delivery.filter(|d| d.is_finite() && *d >= 0.0).map(|d| d.min(1_000.0)),
+            downloaded: self.downloaded.map(|d| Downloaded { bytes: d.bytes, ms: d.ms, count: d.count }),
+            dropped_frames: self.dropped_frames,
+            frames: self.frames,
+            decoder_errors: self.decoder_errors,
+        }
+    }
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -286,10 +487,30 @@ pub(crate) enum ReportState {
     Stopped,
 }
 
-/// The answer to a report. Steps of Automatic quality and stops from a
-/// remote come in it later.
+/// The answer to a report. Stops from a remote come in it later.
 #[derive(Serialize, ToSchema)]
-pub(crate) struct ReportAnswer {}
+pub(crate) struct ReportAnswer {
+    /// A step of Automatic: play again at `quality`, with `replaces` this
+    /// session and `quality: "auto"`. Said again in each answer until then.
+    change: Option<QualityChange>,
+}
+
+/// A step of Automatic.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QualityChange {
+    /// What plays next: `original`, or a fixed quality.
+    quality: QualityName,
+    /// Why it goes down: `network` (for the connection) or `device` (the
+    /// device fell behind); null for a step back up.
+    reason: Option<LoweredFor>,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LoweredFor {
+    Network,
+    Device,
+}
 
 /// A player's report (playback.md#sessions): every 10 seconds while it
 /// plays, and on a pause, a seek and a stop. A session without one for 90
@@ -329,6 +550,7 @@ pub(crate) async fn report(
         return unavailable();
     };
     let report = Report {
+        measures: body.measures(),
         position_ms: body.position_ms,
         state: match body.state {
             ReportState::Playing => PlayState::Playing,
@@ -338,7 +560,16 @@ pub(crate) async fn report(
         },
     };
     match playback.report(viewer.profile, id, report).await {
-        Ok(()) => Json(ReportAnswer {}).into_response(),
+        Ok(reported) => Json(ReportAnswer {
+            change: reported.change.map(|c| QualityChange {
+                quality: QualityName::fixed(c.quality),
+                reason: c.reason.map(|r| match r {
+                    Lowered::Network => LoweredFor::Network,
+                    Lowered::Device => LoweredFor::Device,
+                }),
+            }),
+        })
+        .into_response(),
         Err(err) => play_error(err),
     }
 }

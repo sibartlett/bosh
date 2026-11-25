@@ -318,6 +318,17 @@ const decision = {
   start_ms: 125_000,
   duration_ms: 6_000_000,
   audio: 1,
+  quality: {
+    chosen: "auto",
+    playing: "original",
+    offered: [
+      { id: "4m", kbps: 4_000, lines: 720 },
+      { id: "2m", kbps: 2_000, lines: 480 },
+    ],
+    server_choice: "original",
+  },
+  adaptive: false,
+  original_only: false,
   reasons: ["container"],
 };
 
@@ -393,4 +404,97 @@ test("a work played to its end reports a stop and offers to play again", async (
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+});
+
+test("the quality menu lists what the copy offers, and a pick takes over once its stream is ready", async () => {
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      if (plays === 1) return { status: 200, body: { ...decision, method: "direct", reasons: [] } };
+      return {
+        status: 200,
+        body: {
+          ...decision,
+          session: "s2",
+          url: "/api/v1/streams/n3w/master.m3u8",
+          method: "transcode",
+          quality: { ...decision.quality, chosen: "4m", playing: "4m" },
+          reasons: ["quality"],
+        },
+      };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  const menu = (await screen.findByLabelText("Quality")) as HTMLSelectElement;
+  expect([...menu.options].map((o) => o.text)).toEqual(["Original", "Automatic · Original", "4 Mbps 720p", "2 Mbps 480p"]);
+  expect(menu.value).toBe("auto");
+  expect((sent.find((s) => s.route === "POST /api/v1/play")?.body as { quality: unknown }).quality).toBeNull();
+
+  await user.selectOptions(menu, "4m");
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  const asked = sent.filter((s) => s.route === "POST /api/v1/play")[1]?.body;
+  expect(asked).toMatchObject({ quality: "4m", copy: "c1", replaces: "s1", keep_previous: true, start_ms: 125_000 });
+  // The new stream loads beside the one playing, which plays on.
+  expect((screen.getByLabelText("Player") as HTMLVideoElement).src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
+  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+  beside.dispatchEvent(new Event("canplay"));
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  expect(screen.getByText("A lower quality was chosen.")).toBeTruthy();
+  expect((screen.getByLabelText("Quality") as HTMLSelectElement).value).toBe("4m");
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
+  );
+});
+
+test("a step of Automatic in a report's answer plays again at Automatic, and says it went down", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { change: { quality: "4m", reason: "network" } } }),
+  });
+  start("/play/w1");
+  await screen.findByLabelText("Quality");
+  screen.getByLabelText("Player").dispatchEvent(new Event("playing"));
+  expect(await screen.findByText("Quality lowered to 4 Mbps 720p.")).toBeTruthy();
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[1]?.body).toMatchObject({
+    quality: "auto",
+    replaces: "s1",
+    keep_previous: true,
+  });
+});
+
+test("a stream that takes over mid-watch plays on muted where the browser refuses sound, the first waits", async () => {
+  let plays = 0;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [] } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  // Safari: no sound without a gesture.
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    return this.muted ? Promise.resolve() : Promise.reject(new DOMException("No gesture", "NotAllowedError"));
+  });
+  start("/play/w1");
+  const first = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+  await Promise.resolve();
+  expect(first.muted).toBe(false);
+  expect(screen.getByRole("status").textContent).toBe("");
+  // The stream fails, and is asked for again replacing it.
+  first.dispatchEvent(new Event("error"));
+  expect(await screen.findByText("The sound was turned off to play on: turn it on in the player.")).toBeTruthy();
+  expect((screen.getByLabelText("Player") as HTMLVideoElement).muted).toBe(true);
+  vi.restoreAllMocks();
 });

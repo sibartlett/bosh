@@ -106,10 +106,23 @@ async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
     }
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
-    let mut api =
-        Api::new(context.clone(), db, accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed(viewer)));
+    let mut api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts,
+        catalog.clone(),
+        connections.clone(),
+        jobs,
+        Arc::new(Signed(viewer)),
+    );
     if playing {
-        api = api.with_playback(playback::Playback::new(context, catalog, connections, playback::Transcoders::new()));
+        api = api.with_playback(playback::Playback::new(
+            context,
+            db.clone(),
+            catalog,
+            connections,
+            playback::Transcoders::new(),
+        ));
     }
     Server { _dir: dir, _media: media, api, work, bytes }
 }

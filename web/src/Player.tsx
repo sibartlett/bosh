@@ -1,20 +1,33 @@
 // The player (specs/web.md#the-player), kept to what the server decides:
 // it asks to play with the browser's profile, plays the address it's given
 // (the file in `<video>`, or HLS, through hls.js where the browser doesn't
-// play HLS itself), and reports where it is.
+// play HLS itself), and reports where it is and what it measures. The
+// quality is the server's too (specs/playback.md#quality): the menu lists
+// what the copy offers, and in Automatic a report's answer may name another
+// quality. Either way the next stream is made ready beside the one playing,
+// which plays on until the new one can take over from where it got to.
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
+import { Measurer } from "./measure";
 import { deviceId, deviceProfile } from "./profile";
+import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 
 type Decision = components["schemas"]["Decision"];
+type Change = components["schemas"]["QualityChange"];
 type State = components["schemas"]["ReportState"];
 
 /** How often a playing player reports. */
 const REPORT_EVERY_MS = 10_000;
 /** How often a paused one does, so its session doesn't end. */
 const PAUSED_REPORT_EVERY_MS = 30_000;
+/** How often what's loaded is looked at, for Automatic. */
+const SAMPLE_EVERY_MS = 1_000;
+/** A wait for data is reported again this often while it goes on. */
+const WAITING_REPORT_EVERY_MS = 2_000;
+/** A stream made ready to take over that isn't ready by then isn't waited for. */
+const READY_WITHIN_MS = 20_000;
 /** A stream that fails is asked for again this many times, then the failure shown. */
 const RETRIES = 2;
 /** Played this far past where it started, a stream's earlier failures are forgotten. */
@@ -38,6 +51,9 @@ const reasons: Record<string, string> = {
   no_streams: "This browser plays no streams the server converts.",
   asked_direct: "Played as it is, as asked.",
   asked_stream: "Streamed, as asked.",
+  quality: "A lower quality was chosen.",
+  lowered_network: "Lowered for your connection.",
+  lowered_device: "Lowered for this device.",
 };
 
 const methods: Record<Decision["method"], string> = {
@@ -53,52 +69,127 @@ export function PlayerPage() {
   return work ? <PlayerFor key={work} work={work} /> : null;
 }
 
+/** A play request: from where, replacing which session, at what quality, of which copy, and whether to make it ready beside the one playing. */
+interface Ask {
+  start_ms?: number;
+  replaces?: string;
+  quality?: QualityName;
+  copy?: string;
+  beside?: boolean;
+}
+
 function PlayerFor({ work }: { work: string }) {
   const title = (useLocation().state as { title?: string } | null)?.title;
   const [decision, setDecision] = useState<Decision | null>(null);
+  // A stream being made ready to take over from `decision`.
+  const [next, setNext] = useState<Decision | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   // Where it was when the session ended.
   const [ended, setEnded] = useState<number | null>(null);
-  // Where to start the next request; none at first: the resume point.
-  const [from, setFrom] = useState<{ start_ms?: number; replaces?: string }>({});
+  // The next request; none at first: the resume point, at the quality chosen on this device.
+  const [ask, setAsk] = useState<Ask>({});
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
+  // Where the stream playing now is, in ms; and where the next one takes over.
+  const position = useRef<() => number>(() => 0);
+  const [handoff, setHandoff] = useState<number | null>(null);
+  // The stream playing replaced another outright (a retry): it carries on muted where sound is refused.
+  const [replaced, setReplaced] = useState(false);
+  // A change of stream under way: others wait for it.
+  const changing = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
-    setDecision(null);
-    setError(null);
-    setEnded(null);
+    if (!ask.beside) {
+      setDecision(null);
+      setNext(null);
+      setError(null);
+      setEnded(null);
+      setHandoff(null);
+    }
     call(
       api.POST("/api/v1/play", {
         body: {
           work,
           device: deviceId(),
           profile: deviceProfile(),
-          start_ms: from.start_ms ?? null,
-          replaces: from.replaces ?? null,
+          start_ms: ask.start_ms ?? null,
+          replaces: ask.replaces ?? null,
+          keep_previous: !!ask.beside,
+          quality: ask.quality ?? null,
+          copy: ask.copy ?? null,
         },
       }),
     ).then(
-      (decided) => !cancelled && setDecision(decided),
-      (failed: Error) => !cancelled && setError(failed),
+      (decided) => {
+        if (cancelled) return;
+        if (ask.beside) setNext(decided);
+        else {
+          changing.current = false;
+          setReplaced(!!ask.replaces);
+          setDecision(decided);
+        }
+      },
+      (failed: Error) => {
+        if (cancelled) return;
+        changing.current = false;
+        // The one playing plays on.
+        if (ask.beside) setNotice(`The quality can't change now: ${failed.message}`);
+        else setError(failed);
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [work, from]);
+  }, [work, ask]);
 
-  const again = (position: number, replaces?: string) => setFrom({ start_ms: position, replaces });
+  const again = (position: number, replaces?: string) => setAsk({ start_ms: position, replaces });
   const failed = (position: number, session: string) => {
     failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
+      setNext(null);
       setEnded(position);
       setError(new Error("The stream keeps failing."));
     } else {
       again(position, session);
     }
   };
+
+  /** Plays at `quality` from where it is, the new stream made ready beside this one. */
+  const changeTo = (quality: QualityName) => {
+    if (!decision || changing.current) return;
+    changing.current = true;
+    setNotice(null);
+    // The same copy: a quality changes the stream, not what's played.
+    setAsk({ start_ms: position.current(), replaces: decision.session, quality, copy: decision.copy, beside: true });
+  };
+
+  /** Automatic stepped: play again at `auto`, which carries the step on. */
+  const stepped = (change: Change) => {
+    if (!decision || changing.current) return;
+    changeTo("auto");
+    if (change.reason) setNotice(`Quality lowered to ${qualityLabel(change.quality, decision.quality.offered)}.`);
+  };
+
+  /** The next stream is ready: it takes over from where this one got to. */
+  const ready = () => {
+    if (!next) return;
+    setHandoff(position.current());
+    setDecision(next);
+    setNext(null);
+    changing.current = false;
+  };
+
+  /** The next stream didn't get ready: it's asked for again, at the quality it was asked at, replacing this one outright. */
+  const notReady = () => {
+    if (!decision) return;
+    setNext(null);
+    setAsk({ start_ms: position.current(), replaces: decision.session, quality: ask.quality, copy: ask.copy });
+  };
+
+  const playing = [decision, next].filter((d): d is Decision => d !== null);
 
   return (
     <>
@@ -108,15 +199,28 @@ function PlayerFor({ work }: { work: string }) {
       <h1>{title ?? "Playing"}</h1>
       {error && <Problem error={error} />}
       {!decision && !error && <p aria-busy="true">Starting…</p>}
-      {decision && (
-        <Playing
-          key={decision.session}
-          decision={decision}
-          onEnded={setEnded}
-          onRecovered={() => (failures.current = 0)}
-          onFailed={(position) => failed(position, decision.session)}
-        />
-      )}
+      <div style={{ position: "relative" }}>
+        {playing.map((d) => {
+          const active = d === decision;
+          return (
+            <Playing
+              key={d.session}
+              decision={d}
+              active={active}
+              handoff={active ? handoff : null}
+              takesOver={active && (handoff !== null || replaced)}
+              position={position}
+              onEnded={setEnded}
+              onRecovered={() => (failures.current = 0)}
+              onFailed={(at) => (active ? failed(at, d.session) : notReady())}
+              onChange={stepped}
+              onReady={ready}
+              onMuted={() => setNotice("The sound was turned off to play on: turn it on in the player.")}
+            />
+          );
+        })}
+      </div>
+      <p role="status">{notice}</p>
       {ended !== null && (
         <p>
           This playback ended.{" "}
@@ -131,6 +235,7 @@ function PlayerFor({ work }: { work: string }) {
           </button>
         </p>
       )}
+      {decision && <QualityMenu decision={decision} changing={next !== null} onChoose={changeTo} />}
       {decision && (
         <section aria-label="How it plays">
           <p>{methods[decision.method]}</p>
@@ -147,22 +252,75 @@ function PlayerFor({ work }: { work: string }) {
   );
 }
 
+/** The Quality menu: the Original, Automatic and what the copy offers, as the server lists them. */
+function QualityMenu(props: { decision: Decision; changing: boolean; onChoose: (quality: QualityName) => void }) {
+  const { quality, original_only } = props.decision;
+  const playing = quality.playing === "original" ? "Original" : qualityLabel(quality.playing, quality.offered);
+  return (
+    <label>
+      Quality
+      <select
+        value={original_only ? "original" : quality.chosen}
+        disabled={props.changing}
+        onChange={(event) => props.onChoose(event.target.value as QualityName)}
+      >
+        <option value="original">Original</option>
+        {!original_only && <option value="auto">{quality.chosen === "auto" ? `Automatic · ${playing}` : "Automatic"}</option>}
+        {!original_only &&
+          quality.offered.map((o) => (
+            <option key={o.id} value={o.id}>
+              {qualityLabel(o.id, quality.offered)}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+}
+
 function Problem({ error }: { error: Error }) {
   const why = error instanceof Failure && error.status === 422 ? " It can't play in this browser." : "";
   return <p role="alert">{error.message + why}</p>;
 }
 
-/** The video, and its reports to the server while it plays. */
+/** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */
+function bufferedEnd(video: HTMLVideoElement): number | null {
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= video.currentTime + 0.5 && ranges.end(i) >= video.currentTime) return ranges.end(i);
+  }
+  return ranges.length ? video.currentTime : null;
+}
+
+/**
+ * The video, and its reports to the server while it plays. One being made
+ * ready to take over (`active` false) loads, silent and out of sight,
+ * says when it can play, and reports nothing until it takes over.
+ */
 function Playing(props: {
   decision: Decision;
+  active: boolean;
+  /** Where to take over from, in ms, once active. */
+  handoff: number | null;
+  /** It takes over from another stream mid-watch, rather than starting the page's first. */
+  takesOver: boolean;
+  /** Set, while active, to where it is. */
+  position: { current: () => number };
   onEnded: (position: number) => void;
   onFailed: (position: number) => void;
   /** It has played on long enough that earlier failures don't count. */
   onRecovered: () => void;
+  /** Automatic stepped. */
+  onChange: (change: Change) => void;
+  /** Made ready beside the one playing, it can play now. */
+  onReady: () => void;
+  /** The browser wouldn't play it with sound on taking over: it plays muted. */
+  onMuted: () => void;
 }) {
-  const { decision } = props;
+  const { decision, active } = props;
   const ref = useRef<HTMLVideoElement>(null);
-  // The latest callbacks, so a new render doesn't start the video again.
+  // Where it is, in ms, as the stream's own effect works it out.
+  const where = useRef<() => number>(() => decision.start_ms);
+  // The latest callbacks and props, so a new render doesn't start the video again.
   const on = useRef(props);
   on.current = props;
 
@@ -171,22 +329,28 @@ function Playing(props: {
     if (!video) return;
     const url = new URL(decision.url, globalThis.location.origin).href;
     const start = decision.start_ms / 1000;
+    const measurer = new Measurer();
     let gone = false;
     // Until it plays, the position is where it starts, not 0.
     let started = false;
     const position = () => (started ? Math.round(video.currentTime * 1000) : decision.start_ms);
+    where.current = position;
+    const shown = () => on.current.active && !document.hidden;
     const report = (state: State, keepalive = false) => {
-      if (gone) return;
+      if (gone || !on.current.active) return;
+      const measures = (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       void api
         .POST("/api/v1/playback/{id}/report", {
           params: { path: { id: decision.session } },
-          body: { position_ms: position(), state },
+          body: { position_ms: position(), state, ...measures },
           keepalive,
         })
-        .then(({ response }) => {
+        .then(({ data, response }) => {
           if (response.status === 410 && !gone) {
             gone = true;
             on.current.onEnded(position());
+          } else if (data?.change && !gone && on.current.active) {
+            on.current.onChange(data.change);
           }
         })
         .catch(() => undefined);
@@ -204,12 +368,25 @@ function Playing(props: {
       };
       void import("hls.js").then(({ default: Hls }) => {
         if (cancelled) return;
-        // No worker: the page's policy runs only the server's own scripts.
-        const hls = new Hls({ startPosition: start, enableWorker: false });
+        const hls = new Hls({
+          startPosition: start,
+          // No worker: the page's policy runs only the server's own scripts.
+          enableWorker: false,
+          // Automatic plays no size bigger than the player (specs/playback.md#several-sizes).
+          capLevelToPlayerSize: decision.quality.chosen === "auto",
+        });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) {
             hls.destroy();
             on.current.onFailed(position());
+          }
+        });
+        hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+          // How fast the network brought it: from its first byte, as the
+          // wait before is the transcoder's.
+          const stats = data?.frag?.stats;
+          if (stats && on.current.active) {
+            measurer.loaded(stats.loaded, stats.loading.end - Math.max(stats.loading.start, stats.loading.first));
           }
         });
         hls.loadSource(url);
@@ -218,8 +395,18 @@ function Playing(props: {
       });
     }
 
+    // Made ready beside another: say when it can play, or that it didn't get there.
+    let readyBy: ReturnType<typeof setTimeout> | undefined;
+    const canPlay = () => {
+      if (on.current.active) return;
+      clearTimeout(readyBy);
+      on.current.onReady();
+    };
+    if (!on.current.active) readyBy = setTimeout(() => !on.current.active && on.current.onFailed(position()), READY_WITHIN_MS);
+
     const playing = () => {
       started = true;
+      measurer.playing(performance.now());
       report("playing");
     };
     let recovered = false;
@@ -235,17 +422,32 @@ function Playing(props: {
       gone = true;
       on.current.onFailed(position());
     };
-    const paused = () => !video.ended && report("paused");
+    const paused = () => {
+      measurer.interrupted();
+      if (!video.ended) report("paused");
+    };
+    const seeking = () => measurer.interrupted();
     const seeked = () => report(video.paused ? "paused" : "playing");
-    const waiting = () => report("buffering");
+    let waitReported = 0;
+    const waiting = () => {
+      // For want of data while it plays: not a seek's wait, nor the start's.
+      if (started && !video.seeking && !video.paused && shown()) {
+        const end = bufferedEnd(video);
+        measurer.waiting(performance.now(), end === null ? null : (end - video.currentTime) * 1000);
+      }
+      waitReported = performance.now();
+      report("buffering");
+    };
     const ended = () => {
       report("stopped");
       gone = true;
       on.current.onEnded(position());
     };
     const leaving = () => report("stopped", true);
+    video.addEventListener("canplay", canPlay);
     video.addEventListener("playing", playing);
     video.addEventListener("pause", paused);
+    video.addEventListener("seeking", seeking);
     video.addEventListener("seeked", seeked);
     video.addEventListener("waiting", waiting);
     video.addEventListener("ended", ended);
@@ -255,10 +457,10 @@ function Playing(props: {
     let pausedFor = 0;
     const every = setInterval(() => {
       // Ended: the stop was reported, and the session is over.
-      if (video.ended) return;
+      if (video.ended || !on.current.active) return;
       if (!video.paused) {
         pausedFor = 0;
-        report("playing");
+        report(measurer.isWaiting ? "buffering" : "playing");
         return;
       }
       pausedFor += REPORT_EVERY_MS;
@@ -267,10 +469,30 @@ function Playing(props: {
         report("paused");
       }
     }, REPORT_EVERY_MS);
+    const sample = setInterval(() => {
+      if (!on.current.active) return;
+      if (video.paused || video.seeking || video.ended || !shown()) {
+        measurer.interrupted();
+        return;
+      }
+      const now = performance.now();
+      measurer.sample(now, video.currentTime, bufferedEnd(video));
+      const quality = video.getVideoPlaybackQuality?.();
+      if (quality) measurer.framesSoFar(quality.totalVideoFrames, quality.droppedVideoFrames);
+      // A wait that goes on is said again, so a long one counts while it lasts.
+      if (measurer.isWaiting && now - waitReported >= WAITING_REPORT_EVERY_MS) {
+        waitReported = now;
+        report("buffering");
+      }
+    }, SAMPLE_EVERY_MS);
     return () => {
       clearInterval(every);
+      clearInterval(sample);
+      clearTimeout(readyBy);
+      video.removeEventListener("canplay", canPlay);
       video.removeEventListener("playing", playing);
       video.removeEventListener("pause", paused);
+      video.removeEventListener("seeking", seeking);
       video.removeEventListener("seeked", seeked);
       video.removeEventListener("waiting", waiting);
       video.removeEventListener("ended", ended);
@@ -285,5 +507,44 @@ function Playing(props: {
     };
   }, [decision]);
 
-  return <video ref={ref} controls autoPlay playsInline style={{ width: "100%" }} aria-label="Player" />;
+  // Taking over: from where the one before got to, with sound.
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !active) return;
+    on.current.position.current = () => where.current();
+    if (props.handoff !== null && Math.abs(video.currentTime * 1000 - props.handoff) > 250) {
+      video.currentTime = props.handoff / 1000;
+    }
+    // A browser that won't play sound without a gesture (Safari) plays it
+    // muted rather than stop; failing that, it shows its own play button.
+    const muted = () => {
+      video.muted = true;
+      on.current.onMuted();
+      void video.play()?.catch(() => undefined);
+    };
+    video.muted = false;
+    try {
+      void video.play()?.catch((err: unknown) => {
+        // Only in taking over: a first stream refused waits for the play button.
+        if (props.takesOver && err instanceof DOMException && err.name === "NotAllowedError") muted();
+      });
+    } catch {
+      // An old browser's play() returns nothing and throws nothing on refusal.
+    }
+    // Only on taking over, not each time the handoff point changes.
+  }, [active]);
+
+  return (
+    <video
+      ref={ref}
+      controls={active}
+      autoPlay={active}
+      muted={!active}
+      playsInline
+      preload="auto"
+      style={active ? { width: "100%" } : { position: "absolute", inset: 0, width: "100%", opacity: 0, pointerEvents: "none" }}
+      aria-label={active ? "Player" : undefined}
+      aria-hidden={!active}
+    />
+  );
 }

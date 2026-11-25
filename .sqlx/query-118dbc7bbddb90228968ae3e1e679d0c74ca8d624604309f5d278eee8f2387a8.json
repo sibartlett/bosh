@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playback_qualities (profile_id, device_id, quality, chosen) VALUES (?1, ?2, ?3, ?4)\n         ON CONFLICT (profile_id, device_id) DO UPDATE SET quality = excluded.quality, chosen = excluded.chosen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "118dbc7bbddb90228968ae3e1e679d0c74ca8d624604309f5d278eee8f2387a8"
+}

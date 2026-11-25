@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT quality FROM playback_qualities WHERE profile_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "quality",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playback_qualities",
+            "name": "quality"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec207f1d17488c670443c6b96f44a755d2a838e4c01c0881cc8626ed1774764b"
+}

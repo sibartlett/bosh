@@ -15,8 +15,8 @@ use context::{Context, ManualClock, SeededRandom};
 use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
 use playback::{
-    Limit, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Reason, Report, StreamAnswer,
-    StreamError, Transcoder, Transcoders, Who,
+    Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality, QualityId,
+    Reason, Report, Reported, StreamAnswer, StreamError, Transcoder, Transcoders, Who,
 };
 use reqwest::Url;
 use uuid::Uuid;
@@ -98,7 +98,7 @@ async fn setup(transcoder: Option<Fake>) -> Setup {
         }
         None => Transcoders::new(),
     };
-    let playback = Playback::new(context, catalog.clone(), connections, transcoders.clone());
+    let playback = Playback::new(context, db.clone(), catalog.clone(), connections, transcoders.clone());
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     Setup { _dir: dir, media, clock, db, catalog, playback, transcoders, fake: transcoder, work, bytes }
 }
@@ -129,7 +129,19 @@ fn browser() -> DeviceProfile {
 
 impl Setup {
     fn request(&self, profile: DeviceProfile) -> PlayRequest {
-        PlayRequest { work: self.work, copy: None, profile, start_ms: None, audio: None, asked: None, replaces: None }
+        PlayRequest {
+            work: self.work,
+            copy: None,
+            profile,
+            start_ms: None,
+            audio: None,
+            asked: None,
+            replaces: None,
+            keep_previous: false,
+            quality: None,
+            choose_quality: false,
+            address: None,
+        }
     }
 
     async fn play(&self, who: Who, profile: DeviceProfile) -> Result<Played, PlayError> {
@@ -137,7 +149,10 @@ impl Setup {
     }
 
     async fn report(&self, who: Who, played: &Played, position_ms: i64, state: PlayState) -> Result<(), PlayError> {
-        self.playback.report(who.profile, played.session, Report { position_ms, state }).await
+        self.playback
+            .report(who.profile, played.session, Report { position_ms, state, measures: Measures::default() })
+            .await
+            .map(|_| ())
     }
 
     fn later(&self, secs: u64) {
@@ -399,7 +414,13 @@ async fn what_doesnt_play_says_why() {
     let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
     assert!(
         matches!(
-            s.playback.report(ALEX, played.session, Report { position_ms: 0, state: PlayState::Playing }).await,
+            s.playback
+                .report(
+                    ALEX,
+                    played.session,
+                    Report { position_ms: 0, state: PlayState::Playing, measures: Measures::default() }
+                )
+                .await,
             Err(PlayError::NotFound)
         ),
         "another profile's session"
@@ -549,4 +570,256 @@ async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent()
     s.later(2);
     s.report(sam_on(TV), &played, HOUR * 97 / 100, PlayState::Stopped).await.unwrap();
     assert_eq!(s.times_watched().await, 1, "and past 90 % again isn't watched twice");
+}
+
+/// A browser that plays one size at a time: its HEVC is converted, at the
+/// server's own quality for the copy (12 Mbps 1080p, for its 8).
+fn one_size() -> DeviceProfile {
+    DeviceProfile {
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false }),
+        seamless_switch: true,
+        ..browser()
+    }
+}
+
+/// A wait of 3 seconds for data, with nothing ahead.
+fn waited() -> Measures {
+    Measures {
+        waits: vec![playback::Wait { duration_ms: 3_000, ahead_ms: Some(0) }],
+        buffered_ms: Some(0),
+        ..Measures::default()
+    }
+}
+
+const HOME: &str = "203.0.113.9";
+
+impl Setup {
+    /// A request at `quality`, from home.
+    fn at(&self, profile: DeviceProfile, quality: Option<Quality>) -> PlayRequest {
+        PlayRequest { quality, choose_quality: true, address: Some(HOME.parse().unwrap()), ..self.request(profile) }
+    }
+
+    async fn measured(&self, who: Who, played: &Played, position_ms: i64, measures: Measures) -> Reported {
+        let report = Report { position_ms, state: PlayState::Playing, measures };
+        self.playback.report(who.profile, played.session, report).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_quality_below_the_copy_is_converted_at_and_kept_for_the_device() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    // An hour of 1080p HEVC at 8 Mbps offers 4 Mbps 720p and 2 Mbps 480p.
+    let played = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Original))).await.unwrap();
+    assert_eq!(played.method, Method::Direct);
+    let offered: Vec<_> = played.quality.offered.iter().map(|o| (o.id, o.kbps, o.lines)).collect();
+    assert_eq!(offered, [(QualityId::M4, 4_000, 720), (QualityId::M2, 2_000, 480)]);
+    assert_eq!((played.quality.playing, played.quality.server_choice), (None, None));
+
+    let request =
+        PlayRequest { replaces: Some(played.session), ..s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M4))) };
+    let lower = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!((lower.method, lower.quality.playing), (Method::Transcode, Some(QualityId::M4)));
+    assert_eq!(lower.reasons, [Reason::Quality]);
+    let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
+    let video = job.video.unwrap();
+    assert_eq!((video.max_width, video.max_height, video.max_bitrate_kbps), (Some(1280), Some(720), Some(3_808)));
+
+    // Asked again with no quality: the one chosen on this device.
+    let again = s.playback.play(sam_on(TV), s.request(plays_it_all())).await.unwrap();
+    assert_eq!((again.quality.chosen, again.quality.playing), (Quality::Fixed(QualityId::M4), Some(QualityId::M4)));
+    // Another device has its own: Automatic, at the Original.
+    let phone = s.playback.play(sam_on(PHONE), s.request(plays_it_all())).await.unwrap();
+    assert_eq!((phone.quality.chosen, phone.method), (Quality::Auto, Method::Direct));
+    // One the copy doesn't offer plays the Original.
+    let high = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M20)))).await.unwrap();
+    assert_eq!((high.method, high.quality.playing), (Method::Direct, None));
+}
+
+#[tokio::test]
+async fn the_original_converted_comes_at_the_servers_quality_in_several_sizes() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let played = s.playback.play(sam_on(PHONE), s.at(browser(), Some(Quality::Original))).await.unwrap();
+    assert_eq!((played.method, played.quality.server_choice), (Method::Transcode, Some(QualityId::M12)));
+    assert!(played.adaptive, "the browser moves between sizes");
+    let (_, job) = fake.jobs.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(job.video.unwrap().max_bitrate_kbps, Some(11_808));
+    let sizes: Vec<_> = job.variants.iter().map(|v| (v.max_height, v.max_bitrate_kbps)).collect();
+    assert_eq!(
+        sizes,
+        [(Some(1080), Some(8_000)), (Some(720), Some(4_000)), (Some(540), Some(2_000)), (Some(360), Some(700))]
+    );
+}
+
+#[tokio::test]
+async fn automatic_steps_down_and_the_player_moves_over_on_the_old_streams_last_picture() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let who = sam_on(PHONE);
+    let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    assert_eq!((first.quality.chosen, first.quality.playing), (Quality::Auto, None));
+    assert!(!first.adaptive);
+    s.later(30);
+    // A long wait for data: 12 × 1 × 0.75 = 9, so 4 Mbps 720p.
+    let answer = s.measured(who, &first, 0, waited()).await;
+    let change = answer.change.unwrap();
+    assert_eq!((change.quality, change.reason), (Some(QualityId::M4), Some(Lowered::Network)));
+    s.later(2);
+    assert_eq!(s.measured(who, &first, 2_000, Measures::default()).await.change, Some(change), "said until it moves");
+
+    let request = PlayRequest {
+        replaces: Some(first.session),
+        keep_previous: true,
+        start_ms: Some(2_000),
+        ..s.at(one_size(), Some(Quality::Auto))
+    };
+    let second = s.playback.play(who, request).await.unwrap();
+    assert_eq!(second.quality.playing, Some(QualityId::M4));
+    assert_eq!(second.reasons.last(), Some(&Reason::LoweredNetwork));
+    assert_eq!(s.body(&first, "0.ts").await.unwrap(), "segment 0.ts", "the old one plays on meanwhile");
+    assert_eq!(fake.running.lock().unwrap().len(), 2);
+    s.later(1);
+    s.report(who, &second, 2_000, PlayState::Playing).await.unwrap();
+    assert!(matches!(s.playback.stream(&first.key, "0.ts").await, Err(StreamError::Gone)), "ended once it plays");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fake.running.lock().unwrap().len() > 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("its job ends");
+
+    // A stall within 20 s of the change isn't a step yet; after, down again.
+    s.later(10);
+    assert_eq!(s.measured(who, &second, 12_000, waited()).await.change, None);
+    s.later(15);
+    let change = s.measured(who, &second, 27_000, waited()).await.change.unwrap();
+    assert_eq!(change.quality, Some(QualityId::M2));
+
+    // The next title on this network starts where the network was found
+    // to be: 4 × 1 × 0.75 = 3 Mbps, so 2 Mbps 480p.
+    s.later(5);
+    let next = s.playback.play(who, s.request(one_size()).with_address(HOME)).await.unwrap();
+    assert_eq!((next.quality.chosen, next.quality.playing), (Quality::Auto, Some(QualityId::M2)));
+    // Elsewhere, it doesn't.
+    let away = s.playback.play(who, s.request(one_size()).with_address("198.51.100.7")).await.unwrap();
+    assert_eq!(away.quality.playing, None);
+    // Picking Automatic over another quality forgets the network.
+    let original = s.playback.play(who, s.at(one_size(), Some(Quality::Original))).await.unwrap();
+    let picked = PlayRequest { replaces: Some(original.session), ..s.at(one_size(), Some(Quality::Auto)) };
+    assert_eq!(s.playback.play(who, picked).await.unwrap().quality.playing, None);
+    let fresh = s.playback.play(who, s.request(one_size()).with_address(HOME)).await.unwrap();
+    assert_eq!(fresh.quality.playing, None, "forgotten");
+}
+
+#[tokio::test]
+async fn a_session_kept_for_its_replacement_ends_after_thirty_seconds_and_counts_as_it() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let who = sam_on(PHONE);
+    let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    let request = PlayRequest { replaces: Some(first.session), keep_previous: true, ..s.request(one_size()) };
+    let second = s.playback.play(who, request).await.unwrap();
+    // Two more streams fit the profile's three: the kept one isn't counted.
+    s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.play(sam_on(Uuid::from_u128(12)), plays_it_all()).await.unwrap();
+    assert!(matches!(
+        s.play(sam_on(Uuid::from_u128(13)), plays_it_all()).await,
+        Err(PlayError::LimitReached { limit: Limit::Streams, .. })
+    ));
+    s.later(31);
+    s.playback.tick().await;
+    assert!(matches!(s.playback.stream(&first.key, "0.ts").await, Err(StreamError::Gone)));
+    assert_eq!(s.body(&second, "0.ts").await.unwrap(), "segment 0.ts");
+}
+
+#[tokio::test]
+async fn a_player_that_goes_black_between_streams_isnt_stepped() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let profile = DeviceProfile { seamless_switch: false, ..one_size() };
+    let played = s.playback.play(who, s.at(profile, Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    assert_eq!(s.measured(who, &played, 0, waited()).await.change, None);
+}
+
+#[tokio::test]
+async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    assert_eq!(s.measured(who, &first, 0, waited()).await.change.unwrap().quality, Some(QualityId::M4));
+    let step = |replaces: Uuid| PlayRequest {
+        replaces: Some(replaces),
+        keep_previous: true,
+        ..s.at(one_size(), Some(Quality::Auto))
+    };
+    let second = s.playback.play(who, step(first.session)).await.unwrap();
+    // Asked again before the second plays, from the one still showing: it
+    // carries on the Automatic the second took.
+    let third = s.playback.play(who, step(first.session)).await.unwrap();
+    assert_eq!(third.quality.playing, Some(QualityId::M4));
+    assert!(matches!(s.playback.stream(&second.key, "0.ts").await, Err(StreamError::Gone)));
+    assert_eq!(s.body(&first, "0.ts").await.unwrap(), "segment 0.ts", "still kept");
+    // The one it gave its Automatic to stops (it didn't get ready): asked
+    // again, the kept one gives on what it had.
+    s.report(who, &third, 0, PlayState::Stopped).await.unwrap();
+    // Meanwhile it measures again, and steps on from there.
+    s.later(25);
+    let change = s.measured(who, &first, 25_000, waited()).await.change.unwrap();
+    assert_eq!(change.quality, Some(QualityId::M2));
+    let fourth = s.playback.play(who, step(first.session)).await.unwrap();
+    assert_eq!(fourth.quality.playing, Some(QualityId::M2));
+    let third = fourth;
+    // Taken over on another device: none is kept.
+    s.playback.play(sam_on(TV), step(third.session)).await.unwrap();
+    assert!(matches!(s.playback.stream(&third.key, "0.ts").await, Err(StreamError::Gone)));
+}
+
+#[tokio::test]
+async fn a_quality_is_kept_for_the_device_only_once_its_session_starts() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let mut others = Vec::new();
+    for device in [TV, Uuid::from_u128(12), Uuid::from_u128(13)] {
+        others.push(s.play(sam_on(device), plays_it_all()).await.unwrap());
+    }
+    let asked = s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M4)));
+    assert!(matches!(
+        s.playback.play(sam_on(PHONE), asked).await,
+        Err(PlayError::LimitReached { limit: Limit::Streams, .. })
+    ));
+    s.report(sam_on(TV), &others[0], 0, PlayState::Stopped).await.unwrap();
+    let played = s.play(sam_on(PHONE), plays_it_all()).await.unwrap();
+    assert_eq!(played.quality.chosen, Quality::Auto);
+}
+
+#[tokio::test]
+async fn a_report_too_soon_for_its_position_still_counts_what_it_measured() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let played = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    let waiting =
+        |ms| Measures { waiting: Some(playback::Wait { duration_ms: ms, ahead_ms: Some(0) }), ..Measures::default() };
+    assert_eq!(s.measured(who, &played, 0, waiting(1_500)).await.change, None);
+    assert!(s.measured(who, &played, 0, waiting(2_500)).await.change.is_some());
+}
+
+#[tokio::test]
+async fn without_a_transcoder_a_quality_plays_the_original() {
+    let s = setup(None).await;
+    let played = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Fixed(QualityId::M4)))).await.unwrap();
+    assert_eq!((played.method, played.quality.playing), (Method::Direct, None));
+}
+
+trait FromAddress {
+    fn with_address(self, address: &str) -> Self;
+}
+
+impl FromAddress for PlayRequest {
+    fn with_address(self, address: &str) -> Self {
+        Self { address: Some(address.parse().unwrap()), ..self }
+    }
 }

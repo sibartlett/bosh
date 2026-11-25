@@ -169,6 +169,7 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
         segment_seconds: request.segment_seconds.unwrap_or(4.0),
         segment_count: 600,
         segment_format: request.segment_format,
+        variants: u32::try_from(request.variants.len()).unwrap(),
         ..JobCreated::default()
     };
     (StatusCode::CREATED, Json(created)).into_response()

@@ -219,6 +219,26 @@ async fn start(
     Ok((play, played))
 }
 
+/// What every play request of a Jellyfin app asks besides: the Original,
+/// never Automatic, since the apps choose their own bitrate
+/// (`MaxStreamingBitrate`, which bounds the device's decoders), and nothing
+/// kept as the device's choice (jellyfin.md#playing).
+fn original() -> PlayRequest {
+    PlayRequest {
+        work: Uuid::nil(),
+        copy: None,
+        profile: playback::DeviceProfile::default(),
+        start_ms: None,
+        audio: None,
+        asked: None,
+        replaces: None,
+        keep_previous: false,
+        quality: Some(playback::Quality::Original),
+        choose_quality: false,
+        address: None,
+    }
+}
+
 /// A play of the file as it is, from the resume point.
 fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> PlayRequest {
     PlayRequest {
@@ -229,6 +249,7 @@ fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> Play
         audio: None,
         asked: Some(Asked::Direct),
         replaces: None,
+        ..original()
     }
 }
 
@@ -301,6 +322,7 @@ async fn playback_info(
         audio: number("AudioStreamIndex").filter(|i| *i >= 0),
         asked: how,
         replaces: None,
+        ..original()
     };
     let (play, played) = match start(&jellyfin, &caller.token, request, None).await {
         Ok(started) => started,
@@ -644,14 +666,14 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         _ if paused => PlayState::Paused,
         _ => PlayState::Playing,
     };
-    let report = Report { position_ms: position, state };
+    let report = Report { position_ms: position, state, measures: playback::Measures::default() };
     // Only the play named (or, unnamed, the latest): a report for an old
     // play never reaches a newer one, which may be another viewing. A
     // stream opened again after a session ended goes on under the play's
     // id.
     if let Some(live) = &play {
         match jellyfin.inner.playback.report(live.profile, live.session, report).await {
-            Ok(()) => {
+            Ok(_) => {
                 jellyfin.plays().reported(&live.id, position, state == PlayState::Paused);
                 return Ok(StatusCode::NO_CONTENT);
             }
