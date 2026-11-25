@@ -165,7 +165,8 @@ impl Scanner {
                     self.catalog.file_changed(k.id, &facts(entry, Some(fingerprint)), same).await?;
                     if !same {
                         scanned.changed += 1;
-                    } else if k.missing {
+                    }
+                    if k.missing {
                         returned.push(k.id);
                     }
                 }
