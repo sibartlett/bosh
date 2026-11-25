@@ -5,8 +5,8 @@ the `Integration` and `Connection` traits, the registry, settings and
 secrets, health and its check, budgets, `OutsideClient` and `Locator`; the
 first role crate, `sources-api`, with the `local` integration
 (`crates/sources-local`); `metadata-api` with the `tmdb` integration
-(`crates/metadata-tmdb`); and for administrators, adding, listing and
-removing connections in the API. The other role crates and the read proxy
+(`crates/metadata-tmdb`); and for administrators, adding, listing,
+changing and removing connections in the API. The other role crates and the read proxy
 come with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
@@ -173,6 +173,17 @@ rest.
   A backup holds them only encrypted, with `secret.key` in it only under a
   passphrase ([ops.md](ops.md#backups)). Editing a connection without
   sending a secret keeps the saved one.
+- Changing a connection's settings opens it with them, as Test does. One
+  that doesn't open is saved back as it was, and the answer says why at
+  once: what was open with the old settings stays open, and one that
+  wasn't opens again with them in the background, so the answer waits on
+  one open, never two. Opens of one connection keep their order: one that
+  started earlier (with settings since changed, perhaps) never overtakes
+  one that started later; and an open still going when the connection
+  closes or is removed stays closed. A health check's retry that fails
+  decides nothing: it doesn't close what another open opened, nor hold
+  back one still opening. A change that can't be put back leaves the
+  connection closed and offline with what didn't open, as a start would.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
 - A secret is a top-level setting of text that the schema marks

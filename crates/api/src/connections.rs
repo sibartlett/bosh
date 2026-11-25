@@ -233,9 +233,14 @@ async fn add_and_open(
                 _ => "cant_connect".to_owned(),
             };
             tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
-            connections.close(info.id).await;
-            if let Err(err) = connections.store().delete(info.id).await {
-                tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+            // Gone from the store first, so no open that starts after can
+            // find it; closing then lets go of any still opening.
+            // One that can't be deleted stays saved, offline and retried.
+            match connections.store().delete(info.id).await {
+                Ok(_) => connections.close(info.id).await,
+                Err(err) => {
+                    tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
+                }
             }
             Err(Box::new(
                 ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
@@ -432,10 +437,18 @@ pub(crate) async fn remove(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    state.connections.close(id).await;
+    // Gone from the store first, so no open that starts after can find it;
+    // closing then lets go of any still opening.
+    // One that can't be deleted stays open.
     match state.connections.store().delete(id).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => ApiError::not_found().into_response(),
+        Ok(true) => {
+            state.connections.close(id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => {
+            state.connections.close(id).await;
+            ApiError::not_found().into_response()
+        }
         Err(err) => internal(&err),
     }
 }

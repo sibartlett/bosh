@@ -1,7 +1,7 @@
 //! Changing libraries once they're made (catalog.md#libraries): their name,
 //! language and country, their locations and their shared order; and the
-//! server's language and country, which libraries take when added and
-//! follow while they're the same.
+//! server's language and country, which a library follows when it's added
+//! without its own, or is set to follow again.
 
 use uuid::Uuid;
 
@@ -10,12 +10,21 @@ use crate::{
     invalid, is_country, is_language, local, next_seq, now_ms, scanned,
 };
 
-/// What changes in a library; a field not sent stays.
+/// What changes in a library; a field not sent stays. A language or
+/// country that's `Some(None)` follows the server's again, and takes it at
+/// once; one that's set no longer follows, even set to the server's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibraryChange {
     pub name: Option<String>,
-    pub language: Option<String>,
-    pub country: Option<String>,
+    pub language: Option<Option<String>>,
+    pub country: Option<Option<String>>,
+}
+
+/// Which of a library's language and country follow the server's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Follows {
+    pub language: bool,
+    pub country: bool,
 }
 
 /// The server's language and country.
@@ -46,10 +55,23 @@ impl Catalog {
         Ok(Defaults { language: row.language, country: row.country })
     }
 
-    /// Changes the server's language or country. Each library whose own
-    /// was the server's follows it to the new one; the others keep theirs.
+    /// Changes the server's language or country. Each library that follows
+    /// it takes the new one; the others keep theirs.
     pub async fn set_defaults(
         &self,
+        language: Option<&str>,
+        country: Option<&str>,
+    ) -> Result<DefaultsChanged, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let changed = Self::set_defaults_in(&mut tx, language, country).await?;
+        tx.commit().await?;
+        Ok(changed)
+    }
+
+    /// [`Catalog::set_defaults`] within a transaction another part's change
+    /// is in, so both are saved or neither; the caller commits it.
+    pub async fn set_defaults_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         language: Option<&str>,
         country: Option<&str>,
     ) -> Result<DefaultsChanged, CatalogError> {
@@ -59,45 +81,45 @@ impl Catalog {
         if country.is_some_and(|c| !is_country(c)) {
             return Err(invalid("country", "it isn't a two-letter country code"));
         }
-        let mut tx = self.db.write().await?;
         let old =
-            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut **tx).await?;
         let mut changed = DefaultsChanged::default();
         if let Some(language) = language.filter(|l| *l != old.language) {
             changed.language_followed = sqlx::query_scalar!(
-                r#"UPDATE libraries SET language = ?2 WHERE language = ?1 RETURNING id AS "id!: Uuid""#,
-                old.language,
+                r#"UPDATE libraries SET language = ?1 WHERE language_follows = 1 AND language != ?1
+                   RETURNING id AS "id!: Uuid""#,
                 language
             )
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?;
-            sqlx::query!("UPDATE catalog_defaults SET language = ?1 WHERE id = 1", language).execute(&mut *tx).await?;
+            sqlx::query!("UPDATE catalog_defaults SET language = ?1 WHERE id = 1", language).execute(&mut **tx).await?;
         }
         if let Some(country) = country.filter(|c| *c != old.country) {
             changed.country_followed = sqlx::query_scalar!(
-                r#"UPDATE libraries SET country = ?2 WHERE country = ?1 RETURNING id AS "id!: Uuid""#,
-                old.country,
+                r#"UPDATE libraries SET country = ?1 WHERE country_follows = 1 AND country != ?1
+                   RETURNING id AS "id!: Uuid""#,
                 country
             )
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?;
-            sqlx::query!("UPDATE catalog_defaults SET country = ?1 WHERE id = 1", country).execute(&mut *tx).await?;
+            sqlx::query!("UPDATE catalog_defaults SET country = ?1 WHERE id = 1", country).execute(&mut **tx).await?;
         }
+        changed.language_followed.sort_unstable();
+        changed.country_followed.sort_unstable();
         let followed = !changed.language_followed.is_empty() || !changed.country_followed.is_empty();
         if followed {
-            let seq = next_seq(&mut tx).await?;
+            let seq = next_seq(tx).await?;
             let mut ids: Vec<Uuid> =
                 changed.language_followed.iter().chain(&changed.country_followed).copied().collect();
             ids.sort_unstable();
             ids.dedup();
             for id in ids {
-                sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
-                forget_tries(&mut tx, id).await?;
+                sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut **tx).await?;
+                forget_tries(tx, id).await?;
             }
         }
         let row =
-            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
-        tx.commit().await?;
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut **tx).await?;
         changed.defaults = Some(Defaults { language: row.language, country: row.country });
         Ok(changed)
     }
@@ -110,27 +132,48 @@ impl Catalog {
             Some(name) if name.chars().count() > NAME_AT_MOST => return Err(invalid("name", "it's too long")),
             name => name,
         };
-        if change.language.as_deref().is_some_and(|l| !is_language(l)) {
+        if change.language.as_ref().and_then(Option::as_deref).is_some_and(|l| !is_language(l)) {
             return Err(invalid("language", "it isn't a language tag"));
         }
-        if change.country.as_deref().is_some_and(|c| !is_country(c)) {
+        if change.country.as_ref().and_then(Option::as_deref).is_some_and(|c| !is_country(c)) {
             return Err(invalid("country", "it isn't a two-letter country code"));
         }
         let mut tx = self.db.write().await?;
-        let Some(before) =
-            sqlx::query!("SELECT language, country FROM libraries WHERE id = ?1", id).fetch_optional(&mut *tx).await?
+        let Some(before) = sqlx::query!(
+            r#"SELECT language, country, language_follows AS "language_follows!: bool",
+                      country_follows AS "country_follows!: bool"
+               FROM libraries WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
         else {
             return Ok(None);
         };
+        let defaults =
+            sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut *tx).await?;
+        // Each as it is after: set, the server's, or as it was.
+        let (language, language_follows) = match change.language {
+            Some(Some(language)) => (language, false),
+            Some(None) => (defaults.language, true),
+            None => (before.language.clone(), before.language_follows),
+        };
+        let (country, country_follows) = match change.country {
+            Some(Some(country)) => (country, false),
+            Some(None) => (defaults.country, true),
+            None => (before.country.clone(), before.country_follows),
+        };
         let seq = next_seq(&mut tx).await?;
         let done = sqlx::query!(
-            "UPDATE libraries SET name = COALESCE(?2, name), language = COALESCE(?3, language),
-                    country = COALESCE(?4, country), seq = ?5
+            "UPDATE libraries SET name = COALESCE(?2, name), language = ?3, country = ?4, language_follows = ?5,
+                    country_follows = ?6, seq = ?7
              WHERE id = ?1",
             id,
             name,
-            change.language,
-            change.country,
+            language,
+            country,
+            language_follows,
+            country_follows,
             seq
         )
         .execute(&mut *tx)
@@ -139,8 +182,7 @@ impl Catalog {
             // Nothing changed: the counter's step is dropped with it.
             return Ok(None);
         }
-        let moved = change.language.as_deref().is_some_and(|l| l != before.language)
-            || change.country.as_deref().is_some_and(|c| c != before.country);
+        let moved = language != before.language || country != before.country;
         if moved {
             forget_tries(&mut tx, id).await?;
         }

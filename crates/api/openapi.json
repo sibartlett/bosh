@@ -943,7 +943,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Changes a library's name, language or country. What's waiting for a\nmatch in it is looked up again in the background.",
+        "summary": "Changes a library's name, language or country. A language or country\nthat's set stays when the server's changes; one sent as null follows the\nserver's again. What's waiting for a match in it is looked up again in\nthe background.",
         "operationId": "change_library",
         "parameters": [
           {
@@ -1837,7 +1837,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Changes the server's name, language or country. A library whose\nlanguage or country was the server's follows it, and what's waiting in\nit is looked up again in the new one, in the background; the answer\nsays which.",
+        "summary": "Changes the server's name, language or country, all of them or none. A\nlibrary that follows the server's language or country takes the new\none, and what's waiting in it is looked up again in it, in the\nbackground; the answer says which.",
         "operationId": "change_server_settings",
         "requestBody": {
           "content": {
@@ -2838,14 +2838,14 @@
               "string",
               "null"
             ],
-            "description": "The ISO 3166 country for ratings and providers' regions."
+            "description": "The ISO 3166 country for ratings and providers' regions, set for it\neven if it's the server's; null follows the server's again."
           },
           "language": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The BCP 47 language for titles and summaries."
+            "description": "The BCP 47 language for titles and summaries, set for it even if\nit's the server's; null follows the server's again."
           },
           "name": {
             "type": [
@@ -2865,12 +2865,18 @@
           "name",
           "kind",
           "language",
-          "country"
+          "country",
+          "language_follows",
+          "country_follows"
         ],
         "properties": {
           "country": {
             "type": "string",
             "description": "The ISO 3166 country its ratings and providers' regions follow."
+          },
+          "country_follows": {
+            "type": "boolean",
+            "description": "Whether its country follows the server's."
           },
           "id": {
             "type": "string",
@@ -2883,6 +2889,10 @@
           "language": {
             "type": "string",
             "description": "The BCP 47 language its titles and summaries are fetched in."
+          },
+          "language_follows": {
+            "type": "boolean",
+            "description": "Whether its language follows the server's, taking the new one when\nthat changes, rather than being set for it."
           },
           "locations": {
             "type": [
@@ -3089,7 +3099,7 @@
               "string",
               "null"
             ],
-            "description": "The ISO 3166 country for ratings and providers' regions; the\nserver's if not sent."
+            "description": "The ISO 3166 country for ratings and providers' regions, set for\nit; if not sent, or null, the server's, which it follows."
           },
           "kind": {
             "type": "string",
@@ -3100,7 +3110,7 @@
               "string",
               "null"
             ],
-            "description": "The BCP 47 language for titles and summaries; the server's if not\nsent."
+            "description": "The BCP 47 language for titles and summaries, set for it; if not\nsent, or null, the server's, which it follows."
           },
           "locations": {
             "type": "array",

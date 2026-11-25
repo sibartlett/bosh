@@ -1,44 +1,11 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", name, kind, language, country FROM libraries WHERE id = ?1",
+  "query": "SELECT language, country, language_follows AS \"language_follows!: bool\",\n                      country_follows AS \"country_follows!: bool\"\n               FROM libraries WHERE id = ?1",
   "describe": {
     "columns": [
       {
-        "name": "id!: Uuid",
-        "ordinal": 0,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "libraries",
-            "name": "id"
-          }
-        }
-      },
-      {
-        "name": "name",
-        "ordinal": 1,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "libraries",
-            "name": "name"
-          }
-        }
-      },
-      {
-        "name": "kind",
-        "ordinal": 2,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "libraries",
-            "name": "kind"
-          }
-        }
-      },
-      {
         "name": "language",
-        "ordinal": 3,
+        "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,12 +16,34 @@
       },
       {
         "name": "country",
-        "ordinal": 4,
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "libraries",
             "name": "country"
+          }
+        }
+      },
+      {
+        "name": "language_follows!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "language_follows"
+          }
+        }
+      },
+      {
+        "name": "country_follows!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "country_follows"
           }
         }
       }
@@ -63,12 +52,11 @@
       "Right": 1
     },
     "nullable": [
-      true,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "8a1832ff5d9f749c9e3ae5603ea519d3abc995f562f185d15b39c50b059e7d54"
+  "hash": "b2068eefa862c2353186191cf7871304faca1040f06a459fbdaf0b0f52de0fb4"
 }

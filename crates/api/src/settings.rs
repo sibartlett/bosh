@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::CatalogError;
+use catalog::{Catalog, CatalogError};
 use playback::settings::{STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
 use playback::{PictureSubtitles, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -95,10 +95,10 @@ pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap
     }
 }
 
-/// Changes the server's name, language or country. A library whose
-/// language or country was the server's follows it, and what's waiting in
-/// it is looked up again in the new one, in the background; the answer
-/// says which.
+/// Changes the server's name, language or country, all of them or none. A
+/// library that follows the server's language or country takes the new
+/// one, and what's waiting in it is looked up again in it, in the
+/// background; the answer says which.
 #[utoipa::path(
     patch,
     path = "/server/settings",
@@ -131,9 +131,6 @@ pub(crate) async fn change_server(
         Err(AccountsError::Invalid { .. }) => return invalid("name", "A name is 1 to 64 characters."),
         Err(err) => return accounts_failed(&err),
     };
-    // The language and country are checked before the name is saved, and
-    // saved last: what they move is followed up at once, below, so no
-    // failure after them leaves libraries moved but not looked up again.
     for (field, wrong) in [
         ("language", change.language.as_deref().is_some_and(|l| !catalog::is_language(l))),
         ("country", change.country.as_deref().is_some_and(|c| !catalog::is_country(c))),
@@ -144,16 +141,26 @@ pub(crate) async fn change_server(
             return invalid(field, why);
         }
     }
+    // The name and the language and country are saved together, or none
+    // of them; what the language and country move is followed up at once,
+    // below.
+    let mut tx = match state.db.write().await {
+        Ok(tx) => tx,
+        Err(err) => return save_failed(&err),
+    };
     if let Some(name) = name
-        && let Err(err) = state.accounts.set_server_name(&name).await
+        && let Err(err) = Accounts::set_server_name_in(&mut tx, &name).await
     {
         return accounts_failed(&err);
     }
-    let changed = match state.catalog.set_defaults(change.language.as_deref(), change.country.as_deref()).await {
+    let changed = match Catalog::set_defaults_in(&mut tx, change.language.as_deref(), change.country.as_deref()).await {
         Ok(changed) => changed,
         Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
         Err(err) => return catalog_failed(&err),
     };
+    if let Err(err) = tx.commit().await {
+        return save_failed(&err);
+    }
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
         if !libraries.is_empty() {
@@ -243,7 +250,9 @@ pub(crate) struct PlaybackSettingsChange {
 
 /// A field that may be sent as null: `Some(None)` then, and `None` when
 /// it isn't sent (with `#[serde(default)]`).
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
 
@@ -373,6 +382,11 @@ pub(crate) async fn change_playback(
 
 fn accounts_failed(err: &AccountsError) -> Response {
     tracing::error!("the server's name can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+}
+
+fn save_failed(err: &dyn std::fmt::Display) -> Response {
+    tracing::error!("the server's settings can't be saved: {err}");
     ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
 }
 

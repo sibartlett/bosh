@@ -13,7 +13,7 @@ import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Badge, Button, buttonClass, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
-import { countryChoices, languageChoices } from "./places";
+import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { serverSettingsQuery } from "./ServerArea";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
@@ -261,9 +261,10 @@ function NewLibrary() {
   const [country, setCountry] = useState<string | null>(null);
   const [folders, setFolders] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
-  // What's shown is what's sent: the server's own until another is chosen.
-  const shownLanguage = language ?? server.data?.language;
-  const shownCountry = country ?? server.data?.country;
+  // Left on the server's, a language or country isn't sent, so the library
+  // follows the server's when that changes; one chosen is set.
+  const serverLanguage = server.data?.language;
+  const serverCountry = server.data?.country;
   const add = useMutation({
     mutationFn: () =>
       call(
@@ -271,8 +272,8 @@ function NewLibrary() {
           body: {
             name: name.trim(),
             kind,
-            language: shownLanguage,
-            country: shownCountry,
+            ...(language ? { language } : {}),
+            ...(country ? { country } : {}),
             locations: folders.map((root) => ({ root })),
           },
         }),
@@ -289,7 +290,7 @@ function NewLibrary() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (name.trim() && folders.length > 0 && shownLanguage && shownCountry && !add.isPending) add.mutate();
+    if (name.trim() && folders.length > 0 && serverLanguage && serverCountry && !add.isPending) add.mutate();
   };
   const nameError = tried && !name.trim() ? "Enter a name. People see it in their libraries." : fieldError(add.error, "name");
   const foldersError = tried && folders.length === 0 ? "Choose at least one folder." : fieldError(add.error, "locations");
@@ -304,21 +305,21 @@ function NewLibrary() {
         onChange={setKind}
       />
       {server.error && <Problem error={server.error} retry={() => void server.refetch()} />}
-      {shownLanguage && shownCountry ? (
+      {serverLanguage && serverCountry ? (
         <div className="flex flex-wrap gap-4">
           <Choose
             label="Language for titles and summaries"
-            value={shownLanguage}
-            choices={languageChoices(shownLanguage)}
+            value={language ?? followsServer}
+            choices={withServers(languageChoices(serverLanguage), languageName(serverLanguage))}
             error={fieldError(add.error, "language")}
-            onChange={setLanguage}
+            onChange={(chosen) => setLanguage(chosen || null)}
           />
           <Choose
             label="Country"
-            value={shownCountry}
-            choices={countryChoices(shownCountry)}
+            value={country ?? followsServer}
+            choices={withServers(countryChoices(serverCountry), countryName(serverCountry))}
             error={fieldError(add.error, "country")}
-            onChange={setCountry}
+            onChange={(chosen) => setCountry(chosen || null)}
           />
         </div>
       ) : (
@@ -363,6 +364,11 @@ function EditLibrary({ library }: { library: Detail }) {
   const navigate = useNavigate();
   const say = useSay();
   const [sending, setSending] = useState<string | undefined>(undefined);
+  // The server's language and country, to name them beside a library's own:
+  // a library that follows them has them already.
+  const server = useQuery(serverSettingsQuery);
+  const serverLanguage = library.language_follows ? library.language : server.data?.language;
+  const serverCountry = library.country_follows ? library.country : server.data?.country;
   const [name, setName] = useEdited(library.name, sending);
   const [empty, setEmpty] = useState(false);
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
@@ -473,23 +479,23 @@ function EditLibrary({ library }: { library: Detail }) {
       </Section>
       <Section id="library-place" title="Language and country" saved={Boolean(saved.place)}>
         <p className="text-base text-ink-soft">
-          What its titles and summaries are fetched in, and the country for age ratings. The same as the server's, it
+          What its titles and summaries are fetched in, and the country for age ratings. Left on the server's, each
           follows the server's when that changes.
         </p>
         <div className="flex flex-wrap gap-4">
           <Choose
             label="Language for titles and summaries"
-            value={library.language}
-            choices={languageChoices(library.language)}
+            value={library.language_follows ? followsServer : library.language}
+            choices={withServers(languageChoices(library.language), serverLanguage && languageName(serverLanguage))}
             error={fieldError(place.error, "language")}
-            onChange={(language) => place.mutate({ language })}
+            onChange={(language) => place.mutate({ language: language || null })}
           />
           <Choose
             label="Country"
-            value={library.country}
-            choices={countryChoices(library.country)}
+            value={library.country_follows ? followsServer : library.country}
+            choices={withServers(countryChoices(library.country), serverCountry && countryName(serverCountry))}
             error={fieldError(place.error, "country")}
-            onChange={(country) => place.mutate({ country })}
+            onChange={(country) => place.mutate({ country: country || null })}
           />
         </div>
         {place.error && !aboutFields(place.error) && <Problem error={asError(place.error)} />}

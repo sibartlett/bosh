@@ -272,3 +272,47 @@ async fn titles_from_names_scanned_as_local_become_generated() {
         ]
     );
 }
+
+#[tokio::test]
+async fn libraries_with_the_servers_language_or_country_go_on_following_it() {
+    // As an older server's database meets the step that records whether a
+    // library follows the server's.
+    const STEP: i64 = 20_261_227_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    sqlx::query("UPDATE catalog_defaults SET language = 'fr', country = 'GB'").execute(&pool).await.unwrap();
+    for (n, language, country) in [(1, "fr", "GB"), (2, "en", "GB"), (3, "fr", "US"), (4, "de", "IE")] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Movies', 'movies', ?2, ?3, ?4, 0, 1)",
+        )
+        .bind(id(n))
+        .bind(i64::from(n))
+        .bind(language)
+        .bind(country)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    assert_eq!(db.schema().await.unwrap(), Schema::Older);
+    db.migrate().await.unwrap();
+    let follows: Vec<(bool, bool)> =
+        sqlx::query_as("SELECT language_follows, country_follows FROM libraries ORDER BY position")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    assert_eq!(follows, [(true, true), (false, true), (true, false), (false, false)]);
+    db.close().await;
+}

@@ -13,6 +13,8 @@ const detail = (library: typeof movies, root: string) => ({
   ...library,
   language: "en",
   country: "US",
+  language_follows: true,
+  country_follows: true,
   locations: [{ id: `${library.id}-f`, connection: "c", root, reachable: true }],
 });
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
@@ -316,26 +318,54 @@ test("what a page said when it sent you on is said once, not again on Back and F
   expect(await screen.findByText("Nothing said")).toBeTruthy();
 });
 
-test("a new library is made with the language and country it shows, the server's until another is chosen", async () => {
+test("a new library follows the server's language and country unless another is chosen", async () => {
   const sent = signedIn({
     "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "fr", country: "GB" } }),
     "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
     "POST /api/v1/libraries": (body) => ({ status: 201, body: { ...movies, name: (body as { name: string }).name } }),
   });
   start("/settings/libraries/new");
-  expect(((await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement).value).toBe("fr");
+  const language = (await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement;
+  expect(language.selectedOptions[0]?.textContent).toBe("The server's (Français)");
+  expect((screen.getByLabelText("Country") as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+    "The server's (United Kingdom)",
+  );
+  await userEvent.selectOptions(screen.getByLabelText("Country"), "IE");
   await userEvent.type(screen.getByLabelText("Name"), "Films");
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   await userEvent.click(screen.getByRole("button", { name: "Add library" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1));
+  // The language left on the server's isn't sent, so it follows; the
+  // country chosen is set.
   expect(sentTo(sent, "POST /api/v1/libraries")[0]?.body).toEqual({
     name: "Films",
     kind: "movies",
-    language: "fr",
-    country: "GB",
+    country: "IE",
     locations: [{ root: "/media" }],
   });
   expect(await screen.findByText(/Added Films/)).toBeTruthy();
+});
+
+test("a library's language is set, and follows the server's again when that's chosen", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "PATCH /api/v1/libraries/l1": (body) => {
+      const { language } = body as { language: string | null };
+      return {
+        status: 200,
+        body: { ...detail(movies, "/media/Movies"), language: language ?? "en", language_follows: language === null },
+      };
+    },
+  });
+  start("/settings/libraries/l1");
+  const language = (await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement;
+  expect(language.selectedOptions[0]?.textContent).toBe("The server's (English)");
+  await userEvent.selectOptions(language, "en");
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/libraries/l1")[0]?.body).toEqual({ language: "en" }));
+  await waitFor(() => expect(language.selectedOptions[0]?.textContent).toBe("English"));
+  await userEvent.selectOptions(language, "The server's (English)");
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/libraries/l1")[1]?.body).toEqual({ language: null }));
 });
 
 test("without the server's language and country, a new library shows none to choose and isn't sent", async () => {

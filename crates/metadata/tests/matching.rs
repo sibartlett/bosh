@@ -253,7 +253,7 @@ async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
     let found = candidates().await;
     assert_ne!(found, "[]");
 
-    let french = catalog::LibraryChange { language: Some("fr".into()), ..Default::default() };
+    let french = catalog::LibraryChange { language: Some(Some("fr".into())), ..Default::default() };
     s.catalog.change_library(s.library, french.clone()).await.unwrap().unwrap();
     assert_eq!(candidates().await, found, "the candidates found stay to choose from meanwhile");
     assert_eq!(s.run().await.waiting, 1, "asked again in French");
@@ -266,9 +266,9 @@ async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
     assert_eq!(s.fake.requests(), asked);
 
     // A library that follows the server's country moves with it.
-    let library = s.catalog.library(s.library).await.unwrap().unwrap();
+    let following = catalog::LibraryChange { country: Some(None), ..Default::default() };
+    let library = s.catalog.change_library(s.library, following).await.unwrap().unwrap();
     let to = if library.country == "GB" { "IE" } else { "GB" };
-    s.catalog.set_defaults(None, Some(&library.country)).await.unwrap();
     let changed = s.catalog.set_defaults(None, Some(to)).await.unwrap();
     assert_eq!(changed.country_followed, [s.library]);
     assert_eq!(s.run().await.waiting, 1, "asked again for the new country");

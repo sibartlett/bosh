@@ -32,6 +32,7 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
+    db: db::Db,
     api: Api,
     jobs: jobs::Jobs,
 }
@@ -70,7 +71,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
+    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Shows")).unwrap();
@@ -81,7 +82,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, api, jobs }
+    Server { _dir: dir, media, db, api, jobs }
 }
 
 impl Server {
@@ -449,6 +450,79 @@ async fn libraries_follow_the_servers_language_and_country() {
     }
     let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
     assert_eq!(kept, json!({ "name": "Home", "language": "fr", "country": "GB" }), "nothing wrong is saved");
+}
+
+#[tokio::test]
+async fn a_library_set_to_the_servers_language_keeps_it() {
+    let s = server(Some(OWNER)).await;
+    let library = |id: &Value| format!("/api/v1/libraries/{}", id.as_str().unwrap());
+    let set = json(
+        s.add(json!({
+            "name": "Movies", "kind": "movies", "language": "en", "country": "US",
+            "locations": [{ "root": s.root("Movies") }]
+        }))
+        .await,
+    )
+    .await;
+    assert_eq!((&set["language_follows"], &set["country_follows"]), (&json!(false), &json!(false)), "{set}");
+    let following =
+        json(s.add(json!({ "name": "Shows", "kind": "shows", "locations": [{ "root": s.root("Shows") }] })).await)
+            .await;
+    assert_eq!((&following["language_follows"], &following["country_follows"]), (&json!(true), &json!(true)));
+
+    let changed = json(
+        s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "language": "fr", "country": "GB" }))).await,
+    )
+    .await;
+    assert_eq!(
+        changed["refetch"],
+        json!([
+            { "what": "titles", "libraries": [following["id"]] },
+            { "what": "ratings", "libraries": [following["id"]] },
+        ]),
+        "only the one that follows"
+    );
+    let kept = json(s.send(Method::GET, &library(&set["id"]), None).await).await;
+    assert_eq!((kept["language"].as_str(), kept["country"].as_str()), (Some("en"), Some("US")), "set on purpose");
+
+    // Sent as null, it follows the server's again, which it takes at once.
+    let back = s.send(Method::PATCH, &library(&set["id"]), Some(json!({ "language": null }))).await;
+    assert_eq!(back.status(), StatusCode::OK);
+    let back = json(back).await;
+    assert_eq!((back["language"].as_str(), &back["language_follows"]), (Some("fr"), &json!(true)));
+    assert_eq!((back["country"].as_str(), &back["country_follows"]), (Some("US"), &json!(false)));
+    // Set to the server's own, it stops following.
+    let own = json(s.send(Method::PATCH, &library(&following["id"]), Some(json!({ "country": "GB" }))).await).await;
+    assert_eq!((own["country"].as_str(), &own["country_follows"]), (Some("GB"), &json!(false)));
+
+    let changed = json(
+        s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "language": "de", "country": "IE" }))).await,
+    )
+    .await;
+    let mut both = vec![set["id"].as_str().unwrap(), following["id"].as_str().unwrap()];
+    both.sort_unstable();
+    assert_eq!(changed["refetch"], json!([{ "what": "titles", "libraries": both }]), "neither follows the country");
+    let set = json(s.send(Method::GET, &library(&set["id"]), None).await).await;
+    assert_eq!((set["language"].as_str(), set["country"].as_str()), (Some("de"), Some("US")));
+    let following = json(s.send(Method::GET, &library(&following["id"]), None).await).await;
+    assert_eq!((following["language"].as_str(), following["country"].as_str()), (Some("de"), Some("GB")));
+}
+
+#[tokio::test]
+async fn the_servers_settings_save_whole_or_not_at_all() {
+    let s = server(Some(OWNER)).await;
+    // The database fails after the name is written, at the language.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql("CREATE TRIGGER refuse BEFORE UPDATE ON catalog_defaults BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let failed =
+        s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "name": "Home", "language": "fr" }))).await;
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!(kept, json!({ "name": null, "language": "en", "country": "US" }), "the name isn't saved alone");
 }
 
 #[tokio::test]
