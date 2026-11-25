@@ -160,10 +160,6 @@ each Plex title among the server's works:
 
 ## Watch state and history
 
-Resume positions are the first thing imported, in phase 1a, for the
-early check of one movie from Plex to the Apple TV and back to the web
-client ([the early resume check](jellyfin.md#the-early-resume-check)).
-
 - **Watched**, **resume points** and **ratings** of each Home user, read
   as that user (switching to them as the Home's administrator). Plex's
   ratings (0 to 10) are stored as they are, as every rating here is 1 to

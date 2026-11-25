@@ -478,12 +478,12 @@ TV stands for those too, apart from what differs in the devices' players.
 
 In phase 1a, as soon as one movie plays in the browser, a first slice of
 this API is checked on the reference Synology and a real Apple TV, in
-Swiftfin or Infuse ([PLAN.md](../PLAN.md#phases)): a movie partly watched
-in Plex, its file scanned and its position imported for one profile
-([moving-in.md](moving-in.md#watch-state-and-history)), resumes on the
-Apple TV at that position; stopped later in the movie, it resumes in the
-web client at the new position. The app and version used are noted in the
-release's checks. Phase 1c widens this to the apps and devices above and
+Swiftfin or Infuse ([PLAN.md](../PLAN.md#phases)): a movie stopped
+partway in the web client resumes on the Apple TV at that position;
+stopped later in the movie, it resumes in the web client at the new
+position. The app and version used are noted in the
+release's checks. Phase 1c widens this to the apps and devices above, positions imported
+from Plex ([moving-in.md](moving-in.md#watch-state-and-history)), and
 the month with Plex turned off.
 
 The Live TV check includes a channel with no connection free: which of
