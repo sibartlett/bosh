@@ -166,9 +166,12 @@ dependencies = [
  "db",
  "futures-util",
  "http-body-util",
+ "integrations",
  "rust-embed",
  "serde",
  "serde_json",
+ "sources-api",
+ "sources-local",
  "tempfile",
  "tokio",
  "tower",
@@ -496,6 +499,7 @@ dependencies = [
 name = "catalog"
 version = "0.0.0"
 dependencies = [
+ "context",
  "db",
  "sqlx",
  "tempfile",
@@ -3638,8 +3642,10 @@ dependencies = [
  "serde_json",
  "sources-api",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

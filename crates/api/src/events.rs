@@ -55,6 +55,8 @@ pub enum EventType {
     /// A connection's health changed: its `connection` id and `health`
     /// (administrators only).
     ConnectionHealth,
+    /// A library was added, changed or removed: its `library` id.
+    LibraryChanged,
 }
 
 impl EventType {
@@ -63,6 +65,7 @@ impl EventType {
             Self::Reset => "reset",
             Self::ServerStopping => "server_stopping",
             Self::ConnectionHealth => "connection_health",
+            Self::LibraryChanged => "library_changed",
         }
     }
 }

@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
 
-type Handler = (body: unknown) => { status: number; body?: unknown; headers?: Record<string, string> };
+type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; headers?: Record<string, string> };
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 function serve(routes: Record<string, Handler>) {
@@ -15,7 +15,7 @@ function serve(routes: Record<string, Handler>) {
     const text = await request.text();
     const body = text ? JSON.parse(text) : undefined;
     sent.push({ route, body, headers: request.headers });
-    const answer = routes[route]?.(body) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
     return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
       status: answer.status,
       headers: { "Content-Type": "application/json", ...answer.headers },
@@ -157,4 +157,60 @@ test("the link in the server's log fills in the setup code", async () => {
   await user.click(screen.getByRole("button", { name: "Set up" }));
   expect(await screen.findByText("No libraries yet.")).toBeTruthy();
   expect(sentCode).toBe("ABCD-EFGH-JKLM");
+});
+
+test("an administrator adds a library from a folder on the server", async () => {
+  const libraries: { id: string; name: string; kind: string }[] = [];
+  const folders: Record<string, unknown> = {
+    "": { path: null, parent: null, more: false, items: [{ name: "volume1", path: "/volume1" }] },
+    "/volume1": { path: "/volume1", parent: "/", more: false, items: [{ name: "Movies", path: "/volume1/Movies" }] },
+    "/volume1/Movies": { path: "/volume1/Movies", parent: "/volume1", more: false, items: [] },
+  };
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/folders": (_, url) => ({ status: 200, body: folders[url.searchParams.get("path") ?? ""] }),
+    "POST /api/v1/libraries": (body) => {
+      const { name, kind } = body as { name: string; kind: string };
+      if (name.trim() === "") {
+        return { status: 422, body: { code: "invalid", message: "Check the name.", details: { fields: { name: "It's empty." } } } };
+      }
+      libraries.push({ id: "l1", name, kind });
+      return { status: 201, body: { id: "l1", name, kind, language: "en", country: "US", locations: [] } };
+    },
+  });
+  const user = userEvent.setup();
+  start();
+
+  await user.click(await screen.findByRole("button", { name: "Add a library" }));
+  await user.click(await screen.findByRole("button", { name: "volume1" }));
+  await user.click(await screen.findByRole("button", { name: "Movies" }));
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  expect(screen.getByText("/volume1/Movies", { selector: "strong" })).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Kind"), "movies");
+  // A blank name can't be sent by the form, so the server's check is shown
+  // by sending spaces.
+  await user.type(screen.getByLabelText("Name"), " ");
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("It's empty.")).toBeTruthy();
+
+  await user.clear(screen.getByLabelText("Name"));
+  await user.type(screen.getByLabelText("Name"), "Movies");
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Movies (movies)")).toBeTruthy();
+  const post = sent.filter((s) => s.route === "POST /api/v1/libraries").at(-1);
+  expect(post?.body).toEqual({ name: "Movies", kind: "movies", locations: [{ root: "/volume1/Movies" }] });
+});
+
+test("members don't see Add a library", async () => {
+  const member = { ...me, profile: { ...me.profile, role: "member" } };
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: member }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+  });
+  start();
+  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
 });

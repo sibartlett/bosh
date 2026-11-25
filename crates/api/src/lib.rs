@@ -31,6 +31,7 @@ use axum::response::{IntoResponse, Response};
 use catalog::Catalog;
 use context::Context;
 use db::Db;
+use integrations::Connections;
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -92,6 +93,7 @@ pub(crate) struct Inner {
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
+    pub(crate) connections: Connections,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -105,7 +107,14 @@ impl std::ops::Deref for AppState {
 }
 
 impl Api {
-    pub fn new(context: Context, db: Db, accounts: Accounts, catalog: Catalog, auth: Arc<dyn Auth>) -> Self {
+    pub fn new(
+        context: Context,
+        db: Db,
+        accounts: Accounts,
+        catalog: Catalog,
+        connections: Connections,
+        auth: Arc<dyn Auth>,
+    ) -> Self {
         let hub = Hub::new(context.clone());
         let state = AppState(Arc::new(Inner {
             context,
@@ -114,6 +123,7 @@ impl Api {
             auth,
             accounts,
             catalog,
+            connections,
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -171,7 +181,7 @@ impl Api {
         (name = "server", description = "The server itself: health, what it is, this document"),
         (name = "events", description = "The event stream"),
         (name = "auth", description = "Setting up, signing in and out, and who is signed in"),
-        (name = "libraries", description = "Libraries"),
+        (name = "libraries", description = "Libraries, and the folders to make them from"),
     ),
     components(schemas(ErrorCode, EventType)),
 )]
@@ -185,7 +195,9 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
-        .routes(routes!(libraries::list))
+        .routes(routes!(libraries::list, libraries::add))
+        .routes(routes!(libraries::get, libraries::remove))
+        .routes(routes!(libraries::folders))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream));

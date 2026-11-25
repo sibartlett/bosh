@@ -14,9 +14,12 @@ catalog.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
+integrations.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sources-api.workspace = true
+sources-local.workspace = true
 tokio = { workspace = true, features = ["net", "sync", "time", "macros"] }
 tracing.workspace = true
 utoipa.workspace = true
@@ -25,6 +28,8 @@ uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+integrations.workspace = true
+sources-local.workspace = true
 http-body-util = "0.1.5"
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
