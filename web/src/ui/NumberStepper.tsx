@@ -45,6 +45,11 @@ export function NumberStepper(props: {
     setTyped(String(next));
     if (next !== props.value) props.onChange(next);
   };
+  const commit = () => {
+    const n = Number(typed);
+    if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
+    else set(nearestStep(n, min, step));
+  };
   return (
     <div className={cx("flex flex-col gap-1.5", props.className)}>
       <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
@@ -69,10 +74,15 @@ export function NumberStepper(props: {
           disabled={props.disabled}
           aria-describedby={props.hint ? `${id}-hint` : undefined}
           onChange={(e) => setTyped(e.target.value)}
-          onBlur={() => {
-            const n = Number(typed);
-            if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
-            else set(nearestStep(n, min, step));
+          onBlur={commit}
+          onKeyDown={(e) => {
+            // Enter submits the form before the field is left: what's typed
+            // is set first, and the form submitted once it has it.
+            if (e.key !== "Enter" || !e.currentTarget.form) return;
+            e.preventDefault();
+            const form = e.currentTarget.form;
+            commit();
+            setTimeout(() => form.requestSubmit());
           }}
           className={cx(controlClass, "w-20 text-center tabular-nums")}
         />

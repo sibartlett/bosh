@@ -51,7 +51,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">Home</h1>
         {stale}
-        <EmptyState icon="libraries" title="No libraries yet" action={isAdmin(me) && <AddLibrary kind="primary" />}>
+        <EmptyState icon="libraries" title="Nothing to watch yet" action={isAdmin(me) && <AddLibrary kind="primary" />}>
           {isAdmin(me)
             ? "Add a library from a folder of films on this server, and Bosh reads it."
             : "Libraries come from whoever runs this server. Ask them to add one."}
@@ -91,8 +91,13 @@ export function HomePage({ me }: { me: Me }) {
   );
 }
 
+/** A library row's link to the whole library: "All movies", for a movie library. */
+const allOf: Record<string, string> = { movies: "All movies", shows: "All shows" };
+
 function Row({ row, items }: { row: HomeRow; items: WorkInfo[] }) {
-  const more = row.library ? { to: `/libraries/${row.library}`, label: "See all" } : undefined;
+  const libraries = useQuery(librariesQuery);
+  const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
+  const more = row.library ? { to: `/libraries/${row.library}`, label: (kind && allOf[kind]) || "See all" } : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (

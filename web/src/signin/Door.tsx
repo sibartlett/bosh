@@ -1,0 +1,178 @@
+// The doorway (DESIGN.md#the-shell, "Sign-in and setup";
+// mockups/web/signin.html): the pages before the shell. The sidebar's
+// place holds the logo, and setup's steps under it; the panel sits in the
+// rest; Appearance at the sidebar's foot on setup. On phones the sidebar
+// becomes a band at the top. Sign-in lays its card over the whole window,
+// on the server's art.
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router";
+import { applyTheme, storedTheme, themes, type Theme } from "../shell/theme";
+import { cx, Icon, Logo } from "../ui";
+import "./door.css";
+
+export function Door(props: {
+  children: ReactNode;
+  /** What goes under the logo: setup's steps. */
+  side?: ReactNode;
+  /** Appearance at the sidebar's foot (setup; sign-in follows the system). */
+  appearance?: boolean;
+  /** Sign-in's card over the whole window, on art: its address, if there's art. */
+  art?: string | null;
+  /** Setup's steps start level with the step list, so the title stays put. */
+  steps?: boolean;
+  /** The end of setup, under its light. */
+  arrival?: boolean;
+  /** Which screen it shows, where that changes without the address (the code, then the account). */
+  screen?: string;
+}) {
+  const onArt = props.art !== undefined;
+  const main = useMoveFocus(props.screen);
+  return (
+    <div
+      className={cx(
+        "isolate min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)] wide:grid-rows-[1fr_auto]",
+        onArt && "door-on-art",
+      )}
+    >
+      {onArt && (
+        <div
+          className="door-art"
+          aria-hidden="true"
+          data-art={props.art ? "" : undefined}
+          style={props.art ? ({ "--art": `url("${props.art}")` } as React.CSSProperties) : undefined}
+        />
+      )}
+      <aside
+        aria-label="Bosh"
+        className={cx(
+          "flex flex-col gap-6 wide:col-start-1 wide:row-span-2 wide:px-4 wide:pt-8 wide:pb-4",
+          "max-wide:flex-row max-wide:flex-wrap max-wide:items-center max-wide:justify-between max-wide:gap-x-4 max-wide:gap-y-2 max-wide:px-gutter max-wide:py-4",
+          onArt ? "relative z-[1] bg-transparent" : "border-line bg-sunken max-wide:border-b wide:border-r",
+        )}
+      >
+        <div className="wide:px-3">
+          <Logo label="Bosh" className="h-auto w-[100px] wide:w-[150px]" />
+        </div>
+        {props.side}
+      </aside>
+      <main
+        id="content"
+        ref={main}
+        tabIndex={-1}
+        className={cx(
+          "focus:outline-none wide:row-span-2 wide:grid wide:px-[clamp(16px,7vw,112px)] wide:py-section",
+          "max-wide:px-gutter max-wide:pt-8 max-wide:pb-10",
+          onArt ? "wide:col-span-full" : "wide:col-start-2",
+          props.steps ? "wide:content-start wide:pt-20" : "wide:content-center",
+          props.arrival && "door-arrival",
+          onArt && "max-wide:grid max-wide:min-h-[calc(100dvh-5rem)] max-wide:content-center",
+        )}
+      >
+        {props.children}
+      </main>
+      {props.appearance && (
+        <div className="door-foot z-[1] p-4 wide:col-start-1 wide:row-start-2 max-wide:border-t max-wide:border-line max-wide:px-gutter max-wide:pb-8">
+          <Appearance />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Whether a doorway screen was shown since the page loaded. */
+let doorShown = false;
+
+/** Forgets a doorway screen was shown, as a newly loaded page would: for tests. */
+export function forgetDoorShown() {
+  doorShown = false;
+}
+
+/**
+ * As the screen changes, focus goes to the new screen's title, so it's
+ * heard (DESIGN.md#focus-and-keyboard): a new address, a new screen at the
+ * same one, or a doorway page opened from another (setup's end, after its
+ * last step). The first screen since the page loaded keeps the browser's
+ * focus, or the field a screen puts it in.
+ */
+function useMoveFocus(screen: string | undefined) {
+  const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const shown = useRef<string | null>(null);
+  const at = `${pathname}#${screen ?? ""}`;
+  useEffect(() => {
+    const mounting = shown.current === null;
+    // StrictMode runs the effect twice on mount.
+    if (shown.current === at) return;
+    shown.current = at;
+    if (mounting && !doorShown) {
+      doorShown = true;
+      return;
+    }
+    window.scrollTo?.(0, 0);
+    // A screen that put focus in itself (a field in error) keeps it there.
+    const focused = document.activeElement;
+    if (focused && focused !== main.current && main.current?.contains(focused)) return;
+    const title = main.current?.querySelector<HTMLElement>("h1");
+    (title ?? main.current)?.focus({ preventScroll: true });
+  }, [at]);
+  return main;
+}
+
+/** Appearance: the system's, or light or dark pinned in this browser. */
+function Appearance() {
+  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 border-0 p-0 wide:max-w-none max-wide:max-w-[20rem]">
+      <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">Appearance</legend>
+      <div className="door-theme flex gap-0.5 rounded-md bg-well p-1">
+        {themes.map(([value, label, icon]) => (
+          <label
+            key={value}
+            className={cx(
+              "flex min-h-8 min-w-0 flex-1 basis-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-1.5 py-1 text-xs font-medium",
+              "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus has-[:focus-visible]:outline-offset-1",
+              theme === value
+                ? "border border-line-control bg-raised text-primary-strong shadow-xs"
+                : "text-ink-soft hover:text-ink",
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={theme === value}
+              className="sr-only"
+              onChange={() => {
+                setTheme(value);
+                applyTheme(value);
+              }}
+            />
+            <Icon name={icon} className="size-4" />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** A screen's panel: 28rem, or wider for wide forms; entering as it shows. */
+export function Panel(props: { children: ReactNode; width?: "narrow" | "wide" | "wider"; className?: string }) {
+  const width = { narrow: "max-w-[28rem]", wide: "max-w-[34rem]", wider: "max-w-[38rem]" }[props.width ?? "narrow"];
+  return <div className={cx("door-enter w-full", width, props.className)}>{props.children}</div>;
+}
+
+/** A screen's title, which focus moves to as the screen changes. */
+export function Title({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <h1 tabIndex={-1} className={cx("font-display text-heading [overflow-wrap:anywhere] focus:outline-none", className)}>
+      {children}
+    </h1>
+  );
+}
+
+/** The line under a title. */
+export function Lede({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cx("mt-3 text-lg text-ink-soft [text-wrap:pretty]", className)}>{children}</p>;
+}

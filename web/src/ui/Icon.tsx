@@ -32,6 +32,11 @@ const paths = {
   system: "M3.5 5h17v11h-17zM8.5 20h7M12 16v4",
   libraries: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
   alert: "M12 3 2.5 20h19z M12 10v4 M12 17h.01",
+  info: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1",
+  skip: "M5 12h10M12 8l4 4-4 4M19 6v12",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
+  processor: "M5 5h14v14H5zM9 9h6v6H9z",
 } as const;
 
 export type IconName = keyof typeof paths;

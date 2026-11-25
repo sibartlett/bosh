@@ -34,6 +34,10 @@ export class Failure extends Error {
     message: string,
     /** Which fields failed their checks, and why. */
     readonly fields: Record<string, string> = {},
+    /** How long `Retry-After` said to wait, in seconds, where it said. */
+    readonly retryAfter?: number,
+    /** Why, as the key the server gives (`details.reason`), where it gives one. */
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -44,13 +48,17 @@ function unreachable(): Failure {
   return new Failure(0, "Can't reach the server. Check that it's running, then try again.");
 }
 
-/** How long `Retry-After` says to wait, in words. */
-function waitFor(response: Response): string {
+/** How long `Retry-After` says to wait, in seconds, if it says. */
+function retryAfter(response: Response): number | undefined {
   const seconds = Number(response.headers.get("Retry-After"));
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  if (seconds < 60) return ` Try again in ${seconds} seconds.`;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
+/** "Try again in 10 minutes.", for a wait in seconds. */
+export function tryAgainIn(seconds: number): string {
+  if (seconds < 60) return `Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
   const minutes = Math.ceil(seconds / 60);
-  return ` Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+  return `Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
 }
 
 /** The data of a successful answer, or a `Failure` with the server's words. */
@@ -67,9 +75,11 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   // A proxy in front of the server that couldn't reach it, rather than the
   // server's own answer, which always says what went wrong.
   if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
-  const fields = (body.details as { fields?: Record<string, string> } | undefined)?.fields ?? {};
+  const details = body.details as { fields?: Record<string, string>; reason?: unknown } | undefined;
   const message = body.message ?? `The server answered ${response.status}.`;
-  throw new Failure(response.status, message + waitFor(response), fields);
+  const wait = retryAfter(response);
+  const reason = typeof details?.reason === "string" ? details.reason : undefined;
+  throw new Failure(response.status, wait ? `${message} ${tryAgainIn(wait)}` : message, details?.fields ?? {}, wait, reason);
 }
 
 /**

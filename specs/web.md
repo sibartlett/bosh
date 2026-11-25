@@ -1,12 +1,16 @@
 # The web client
 
 Status: **draft**. Expect changes. Built so far, in `web/`: signing in
-and first-run setup (plain forms, not yet setup's steps); the foundations
+(the card over plain `night`, the server's name, its errors and why a
+session ended) and first-run setup's steps (the code, the owner's
+account, Your server, Libraries, Playback and the end, with the step
+list, Skip for now, Finish setup later and resuming); the foundations
 from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
-menu with Appearance and Sign out, Settings (a placeholder for now), Skip
-to content, `/` to search and the server bar; Home's rows from
+menu with Appearance and Sign out, Settings (Libraries and Playback
+whole, and of Server and Connections what setup lets you skip; the other
+areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
 library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned; a library as a grid of posters by title, a page at a
@@ -25,7 +29,14 @@ lets it go until it's shown, as HTTP/1.1 allows a server only a few
 connections per browser); a page that can't be brought up to date stays
 as it was, under a notice with Retry. The player is the plain one of phase 0,
 loaded on demand.
-Not yet: i18next (the words are still in the code); the event stream's
+Not yet: i18next (the words are still in the code); the sign-in page's
+backdrop (the server has no address for art before signing in, so it's
+plain `night`), and the server saying why a session ended (the page
+says it ended, and names the reason once the server gives one); setup's
+progress kept by the server (it's kept in the browser, so it resumes in
+the same browser only), a Docker server with nothing mounted told apart
+(the Libraries step's note follows the way of running chosen on the
+code step), and the transcoder's address in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
 scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
 and crew, seasons and episodes, people, collections, playlists; sorts,
@@ -157,6 +168,11 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
+
+Built as below, but for How to start (phase 1c), passkeys, Playback's
+question about casting (it comes with casting), and resuming in another
+browser: how far setup got is kept in the browser that ran it, for the
+owner's account, as the server keeps no record of it yet.
 
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Above the field, where to

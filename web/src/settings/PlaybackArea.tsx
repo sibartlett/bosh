@@ -6,12 +6,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, call } from "../api";
 import type { components } from "../schema";
-import { Badge, Button, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
+import { Badge, Button, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./common";
+import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
 type Change = components["schemas"]["PlaybackSettingsChange"];
-type Limit = components["schemas"]["LimitView"];
 
 export const playbackQuery = {
   queryKey: ["settings", "playback"],
@@ -193,34 +193,4 @@ function PlaybackForm({ view }: { view: View }) {
 function Failed({ error }: { error: unknown }) {
   if (!error || aboutFields(error)) return null;
   return <Problem error={asError(error)} />;
-}
-
-/** A limit, with − and +: kept within 1 and the most it can be, saved as it changes. */
-function Stepper(props: {
-  label: string;
-  limit: Limit;
-  hint: (byDefault: number | string) => string;
-  error?: string;
-  revision?: number;
-  onChange: (n: number) => void;
-}) {
-  const shown = props.limit.set ?? props.limit.value ?? props.limit.default ?? 1;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <NumberStepper
-        label={props.label}
-        value={shown}
-        min={1}
-        max={props.limit.at_most}
-        hint={props.hint(props.limit.default ?? "unknown until the transcoder runs")}
-        revision={props.revision}
-        onChange={props.onChange}
-      />
-      {props.error && (
-        <p role="alert" className="text-sm text-danger">
-          {props.error}
-        </p>
-      )}
-    </div>
-  );
 }
