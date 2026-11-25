@@ -30,6 +30,17 @@ pub struct ScanTarget {
     pub reachable: bool,
 }
 
+/// A location to watch and walk, as the scanner's watcher needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchTarget {
+    pub location: Uuid,
+    pub connection: Uuid,
+    pub root: String,
+    pub reachable: bool,
+    /// When a scan last listed all of it, in milliseconds since 1970.
+    pub walked_at: Option<i64>,
+}
+
 /// A file the catalog has in a location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownFile {
@@ -189,6 +200,36 @@ impl Catalog {
                 position: r.position,
             })
             .collect())
+    }
+
+    /// Every location of a library of `kind`, to watch and walk.
+    pub async fn locations_of_kind(&self, kind: &str) -> Result<Vec<WatchTarget>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT l.id AS "id!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
+                      l.reachable AS "reachable!: bool", l.walked_at
+               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE b.kind = ?1"#,
+            kind
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| WatchTarget {
+                location: r.id,
+                connection: r.connection,
+                root: r.root,
+                reachable: r.reachable,
+                walked_at: r.walked_at,
+            })
+            .collect())
+    }
+
+    /// A scan listed all of `location` at `at` (milliseconds since 1970).
+    pub async fn set_walked(&self, location: Uuid, at: i64) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE locations SET walked_at = ?2 WHERE id = ?1", location, at).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Whether a location's files can be read now. Its works' availability

@@ -1,0 +1,282 @@
+//! Finding changes without being asked (scanning.md#finding-changes): a
+//! location whose backend pushes is watched, and scanned a few seconds after
+//! its changes stop; every location is walked on a schedule as well, a day
+//! after its last walk when it's watched (events can be lost), six hours
+//! after when it isn't (a share that sends no events).
+//!
+//! [`Watcher::run`] keeps a watch on each reachable location of a library
+//! scanned so far, starting and stopping them as locations come, go, and go
+//! offline; the [`WALKS`] job, run by the same [`Watcher`], queues the walks
+//! that are due.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, WatchTarget};
+use context::Context;
+use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
+use integrations::Connections;
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Jobs};
+use sources_api::{ChangeSupport, Nudge};
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::SCAN_LOCATION;
+
+/// The job that queues the walks that are due; it has no subject.
+pub const WALKS: &str = "scan.walks";
+
+/// How often [`WALKS`] runs.
+pub const WALKS_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// A watched location is walked this long after its last walk: a safety
+/// net, since events can be lost.
+pub const WALK_WATCHED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A location that isn't watched is walked this long after its last walk.
+pub const WALK_UNWATCHED: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// A watched location is scanned once its changes have stopped this long.
+pub const QUIET: Duration = Duration::from_secs(5);
+
+/// A location whose changes never stop (a long copy into it) is scanned at
+/// least this often all the same; what's still being written settles first.
+pub const LONGEST: Duration = Duration::from_secs(5 * 60);
+
+/// How often the watcher looks for locations added, removed, or back.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
+
+/// After a watch ends, how long before it's tried again.
+const WATCH_AGAIN: Duration = Duration::from_secs(10 * 60);
+
+/// The library kinds scanned so far.
+const SCANNED_KINDS: &[&str] = &["movies"];
+
+/// Watches locations, and runs [`WALKS`] jobs.
+pub struct Watcher {
+    context: Context,
+    catalog: Catalog,
+    connections: Connections,
+    /// The locations being watched now.
+    watched: Mutex<HashSet<Uuid>>,
+    quiet: Duration,
+}
+
+/// One location's watch.
+struct Watching {
+    connection: Uuid,
+    root: String,
+    task: JoinHandle<()>,
+    /// When it was first seen ended, in milliseconds since 1970.
+    ended: Option<i64>,
+}
+
+impl Watcher {
+    pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
+        Self::with_quiet(context, catalog, connections, QUIET)
+    }
+
+    /// One that waits `quiet` after a location's last change before
+    /// scanning it.
+    pub fn with_quiet(context: Context, catalog: Catalog, connections: Connections, quiet: Duration) -> Arc<Self> {
+        Arc::new(Self { context, catalog, connections, watched: Mutex::new(HashSet::new()), quiet })
+    }
+
+    /// Whether `location` is being watched now.
+    pub fn is_watched(&self, location: Uuid) -> bool {
+        self.watched.lock().unwrap_or_else(PoisonError::into_inner).contains(&location)
+    }
+
+    fn set_watched(&self, location: Uuid, watched: bool) {
+        let mut set = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
+        if watched {
+            set.insert(location);
+        } else {
+            set.remove(&location);
+        }
+    }
+
+    /// Keeps the watches, queuing a scan through `jobs` when a location
+    /// changes, until `stopping` turns true.
+    pub async fn run(self: Arc<Self>, jobs: Jobs, mut stopping: watch::Receiver<bool>) {
+        let mut watching: HashMap<Uuid, Watching> = HashMap::new();
+        loop {
+            match self.targets().await {
+                Ok(targets) => self.refresh(&jobs, &mut watching, targets),
+                Err(err) => tracing::error!("the locations to watch can't be read: {err}"),
+            }
+            tokio::select! {
+                changed = stopping.changed() => if changed.is_err() || *stopping.borrow() { break },
+                () = tokio::time::sleep(LOOK_EVERY) => {}
+            }
+        }
+        for (location, watch) in watching {
+            watch.task.abort();
+            self.set_watched(location, false);
+        }
+    }
+
+    async fn targets(&self) -> Result<Vec<WatchTarget>, catalog::CatalogError> {
+        let mut targets = Vec::new();
+        for kind in SCANNED_KINDS {
+            targets.extend(self.catalog.locations_of_kind(kind).await?);
+        }
+        Ok(targets)
+    }
+
+    /// Starts the watches of locations that have none, and stops those of
+    /// locations gone, moved or offline. An offline location's scan looks
+    /// at it again, and its watch starts when it's back.
+    fn refresh(self: &Arc<Self>, jobs: &Jobs, watching: &mut HashMap<Uuid, Watching>, targets: Vec<WatchTarget>) {
+        let now = self.now_ms();
+        let wanted: HashMap<Uuid, &WatchTarget> =
+            targets.iter().filter(|t| t.reachable).map(|t| (t.location, t)).collect();
+        watching.retain(|location, watch| {
+            let keep = wanted.get(location).is_some_and(|t| t.connection == watch.connection && t.root == watch.root);
+            if !keep {
+                watch.task.abort();
+                self.set_watched(*location, false);
+            }
+            keep
+        });
+        for (location, target) in wanted {
+            if let Some(watch) = watching.get_mut(&location) {
+                if !watch.task.is_finished() {
+                    continue;
+                }
+                let ended = *watch.ended.get_or_insert(now);
+                if now.saturating_sub(ended) < ms(WATCH_AGAIN) {
+                    continue;
+                }
+            }
+            match self.start(jobs, target) {
+                Some(task) => {
+                    watching.insert(
+                        location,
+                        Watching { connection: target.connection, root: target.root.clone(), task, ended: None },
+                    );
+                }
+                // Not watchable now: walked on its schedule; tried again
+                // later, as its connection may open.
+                None => {
+                    watching.insert(
+                        location,
+                        Watching {
+                            connection: target.connection,
+                            root: target.root.clone(),
+                            task: tokio::spawn(async {}),
+                            ended: Some(now),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Starts watching `target`, if its backend can push.
+    fn start(self: &Arc<Self>, jobs: &Jobs, target: &WatchTarget) -> Option<JoinHandle<()>> {
+        let open = self.connections.get(target.connection)?;
+        let backend = sources_api::source_of(open.as_ref())?;
+        let source = match backend.at(&target.root) {
+            Ok(source) => source,
+            Err(err) => {
+                tracing::warn!(location = %target.location, "the location can't be watched: {err}");
+                return None;
+            }
+        };
+        if source.capabilities().changes != ChangeSupport::Push {
+            return None;
+        }
+        let nudges = source.watch()?;
+        let watcher = Arc::clone(self);
+        let (location, jobs) = (target.location, jobs.clone());
+        Some(tokio::spawn(async move {
+            watcher.set_watched(location, true);
+            watcher.follow(location, nudges, &jobs).await;
+            watcher.set_watched(location, false);
+        }))
+    }
+
+    /// Scans `location` once each burst of nudges has stopped, until they
+    /// end.
+    async fn follow(&self, location: Uuid, mut nudges: BoxStream<'static, Nudge>, jobs: &Jobs) {
+        while nudges.next().await.is_some() {
+            let ended = self.settle(&mut nudges).await;
+            if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
+                tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
+            }
+            if ended {
+                break;
+            }
+        }
+        tracing::debug!(%location, "the location's watch ended; it's walked until it's watched again");
+    }
+
+    /// Waits for the nudges to stop for [`QUIET`], or for [`LONGEST`].
+    /// Returns whether they ended.
+    async fn settle(&self, nudges: &mut BoxStream<'static, Nudge>) -> bool {
+        let longest = tokio::time::sleep(LONGEST);
+        tokio::pin!(longest);
+        loop {
+            tokio::select! {
+                () = &mut longest => return false,
+                next = tokio::time::timeout(self.quiet, nudges.next()) => match next {
+                    Err(_) => return false,
+                    Ok(Some(Nudge)) => {}
+                    Ok(None) => return true,
+                },
+            }
+        }
+    }
+
+    /// The locations whose walk is due: those never walked, those watched
+    /// and walked [`WALK_WATCHED`] ago, and the rest walked
+    /// [`WALK_UNWATCHED`] ago.
+    pub async fn walks_due(&self) -> Result<Vec<Uuid>, catalog::CatalogError> {
+        let now = self.now_ms();
+        Ok(self
+            .targets()
+            .await?
+            .into_iter()
+            .filter(|t| {
+                let every = if self.is_watched(t.location) { WALK_WATCHED } else { WALK_UNWATCHED };
+                t.walked_at.is_none_or(|at| now.saturating_sub(at) >= ms(every))
+            })
+            .map(|t| t.location)
+            .collect())
+    }
+
+    fn now_ms(&self) -> i64 {
+        ms(self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default())
+    }
+}
+
+fn ms(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+impl Handler for Watcher {
+    fn kind(&self) -> &'static str {
+        WALKS
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let due = self.walks_due().await.map_err(|err| JobError::retry(format!("the catalog failed: {err}")))?;
+            for location in due {
+                job.queue(SCAN_LOCATION, &location.to_string(), Class::Upkeep)
+                    .await
+                    .map_err(|err| JobError::retry(format!("a walk can't be queued: {err}")))?;
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+/// The schedule that runs [`WALKS`].
+pub fn walks_schedule() -> jobs::Schedule {
+    jobs::Schedule { name: WALKS.into(), every: WALKS_EVERY, kind: WALKS, subject: String::new(), class: Class::Upkeep }
+}

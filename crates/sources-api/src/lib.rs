@@ -131,8 +131,12 @@ pub trait Source: Send + Sync {
     }
 
     /// Wakes the caller when changes are waiting, where the backend can push
-    /// ([`ChangeSupport::Push`]).
-    fn watch(&self) -> Option<BoxStream<'_, Nudge>> {
+    /// ([`ChangeSupport::Push`]). The stream holds what it needs, so it
+    /// outlives the call. It nudges once as soon as it's watching, since
+    /// what changed before isn't known; it ends when no more nudges will
+    /// come (the location can't be watched, or stopped being), and the
+    /// caller then walks it instead.
+    fn watch(&self) -> Option<BoxStream<'static, Nudge>> {
         None
     }
 

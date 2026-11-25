@@ -12,6 +12,7 @@ bytes.workspace = true
 cap-std.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
+notify.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
 sources-api.workspace = true
@@ -20,12 +21,15 @@ tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 db.workspace = true
 sources-api = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

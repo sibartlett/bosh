@@ -19,8 +19,11 @@
 //! anything else. What's left: a `Path` handed to the transcoder is opened
 //! later, by it.
 //!
-//! Changes are found by walking, for now ([`ChangeSupport::ListOnly`]); file
-//! system events come with the scanner.
+//! Changes come as file system events ([`ChangeSupport::Push`]): a watch
+//! on the root nudges the scanner, which walks the location and compares.
+//! A share that sends no events for others' changes (NFS, SMB, AFP,
+//! WebDAV) isn't watched: its watch ends at once, and it's walked on a
+//! schedule instead (scanning.md#finding-changes).
 
 use std::collections::VecDeque;
 use std::io::{self, SeekFrom};
@@ -38,8 +41,8 @@ use integrations::{
 };
 use schemars::Schema;
 use sources_api::{
-    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Locator, LocatorSupport, PathError,
-    Reader, Source, SourceError, SourcePath,
+    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Locator, LocatorSupport, Nudge,
+    PathError, Reader, Source, SourceError, SourcePath,
 };
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -290,7 +293,7 @@ impl LocalSource {
         Self {
             root,
             capabilities: Capabilities {
-                changes: ChangeSupport::ListOnly,
+                changes: ChangeSupport::Push,
                 random_access: true,
                 locators: LocatorSupport { path: true, url: false, proxy: true },
                 // Hard links within a file system, once automation writes.
@@ -373,6 +376,34 @@ impl Source for LocalSource {
         stream::unfold(walker, |mut walker| async move { walker.next().await.map(|entry| (entry, walker)) }).boxed()
     }
 
+    /// Nudges on any change under the root but a read. Setting up the
+    /// watch reads the disk, so it's done once the stream is first polled;
+    /// a root that can't be read, or is on a share, ends the stream there.
+    fn watch(&self) -> Option<BoxStream<'static, Nudge>> {
+        let root = self.root.clone();
+        let started = async move {
+            let (nudges, nudged) = tokio::sync::mpsc::channel(1);
+            let shown = root.clone();
+            match blocking(move || start_watching(&root, nudges)).await {
+                Ok(watching) => Some((nudged, watching)),
+                Err(err) => {
+                    tracing::debug!(root = %shown.display(), "the location isn't watched, but walked: {err}");
+                    None
+                }
+            }
+        };
+        let nudges = stream::once(started).flat_map(|started| match started {
+            // The watcher lives as long as the stream: dropping it stops
+            // the watch.
+            Some((nudged, watching)) => stream::unfold((nudged, watching), |(mut nudged, watching)| async move {
+                nudged.recv().await.map(|nudge| (nudge, (nudged, watching)))
+            })
+            .boxed(),
+            None => stream::empty().boxed(),
+        });
+        Some(nudges.boxed())
+    }
+
     fn stat<'a>(&'a self, path: &'a SourcePath) -> BoxFuture<'a, Result<Option<Entry>, SourceError>> {
         Box::pin(async move { Ok(self.resolve(path).await?.1.map(|(_, meta)| entry(path.clone(), &meta))) })
     }
@@ -432,6 +463,90 @@ impl Source for LocalSource {
 }
 
 /// Runs file system calls off the async threads, as `tokio::fs` does.
+/// Watches `root` and everything under it, sending a nudge on each change.
+/// Nudges that come while one waits are one.
+fn start_watching(
+    root: &Path,
+    nudges: tokio::sync::mpsc::Sender<Nudge>,
+) -> Result<notify::RecommendedWatcher, SourceError> {
+    use notify::Watcher as _;
+    let real = std::fs::canonicalize(root).map_err(SourceError::Offline)?;
+    if let Some(share) = share_kind(&real) {
+        return Err(SourceError::Unsupported(share));
+    }
+    let first = nudges.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        // An error may be events lost: walking finds what they were.
+        if event.is_err() || event.is_ok_and(|event| changes(&event.kind)) {
+            let _ = nudges.try_send(Nudge);
+        }
+    })
+    .map_err(watch_failed)?;
+    watcher.watch(&real, notify::RecursiveMode::Recursive).map_err(watch_failed)?;
+    // What changed before the watch began isn't known: a walk finds it.
+    let _ = first.try_send(Nudge);
+    Ok(watcher)
+}
+
+fn watch_failed(err: notify::Error) -> SourceError {
+    SourceError::Io(io::Error::other(err))
+}
+
+/// Whether an event is a change: reading a file (the scanner's own, a
+/// player's) isn't.
+fn changes(kind: &notify::EventKind) -> bool {
+    use notify::event::{EventKind, MetadataKind, ModifyKind};
+    !matches!(kind, EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime)))
+}
+
+/// The kind of share `path` is on, when it's one whose events don't tell
+/// of changes made elsewhere: watching it would miss them.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(clippy::unnecessary_cast, clippy::cast_lossless, clippy::cast_possible_wrap)]
+fn share_kind(path: &Path) -> Option<&'static str> {
+    const NFS: i64 = 0x6969;
+    const SMB: i64 = 0x517b;
+    const CIFS: i64 = 0xff53_4d42;
+    const SMB2: i64 = 0xfe53_4d42;
+    const AFS: i64 = 0x5346_414f;
+    const CEPH: i64 = 0x00c3_6400;
+    const V9P: i64 = 0x0102_1997;
+    // A 32-bit system's is signed: its low 32 bits are the magic number.
+    let kind = (rustix::fs::statfs(path).ok()?.f_type as i64) & 0xffff_ffff;
+    match kind {
+        NFS => Some("watch an NFS share"),
+        SMB | CIFS | SMB2 => Some("watch an SMB share"),
+        AFS | CEPH | V9P => Some("watch a network file system"),
+        _ => None,
+    }
+}
+
+/// The kind of share `path` is on, when it's one whose events don't tell
+/// of changes made elsewhere: watching it would miss them.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+fn share_kind(path: &Path) -> Option<&'static str> {
+    let stat = rustix::fs::statfs(path).ok()?;
+    let name: Vec<u8> = stat.f_fstypename.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    match name.as_slice() {
+        b"nfs" => Some("watch an NFS share"),
+        b"smbfs" | b"cifs" => Some("watch an SMB share"),
+        b"afpfs" | b"webdav" | b"ftp" => Some("watch a network file system"),
+        _ => None,
+    }
+}
+
+/// Elsewhere (Windows), shares send their own changes' events.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd"
+)))]
+fn share_kind(_: &Path) -> Option<&'static str> {
+    None
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
 ) -> Result<T, SourceError> {

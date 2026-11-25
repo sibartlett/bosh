@@ -2,7 +2,9 @@
 
 Status: **draft**. Expect changes. Built so far, in `crates/scan`: a scan
 of a movie library's locations, run as a job when a library is added or
-asked for: which files are kept, reading a movie's name (from Pley's
+asked for, when a watched location changes, and on each location's walk's
+schedule (every 6 hours, or daily for a watched one, not yet set by the
+owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, and offline locations. In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
@@ -20,7 +22,8 @@ queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Not yet: probing as a step of the scan
 itself, the list of files with problems, NFO and sidecars, extras as
-works, `.plexignore`, watching for changes, an administrator confirming an
+works, `.plexignore`, scanning only the folders that changed, an
+administrator confirming an
 offline location's files gone, the Needs a match screen, choosing
 among pictures by language, resizing them, people, ratings, collections, refreshing, other providers, and
 shows and music.
@@ -88,9 +91,18 @@ Each location finds changes by what its backend can do
 
 | Backend can | The scanner |
 |---|---|
-| **Push** (file system events on this computer) | Watches the location and scans what changed, a few seconds after changes stop; a full walk once a day as a safety net, since events can be lost |
+| **Push** (file system events on this computer) | Watches the location and scans it a few seconds after changes stop (at least every 5 minutes while they don't), and once its watch begins, since what changed before isn't known; a full walk once a day as a safety net, since events can be lost |
 | **Cursor** (a source server's change feed) | Reads from its cursor on each nudge, and every 5 minutes ([federation.md](federation.md#the-change-feed)) |
 | **List only** (a network share without events, a bucket) | Walks on a schedule the owner sets (default every 6 hours for a share, daily for a metered bucket), comparing size and time with what it has |
+
+- **Shares on this computer**: a folder on an NFS, SMB, AFP or WebDAV
+  mount gets events only for changes made through this computer, so it
+  isn't watched: it's walked every 6 hours, like a list-only backend. A
+  FUSE mount (mergerfs, Unraid's user shares) is watched, as writes through
+  it send events; what's written beneath it elsewhere is found by the
+  daily walk. A watch that fails (Linux's limit on watches reached) leaves
+  the location walked every 6 hours, and is tried again every 10 minutes;
+  an offline location isn't watched until a scan finds it back.
 
 - **A scan when asked**: administrators scan a library or a folder now;
   a work's page scans its folder.
