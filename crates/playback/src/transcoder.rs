@@ -10,7 +10,8 @@ use bytes::Bytes;
 use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
 use transcoder_api::{
-    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, MediaInfo, ProbeRequest, TranscoderInfo,
+    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, MediaInfo, ProbeRequest, SubtitleRequest,
+    TranscoderInfo,
 };
 
 /// How long the transcoder may take to take a connection.
@@ -26,6 +27,9 @@ const JOB_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a job's file may take to start coming: the transcoder waits
 /// 45 seconds for a segment before it answers `timeout`.
 const FILE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a text subtitle track may take to start coming: a `partial`
+/// one answers within a few seconds, with what it has.
+const SUBTITLES_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a small request (ending a job, a hold) may take.
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A job's id, as the transcoder makes them, at most.
@@ -173,6 +177,31 @@ impl Transcoder {
             return Ok(response);
         }
         // An error's body is short: read as any other answer's.
+        match answer(Ok(response)).await {
+            Err(err) => Err(err),
+            Ok(_) => Err(TranscoderError::Unreadable("a failure read as a success".into())),
+        }
+    }
+
+    /// A text subtitle track as WebVTT (TRANSCODER.md#subtitles), as it
+    /// comes: the caller reads its body, and its `X-Bosh-Complete` header
+    /// for a `partial` one.
+    pub async fn subtitles(&self, request: &SubtitleRequest) -> Result<reqwest::Response, TranscoderError> {
+        let url = self.url("v1/subtitles")?;
+        let body = serde_json::to_vec(request).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
+        let response = self
+            .client
+            .post(url)
+            .bearer_auth(&*self.token)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .timeout(SUBTITLES_TIMEOUT)
+            .send()
+            .await
+            .map_err(|err| TranscoderError::Unreachable(err.without_url().to_string()))?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
         match answer(Ok(response)).await {
             Err(err) => Err(err),
             Ok(_) => Err(TranscoderError::Unreadable("a failure read as a success".into())),

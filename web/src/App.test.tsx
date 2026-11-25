@@ -19,7 +19,7 @@ vi.mock("hls.js", () => ({
   },
 }));
 
-type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; headers?: Record<string, string> };
+type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 function serve(routes: Record<string, Handler>) {
@@ -30,7 +30,7 @@ function serve(routes: Record<string, Handler>) {
     const body = text ? JSON.parse(text) : undefined;
     sent.push({ route, body, headers: request.headers });
     const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
-    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
+    return new Response(answer.raw ?? (answer.body === undefined ? null : JSON.stringify(answer.body)), {
       status: answer.status,
       headers: { "Content-Type": "application/json", ...answer.headers },
     });
@@ -330,6 +330,8 @@ const decision = {
   adaptive: false,
   original_only: false,
   reasons: ["container"],
+  subtitles: null,
+  subtitle_tracks: [],
 };
 
 test("a work plays from its library, and its player reports where it is", async () => {
@@ -497,4 +499,135 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
   expect(await screen.findByText("The sound was turned off to play on: turn it on in the player.")).toBeTruthy();
   expect((screen.getByLabelText("Player") as HTMLVideoElement).muted).toBe(true);
   vi.restoreAllMocks();
+});
+
+test("the subtitles menu lists the copy's tracks, and text chosen comes beside the stream", async () => {
+  const tracks = [
+    { id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: true, picture: false },
+    { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true },
+  ];
+  let plays = 0;
+  // jsdom has no text tracks: one that says what it's given.
+  const cues: string[] = [];
+  const track = { mode: "disabled", addCue: (cue: { text: string }) => cues.push(cue.text) };
+  HTMLMediaElement.prototype.addTextTrack = vi.fn(() => track as unknown as TextTrack);
+  vi.stubGlobal(
+    "VTTCue",
+    class {
+      constructor(
+        readonly startTime: number,
+        readonly endTime: number,
+        readonly text: string,
+      ) {}
+    },
+  );
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      if (plays === 1) return { status: 200, body: { ...decision, method: "direct", reasons: [], subtitle_tracks: tracks } };
+      return {
+        status: 200,
+        body: {
+          ...decision,
+          session: "s2",
+          url: "/api/v1/streams/n3w/file.mp4",
+          method: "direct",
+          reasons: [],
+          subtitle_tracks: tracks,
+          subtitles: { track: 2, delivery: "beside", url: "/api/v1/streams/n3w/subtitles.vtt" },
+        },
+      };
+    },
+    "GET /api/v1/streams/n3w/subtitles.vtt": () => ({
+      status: 200,
+      raw: "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello\n\n00:03.000 --> 00:04.000 align:start\n<i>there</i>\n",
+      headers: { "Content-Type": "text/vtt", "X-Bosh-Complete": "1" },
+    }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  const menu = (await screen.findByLabelText("Subtitles")) as HTMLSelectElement;
+  expect([...menu.options].map((o) => o.text)).toEqual(["Off", "English · SDH", "French · Forced"]);
+  expect(menu.value).toBe("off");
+  expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).not.toHaveProperty("subtitles");
+
+  await user.selectOptions(menu, "2");
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[1]?.body).toMatchObject({
+    subtitles: 2,
+    replaces: "s1",
+    keep_previous: true,
+    copy: "c1",
+  });
+  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+  beside.dispatchEvent(new Event("canplay"));
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  await vi.waitFor(() => expect(cues).toEqual(["Hello", "<i>there</i>"]));
+  expect(track.mode).toBe("showing");
+  expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("2");
+
+  // A quality changed later keeps the track picked.
+  await user.selectOptions(screen.getByLabelText("Quality"), "4m");
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[2]?.body).toMatchObject({ quality: "4m", subtitles: 2 });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (HTMLMediaElement.prototype as { addTextTrack?: unknown }).addTextTrack;
+});
+
+test("subtitles the server refused aren't asked for again", async () => {
+  const tracks = [{ id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: false }];
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      if (plays === 2) return { status: 429, body: { code: "too_many", message: "The transcoder is busy." } };
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [], subtitle_tracks: tracks } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  const menu = (await screen.findByLabelText("Subtitles")) as HTMLSelectElement;
+  await user.selectOptions(menu, "2");
+  await screen.findByText(/That can't change now/);
+  expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("off");
+
+  await user.selectOptions(screen.getByLabelText("Quality"), "4m");
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[2]?.body).not.toHaveProperty("subtitles");
+});
+
+test("subtitles the server left out aren't asked for again", async () => {
+  const tracks = [{ id: 5, codec: "hdmv_pgs_subtitle", language: "eng", title: null, forced: false, default: false, hearing_impaired: false, picture: true }];
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      const reasons = plays === 2 ? ["subtitles_left_out"] : [];
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons, subtitle_tracks: tracks } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await user.selectOptions(await screen.findByLabelText("Subtitles"), "5");
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+  beside.dispatchEvent(new Event("canplay"));
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  expect((screen.getByLabelText("Subtitles") as HTMLSelectElement).value).toBe("off");
+
+  await user.selectOptions(screen.getByLabelText("Quality"), "4m");
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")[2]?.body).not.toHaveProperty("subtitles");
 });

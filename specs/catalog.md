@@ -15,7 +15,9 @@ artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
 blob gone from the data folder fetched again; and pictures beside files,
 chosen as a work's `local` artwork over providers'. The blob store itself is
-in `crates/metadata`. And [search](#search) of works, by their titles,
+in `crates/metadata`. Of people's data: progress and watched state, and
+the subtitles a profile chose, kept on the show for an episode and on the
+work otherwise, by what the track is like. And [search](#search) of works, by their titles,
 sort and original titles and aliases (kept in `search_names` by
 triggers), as typed and through slips, with the index of slips built in
 the background and again at most every 30 seconds after a change, ranked

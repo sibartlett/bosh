@@ -15,16 +15,23 @@
 //! at that quality; at the Original, video that must be converted is made
 //! at the server's own quality for the copy. A player that moves between
 //! sizes by itself gets a converted stream in several sizes
-//! (playback.md#several-sizes). No subtitles yet; a file not yet probed
-//! plays as a transcode.
+//! (playback.md#several-sizes). A file not yet probed plays as a
+//! transcode.
+//!
+//! Subtitles (playback.md#subtitles) play beside the stream as WebVTT
+//! when they're text and the player shows WebVTT; in the file, played as
+//! it is, when the player shows their format itself; else they're drawn
+//! into the video, which converts it. ASS loses its styling as WebVTT
+//! rather than be drawn in.
 
 use transcoder_api::{
     AudioCodec, AudioMode, AudioRequest, DolbyVisionMode, DynamicRange, MediaInfo, MediaStream, OutputRange,
-    SegmentFormat, StreamKind, VariantRequest, VideoCodec, VideoMode, VideoRequest,
+    SegmentFormat, StreamKind, SubtitleBurnRequest, VariantRequest, VideoCodec, VideoMode, VideoRequest,
 };
 
 use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use crate::quality::{self, CopySize, QualityId};
+use crate::subtitles::{self, Wanted};
 
 /// How a copy plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,6 +111,15 @@ pub enum Reason {
     LoweredNetwork,
     /// Automatic lowered the quality for the device, which fell behind.
     LoweredDevice,
+    /// The subtitles are pictures the device doesn't show: they're drawn
+    /// into the video.
+    SubtitlePictures,
+    /// The device shows neither the subtitles' format nor WebVTT: they're
+    /// drawn into the video.
+    SubtitleFormat,
+    /// The subtitles chosen can't be shown here (the transcoder can't
+    /// draw them in, or the file plays as it is): it plays without.
+    SubtitlesLeftOut,
 }
 
 impl Reason {
@@ -128,6 +144,9 @@ impl Reason {
             Self::Quality => "quality",
             Self::LoweredNetwork => "lowered_network",
             Self::LoweredDevice => "lowered_device",
+            Self::SubtitlePictures => "subtitle_pictures",
+            Self::SubtitleFormat => "subtitle_format",
+            Self::SubtitlesLeftOut => "subtitles_left_out",
         }
     }
 }
@@ -142,6 +161,12 @@ pub struct Converter {
     /// Its hardware HEVC encoder makes Main 10, and it keeps HDR in
     /// transcodes.
     pub hdr_hevc: bool,
+    /// It draws picture subtitles into the video.
+    pub burn_pictures: bool,
+    /// It draws text subtitles into the video.
+    pub burn_text: bool,
+    /// It reads text subtitles out as WebVTT: one is running.
+    pub text_subtitles: bool,
 }
 
 /// What a decision is made from.
@@ -159,6 +184,8 @@ pub struct Input<'a> {
     /// A fixed quality the copy offers ([`quality::offered`]): its video is
     /// converted at it. `None`: the Original.
     pub quality: Option<QualityId>,
+    /// The subtitles wanted.
+    pub subtitles: &'a Wanted,
 }
 
 /// The decision: how it plays, which audio, and for a stream what the
@@ -175,6 +202,37 @@ pub struct Decision {
     /// server's own for the copy at the Original. `None` when the video
     /// isn't converted, or a file not yet probed is.
     pub converted_at: Option<QualityId>,
+    /// The subtitles that show, and how.
+    pub subtitles: Option<Subtitles>,
+}
+
+/// The subtitles a decision shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Subtitles {
+    /// The track, by stream index.
+    pub track: i64,
+    pub delivery: Delivery,
+}
+
+/// How subtitles reach the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Delivery {
+    /// In the file played as it is: the player shows them itself.
+    Embedded,
+    /// Beside the stream, as WebVTT at an address of the session's.
+    Beside,
+    /// Drawn into the video.
+    Burned,
+}
+
+impl Delivery {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Embedded => "embedded",
+            Self::Beside => "beside",
+            Self::Burned => "burned",
+        }
+    }
 }
 
 /// A stream's video, audio and segments.
@@ -186,6 +244,8 @@ pub struct StreamPlan {
     /// Lower sizes of converted video, for a player that moves between
     /// them ([`quality::ladder`]).
     pub variants: Vec<VariantRequest>,
+    /// Subtitles drawn into the video.
+    pub subtitle: Option<SubtitleBurnRequest>,
 }
 
 /// The copy doesn't play on this device, and why.
@@ -200,6 +260,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     };
     let video = media.video();
     let audio = choose_audio(media, profile, input.audio);
+    let audio_language = audio.and_then(subtitles::language);
+    let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());
     let mut reasons = Vec::new();
 
     // As it is?
@@ -226,18 +288,54 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if input.quality.is_some() && video.is_some() {
         reasons.push(Reason::Quality);
     }
+    let as_it_is = reasons.is_empty() || input.asked == Some(Asked::Direct);
+    let shown = subtitle.map(|t| show(t, input, video.is_some(), as_it_is));
+    let burn = match &shown {
+        Some(Shown::Burned(request, reason)) => {
+            reasons.push(*reason);
+            Some(request.clone())
+        }
+        _ => None,
+    };
     let audio_index = audio.map(|a| a.index);
-    let direct =
-        Decision { method: Method::Direct, audio: audio_index, stream: None, reasons: Vec::new(), converted_at: None };
+    let direct = Decision {
+        method: Method::Direct,
+        audio: audio_index,
+        stream: None,
+        reasons: Vec::new(),
+        converted_at: None,
+        subtitles: None,
+    };
+    // Subtitles chosen that don't show: those that can't here, or none like
+    // the ones chosen in this copy.
+    let chosen = matches!(input.subtitles, Wanted::Track(_) | Wanted::Like(_));
+    let left_out = || (subtitle.is_some() || chosen).then_some(Reason::SubtitlesLeftOut);
+    // Subtitles, unless they'd be drawn in: the file plays as it is.
+    let unburned = |track: &MediaStream| match shown {
+        Some(Shown::Embedded) => Some(Subtitles { track: track.index, delivery: Delivery::Embedded }),
+        Some(Shown::Beside) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
+        _ => None,
+    };
     match input.asked {
-        Some(Asked::Direct) => return Ok(Decision { reasons: vec![Reason::AskedDirect], ..direct }),
-        None if reasons.is_empty() => return Ok(direct),
+        Some(Asked::Direct) => {
+            let subtitles = subtitle.and_then(unburned);
+            let mut reasons = vec![Reason::AskedDirect];
+            if subtitles.is_none() {
+                reasons.extend(left_out());
+            }
+            return Ok(Decision { reasons, subtitles, ..direct });
+        }
+        None if reasons.is_empty() => {
+            let subtitles = subtitle.and_then(unburned);
+            let reasons = if subtitles.is_none() { left_out().into_iter().collect() } else { Vec::new() };
+            return Ok(Decision { reasons, subtitles, ..direct });
+        }
         Some(Asked::Stream) if reasons.is_empty() => reasons.push(Reason::AskedStream),
         _ => {}
     }
     let Some(hls) = &profile.hls else {
         reasons.push(Reason::NoStreams);
-        return Err(NotPlayable(reasons));
+        return Err(NotPlayable(dedup(reasons)));
     };
     let fmp4 = hls.segments.contains(&Segments::Fmp4) && input.converter.fmp4_segments;
     let ts = hls.segments.contains(&Segments::Ts);
@@ -247,10 +345,10 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         return Err(NotPlayable(dedup(reasons)));
     }
 
-    // Video copied? Never below the copy's quality.
-    let copied = video
-        .filter(|_| video_fits.is_ok() && range_ok && input.quality.is_none())
-        .and_then(|v| copy_segments(&v.codec, ts, fmp4));
+    // Video copied? Never below the copy's quality, nor with subtitles
+    // drawn in.
+    let as_it_is = video_fits.is_ok() && range_ok && input.quality.is_none() && burn.is_none();
+    let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts, fmp4));
     let copy =
         CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
     let mut converted_at = None;
@@ -260,10 +358,11 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         (Some(v), Some(segments)) => (None, Some(copy_video(v, profile)), segments),
         (Some(v), None) => {
             // Copyable but not into the segments the device takes.
-            if video_fits.is_ok() && range_ok && input.quality.is_none() {
+            if as_it_is {
                 reasons.push(Reason::VideoCodec);
             }
-            let (request, segments, at) = transcode_video(v, copy, profile, input.converter, input.quality, ts, fmp4);
+            let (request, segments, at) =
+                transcode_video(v, copy, profile, input.converter, input.quality, burn.is_some(), ts, fmp4);
             converted_at = Some(at);
             if hls.variants {
                 let (width, height) = shown_size(v);
@@ -285,13 +384,71 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         // It plays the codec, but not inside these segments.
         reasons.push(Reason::AudioCodec);
     }
+    // A stream carries no subtitles of the file's: they're beside it, or
+    // drawn in.
+    let subtitles = subtitle.and_then(|track| match shown {
+        Some(Shown::Beside) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
+        Some(Shown::Burned(..)) => Some(Subtitles { track: track.index, delivery: Delivery::Burned }),
+        _ => None,
+    });
+    if subtitles.is_none() {
+        reasons.extend(left_out());
+    }
     Ok(Decision {
         method,
         audio: audio_index,
-        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments, variants }),
+        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments, variants, subtitle: burn }),
         reasons: dedup(reasons),
         converted_at,
+        subtitles,
     })
+}
+
+/// How a subtitle track can show.
+#[derive(Debug, Clone, PartialEq)]
+enum Shown {
+    /// In the file played as it is.
+    Embedded,
+    /// Beside the stream, as WebVTT.
+    Beside,
+    /// Drawn into the video, for this reason.
+    Burned(SubtitleBurnRequest, Reason),
+    /// Not at all.
+    LeftOut,
+}
+
+/// How `track` shows on the device: in the file where the player shows
+/// its format and the file plays as it is (`as_it_is`), but for WebVTT,
+/// which browsers don't show from a file; beside as WebVTT, text the
+/// player shows that way, where a transcoder can read it out; else drawn
+/// into converted video, where the transcoder can draw it, there's video
+/// to draw it on, and the device plays a stream the transcoder makes.
+/// Text is drawn in only when the person chose it: never for a file's
+/// flags.
+fn show(track: &MediaStream, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
+    let profile = input.profile;
+    let text = subtitles::is_text(track);
+    if track.codec != "webvtt"
+        && profile.shows_subtitles(&track.codec)
+        && as_it_is
+        && input.asked != Some(Asked::Stream)
+    {
+        return Shown::Embedded;
+    }
+    if text && profile.shows_subtitles("webvtt") && input.converter.text_subtitles {
+        return Shown::Beside;
+    }
+    let can_burn = if text {
+        input.converter.burn_text && *input.subtitles != Wanted::Unchosen
+    } else {
+        input.converter.burn_pictures
+    };
+    let streams = profile.hls.as_ref().is_some_and(|hls| any_segments(hls, input.converter).is_some());
+    if input.asked == Some(Asked::Direct) || !can_burn || !has_video || !streams {
+        return Shown::LeftOut;
+    }
+    let reason = if text { Reason::SubtitleFormat } else { Reason::SubtitlePictures };
+    Shown::Burned(SubtitleBurnRequest { stream_index: Some(track.index), external_path: None }, reason)
 }
 
 /// A file not probed yet: a transcode, the transcoder probing it, unless
@@ -304,6 +461,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             stream: None,
             reasons: vec![Reason::AskedDirect],
             converted_at: None,
+            subtitles: None,
         });
     }
     let Some(hls) = &input.profile.hls else {
@@ -335,9 +493,16 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     Ok(Decision {
         method: Method::Transcode,
         audio: None,
-        stream: Some(StreamPlan { video: Some(video), audio: Some(audio), segments, variants: Vec::new() }),
+        stream: Some(StreamPlan {
+            video: Some(video),
+            audio: Some(audio),
+            segments,
+            variants: Vec::new(),
+            subtitle: None,
+        }),
         reasons,
         converted_at: input.quality,
+        subtitles: None,
     })
 }
 
@@ -443,13 +608,16 @@ fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
 /// Converted video: HEVC where the transcoder encodes it in hardware and
 /// the device plays it, else H.264; at the quality asked for, or else the
 /// server's own for the copy, within the device's decoder; HDR kept only
-/// in HEVC, where the device shows it.
+/// in HEVC, where the device shows it, and without subtitles drawn in
+/// (`burn`), which the transcoder draws on SDR.
+#[allow(clippy::too_many_arguments, reason = "the decision's parts, passed down")]
 fn transcode_video(
     v: &MediaStream,
     copy: CopySize,
     profile: &DeviceProfile,
     converter: Converter,
     asked: Option<QualityId>,
+    burn: bool,
     ts: bool,
     fmp4: bool,
 ) -> (VideoRequest, SegmentFormat, QualityId) {
@@ -459,6 +627,7 @@ fn transcode_video(
     // one of the device's HEVC decoders take: that decoder's limits then.
     let main10 = profile.video.iter().find(|d| {
         hevc && converter.hdr_hevc
+            && !burn
             && d.codec == "hevc"
             && (d.profiles.is_empty() || d.profiles.iter().any(|p| p.eq_ignore_ascii_case("Main 10")))
             && d.max_bit_depth.is_none_or(|b| b >= 10)
@@ -648,8 +817,9 @@ mod tests {
             profile,
             audio: None,
             asked: None,
-            converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false },
+            converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false, ..Converter::default() },
             quality: None,
+            subtitles: &Wanted::Unchosen,
         })
     }
 
@@ -785,6 +955,7 @@ mod tests {
             asked: None,
             converter: Converter::default(),
             quality: None,
+            subtitles: &Wanted::Unchosen,
         })
         .unwrap();
         assert_eq!((d.audio, d.method), (Some(2), Method::Remux));
@@ -802,6 +973,7 @@ mod tests {
             asked: Some(asked),
             converter: Converter::default(),
             quality: None,
+            subtitles: &Wanted::Unchosen,
         };
         let direct = decide(&input(Asked::Direct)).unwrap();
         assert_eq!((direct.method, direct.reasons), (Method::Direct, vec![Reason::AskedDirect]));
@@ -830,6 +1002,7 @@ mod tests {
             asked: None,
             converter: Converter::default(),
             quality: None,
+            subtitles: &Wanted::Unchosen,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::NotProbed]));
@@ -844,7 +1017,7 @@ mod tests {
         p.video.push(VideoDecoder { codec: "hevc".into(), profiles: vec!["Main".into()], ..VideoDecoder::default() });
         p.hdr = vec![Hdr::Hdr10];
         let m = media(vec![v, audio(1, "aac", 2, "eng")]);
-        let hardware = Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true };
+        let hardware = Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() };
         let decided = |p: &DeviceProfile, converter| {
             let d = decide(&Input {
                 media: Some(&m),
@@ -854,6 +1027,7 @@ mod tests {
                 asked: None,
                 converter,
                 quality: None,
+                subtitles: &Wanted::Unchosen,
             })
             .unwrap();
             let stream = d.stream.unwrap();
@@ -895,8 +1069,9 @@ mod tests {
             profile: &p,
             audio: None,
             asked: None,
-            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
+            subtitles: &Wanted::Unchosen,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -929,8 +1104,9 @@ mod tests {
             profile: &p,
             audio: None,
             asked: None,
-            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true },
+            converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
+            subtitles: &Wanted::Unchosen,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -942,7 +1118,7 @@ mod tests {
         let mut p = browser();
         p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true });
         let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
-        let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false };
+        let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false, ..Converter::default() };
         let input = Input {
             media: Some(&m),
             container: Some("avi"),
@@ -951,6 +1127,7 @@ mod tests {
             asked: None,
             converter: without,
             quality: None,
+            subtitles: &Wanted::Unchosen,
         };
         assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
         assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
@@ -973,6 +1150,7 @@ mod tests {
             asked: None,
             converter: Converter::default(),
             quality: Some(QualityId::M4),
+            subtitles: &Wanted::Unchosen,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::Quality].as_slice()));
@@ -1026,5 +1204,155 @@ mod tests {
         let d = decided(&m, "mkv", &browser()).unwrap();
         assert_eq!((d.method, d.converted_at), (Method::Remux, None));
         assert!(d.stream.unwrap().variants.is_empty());
+    }
+
+    fn subtitle(index: i64, codec: &str) -> MediaStream {
+        MediaStream {
+            index,
+            kind: StreamKind::Subtitle,
+            codec: codec.into(),
+            language: Some("eng".into()),
+            text_based: Some(transcoder_api::is_text_subtitle_codec(codec)),
+            ..MediaStream::default()
+        }
+    }
+
+    fn with_subtitles(
+        m: &MediaInfo,
+        container: &str,
+        profile: &DeviceProfile,
+        wanted: &Wanted,
+        asked: Option<Asked>,
+    ) -> Result<Decision, NotPlayable> {
+        decide(&Input {
+            media: Some(m),
+            container: Some(container),
+            profile,
+            audio: None,
+            asked,
+            converter: Converter {
+                fmp4_segments: true,
+                burn_pictures: true,
+                burn_text: true,
+                text_subtitles: true,
+                hevc_hardware: true,
+                hdr_hevc: true,
+            },
+            quality: None,
+            subtitles: wanted,
+        })
+    }
+
+    #[test]
+    fn text_subtitles_go_beside_whatever_plays() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "ass")]);
+        let mut p = browser();
+        p.subtitles = vec!["webvtt".into()];
+        let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!(d.method, Method::Direct);
+        assert_eq!(d.subtitles, Some(Subtitles { track: 2, delivery: Delivery::Beside }), "ASS as WebVTT");
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Remux, Some(Delivery::Beside)));
+        assert!(d.stream.unwrap().subtitle.is_none());
+    }
+
+    #[test]
+    fn subtitles_the_player_shows_itself_stay_in_the_file_played_as_it_is() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
+        let mut p = browser();
+        p.containers.push("mkv".into());
+        p.subtitles = vec!["hdmv_pgs_subtitle".into()];
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Direct, Some(Delivery::Embedded)));
+        // A stream can't carry them: drawn in.
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), Some(Asked::Stream)).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Transcode, Some(Delivery::Burned)));
+    }
+
+    #[test]
+    fn picture_subtitles_are_drawn_into_sdr_video() {
+        let mut v = video("hevc", 3840, 2160);
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        v.profile = Some("Main 10".into());
+        let m = media(vec![v, audio(1, "aac", 2, "eng"), subtitle(2, "dvd_subtitle")]);
+        let mut p = browser();
+        p.containers.push("mkv".into());
+        p.video.push(VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() });
+        p.hdr = vec![Hdr::Hdr10];
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::SubtitlePictures].as_slice()));
+        let stream = d.stream.unwrap();
+        assert_eq!(stream.subtitle.and_then(|s| s.stream_index), Some(2));
+        assert_eq!(stream.video.unwrap().dynamic_range, OutputRange::Sdr, "the transcoder draws on SDR");
+        assert!(with_subtitles(&m, "mkv", &p, &Wanted::Off, None).unwrap().subtitles.is_none());
+        assert_eq!(with_subtitles(&m, "mkv", &p, &Wanted::Off, None).unwrap().method, Method::Direct);
+    }
+
+    #[test]
+    fn a_file_asked_for_as_it_is_plays_without_subtitles_it_cant_show() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Track(2), Some(Asked::Direct)).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Direct, None));
+        assert_eq!(d.reasons, [Reason::AskedDirect, Reason::SubtitlesLeftOut]);
+    }
+
+    #[test]
+    fn text_a_player_shows_no_way_is_drawn_in() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "subrip")]);
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Track(2), None).unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::SubtitleFormat].as_slice()));
+    }
+
+    #[test]
+    fn text_is_drawn_in_only_when_chosen() {
+        let mut forced = subtitle(2, "subrip");
+        forced.forced = true;
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), forced]);
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Unchosen, None).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Direct, None), "shown by its flag, but not drawn in");
+        assert_eq!(d.reasons, [Reason::SubtitlesLeftOut]);
+    }
+
+    #[test]
+    fn a_player_that_shows_ass_gets_it_from_the_file_with_its_styling() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "ass")]);
+        let mut p = browser();
+        p.containers.push("mkv".into());
+        p.subtitles = vec!["webvtt".into(), "ass".into()];
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!(d.subtitles.map(|s| s.delivery), Some(Delivery::Embedded));
+        // A file asked for as it is plays them from the file too.
+        p.containers.clear();
+        let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), Some(Asked::Direct)).unwrap();
+        assert_eq!(d.subtitles.map(|s| s.delivery), Some(Delivery::Embedded));
+    }
+
+    #[test]
+    fn subtitles_arent_drawn_in_for_a_device_that_takes_no_stream_made() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false });
+        let d = decide(&Input {
+            media: Some(&m),
+            container: Some("mp4"),
+            profile: &p,
+            audio: None,
+            asked: None,
+            converter: Converter { burn_pictures: true, ..Converter::default() },
+            quality: None,
+            subtitles: &Wanted::Track(2),
+        })
+        .unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Direct, [Reason::SubtitlesLeftOut].as_slice()));
+    }
+
+    #[test]
+    fn subtitles_chosen_that_a_copy_lacks_say_so() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let like = Wanted::Like(catalog::TrackLike { language: Some("eng".into()), ..catalog::TrackLike::default() });
+        let d = with_subtitles(&m, "mp4", &browser(), &like, None).unwrap();
+        assert_eq!((d.method, d.reasons.as_slice()), (Method::Direct, [Reason::SubtitlesLeftOut].as_slice()));
+        let d = with_subtitles(&m, "mp4", &browser(), &Wanted::Unchosen, None).unwrap();
+        assert!(d.reasons.is_empty());
     }
 }

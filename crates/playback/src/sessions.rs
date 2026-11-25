@@ -17,6 +17,12 @@
 //! the answer to a report names the quality to play, and the player asks
 //! to play again, replacing the session; the new one carries the title's
 //! Automatic on.
+//!
+//! Its subtitles (playback.md#subtitles) are the ones asked for, else the
+//! profile's choice for the show or movie, else what the file's flags
+//! show; a choice asked for is kept as the profile's. Text subtitles
+//! beside the stream come from the transcoder as WebVTT, at the session's
+//! address too (`subtitles.vtt`).
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -25,21 +31,22 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, WATCHED_AT, WorkToPlay};
+use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, WATCHED_AT, WorkToPlay};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
-use transcoder_api::{JobRequest, MediaInfo};
+use transcoder_api::{JobRequest, MediaInfo, MediaStream, SUBTITLES_COMPLETE_HEADER, SubtitleRequest};
 use uuid::Uuid;
 
 use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
-use crate::decide::{Asked, Converter, Decision, Input, Method, NotPlayable, Reason, decide};
+use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlayable, Reason, Subtitles, decide};
 use crate::network::{NetworkId, NetworkMemory};
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
+use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
 /// Streams a profile plays at once (accounts.md#limits); per profile with
@@ -74,6 +81,8 @@ const KEY_BYTES: usize = 32;
 /// A session kept while its replacement gets ready ends when that first
 /// plays, or after this long.
 const KEPT_FOR: Duration = Duration::from_secs(30);
+/// The name of a session's text subtitles beside its stream.
+pub const SUBTITLES_FILE: &str = "subtitles.vtt";
 
 /// Plays works and holds their sessions. Cheap to clone.
 #[derive(Clone)]
@@ -137,6 +146,11 @@ struct Session {
     kept: Option<(Uuid, Duration)>,
     /// It has played since it started.
     played: bool,
+    /// The subtitles it shows.
+    subtitles: Option<Subtitles>,
+    /// The file as the transcoder reads it, for subtitles beside the
+    /// stream; `None` where it can't.
+    input: Option<String>,
 }
 
 /// What a session sends.
@@ -179,6 +193,23 @@ pub struct PlayRequest {
     pub choose_quality: bool,
     /// Where the player asks from, for the network's memory.
     pub address: Option<IpAddr>,
+    /// The subtitles asked for.
+    pub subtitles: SubtitlesAsked,
+    /// The subtitles asked for are the profile's choice for the show or
+    /// movie from now on.
+    pub choose_subtitles: bool,
+}
+
+/// The subtitles a play request asks for (playback.md#asking-to-play).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SubtitlesAsked {
+    /// None named: the profile's choice, else what the file's flags show.
+    #[default]
+    Unasked,
+    /// None.
+    Off,
+    /// This track, by stream index.
+    Track(i64),
 }
 
 /// The decision, with its session.
@@ -199,6 +230,58 @@ pub struct Played {
     pub adaptive: bool,
     /// The server converts no video.
     pub original_only: bool,
+    /// The subtitles that show, and the file in the stream's address that
+    /// has them when beside it.
+    pub subtitles: Option<PlayedSubtitles>,
+    /// The copy's subtitle tracks, for a menu.
+    pub subtitle_tracks: Vec<SubtitleTrack>,
+}
+
+/// The subtitles a session shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayedSubtitles {
+    /// The track, by stream index.
+    pub track: i64,
+    pub delivery: Delivery,
+    /// Beside the stream: the file at the stream's key with them, as
+    /// WebVTT.
+    pub file: Option<&'static str>,
+}
+
+/// A subtitle track of a copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitleTrack {
+    /// By stream index.
+    pub index: i64,
+    /// FFprobe's name: `subrip`, `ass`, `hdmv_pgs_subtitle`…
+    pub codec: String,
+    /// As the file names it (`fre`, `pt-BR`); `None` when undetermined.
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub forced: bool,
+    pub default: bool,
+    pub hearing_impaired: bool,
+    /// Text, rather than pictures.
+    pub text: bool,
+}
+
+impl SubtitleTrack {
+    fn of(stream: &MediaStream) -> Self {
+        Self {
+            index: stream.index,
+            codec: stream.codec.clone(),
+            language: stream
+                .language
+                .as_deref()
+                .filter(|_| subtitles::language(stream).is_some())
+                .map(|l| l.trim().replace('_', "-")),
+            title: stream.title.clone().filter(|t| !t.is_empty()),
+            forced: stream.forced,
+            default: stream.default,
+            hearing_impaired: subtitles::is_hearing_impaired(stream),
+            text: subtitles::is_text(stream),
+        }
+    }
 }
 
 /// The quality a session plays at (playback.md#asking-to-play).
@@ -300,6 +383,10 @@ pub enum StreamAnswer {
     File { source: Arc<dyn Source>, path: SourcePath, size: u64, content_type: &'static str },
     /// A playlist or segment from the transcoder.
     Hls { content_type: String, length: Option<u64>, body: BoxStream<'static, Result<Bytes, io::Error>> },
+    /// Text subtitles as WebVTT, from the transcoder: all of them, or
+    /// those read so far (`complete` false), which the player asks for
+    /// again.
+    Subtitles { length: Option<u64>, complete: bool, body: BoxStream<'static, Result<Bytes, io::Error>> },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -409,8 +496,9 @@ impl Playback {
         }
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
+        let wanted = self.subtitles_wanted(who, &request).await;
         let can_convert = self.inner.transcoders.current().is_some();
-        let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking)?;
+        let candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
         self.check_streams(who, request.replaces)?;
         let mut why = "its source can't be read";
         let mut no_stream = None;
@@ -430,16 +518,25 @@ impl Playback {
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok((mut started, adaptive)) => {
-                    let (quality, reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
+                    let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
+                    if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
+                        reasons.push(Reason::SubtitlesLeftOut);
+                    }
                     started.network = request.address.and_then(|address| {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
                     });
                     let mut played = self.register(who, &request, started).await?;
                     self.asked(who, &asking).await;
+                    self.subtitles_asked(who, &work, &request, &candidate).await;
                     played.audio = candidate.decision.audio;
                     played.reasons = reasons;
                     played.quality = quality;
                     played.adaptive = adaptive;
+                    played.subtitle_tracks = candidate
+                        .media
+                        .as_ref()
+                        .map(|m| subtitles::tracks(m).map(SubtitleTrack::of).collect())
+                        .unwrap_or_default();
                     return Ok(played);
                 }
                 Err(NotStarted::NextCopy(reason)) => {
@@ -498,6 +595,51 @@ impl Playback {
             _ => (None, None),
         };
         Asking { chosen, save, carried, remembered, forget }
+    }
+
+    /// The subtitles a request wants: those asked for, else the profile's
+    /// choice for the show or movie.
+    async fn subtitles_wanted(&self, who: Who, request: &PlayRequest) -> Wanted {
+        match request.subtitles {
+            SubtitlesAsked::Off => Wanted::Off,
+            SubtitlesAsked::Track(index) => Wanted::Track(index),
+            SubtitlesAsked::Unasked => match self.inner.catalog.subtitles_chosen(who.profile, request.work).await {
+                Ok(chosen) => Wanted::kept(chosen),
+                Err(err) => {
+                    tracing::warn!("the subtitles chosen can't be read: {err}");
+                    Wanted::Unchosen
+                }
+            },
+        }
+    }
+
+    /// Once its session starts: subtitles the person asked for are kept as
+    /// the profile's choice for the show or movie, by what the track is
+    /// like. A track the copy hasn't keeps nothing.
+    /// A track's index is its copy's: one asked for without naming the
+    /// copy may be another track in the copy that played, and isn't kept.
+    async fn subtitles_asked(&self, who: Who, work: &WorkToPlay, request: &PlayRequest, candidate: &Candidate<'_>) {
+        if !request.choose_subtitles {
+            return;
+        }
+        if matches!(request.subtitles, SubtitlesAsked::Track(_)) && request.copy.is_none() {
+            return;
+        }
+        let choice = match request.subtitles {
+            SubtitlesAsked::Unasked => return,
+            SubtitlesAsked::Off => SubtitleChoice::Off,
+            SubtitlesAsked::Track(index) => {
+                let Some(track) =
+                    candidate.media.as_ref().and_then(|m| subtitles::tracks(m).find(|t| t.index == index))
+                else {
+                    return;
+                };
+                SubtitleChoice::Like(subtitles::like(track))
+            }
+        };
+        if let Err(err) = self.inner.catalog.choose_subtitles(who.profile, work.id, &choice).await {
+            tracing::warn!("the subtitles chosen can't be kept: {err}");
+        }
     }
 
     /// Once its session starts: the quality asked for is kept as the
@@ -597,6 +739,9 @@ impl Playback {
                 hevc_hardware: hevc().next().is_some(),
                 fmp4_segments: caps.fmp4_segments,
                 hdr_hevc: caps.hdr_transcode && hevc().any(|e| e.main10),
+                burn_pictures: caps.subtitle_burn_image,
+                burn_text: caps.subtitle_burn_text,
+                text_subtitles: true,
             }
         })
     }
@@ -654,6 +799,26 @@ impl Playback {
         let duration = copy.duration.or(candidate.media.as_ref().and_then(|m| m.duration_ms)).filter(|d| *d > 0);
         let start = self.start_at(who, work, copy, duration, start_ms).await.map_err(NotStarted::Fail)?;
         let decision = &candidate.decision;
+        let beside = decision.subtitles.is_some_and(|s| s.delivery == Delivery::Beside);
+        // Where the transcoder reads the file: for its stream, or the
+        // subtitles beside one.
+        let input = if decision.stream.is_some() || beside {
+            match source.locate(&path, Reader::Transcoder).await {
+                Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
+                Ok(Locator::Url { url, .. }) if url.scheme() == "http" => Some(url.to_string()),
+                // The read proxy isn't built: no backend needs it yet.
+                Ok(_) => None,
+                Err(SourceError::NotFound | SourceError::Offline(_)) => {
+                    return Err(NotStarted::NextCopy("its file can't be found"));
+                }
+                Err(err) => {
+                    tracing::warn!(copy = %copy.id, "a copy can't be located for the transcoder: {err}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let (stream, duration, adaptive) = match &decision.stream {
             None => {
                 let size = match source.stat(&path).await {
@@ -674,20 +839,7 @@ impl Playback {
                 let Some(transcoder) = self.inner.transcoders.current() else {
                     return Err(NotStarted::NoStream(PlayError::Unavailable("the transcoder isn't running")));
                 };
-                let input = match source.locate(&path, Reader::Transcoder).await {
-                    Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
-                    Ok(Locator::Url { url, .. }) if url.scheme() == "http" => Some(url.to_string()),
-                    // The read proxy isn't built: no backend needs it yet.
-                    Ok(_) => None,
-                    Err(SourceError::NotFound | SourceError::Offline(_)) => {
-                        return Err(NotStarted::NextCopy("its file can't be found"));
-                    }
-                    Err(err) => {
-                        tracing::warn!(copy = %copy.id, "a copy can't be located for the transcoder: {err}");
-                        None
-                    }
-                };
-                let Some(input) = input else {
+                let Some(input) = input.clone() else {
                     return Err(NotStarted::NextCopy("the transcoder can't read its file"));
                 };
                 let request = JobRequest {
@@ -703,6 +855,7 @@ impl Playback {
                     start_ms: Some(start),
                     segment_format: plan.segments,
                     variants: plan.variants.clone(),
+                    subtitle: plan.subtitle.clone(),
                     ..JobRequest::default()
                 };
                 let created = match transcoder.create_job(&request).await {
@@ -747,6 +900,9 @@ impl Playback {
             network: None,
             kept: None,
             played: false,
+            // Beside the stream only where the transcoder can read them.
+            subtitles: decision.subtitles.filter(|s| s.delivery != Delivery::Beside || input.is_some()),
+            input,
         };
         Ok((session, adaptive))
     }
@@ -805,6 +961,12 @@ impl Playback {
             quality: PlayedQuality { chosen: session.chosen, playing: None, offered: Vec::new(), server_choice: None },
             adaptive: false,
             original_only: false,
+            subtitles: session.subtitles.map(|s| PlayedSubtitles {
+                track: s.track,
+                delivery: s.delivery,
+                file: (s.delivery == Delivery::Beside).then_some(SUBTITLES_FILE),
+            }),
+            subtitle_tracks: Vec::new(),
         };
         let (hold, job) = match &session.stream {
             Stream::File { .. } => (self.inner.transcoders.current(), None),
@@ -996,14 +1158,20 @@ impl Playback {
     /// answers only its file's name, a stream only names a job's playlists
     /// give.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
-        let stream = {
+        let (stream, subtitles, input) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
             }
-            session.stream.clone()
+            (session.stream.clone(), session.subtitles, session.input.clone())
         };
+        if file == SUBTITLES_FILE {
+            return match subtitles.filter(|s| s.delivery == Delivery::Beside) {
+                Some(subtitles) => self.subtitles(subtitles.track, input).await,
+                None => Err(StreamError::NotFound),
+            };
+        }
         match stream {
             Stream::File { source, path, size, content_type, name } if name == file => {
                 Ok(StreamAnswer::File { source, path, size, content_type })
@@ -1038,6 +1206,27 @@ impl Playback {
                 Ok(StreamAnswer::Hls { content_type, length, body: body_of(response) })
             }
         }
+    }
+
+    /// A session's text subtitles, as WebVTT from the transcoder: those
+    /// read so far when it can't read them all at once.
+    async fn subtitles(&self, track: i64, input: Option<String>) -> Result<StreamAnswer, StreamError> {
+        let Some(path) = input else {
+            return Err(StreamError::Unavailable("the transcoder can't read the file".into()));
+        };
+        let Some(transcoder) = self.inner.transcoders.current() else {
+            return Err(StreamError::Unavailable("the transcoder isn't running".into()));
+        };
+        let request = SubtitleRequest { path, stream_index: Some(track), partial: true, ..SubtitleRequest::default() };
+        let response = match transcoder.subtitles(&request).await {
+            Ok(response) => response,
+            Err(TranscoderError::Refused { status: 404 | 400, .. }) => return Err(StreamError::NotFound),
+            Err(err) => return Err(StreamError::Unavailable(err.to_string())),
+        };
+        // Without the header, the whole track: an answer not `partial`.
+        let complete = response.headers().get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
+        let length = response.content_length();
+        Ok(StreamAnswer::Subtitles { length, complete, body: body_of(response) })
     }
 
     /// Ends sessions with no report for [`QUIET_FOR`], writes the progress
@@ -1304,10 +1493,12 @@ fn candidates<'a>(
     converter: Converter,
     can_convert: bool,
     asking: &Asking,
+    wanted: &Wanted,
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
     let mut reachable = false;
     let mut found = Vec::new();
+    let mut unburned = Vec::new();
     for copy in work.copies.iter().filter(|c| request.copy.is_none_or(|asked| asked == c.id)) {
         if !copy.reachable() {
             continue;
@@ -1334,6 +1525,7 @@ fn candidates<'a>(
             asked: request.asked,
             converter,
             quality: None,
+            subtitles: wanted,
         };
         // At the Original first: what it plays at decides where Automatic
         // starts, and is what plays when a quality can't be made.
@@ -1361,6 +1553,28 @@ fn candidates<'a>(
                 }
             },
         };
+        // Subtitles drawn in that convert video that would play otherwise:
+        // the copy is tried again without them, after every other, should
+        // the conversion not start (a limit, the transcoder).
+        let burned = decision.stream.as_ref().is_some_and(|s| s.subtitle.is_some());
+        if burned
+            && let Ok(mut without) = decide(&Input { quality, subtitles: &Wanted::Off, ..input })
+            && !without.method.converts_video()
+        {
+            without.reasons.push(Reason::SubtitlesLeftOut);
+            // It plays the file as it is: at no quality of the server's, at
+            // the file's own bitrate.
+            let media = media.clone();
+            unburned.push(Candidate {
+                copy,
+                media,
+                decision: without,
+                offered: offered.clone(),
+                quality: None,
+                original_at: None,
+                original_kbps: size.kbps(),
+            });
+        }
         let candidate = Candidate { copy, media, decision, offered, quality, original_at, original_kbps };
         // Its shorter side, as the screen's: a portrait copy's width.
         let lines = match (size.width, size.height) {
@@ -1389,7 +1603,7 @@ fn candidates<'a>(
         let over = screen.is_some_and(|s| *height > s);
         (c.decision.method.converts_video(), over, if over { *height } else { -*height })
     });
-    Ok(found.into_iter().map(|(c, _)| c).collect())
+    Ok(found.into_iter().map(|(c, _)| c).chain(unburned).collect())
 }
 
 /// A direct play's file name and type, by its container.
@@ -1450,5 +1664,17 @@ mod tests {
         assert_eq!(file_type(Some("mkv")), ("mkv", "video/x-matroska"));
         assert_eq!(file_type(Some("../../etc")), ("bin", "application/octet-stream"));
         assert_eq!(file_type(None).0, "bin");
+    }
+
+    #[test]
+    fn a_tracks_language_is_listed_as_the_file_names_it_in_a_form_browsers_read() {
+        let track = |language: &str| MediaStream {
+            kind: transcoder_api::StreamKind::Subtitle,
+            language: Some(language.into()),
+            ..MediaStream::default()
+        };
+        assert_eq!(SubtitleTrack::of(&track(" pt_BR")).language.as_deref(), Some("pt-BR"));
+        assert_eq!(SubtitleTrack::of(&track("fre")).language.as_deref(), Some("fre"));
+        assert_eq!(SubtitleTrack::of(&track("und")).language, None);
     }
 }
