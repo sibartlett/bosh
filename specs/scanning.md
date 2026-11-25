@@ -263,9 +263,14 @@ Read beside the file, and in its folder for the folder's work:
 - **Subtitles**: `<name>.<language>[.forced][.sdh][.default].<ext>`, in
   SubRip, WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are
   those named after its file beside it (`Heat (1995).en.srt`, in any case),
-  each the longest-named video's of its folder. The language is the first
-  word after the movie's name, or else the last word that is a language
-  code written in lower case (`Commentary.en.srt`, `Commentary.pt-BR.srt`), so a title such as `Extended.Cut` gives none.
+  each the longest-named video's of its folder. A language is an ISO 639
+  code (639-1's two letters or 639-2's three, from the Library of
+  Congress's list), with a region or script after a hyphen (`pt-BR`): the
+  first word after the movie's name when it's one, in any case, or else
+  the last word that's one written in lower case (`Commentary.en.srt`). A
+  title's words aren't (`The.Extended.Cut`, `Commentary.by.me`), though a
+  title ending in a word that is a code (`Heat.Alt.srt`, Southern Altai's)
+  still reads as that language.
   `forced` or `foreign` says forced; `sdh` and `cc` say SDH, and so does
   `hi` after a language (with none before it, `hi` is Hindi); `default` says default;
   the other words are its title. What a name says is kept in the file's
