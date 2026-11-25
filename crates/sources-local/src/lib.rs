@@ -456,7 +456,7 @@ fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Liste
                 continue;
             }
         };
-        match visit(root, &found, path, depth) {
+        match visit(root, &dir, &found, &name, path, depth) {
             Ok(Some(listed)) => listing.push(listed),
             Ok(None) => {}
             Err(err) => listing.push(Listed::Failed(err)),
@@ -467,7 +467,9 @@ fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Liste
 
 fn visit(
     root: &Root,
+    dir: &Dir,
     found: &cap_std::fs::DirEntry,
+    name: &str,
     path: SourcePath,
     depth: usize,
 ) -> Result<Option<Listed>, SourceError> {
@@ -488,7 +490,11 @@ fn visit(
             None => None,
         });
     }
-    let meta = match found.metadata() {
+    // Windows answers a listing's metadata from the folder's index, which
+    // it updates lazily (a folder's time lags the files added to it), so
+    // there each entry is looked at itself. Elsewhere the listing's is.
+    let meta = if cfg!(windows) { dir.symlink_metadata(name) } else { found.metadata() };
+    let meta = match meta {
         Ok(meta) => meta,
         Err(err) if gone(&err) => return Ok(None),
         Err(err) => return Err(unreadable(&path, err)),
