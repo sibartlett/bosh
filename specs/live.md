@@ -255,7 +255,9 @@ timestamps over; the web player takes that as Pley's does
 ## Connections
 
 Each provider's connections are counted on their own. A tuner holds one
-connection however many people watch it.
+connection however many people watch it, and is held by its viewers'
+playback sessions, not their open streams, so a player that opens its
+stream again keeps it ([web.md](web.md#live-tv)).
 
 ### Who comes first
 

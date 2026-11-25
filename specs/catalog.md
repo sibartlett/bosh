@@ -345,8 +345,9 @@ longer has if the value came from elsewhere.
 
 A show counts as fetched only once its seasons are, and is fetched again
 when a scan adds episodes to it. A work a provider found nothing for is
-looked up again on a wait that grows from a day to a month; a provider's
-error isn't "found nothing" ([scanning.md](scanning.md#needs-a-match)).
+looked up again on a wait that grows from a day to a month, from when it
+was last asked (`match_attempts`); a provider's error isn't "found
+nothing" ([scanning.md](scanning.md#needs-a-match)).
 
 ### Where to watch
 
@@ -694,9 +695,7 @@ number of one catalog counter (`catalog_seq`), so that:
   - the age a content rating is for, worked out once and inherited by a
     show's episodes, so age limits filter on a number;
   - when each work's metadata and credits were last fetched, for the
-    refresh schedule, and for a work a provider found nothing for, when
-    it was last looked up, for the wait before the next
-    ([scanning.md](scanning.md#needs-a-match));
+    refresh schedule;
   - pairs the owner keeps apart, so a split survives matching alike;
   - a collection's position as a fraction, so a book sits at 2.5 in its
     series.

@@ -421,26 +421,31 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 - **A channel played as it comes**: where the decision is the feed as the
   provider sends it, one MPEG-TS stream, the browser plays it through
   mpegts.js, with these rules from Pley's live player:
-  - **A cushion**: playback starts once 2 s are buffered, and after a
-    stall waits until 4 s are, so the gaps between a provider's bursts
-    play through. It waits at a playback rate of 0, which fires no
-    `pause` (so the wait isn't taken for the person pausing) and which
-    mpegts.js's live catch-up leaves alone, and gives up waiting after
-    6 s, for a channel sent slower than it plays. The spinner stays up
+  - **A cushion**: the player starts playing once 2 s are buffered, and
+    after a stall waits until 4 s are, so the gaps between a provider's
+    bursts play through. After a stall it waits at a playback rate of 0,
+    which fires no `pause` (so the wait isn't taken for the person
+    pausing) and which mpegts.js's live catch-up leaves alone. Either
+    wait gives up after 6 s, for a channel sent slower than it plays. The spinner stays up
     while it waits.
   - **A stream that starts over**: a stream read again from a provider
     ([live.md](live.md#tuning)) can start its timestamps over, and
     mpegts.js then freezes for good: it drops audio behind what it has,
     and the new pictures land over what already played. When the picture
     hasn't moved and nothing more is buffered for 8 s while the stream
-    keeps coming, the player opens a new mpegts.js player on the same
-    stream, in the same session, and the server starts it at the pause
-    buffer's last keyframe. It reports to the server first, so the
-    session isn't ended between the two readers; one that has ended
-    (`gone`) stops with the server's reason. A player that has never
-    moved, or that freezes again within 2 minutes, plays the
-    transcoder's HLS instead, which takes the jump, as one that errors
-    does.
+    keeps coming (bytes for at least 5 of those seconds, the last within
+    1.5 s), the player opens a new mpegts.js player on the same stream,
+    in the same session, and the server starts it at the pause buffer's
+    last keyframe. The session, not the reader, holds the tuner and its
+    connection ([live.md](live.md#connections)), so closing the old
+    reader frees nothing; a session that has ended (`gone`) stops with
+    the server's reason instead of being tuned again. A player that has
+    never moved (moving means the picture moving on two looks in a row,
+    so mpegts.js's seek as it starts doesn't count), or that freezes
+    again within 2 minutes, plays the transcoder's HLS instead, which
+    takes the jump, as one that errors does. A tab in the background
+    that hasn't played yet isn't judged, since the browser may not load
+    its video until it's shown.
   - **A quiet provider** isn't touched: when nothing comes, the cushion
     waits for it.
 - **No free connection**: a dialog listing the connections in use (who

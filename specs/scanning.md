@@ -178,7 +178,9 @@ new episode:
   renamed.
 - **The whole location is walked instead** when more than 256 paths
   changed at once; when the system says events were lost (inotify's queue
-  overflowed); or when the root's listing, which the scan reads anyway,
+  overflowed); when an ignore file (`.ignore`, `.plexignore`) directly in
+  the root changed, since it covers the whole location; or when the
+  root's listing, which the scan reads anyway,
   lacks a folder or file the catalog has there that no event named. That
   last means changes went unnoticed (a share written to from elsewhere, a
   tool that renamed a folder and reported only its new name), and the
@@ -196,18 +198,18 @@ new episode:
   takes the location as offline, as one that lists nothing is: its works
   stay, as an unmounted drive's do.
 - **Where scans never look**: changes only in folders no scan reads
-  (`@eaDir`, `#snapshot`, `.Trashes`, `$RECYCLE.BIN`, hidden
-  folders) start no scan, and aren't recorded as one: a location whose
-  scans fail, or that is offline, keeps waiting as it was. A scan of what
-  changed that works doesn't end that wait either, since it didn't read
-  what failed; only a full walk does.
+  (`@eaDir`, `#snapshot`, `.Trashes`, `$RECYCLE.BIN`, hidden folders)
+  start no scan, and aren't recorded as one. A walk that failed keeps its
+  retries' growing wait ([overview.md](overview.md#work-and-the-scheduler)):
+  neither a nudge that started nothing nor a scan of what changed that
+  worked counts as that walk done, since neither read what failed; only a
+  full walk that works does.
 - **The last full walk is kept apart from the last scan**: the walk's
   schedule goes by when the last full walk began (`walked_at`), and the
   last scan, which Settings → Libraries shows, moves with every scan. A
   scan of what changed that grew into a walk of the whole location counts
-  as a full walk: it moves `walked_at`, ends a failing location's wait,
-  and looks up again the works found nothing for ([Needs a
-  match](#needs-a-match)).
+  as a full walk: it moves `walked_at`, and ends a failed walk's
+  retries.
 - **The daily walk stays**, since events can be lost without the system
   saying so.
 
@@ -275,8 +277,9 @@ Plex and Jellyfin, as Pley's parser does:
   `Season 00` or `Specials`; daily shows by date (`2026-11-22`); anime by
   absolute number where the folder or the owner says the show is ordered
   so ([catalog.md](catalog.md#show-orders)). A show is the show folders of
-  one name (compared as titles are, without case or punctuation) across
-  the library's locations, so a show spread over drives, a season on each,
+  one name (with case and punctuation folded, nothing more), or of one
+  TMDB id in the folder's name whatever its title, across the library's
+  locations, so a show spread over drives, a season on each,
   is one. Folders whose ids disagree (a `tvshow.nfo`'s, else those in the
   folder's name) are different shows however alike their names: two
   shows called "Show" with no year, in two locations, stay apart. A folder
@@ -285,9 +288,11 @@ Plex and Jellyfin, as Pley's parser does:
   first found in, and keeps that name as others join. A show merged before (by an older
   scanner, or before a folder had its NFO) is split at the next scan, its
   episodes' people's data going with their files, as when files move. A
-  scan of what changed walks the whole library instead when a folder
-  would join or leave a show with folders outside what it looks at, or a
-  show folder's `tvshow.nfo` changed. All as Pley's `shows.rs` does.
+  scan of what changed walks the whole library instead (each of its
+  locations, each counted as a full walk; an offline one stays offline)
+  when a folder would join or leave a show with folders outside what it
+  looks at, or a show folder's `tvshow.nfo` changed. All as Pley's
+  `shows.rs` does.
 - **Music**: tags first; the path (`Artist/Album/01 - Title`) only where
   tags are missing.
 - **Audiobooks**: `Author/Series/Book` or `Author/Book`, one folder per
@@ -452,12 +457,15 @@ their posters, years and why they scored as they did:
   looked up, so the waits about double, at most 30 days apart, as Pley's
   are: a title a provider adds later is found without anyone asking, and
   one it never will costs a few requests a month.
-- **At most 50 at a time**: each full walk of a location takes at most 50
-  works of each kind that are due from its library, those waiting longest
-  first, at background priority. A library with many (after moving in, or
-  a provider's outage) goes through them over several walks rather than
-  filling the provider's budget for hours
-  ([integrations.md](integrations.md#budgets)).
+- **At most 50 at a time**: each run of the match job takes at most 50
+  works that are due from each library (a show's episodes counted through
+  their show), those waiting longest first, at background priority. A
+  library with many (after moving in, or a provider's outage) goes
+  through them over several runs rather than filling the provider's
+  budget ([integrations.md](integrations.md#budgets)). Pley takes them at
+  its scans of a whole library; Bosh's match job runs on its own schedule
+  and after scans, so a library that's never walked whole (a cursor
+  backend's) still has them looked up again.
 - **A provider that fails hasn't found nothing**: an error, a timeout, a
   `429` or a connection offline leaves the work as it was, not marked
   looked up, and it's tried at the next run once the budget's back-off
