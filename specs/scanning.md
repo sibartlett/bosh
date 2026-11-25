@@ -115,8 +115,10 @@ Each location finds changes by what its backend can do
   folder's watch is counted before it's taken, in one walk of the tree as
   the watch starts, and locations start one at a time (one waits while
   another's start keeps watching folders, but no more than a minute once
-  it stops, so a share that stopped answering holds up no other). The
-  limit is read again at each start. A location whose
+  it stops, so a share that stopped answering holds up no other; a
+  watched location with no room left for a folder made waits a minute at
+  most for a start to give some back). The limit is read again at each
+  start. A location whose
   folders, with the watches other locations hold, would pass nine tenths
   of that limit isn't watched at all, rather than taking every watch there
   is: one that gets there as it starts gives back the watches it took, and
