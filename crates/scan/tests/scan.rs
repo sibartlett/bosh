@@ -1300,6 +1300,8 @@ async fn a_copy_whose_nfo_names_another_movie_leaves_for_it() {
     assert_eq!(works, ["Heat (1986): 1/1", "Heat (1995): 1/1"]);
 }
 
+/// Unix only: Windows has no permission bits that stop a folder being read.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_cant_be_read_keeps_its_nfo() {
     use std::os::unix::fs::PermissionsExt;
