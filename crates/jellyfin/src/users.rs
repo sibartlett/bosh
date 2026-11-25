@@ -1,0 +1,543 @@
+//! What apps ask before and after signing in: the server's name, id and
+//! version; signing in with a name and password (jellyfin.md#signing-in),
+//! which makes a Jellyfin token through the server's own checks; and the
+//! signed-in user, who is the token's profile (jellyfin.md#profiles-and-users).
+
+use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+
+use accounts::{AccountsError, AppDevice, Device, Me, TokenViewer};
+use axum::extract::connect_info::ConnectInfo;
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Serialize;
+
+use crate::client::{Body, Q};
+use crate::ids::{hex, parse};
+use crate::{Caller, Client, Jellyfin, JfError, JfResult, PRODUCT, SERVER_NAME, VERSION};
+
+pub(crate) fn routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/system/info/public", get(public_info))
+        .route("/system/info", get(info))
+        .route("/system/ping", get(ping).post(ping))
+        .route("/system/endpoint", get(endpoint))
+        .route("/branding/configuration", get(branding))
+        .route("/branding/css", get(css))
+        .route("/branding/css.css", get(css))
+        .route("/quickconnect/enabled", get(quick_connect_enabled))
+        .route("/plugins", get(none))
+        .route("/localization/cultures", get(none))
+        .route("/users/authenticatebyname", post(authenticate))
+        .route("/users/public", get(public_users))
+        .route("/users/me", get(me))
+        .route("/users", get(users))
+        .route("/users/{id}", get(user))
+        .route("/sessions/logout", post(logout))
+        .route("/sessions/capabilities", post(accepted))
+        .route("/sessions/capabilities/full", post(accepted))
+        .route("/displaypreferences/{id}", get(display_preferences).post(accepted))
+}
+
+/// A time as Jellyfin writes them: ISO 8601 in UTC, seven digits of
+/// fractions and `Z` (some apps read a date without its zone as none).
+pub(crate) fn iso(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Days since 1970-01-01 as a date (Howard Hinnant's civil_from_days).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let fraction = ms.rem_euclid(1000) * 10_000;
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{fraction:07}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+/// Now, in milliseconds since 1970.
+pub(crate) fn now_ms(jellyfin: &Jellyfin) -> i64 {
+    let since = jellyfin.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct PublicSystemInfo {
+    server_name: &'static str,
+    version: &'static str,
+    product_name: &'static str,
+    operating_system: &'static str,
+    id: String,
+    startup_wizard_completed: bool,
+}
+
+fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
+    PublicSystemInfo {
+        server_name: SERVER_NAME,
+        version: VERSION,
+        product_name: PRODUCT,
+        operating_system: "",
+        id: jellyfin.server_id(),
+        startup_wizard_completed: true,
+    }
+}
+
+/// `/System/Info/Public`: what apps check an address with before they sign
+/// in. Nothing about the computer, its addresses or its accounts.
+async fn public_info(State(jellyfin): State<Jellyfin>) -> Json<PublicSystemInfo> {
+    Json(public(&jellyfin))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct SystemInfo {
+    #[serde(flatten)]
+    public: PublicSystemInfo,
+    operating_system_display_name: &'static str,
+    has_pending_restart: bool,
+    is_shutting_down: bool,
+    supports_library_monitor: bool,
+    web_socket_port_number: u16,
+    can_self_restart: bool,
+    can_launch_web_browser: bool,
+    has_update_available: bool,
+    completed_installations: [(); 0],
+    cast_receiver_applications: [(); 0],
+}
+
+/// `/System/Info`, for a signed-in app.
+async fn info(State(jellyfin): State<Jellyfin>, _caller: Caller, headers: HeaderMap) -> Json<SystemInfo> {
+    Json(SystemInfo {
+        public: public(&jellyfin),
+        operating_system_display_name: "",
+        has_pending_restart: false,
+        is_shutting_down: false,
+        supports_library_monitor: true,
+        web_socket_port_number: request_port(&headers),
+        can_self_restart: false,
+        can_launch_web_browser: false,
+        has_update_available: false,
+        completed_installations: [],
+        cast_receiver_applications: [],
+    })
+}
+
+/// The port the app reached the server on: the `Host` header's, else
+/// HTTPS's or HTTP's default.
+fn request_port(headers: &HeaderMap) -> u16 {
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let port = host.rsplit_once(':').filter(|(name, _)| !name.ends_with(']') || host.starts_with('['));
+    if let Some(port) = port.and_then(|(_, p)| p.parse().ok()) {
+        return port;
+    }
+    let https = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    if https { 443 } else { 80 }
+}
+
+async fn ping() -> &'static str {
+    PRODUCT
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Endpoint {
+    is_local: bool,
+    is_in_network: bool,
+}
+
+/// `/System/Endpoint`: apps ask whether they're at home, to choose a
+/// quality.
+async fn endpoint(_caller: Caller) -> Json<Endpoint> {
+    Json(Endpoint { is_local: false, is_in_network: true })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Branding {
+    login_disclaimer: &'static str,
+    custom_css: &'static str,
+    splashscreen_enabled: bool,
+}
+
+async fn branding() -> Json<Branding> {
+    Json(Branding { login_disclaimer: "", custom_css: "", splashscreen_enabled: false })
+}
+
+async fn css() -> Response {
+    ([(header::CONTENT_TYPE, "text/css")], "").into_response()
+}
+
+/// Quick Connect comes with phase 1c: until then apps offer the password.
+async fn quick_connect_enabled() -> Json<bool> {
+    Json(false)
+}
+
+/// Lists the server has nothing in (plugins, cultures), answered empty so
+/// apps that look don't stop there.
+async fn none(_caller: Caller) -> Json<[(); 0]> {
+    Json([])
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct UserDto {
+    name: String,
+    server_id: String,
+    id: String,
+    has_password: bool,
+    has_configured_password: bool,
+    has_configured_easy_password: bool,
+    enable_auto_login: bool,
+    last_login_date: String,
+    last_activity_date: String,
+    configuration: UserConfiguration,
+    policy: UserPolicy,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct UserConfiguration {
+    play_default_audio_track: bool,
+    display_missing_episodes: bool,
+    grouped_folders: [(); 0],
+    subtitle_mode: &'static str,
+    display_collections_view: bool,
+    enable_local_password: bool,
+    ordered_views: [(); 0],
+    latest_items_excludes: [(); 0],
+    my_media_excludes: [(); 0],
+    hide_played_in_latest: bool,
+    remember_audio_selections: bool,
+    remember_subtitle_selections: bool,
+    enable_next_episode_auto_play: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct UserPolicy {
+    is_administrator: bool,
+    is_hidden: bool,
+    enable_collection_management: bool,
+    enable_subtitle_management: bool,
+    enable_lyric_management: bool,
+    is_disabled: bool,
+    enable_user_preference_access: bool,
+    enable_remote_control_of_other_users: bool,
+    enable_shared_device_control: bool,
+    enable_remote_access: bool,
+    enable_live_tv_management: bool,
+    enable_live_tv_access: bool,
+    enable_media_playback: bool,
+    enable_audio_playback_transcoding: bool,
+    enable_video_playback_transcoding: bool,
+    enable_playback_remuxing: bool,
+    force_remote_source_transcoding: bool,
+    enable_content_deletion: bool,
+    enable_content_downloading: bool,
+    enable_sync_transcoding: bool,
+    enable_media_conversion: bool,
+    enable_all_devices: bool,
+    enable_all_channels: bool,
+    enable_all_folders: bool,
+    enable_public_sharing: bool,
+    invalid_login_attempt_count: i64,
+    login_attempts_before_lockout: i64,
+    max_active_sessions: i64,
+    remote_client_bitrate_limit: i64,
+    authentication_provider_id: &'static str,
+    password_reset_provider_id: &'static str,
+    sync_play_access: &'static str,
+}
+
+/// The token's profile as apps read a user. Nothing administers the
+/// server through this API, whatever the profile's role.
+fn user_dto(jellyfin: &Jellyfin, me: &Me) -> UserDto {
+    let now = iso(now_ms(jellyfin));
+    UserDto {
+        name: me.profile_name.clone(),
+        server_id: jellyfin.server_id(),
+        id: hex(me.profile),
+        has_password: true,
+        has_configured_password: true,
+        has_configured_easy_password: false,
+        enable_auto_login: false,
+        last_login_date: now.clone(),
+        last_activity_date: now,
+        configuration: UserConfiguration {
+            play_default_audio_track: true,
+            display_missing_episodes: false,
+            grouped_folders: [],
+            subtitle_mode: "Default",
+            display_collections_view: false,
+            enable_local_password: false,
+            ordered_views: [],
+            latest_items_excludes: [],
+            my_media_excludes: [],
+            hide_played_in_latest: false,
+            remember_audio_selections: true,
+            remember_subtitle_selections: true,
+            enable_next_episode_auto_play: true,
+        },
+        policy: UserPolicy {
+            is_administrator: false,
+            is_hidden: true,
+            enable_collection_management: false,
+            enable_subtitle_management: false,
+            enable_lyric_management: false,
+            is_disabled: false,
+            enable_user_preference_access: true,
+            enable_remote_control_of_other_users: false,
+            enable_shared_device_control: false,
+            enable_remote_access: true,
+            enable_live_tv_management: false,
+            enable_live_tv_access: false,
+            enable_media_playback: true,
+            enable_audio_playback_transcoding: true,
+            enable_video_playback_transcoding: true,
+            enable_playback_remuxing: true,
+            force_remote_source_transcoding: false,
+            enable_content_deletion: false,
+            enable_content_downloading: true,
+            enable_sync_transcoding: false,
+            enable_media_conversion: false,
+            enable_all_devices: true,
+            enable_all_channels: false,
+            enable_all_folders: true,
+            enable_public_sharing: false,
+            invalid_login_attempt_count: 0,
+            login_attempts_before_lockout: -1,
+            max_active_sessions: 0,
+            remote_client_bitrate_limit: 0,
+            authentication_provider_id: "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
+            password_reset_provider_id: "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider",
+            sync_play_access: "None",
+        },
+    }
+}
+
+/// Who the caller's token is for.
+async fn me_of(jellyfin: &Jellyfin, token: &TokenViewer) -> JfResult<Me> {
+    jellyfin.inner.accounts.me(token.account, token.profile).await?.ok_or(JfError::Unauthorized)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct SessionInfo {
+    id: String,
+    user_id: String,
+    user_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    application_version: Option<String>,
+    last_activity_date: String,
+    last_playback_check_in: String,
+    is_active: bool,
+    supports_media_control: bool,
+    supports_remote_control: bool,
+    has_custom_device_name: bool,
+    server_id: String,
+    playable_media_types: [&'static str; 1],
+    supported_commands: [(); 0],
+    now_playing_queue: [(); 0],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct AuthenticationResult {
+    user: UserDto,
+    session_info: SessionInfo,
+    access_token: String,
+    server_id: String,
+}
+
+/// The address a request came from, when the server knows it.
+pub(crate) struct Peer(Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for Peer {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())))
+    }
+}
+
+/// `POST /Users/AuthenticateByName {"Username", "Pw"}`: a Jellyfin token
+/// for the account's main profile, through the server's own sign-in
+/// checks. The body must be JSON, as Jellyfin's is: another site's page
+/// can't send JSON here without asking first, and its wrong passwords would
+/// count against the account's limits.
+async fn authenticate(
+    State(jellyfin): State<Jellyfin>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
+    body: Body,
+) -> JfResult<Response> {
+    if !is_json(&headers) {
+        return Err(JfError::BadRequest("The body must be JSON."));
+    }
+    let client = Client::of(&headers);
+    let name = body.str("Username").unwrap_or_default();
+    // `Pw`; older apps sent `Password`.
+    let password = body.str("Pw").or(body.str("Password")).unwrap_or_default();
+    let app = AppDevice {
+        app: client.app.clone().unwrap_or_default(),
+        device: client.device.clone().unwrap_or_default(),
+        device_id: client.device_id.clone().unwrap_or_default(),
+        version: client.version.clone().unwrap_or_default(),
+    };
+    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let device = Device { user_agent, address: peer };
+    let signed_in = match jellyfin.inner.accounts.jellyfin_sign_in(name, password, &app, &device).await {
+        Ok(signed_in) => signed_in,
+        Err(AccountsError::WrongNameOrPassword | AccountsError::Invalid { .. }) => return Err(JfError::Unauthorized),
+        Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
+        Err(AccountsError::Hash(_)) => {
+            return Err(JfError::Unavailable("The server is busy. Try again in a moment.".into()));
+        }
+        Err(err) => return Err(err.into()),
+    };
+    let user = user_dto(&jellyfin, &signed_in.me);
+    let now = iso(now_ms(&jellyfin));
+    let session_info = SessionInfo {
+        id: hex(signed_in.id),
+        user_id: user.id.clone(),
+        user_name: user.name.clone(),
+        client: client.app,
+        device_id: client.device_id,
+        device_name: client.device,
+        application_version: client.version,
+        last_activity_date: now.clone(),
+        last_playback_check_in: now,
+        is_active: true,
+        supports_media_control: false,
+        supports_remote_control: false,
+        has_custom_device_name: false,
+        server_id: jellyfin.server_id(),
+        playable_media_types: ["Video"],
+        supported_commands: [],
+        now_playing_queue: [],
+    };
+    Ok(Json(AuthenticationResult {
+        user,
+        session_info,
+        access_token: signed_in.token.expose().to_owned(),
+        server_id: jellyfin.server_id(),
+    })
+    .into_response())
+}
+
+/// Whether the request's body is said to be JSON (`application/json`,
+/// `text/json`, `application/…+json`).
+fn is_json(headers: &HeaderMap) -> bool {
+    let Some(kind) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else { return false };
+    let kind = kind.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    kind == "application/json" || kind == "text/json" || (kind.starts_with("application/") && kind.ends_with("+json"))
+}
+
+async fn me(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<Json<UserDto>> {
+    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)))
+}
+
+/// `/Users`: the token's profile alone.
+async fn users(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<Json<[UserDto; 1]>> {
+    Ok(Json([user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)]))
+}
+
+/// `/Users/Public`: no one. Profiles on the sign-in screen come with phase
+/// 1c, off by default.
+async fn public_users() -> Json<[(); 0]> {
+    Json([])
+}
+
+/// `/Users/{id}`: only the token's own profile.
+async fn user(
+    State(jellyfin): State<Jellyfin>,
+    Caller { token, .. }: Caller,
+    Path(id): Path<String>,
+) -> JfResult<Json<UserDto>> {
+    if parse(&id) != Some(token.profile) {
+        return Err(JfError::NotFound);
+    }
+    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)))
+}
+
+/// `POST /Sessions/Logout`: the token it was sent with ends.
+async fn logout(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<StatusCode> {
+    jellyfin.inner.accounts.end_jellyfin_token(token.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What apps tell the server of themselves and their layouts, which it
+/// doesn't keep yet.
+async fn accepted(_caller: Caller) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct DisplayPreferences {
+    id: String,
+    sort_by: &'static str,
+    remember_indexing: bool,
+    primary_image_height: i64,
+    primary_image_width: i64,
+    custom_prefs: serde_json::Map<String, serde_json::Value>,
+    scroll_direction: &'static str,
+    show_backdrop: bool,
+    remember_sorting: bool,
+    sort_order: &'static str,
+    show_sidebar: bool,
+    client: String,
+}
+
+/// Layout preferences: Jellyfin's defaults.
+async fn display_preferences(_caller: Caller, Path(id): Path<String>, q: Q) -> Json<DisplayPreferences> {
+    let printable = |text: &str| text.chars().filter(|c| !c.is_control()).take(64).collect::<String>();
+    Json(DisplayPreferences {
+        id: printable(&id),
+        sort_by: "SortName",
+        remember_indexing: false,
+        primary_image_height: 250,
+        primary_image_width: 250,
+        custom_prefs: serde_json::Map::new(),
+        scroll_direction: "Horizontal",
+        show_backdrop: true,
+        remember_sorting: false,
+        sort_order: "Ascending",
+        show_sidebar: false,
+        client: printable(q.get("client").unwrap_or("emby")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_are_written_as_jellyfin_writes_them() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00.0000000Z");
+        assert_eq!(iso(1_795_000_000_123), "2026-11-18T11:06:40.1230000Z");
+    }
+
+    #[test]
+    fn the_port_comes_from_the_host() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "nas.local:2674".parse().unwrap());
+        assert_eq!(request_port(&headers), 2674);
+        headers.insert(header::HOST, "[::1]".parse().unwrap());
+        assert_eq!(request_port(&headers), 80);
+    }
+}

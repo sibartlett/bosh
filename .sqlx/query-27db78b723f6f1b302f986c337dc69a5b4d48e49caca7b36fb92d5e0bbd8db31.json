@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"work!: Uuid\" FROM progress WHERE profile_id = ?1\n               GROUP BY work_id ORDER BY MAX(updated) DESC, work_id LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "27db78b723f6f1b302f986c337dc69a5b4d48e49caca7b36fb92d5e0bbd8db31"
+}

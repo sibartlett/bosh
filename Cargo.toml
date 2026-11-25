@@ -19,6 +19,7 @@ catalog = { path = "crates/catalog" }
 context = { path = "crates/context" }
 db = { path = "crates/db" }
 integrations = { path = "crates/integrations" }
+jellyfin = { path = "crates/jellyfin" }
 jobs = { path = "crates/jobs" }
 metadata = { path = "crates/metadata" }
 metadata-api = { path = "crates/metadata-api" }

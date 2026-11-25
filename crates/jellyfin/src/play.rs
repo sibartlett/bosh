@@ -1,0 +1,868 @@
+//! Playing (jellyfin.md#playing, jellyfin.md#watch-state):
+//! `PlaybackInfo` as the server's own decision, the streams apps open, and
+//! the players' reports, which keep the same progress as the server's own
+//! players.
+//!
+//! `PlaybackInfo` asks playback to play, which starts a playback session
+//! and chooses the copy; its answer is that copy as a media source, played
+//! as it is or with a `TranscodingUrl` to the session's HLS stream. Apps
+//! then open the file at `/Videos/{id}/stream` (with their token, or the
+//! media source's id that stands for it) or the HLS stream at its keyed
+//! address, and report with the `PlaySessionId` they were given, which
+//! names the session. A report or a stream with no session alive (one that
+//! ended while the app was paused, or an app that never asked
+//! `PlaybackInfo`) starts one, so progress is always kept by playback's
+//! rules.
+
+use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::ops::Range;
+use std::sync::Arc;
+
+use axum::body::Body as HttpBody;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use futures_util::TryStreamExt;
+use playback::{Asked, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
+use serde::Serialize;
+use sources_api::{Source, SourceError, SourcePath};
+use uuid::Uuid;
+
+use crate::client::{Body, Q};
+use crate::ids::{hex, parse, same};
+use crate::items::{MediaSource, TICKS_PER_MS, media_source};
+use crate::profile::{self, device_profile};
+use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
+
+/// Plays remembered at most; past that, the oldest are forgotten (their
+/// sessions have long ended).
+const PLAYS_AT_MOST: usize = 4096;
+/// Media sources given out remembered at most, for players that open a
+/// stream with one alone.
+const SOURCES_AT_MOST: usize = 65_536;
+/// A first report this near the start, from an app that started at a
+/// resume point, is from before it went there.
+const BEFORE_RESUMING_MS: i64 = 5_000;
+
+pub(crate) fn routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/items/{id}/playbackinfo", get(playback_info).post(playback_info))
+        .route("/videos/{id}/hls1/{key}/{file}", get(hls))
+        .route("/videos/{id}/{file}", get(video_file).head(video_file))
+        .route("/items/{id}/download", get(download).head(download))
+        .route("/videos/activeencodings", delete(stop_encodings))
+        .route("/sessions/playing", post(playing))
+        .route("/sessions/playing/progress", post(progress))
+        .route("/sessions/playing/stopped", post(stopped))
+        .route("/sessions/playing/ping", post(ping))
+        .route("/sessions", get(sessions))
+        .route("/mediasegments/{id}", get(media_segments))
+}
+
+/// A play started through this API: what its `PlaySessionId` names.
+#[derive(Debug, Clone)]
+pub(crate) struct Play {
+    id: String,
+    token: Uuid,
+    profile: Uuid,
+    work: Uuid,
+    copy: Uuid,
+    /// Playback's session, and its stream's key and first file.
+    session: Uuid,
+    key: String,
+    entry: String,
+    direct: bool,
+    start_ms: i64,
+    /// Where the last report put it.
+    position_ms: i64,
+    paused: bool,
+    /// No report yet.
+    unreported: bool,
+    /// Marked watched (or being marked) by a report written with no
+    /// session alive.
+    watched: bool,
+}
+
+/// A media source given out: the sign-in it stands for.
+#[derive(Debug, Clone, Copy)]
+struct Given {
+    token: Uuid,
+    work: Uuid,
+    copy: Uuid,
+}
+
+/// The plays and media sources this API has given out, in memory: a
+/// restart ends playback's sessions with them, and apps ask again.
+#[derive(Default)]
+pub(crate) struct Plays {
+    plays: HashMap<String, Play>,
+    order: VecDeque<String>,
+    sources: HashMap<String, Given>,
+    sources_order: VecDeque<String>,
+}
+
+impl Plays {
+    /// Remembers a play, as the newest: one played on goes to the back.
+    fn insert(&mut self, play: Play) {
+        if self.plays.contains_key(&play.id) {
+            self.order.retain(|id| *id != play.id);
+        }
+        self.order.push_back(play.id.clone());
+        self.plays.insert(play.id.clone(), play);
+        while self.order.len() > PLAYS_AT_MOST {
+            if let Some(old) = self.order.pop_front() {
+                self.plays.remove(&old);
+            }
+        }
+    }
+
+    /// The play `id`, if it's the token's and for `work`.
+    fn named(&self, id: &str, token: Uuid, work: Option<Uuid>) -> Option<Play> {
+        self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w)).cloned()
+    }
+
+    /// The token's latest play of `work`, of a direct play only if
+    /// `direct`.
+    fn latest(&self, token: Uuid, work: Uuid, direct: bool) -> Option<Play> {
+        self.order
+            .iter()
+            .rev()
+            .filter_map(|id| self.plays.get(id))
+            .find(|p| p.token == token && p.work == work && (!direct || p.direct))
+            .cloned()
+    }
+
+    fn by_key(&self, key: &str) -> Option<Play> {
+        self.plays.values().find(|p| same(&p.key, key)).cloned()
+    }
+
+    fn reported(&mut self, id: &str, position_ms: i64, paused: bool) {
+        if let Some(play) = self.plays.get_mut(id) {
+            play.position_ms = position_ms;
+            play.paused = paused;
+            play.unreported = false;
+        }
+    }
+
+    /// Marks the play watched; whether it wasn't yet (or is forgotten).
+    fn claim_watched(&mut self, id: &str) -> bool {
+        self.plays.get_mut(id).is_none_or(|play| !std::mem::replace(&mut play.watched, true))
+    }
+
+    fn unclaim_watched(&mut self, id: &str) {
+        if let Some(play) = self.plays.get_mut(id) {
+            play.watched = false;
+        }
+    }
+
+    /// Remembers that media source `id` was given to `token`.
+    pub(crate) fn source_given(&mut self, id: &str, token: Uuid, work: Uuid, copy: Uuid) {
+        if self.sources.insert(id.to_owned(), Given { token, work, copy }).is_none() {
+            self.sources_order.push_back(id.to_owned());
+        }
+        while self.sources_order.len() > SOURCES_AT_MOST {
+            if let Some(old) = self.sources_order.pop_front() {
+                self.sources.remove(&old);
+            }
+        }
+    }
+
+    fn source(&self, id: &str) -> Option<Given> {
+        self.sources.get(&id.to_ascii_lowercase()).copied()
+    }
+}
+
+/// A new `PlaySessionId`: 128 random bits.
+fn new_play_id(jellyfin: &Jellyfin) -> String {
+    let mut bytes = [0u8; 16];
+    jellyfin.inner.context.random().fill(&mut bytes);
+    hex(Uuid::from_bytes(bytes))
+}
+
+/// The device a token's app plays on, for playback: one session at a time.
+fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
+    jellyfin.inner.keys.device(token.id, &token.device_id)
+}
+
+/// Asks playback to play `work` for `token`, and remembers the play: a new
+/// one, or `continues` played on under its id, so the app's reports with
+/// its `PlaySessionId` reach the new session.
+async fn start(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    request: PlayRequest,
+    continues: Option<&Play>,
+) -> Result<(Play, Played), PlayError> {
+    let device = device_of(jellyfin, token);
+    let work = request.work;
+    let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
+    let play = Play {
+        id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
+        token: token.id,
+        profile: token.profile,
+        work,
+        copy: played.copy,
+        session: played.session,
+        key: played.key.clone(),
+        entry: played.entry.clone(),
+        direct: played.method == playback::Method::Direct,
+        start_ms: played.start_ms,
+        position_ms: played.start_ms,
+        paused: false,
+        unreported: continues.is_none(),
+        watched: continues.is_some_and(|p| p.watched),
+    };
+    jellyfin.plays().insert(play.clone());
+    Ok((play, played))
+}
+
+/// A play of the file as it is, from the resume point.
+fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> PlayRequest {
+    PlayRequest {
+        work,
+        copy,
+        profile: playback::DeviceProfile::default(),
+        start_ms,
+        audio: None,
+        asked: Some(Asked::Direct),
+        replaces: None,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct PlaybackInfoResponse {
+    media_sources: Vec<MediaSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    play_session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_code: Option<&'static str>,
+}
+
+/// The copy of `work` that media source `id` names for `token`.
+async fn copy_named(jellyfin: &Jellyfin, token: Uuid, work: Uuid, id: &str) -> JfResult<Option<Uuid>> {
+    if let Some(given) = jellyfin.plays().source(id)
+        && given.token == token
+        && given.work == work
+    {
+        return Ok(Some(given.copy));
+    }
+    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(None) };
+    Ok(found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token, c.id), id)).map(|c| c.id))
+}
+
+/// `/Items/{id}/PlaybackInfo`: the server's decision for the app's device
+/// profile (jellyfin.md#playing). It starts a playback session: the copy
+/// it chose comes back as the one media source, played as it is
+/// (`SupportsDirectPlay`), or with a `TranscodingUrl` to the session's HLS
+/// stream. `MaxStreamingBitrate`, `MaxWidth`, `MaxHeight`, `StartTimeTicks`,
+/// `AudioStreamIndex`, `MediaSourceId`, and `EnableDirectPlay=false` and
+/// `AllowVideoStreamCopy=false` (a converted stream) apply, from the body
+/// or the query.
+async fn playback_info(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+    body: Body,
+) -> JfResult<Response> {
+    let work = parse(&id).ok_or(JfError::NotFound)?;
+    let number = |name: &str| body.number(name).or_else(|| q.number(name));
+    let flag = |name: &str| body.flag(name).or_else(|| q.flag(name));
+    // One this sign-in wasn't given (the item's own id, as Jellyfin names a
+    // work's only version, or one from an earlier sign-in) leaves the copy
+    // to the server.
+    let copy = match body.str("MediaSourceId").or(q.get("MediaSourceId")) {
+        Some(source) => copy_named(&jellyfin, caller.token.id, work, source).await?,
+        None => None,
+    };
+    let device_profile_body = body.get("DeviceProfile");
+    let asked = profile::Asked {
+        max_bitrate: number("MaxStreamingBitrate").filter(|b| *b > 0),
+        max_width: number("MaxWidth").filter(|n| *n > 0),
+        max_height: number("MaxHeight").filter(|n| *n > 0),
+    };
+    let profile = device_profile(device_profile_body, asked);
+    let how = if flag("EnableDirectPlay") == Some(false) || flag("AllowVideoStreamCopy") == Some(false) {
+        Some(Asked::Stream)
+    } else if profile.is_none() {
+        Some(Asked::Direct)
+    } else {
+        None
+    };
+    let request = PlayRequest {
+        work,
+        copy,
+        profile: profile.unwrap_or_default(),
+        start_ms: number("StartTimeTicks").map(|t| (t / TICKS_PER_MS).max(0)),
+        audio: number("AudioStreamIndex").filter(|i| *i >= 0),
+        asked: how,
+        replaces: None,
+    };
+    let (play, played) = match start(&jellyfin, &caller.token, request, None).await {
+        Ok(started) => started,
+        Err(err) => return play_info_error(err),
+    };
+    let found = jellyfin.inner.catalog.work_to_play(work).await?.ok_or(JfError::NotFound)?;
+    let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
+    let mut source = media_source(&jellyfin, &caller, &found.title, work, copy);
+    if !play.direct {
+        source.supports_direct_play = false;
+        source.supports_direct_stream = false;
+        source.transcoding_url = Some(format!("/videos/{}/hls1/{}/{}", hex(work), play.key, play.entry));
+        source.transcoding_sub_protocol = "hls";
+        source.transcoding_container = Some("ts");
+    }
+    if let Some(audio) = played.audio {
+        source.default_audio_stream_index = Some(audio);
+    }
+    Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
+        .into_response())
+}
+
+/// Why playing can't start, as `PlaybackInfo` says it: Jellyfin's
+/// playback errors where it has one, which apps show.
+fn play_info_error(err: PlayError) -> JfResult<Response> {
+    let code = match err {
+        PlayError::NotFound => return Err(JfError::NotFound),
+        PlayError::NotPlayable(_) => "NoCompatibleStream",
+        PlayError::LimitReached { .. } | PlayError::TooMany => "RateLimitExceeded",
+        PlayError::Unavailable(why) => return Err(JfError::Unavailable(format!("This can't play now: {why}."))),
+        PlayError::Gone => return Err(JfError::NotFound),
+        PlayError::Catalog(err) => return Err(err.into()),
+    };
+    Ok(Json(PlaybackInfoResponse { media_sources: Vec::new(), play_session_id: None, error_code: Some(code) })
+        .into_response())
+}
+
+/// Who opens a stream: the caller's token, or the token a media source's
+/// id was given to, while it still works.
+async fn stream_caller(
+    jellyfin: &Jellyfin,
+    caller: MaybeCaller,
+    q: &Q,
+    work: Uuid,
+) -> JfResult<(accounts::TokenViewer, Option<Uuid>)> {
+    let source = q.get("MediaSourceId");
+    if let Some(Caller { token, .. }) = caller.0 {
+        // One this sign-in wasn't given leaves the copy to the server.
+        let copy = match source {
+            Some(source) => copy_named(jellyfin, token.id, work, source).await?,
+            None => None,
+        };
+        return Ok((token, copy));
+    }
+    let given = source.and_then(|s| jellyfin.plays().source(s)).ok_or(JfError::Unauthorized)?;
+    if given.work != work {
+        return Err(JfError::NotFound);
+    }
+    let token = jellyfin.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::Unauthorized)?;
+    Ok((token, Some(given.copy)))
+}
+
+/// `/Videos/{id}/stream[.{container}]`: the file as it is, with ranges,
+/// from the app's direct play; a play is started if none is alive.
+async fn video_file(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    Path((id, file)): Path<(String, String)>,
+    q: Q,
+    method: Method,
+    headers: HeaderMap,
+) -> JfResult<Response> {
+    if file != "stream" && !file.starts_with("stream.") {
+        return Err(JfError::NotFound);
+    }
+    direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
+}
+
+/// `/Items/{id}/Download`: the file as it is, as a direct play.
+async fn download(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    Path(id): Path<String>,
+    q: Q,
+    method: Method,
+    headers: HeaderMap,
+) -> JfResult<Response> {
+    direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
+}
+
+async fn direct_file(
+    jellyfin: &Jellyfin,
+    caller: MaybeCaller,
+    id: &str,
+    q: &Q,
+    method: &Method,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
+    let work = parse(id).ok_or(JfError::NotFound)?;
+    let (token, copy) = stream_caller(jellyfin, caller, q, work).await?;
+    let named_id = q.get("PlaySessionId");
+    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+        return answer;
+    }
+    // One request at a time starts a play; another may have meanwhile.
+    let _starting = jellyfin.inner.starting.lock().await;
+    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+        return answer;
+    }
+    // None alive: the app plays on after a pause that ended its session
+    // (the play it names goes on from where it was, under its id), or
+    // never asked `PlaybackInfo`.
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let request = match &named {
+        Some(play) => direct_request(work, copy.or(Some(play.copy)), Some(play.position_ms)),
+        None => direct_request(work, copy, None),
+    };
+    let (play, _) = start(jellyfin, &token, request, named.as_ref()).await.map_err(stream_error)?;
+    match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
+        Ok(answer) => serve(answer, method, headers).await,
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a stream can't be made: {why}");
+            Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
+        }
+        Err(_) => Err(JfError::NotFound),
+    }
+}
+
+/// The file from a direct play alive for it: the one named, or the
+/// token's latest of the work; `None` if there's none.
+async fn alive_stream(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Uuid,
+    copy: Option<Uuid>,
+    named_id: Option<&str>,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Option<JfResult<Response>> {
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, true));
+    let play = alive.filter(|p| copy.is_none_or(|c| c == p.copy))?;
+    match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
+        Ok(answer) => Some(serve(answer, method, headers).await),
+        Err(StreamError::Gone | StreamError::NotFound) => None,
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a stream can't be made: {why}");
+            Some(Err(JfError::Unavailable("The stream can't be made now. Try again.".into())))
+        }
+    }
+}
+
+fn stream_error(err: PlayError) -> JfError {
+    match err {
+        PlayError::NotFound | PlayError::Gone => JfError::NotFound,
+        PlayError::NotPlayable(_) => JfError::Unavailable("No copy of this plays now.".into()),
+        PlayError::Unavailable(why) => JfError::Unavailable(format!("This can't play now: {why}.")),
+        PlayError::LimitReached { .. } => JfError::Unavailable("Too many streams play at once.".into()),
+        PlayError::TooMany => JfError::TooMany(1),
+        PlayError::Catalog(err) => err.into(),
+    }
+}
+
+/// `/Videos/{id}/hls1/{key}/{file}`: a session's HLS playlists and
+/// segments, which players fetch without a token: the key (256 random
+/// bits) stands for the token that started the play, while it works.
+async fn hls(
+    State(jellyfin): State<Jellyfin>,
+    Path((_id, key, file)): Path<(String, String, String)>,
+    method: Method,
+    headers: HeaderMap,
+) -> JfResult<Response> {
+    let play = jellyfin.plays().by_key(&key).ok_or(JfError::NotFound)?;
+    jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
+    match jellyfin.inner.playback.stream(&play.key, &file).await {
+        Ok(answer @ StreamAnswer::Hls { .. }) => serve(answer, &method, &headers).await,
+        Ok(StreamAnswer::File { .. }) | Err(StreamError::NotFound | StreamError::Gone) => Err(JfError::NotFound),
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a stream can't be made: {why}");
+            Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
+        }
+    }
+}
+
+/// A stream's answer: a playlist or segment as the transcoder gives it, or
+/// the file, with the one range asked for.
+async fn serve(answer: StreamAnswer, method: &Method, headers: &HeaderMap) -> JfResult<Response> {
+    match answer {
+        StreamAnswer::Hls { content_type, length, body } => {
+            let mut response =
+                Response::new(if method == Method::HEAD { HttpBody::empty() } else { HttpBody::from_stream(body) });
+            let headers = response.headers_mut();
+            if let Ok(value) = HeaderValue::from_str(&content_type) {
+                headers.insert(header::CONTENT_TYPE, value);
+            }
+            if let Some(length) = length {
+                headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            }
+            Ok(response)
+        }
+        StreamAnswer::File { source, path, size, content_type } => {
+            file(source, &path, size, content_type, method, headers).await
+        }
+    }
+}
+
+async fn file(
+    source: Arc<dyn Source>,
+    path: &SourcePath,
+    size: u64,
+    content_type: &'static str,
+    method: &Method,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
+    let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
+        None | Some(Ranged::Whole) => None,
+        Some(Ranged::Part(part)) => Some(part),
+        Some(Ranged::Past) => {
+            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                response.headers_mut().insert(header::CONTENT_RANGE, value);
+            }
+            return Ok(response);
+        }
+    };
+    let (status, read, length) = match &range {
+        Some(part) => (StatusCode::PARTIAL_CONTENT, Some(part.clone()), part.end - part.start),
+        None => (StatusCode::OK, None, size),
+    };
+    let body = if method == Method::HEAD {
+        HttpBody::empty()
+    } else {
+        match source.read(path, read).await {
+            Ok(bytes) => HttpBody::from_stream(bytes.map_err(io::Error::other)),
+            Err(SourceError::NotFound) => return Err(JfError::NotFound),
+            Err(err) => {
+                tracing::warn!("a stream's file can't be read: {err}");
+                return Err(JfError::Unavailable("The file can't be read now. Try again.".into()));
+            }
+        }
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    if let Some(part) = range
+        && let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1))
+    {
+        headers.insert(header::CONTENT_RANGE, value);
+    }
+    Ok(response)
+}
+
+/// What a `Range` header asks of a file `size` bytes long.
+#[derive(Debug, PartialEq, Eq)]
+enum Ranged {
+    /// The whole file: no range it can take, which the server may ignore
+    /// (RFC 9110).
+    Whole,
+    /// These bytes, the end exclusive.
+    Part(Range<u64>),
+    /// It starts past the end.
+    Past,
+}
+
+/// One range of bytes: `bytes=0-499`, `bytes=500-`, `bytes=-500`.
+fn range(value: &[u8], size: u64) -> Ranged {
+    let Ok(value) = std::str::from_utf8(value) else { return Ranged::Whole };
+    let Some(spec) = value.trim().strip_prefix("bytes=") else { return Ranged::Whole };
+    if spec.contains(',') {
+        return Ranged::Whole;
+    }
+    let Some((first, last)) = spec.trim().split_once('-') else { return Ranged::Whole };
+    let number = |s: &str| -> Option<u64> {
+        let s = s.trim();
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) { None } else { s.parse().ok() }
+    };
+    match (first.trim().is_empty(), last.trim().is_empty()) {
+        (true, false) => match number(last) {
+            Some(0) => Ranged::Past,
+            Some(_) if size == 0 => Ranged::Past,
+            Some(n) => Ranged::Part(size.saturating_sub(n)..size),
+            None => Ranged::Whole,
+        },
+        (false, open) => {
+            let Some(start) = number(first) else { return Ranged::Whole };
+            let end = if open {
+                size
+            } else {
+                match number(last) {
+                    Some(last) if last >= start => last.saturating_add(1).min(size),
+                    _ => return Ranged::Whole,
+                }
+            };
+            if start >= size { Ranged::Past } else { Ranged::Part(start..end) }
+        }
+        (true, true) => Ranged::Whole,
+    }
+}
+
+/// Which report a player sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reported {
+    Started,
+    Progress,
+    Stopped,
+    Ping,
+}
+
+/// A player's report (`/Sessions/Playing`, `/Progress`, `/Stopped`,
+/// `/Ping`): its place, paused or not, stopped, given to playback's session
+/// as the server's own players' reports are. Answered `204` whatever
+/// becomes of it, as Jellyfin answers them.
+async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Reported) -> JfResult<StatusCode> {
+    let token = &caller.token;
+    let work = body.str("ItemId").and_then(parse);
+    let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work));
+    let play = match (named, work) {
+        (Some(play), _) => Some(play),
+        (None, Some(work)) => jellyfin.plays().latest(token.id, work, false),
+        (None, None) => None,
+    };
+    let given = body.number("PositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
+    let paused = body.flag("IsPaused").unwrap_or(false);
+    let Some(work) = work.or(play.as_ref().map(|p| p.work)) else { return Ok(StatusCode::NO_CONTENT) };
+    let position = match (&play, given) {
+        // From before the app went to the resume point it started at.
+        (Some(play), Some(at)) if play.unreported && play.start_ms > at && at < BEFORE_RESUMING_MS => play.start_ms,
+        (_, Some(at)) => at,
+        (Some(play), None) => play.position_ms,
+        (None, None) => return Ok(StatusCode::NO_CONTENT),
+    };
+    let state = match reported {
+        Reported::Stopped => PlayState::Stopped,
+        Reported::Ping => match &play {
+            Some(play) if play.paused => PlayState::Paused,
+            _ => PlayState::Playing,
+        },
+        _ if paused => PlayState::Paused,
+        _ => PlayState::Playing,
+    };
+    let report = Report { position_ms: position, state };
+    // Only the play named (or, unnamed, the latest): a report for an old
+    // play never reaches a newer one, which may be another viewing. A
+    // stream opened again after a session ended goes on under the play's
+    // id.
+    if let Some(live) = &play {
+        match jellyfin.inner.playback.report(live.profile, live.session, report).await {
+            Ok(()) => {
+                jellyfin.plays().reported(&live.id, position, state == PlayState::Paused);
+                return Ok(StatusCode::NO_CONTENT);
+            }
+            Err(PlayError::Gone | PlayError::NotFound) => {}
+            Err(err) => {
+                tracing::warn!("a Jellyfin app's report can't be kept: {err}");
+                return Ok(StatusCode::NO_CONTENT);
+            }
+        }
+    }
+    if matches!(reported, Reported::Ping | Reported::Started) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    // No session alive (it ended while the app was paused, or the app
+    // never asked `PlaybackInfo`): the place is written as playback writes
+    // it. No session is started for it, as one would end whatever the
+    // device plays now.
+    let named = match body.str("MediaSourceId") {
+        Some(source) => copy_named(jellyfin, token.id, work, source).await?,
+        None => None,
+    };
+    let copy = named.or(play.as_ref().map(|p| p.copy));
+    match keep(jellyfin, token.profile, work, copy, position, play.as_ref()).await {
+        // Written: the play is where it was written to.
+        Ok(true) => {
+            if let Some(play) = &play {
+                jellyfin.plays().reported(&play.id, position, state == PlayState::Paused);
+            }
+        }
+        Ok(false) => {}
+        Err(err) => tracing::warn!("a Jellyfin app's report can't be kept: {err}"),
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How long a work marked watched stays so for a report past 90 % with no
+/// play to say otherwise: the same viewing, not another.
+const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// Writes where a profile got to in `work` with no session alive, by the
+/// catalog's rules: not marked watched again for the same viewing. Whether
+/// it was written.
+async fn keep(
+    jellyfin: &Jellyfin,
+    profile: Uuid,
+    work: Uuid,
+    copy: Option<Uuid>,
+    position: i64,
+    play: Option<&Play>,
+) -> Result<bool, catalog::CatalogError> {
+    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
+    let copy = match copy {
+        Some(id) => found.copies.iter().find(|c| c.id == id),
+        None => found.copies.first(),
+    };
+    let Some(copy) = copy else { return Ok(false) };
+    let past = past_watched(position, copy.duration);
+    if past {
+        let seen = match play {
+            // Claimed before the write, so two stops at once count once.
+            Some(play) => past_watched(play.position_ms, copy.duration) || !jellyfin.plays().claim_watched(&play.id),
+            None => {
+                let data = jellyfin.inner.catalog.people_data(profile, &[work]).await?;
+                let now = crate::users::now_ms(jellyfin);
+                data.get(&work)
+                    .is_some_and(|d| d.watched && d.last_watched.is_some_and(|at| now - at < WATCHED_AGAIN_AFTER_MS))
+            }
+        };
+        if seen {
+            return Ok(false);
+        }
+    }
+    let played = catalog::PlayedTo {
+        profile,
+        work,
+        copy: copy.id,
+        edition_key: copy.edition_key.clone(),
+        position,
+        duration: copy.duration,
+    };
+    let kept = jellyfin.inner.catalog.played_to(&played).await;
+    if past
+        && !matches!(kept, Ok(catalog::Kept::Watched))
+        && let Some(play) = play
+    {
+        // Not written watched: a stop sent again may.
+        jellyfin.plays().unclaim_watched(&play.id);
+    }
+    kept.map(|_| true)
+}
+
+/// Whether `position` is past where a work counts as watched.
+fn past_watched(position: i64, duration: Option<i64>) -> bool {
+    duration.is_some_and(|d| d > 0 && position as f64 >= d as f64 * catalog::WATCHED_AT)
+}
+
+async fn playing(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -> JfResult<StatusCode> {
+    report(&jellyfin, &caller, &body, Reported::Started).await
+}
+
+async fn progress(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -> JfResult<StatusCode> {
+    report(&jellyfin, &caller, &body, Reported::Progress).await
+}
+
+async fn stopped(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -> JfResult<StatusCode> {
+    report(&jellyfin, &caller, &body, Reported::Stopped).await
+}
+
+/// `/Sessions/Playing/Ping?PlaySessionId=`: the player is still there.
+async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
+    let mut body = body;
+    if let (Some(id), Some(object)) = (q.get("PlaySessionId"), body.0.as_object_mut()) {
+        object.insert("PlaySessionId".into(), id.into());
+    }
+    report(&jellyfin, &caller, &body, Reported::Ping).await
+}
+
+/// `DELETE /Videos/ActiveEncodings`: apps send it when they stop; the
+/// session ends with the stop report.
+async fn stop_encodings(_caller: Caller) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+/// `/Sessions`: none yet. Sessions and remote control come with phase 1c.
+async fn sessions(_caller: Caller) -> Json<[(); 0]> {
+    Json([])
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Segments {
+    items: [(); 0],
+    total_record_count: usize,
+    start_index: usize,
+}
+
+/// `/MediaSegments/{id}`: none yet. Intro and credits markers come later.
+async fn media_segments(_caller: Caller) -> Json<Segments> {
+    Json(Segments { items: [], total_record_count: 0, start_index: 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_of_one_part_are_taken() {
+        assert_eq!(range(b"bytes=0-499", 1000), Ranged::Part(0..500));
+        assert_eq!(range(b"bytes=500-", 1000), Ranged::Part(500..1000));
+        assert_eq!(range(b"bytes=-200", 1000), Ranged::Part(800..1000));
+        assert_eq!(range(b"bytes=1000-", 1000), Ranged::Past);
+        assert_eq!(range(b"bytes=0-1,5-9", 1000), Ranged::Whole);
+    }
+
+    fn play(id: &str, token: u128, work: u128, direct: bool) -> Play {
+        Play {
+            id: id.into(),
+            token: Uuid::from_u128(token),
+            profile: Uuid::from_u128(9),
+            work: Uuid::from_u128(work),
+            copy: Uuid::from_u128(7),
+            session: Uuid::from_u128(6),
+            key: format!("key-{id}"),
+            entry: "file.mp4".into(),
+            direct,
+            start_ms: 0,
+            position_ms: 0,
+            paused: false,
+            unreported: true,
+            watched: false,
+        }
+    }
+
+    #[test]
+    fn plays_are_found_only_by_their_own_token() {
+        let mut plays = Plays::default();
+        plays.insert(play("a", 1, 2, true));
+        plays.insert(play("b", 1, 2, false));
+        assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(2))).is_some());
+        assert!(plays.named("a", Uuid::from_u128(3), None).is_none(), "another sign-in's");
+        assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(4))).is_none(), "another work's");
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), false).unwrap().id, "b");
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
+        assert_eq!(plays.by_key("KEY-A").map(|p| p.id), Some("a".to_owned()));
+    }
+
+    #[test]
+    fn a_play_played_on_is_the_newest_and_marked_watched_once() {
+        let mut plays = Plays::default();
+        plays.insert(play("a", 1, 2, true));
+        plays.insert(play("b", 1, 2, true));
+        plays.insert(play("a", 1, 2, true));
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
+        assert_eq!(plays.order, ["b", "a"]);
+        assert!(plays.claim_watched("a"));
+        assert!(!plays.claim_watched("a"), "claimed already");
+        plays.unclaim_watched("a");
+        assert!(plays.claim_watched("a"), "a failed write gives it back");
+    }
+
+    #[test]
+    fn plays_and_sources_are_bounded() {
+        let mut plays = Plays::default();
+        for n in 0..PLAYS_AT_MOST + 10 {
+            plays.insert(play(&n.to_string(), 1, 2, true));
+        }
+        assert_eq!(plays.plays.len(), PLAYS_AT_MOST);
+        assert!(plays.named("0", Uuid::from_u128(1), None).is_none(), "the oldest went");
+        for n in 0..SOURCES_AT_MOST + 10 {
+            plays.source_given(&format!("{n:032x}"), Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        }
+        assert_eq!(plays.sources.len(), SOURCES_AT_MOST);
+    }
+}

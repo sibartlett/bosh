@@ -8,6 +8,8 @@
 //! another copy of the same edition. Playback reports where a session is;
 //! the catalog decides what that means.
 
+use std::collections::HashMap;
+
 use uuid::Uuid;
 
 use crate::{Catalog, CatalogError, now_ms};
@@ -298,6 +300,105 @@ impl Catalog {
         tx.commit().await?;
         Ok(kept)
     }
+}
+
+/// A profile's watch state on a work (catalog.md#peoples-data), as
+/// listings show it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeopleData {
+    pub watched: bool,
+    pub times_watched: i64,
+    /// Milliseconds since 1970.
+    pub last_watched: Option<i64>,
+    /// The latest resume point among its editions, if any.
+    pub resume: Option<Resume>,
+}
+
+/// Where a profile may resume a work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Resume {
+    pub position: i64,
+    /// The copy's duration, as played.
+    pub duration: Option<i64>,
+    /// Milliseconds since 1970.
+    pub updated: i64,
+}
+
+impl Catalog {
+    /// `profile`'s watch state on each of `works` it has one for.
+    pub async fn people_data(&self, profile: Uuid, works: &[Uuid]) -> Result<HashMap<Uuid, PeopleData>, CatalogError> {
+        let wanted = as_json(works);
+        let mut read = self.db.read().begin().await?;
+        let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched
+               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
+            profile,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let data = PeopleData {
+                watched: row.watched,
+                times_watched: row.times_watched,
+                last_watched: row.last_watched,
+                resume: None,
+            };
+            (row.work, data)
+        })
+        .collect();
+        let resumes = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", position, duration, updated FROM progress
+               WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))
+               ORDER BY updated"#,
+            profile,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        // In order, so the latest edition's is kept.
+        for row in resumes {
+            data.entry(row.work).or_default().resume =
+                Some(Resume { position: row.position, duration: row.duration, updated: row.updated });
+        }
+        Ok(data)
+    }
+
+    /// The works `profile` may resume, the latest first: Continue
+    /// Watching's, before its rules for shows and hidden works.
+    pub async fn resumable(&self, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
+        let limit = i64::from(limit);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT work_id AS "work!: Uuid" FROM progress WHERE profile_id = ?1
+               GROUP BY work_id ORDER BY MAX(updated) DESC, work_id LIMIT ?2"#,
+            profile,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// The duration of each of `works`' newest copy that has one, in
+    /// milliseconds.
+    pub async fn durations(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        let wanted = as_json(works);
+        let rows = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", duration AS "duration!: i64" FROM copies
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0
+               ORDER BY added, id"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|row| (row.work, row.duration)).collect())
+    }
+}
+
+/// Ids as a JSON array of hex, for one query for all of them.
+fn as_json(ids: &[Uuid]) -> String {
+    serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
+        .to_string()
 }
 
 #[cfg(test)]

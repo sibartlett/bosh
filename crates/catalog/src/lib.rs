@@ -18,7 +18,9 @@ pub use artwork::{
     fetch_again_after,
 };
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
-pub use played::{CopyToPlay, Kept, PartToPlay, PlayedTo, Progress, RESUME_AFTER_MS, WATCHED_AT, WorkToPlay};
+pub use played::{
+    CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
+};
 pub use probed::{
     MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, Probed, ToProbe, Track,
     TrackKind, probe_again_after,

@@ -1,0 +1,115 @@
+//! Ids as Jellyfin writes them (jellyfin.md#ids): 32 lowercase hexadecimal
+//! characters, read with dashes or capitals too.
+//!
+//! Works, libraries and profiles are the catalog's and the accounts' own
+//! UUIDs. Media sources are made per sign-in and keyed with the server's
+//! key: players open streams with them alone, so one stands for the token
+//! it was given to.
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use uuid::Uuid;
+
+/// What the ids' key is derived for, from the server's secret key.
+const PURPOSE: &[u8] = b"bosh jellyfin ids";
+
+/// Makes the keyed ids.
+pub(crate) struct Keys {
+    key: [u8; 32],
+}
+
+impl Keys {
+    pub(crate) fn new(secret_key: &[u8; 32]) -> Self {
+        Self { key: mac(secret_key, &[PURPOSE]) }
+    }
+
+    /// The first 128 bits of the key's MAC of `parts`, as an id.
+    fn id(&self, parts: &[&[u8]]) -> Uuid {
+        let mac = mac(&self.key, parts);
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(mac.get(..16).unwrap_or(&[0; 16]));
+        Uuid::from_bytes(bytes)
+    }
+
+    /// The server's id: the same across restarts, different on every
+    /// server.
+    pub(crate) fn server_id(&self) -> String {
+        hex(self.id(&[b"server"]))
+    }
+
+    /// The id of `copy` as a media source given to the token `token`.
+    pub(crate) fn media_source(&self, token: Uuid, copy: Uuid) -> String {
+        hex(self.id(&[b"media source", token.as_bytes(), copy.as_bytes()]))
+    }
+
+    /// The device an app on `token` plays on, for playback's sessions: a
+    /// device plays one session at a time.
+    pub(crate) fn device(&self, token: Uuid, device_id: &str) -> Uuid {
+        self.id(&[b"device", token.as_bytes(), device_id.as_bytes()])
+    }
+}
+
+fn mac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    // HMAC takes a key of any length.
+    let Ok(mut mac) = <Hmac<Sha256> as KeyInit>::new_from_slice(key) else { return [0; 32] };
+    for part in parts {
+        // Each part's length first, so parts can't run into each other.
+        mac.update(&u64::try_from(part.len()).unwrap_or(u64::MAX).to_be_bytes());
+        mac.update(part);
+    }
+    mac.finalize().into_bytes().into()
+}
+
+/// An id as Jellyfin writes it.
+pub(crate) fn hex(id: Uuid) -> String {
+    id.simple().to_string()
+}
+
+/// An id as apps send it: 32 hexadecimal characters, with or without
+/// dashes, in either case.
+pub(crate) fn parse(text: &str) -> Option<Uuid> {
+    let hex: String = text.trim().chars().filter(|c| *c != '-').collect();
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Uuid::try_parse(&hex).ok()
+}
+
+/// Whether two ids are the same, compared in the same time whatever
+/// matches, as a media source's id is a secret.
+pub(crate) fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_read_as_apps_send_them() {
+        let id = Uuid::from_u128(0x0193_a1b2_c3d4_7e5f_8a9b_0c1d_2e3f_4a5b);
+        let written = hex(id);
+        assert_eq!(written, "0193a1b2c3d47e5f8a9b0c1d2e3f4a5b");
+        assert_eq!(parse(&written), Some(id));
+        assert_eq!(parse(&written.to_ascii_uppercase()), Some(id));
+        assert_eq!(parse(&id.hyphenated().to_string()), Some(id));
+        for bad in ["", "abc", &"g".repeat(32), &"0".repeat(33)] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn keyed_ids_are_the_servers_own() {
+        let keys = Keys::new(&[7; 32]);
+        let (token, copy) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let source = keys.media_source(token, copy);
+        assert_eq!(source.len(), 32);
+        assert_eq!(source, keys.media_source(token, copy), "the same each time");
+        assert_ne!(source, keys.media_source(Uuid::from_u128(3), copy), "another sign-in's");
+        assert_ne!(source, Keys::new(&[8; 32]).media_source(token, copy), "another server's");
+        assert_ne!(keys.server_id(), Keys::new(&[8; 32]).server_id());
+        assert!(same(&source, &source.to_ascii_uppercase()));
+        assert!(!same(&source, &keys.media_source(token, Uuid::from_u128(4))));
+    }
+}

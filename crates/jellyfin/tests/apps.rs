@@ -1,0 +1,453 @@
+//! The Jellyfin-compatible API as Swiftfin and Infuse use it, in front of
+//! the server's own: signing in, finding the movies, playing one, and its
+//! progress shared with the server's own players both ways.
+
+#![allow(clippy::unwrap_used)]
+
+mod shapes;
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use api::{Api, SESSION_COOKIE, SessionAuth};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const APP: &str = r#"MediaBrowser Client="Infuse", Device="Apple TV", DeviceId="atv-1", Version="8.1""#;
+/// The movie's length.
+const DURATION_MS: i64 = 6_000_000;
+const TICKS_PER_MS: i64 = 10_000;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    router: Router,
+    /// The server's own session cookie.
+    cookie: String,
+    work: Uuid,
+    bytes: Vec<u8>,
+}
+
+/// A server with one account and one movie, an MP4 of H.264 and AAC,
+/// scanned and probed, and no transcoder.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
+    let cookie = format!("{SESSION_COOKIE}={}", signed_in.token.expose());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let film = media.path().join("Heat (1995).mp4");
+    let bytes: Vec<u8> = (0..10_000u32).map(|n| (n % 251) as u8).collect();
+    std::fs::write(&film, &bytes).unwrap();
+    let file = std::fs::File::options().write(true).open(&film).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(location, || false).await.unwrap();
+    let info = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(DURATION_MS),
+        streams: vec![
+            MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(1280),
+                height: Some(720),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                language: Some("eng".into()),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let playback =
+        playback::Playback::new(context.clone(), catalog.clone(), connections.clone(), playback::Transcoders::new());
+    let jellyfin =
+        jellyfin::Jellyfin::new(context.clone(), accounts.clone(), catalog.clone(), playback.clone(), None, &[5; 32]);
+    let api = Api::new(context, db, accounts.clone(), catalog, connections, jobs, Arc::new(SessionAuth::new(accounts)))
+        .with_playback(playback)
+        .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
+    Server { _dir: dir, _media: media, clock, router: api.router(), cookie, work, bytes }
+}
+
+impl Server {
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// A request from the app, signed in with `token`.
+    async fn app(&self, method: Method, uri: &str, body: Option<Value>, token: &str) -> Response {
+        let authorization = format!(r#"{APP}, Token="{token}""#);
+        self.send(method, uri, body, &[("authorization", &authorization)]).await
+    }
+
+    /// A request from the server's own web client.
+    async fn web(&self, method: Method, uri: &str, body: Option<Value>) -> Response {
+        self.send(method, uri, body, &[("cookie", &self.cookie), ("x-requested-with", "web")]).await
+    }
+
+    /// Signs the app in: its token, and the user's id.
+    async fn sign_in(&self) -> (String, String) {
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let answer = self.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", APP)]).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json(answer).await;
+        (answer["AccessToken"].as_str().unwrap().to_owned(), answer["User"]["Id"].as_str().unwrap().to_owned())
+    }
+
+    fn id(&self) -> String {
+        self.work.simple().to_string()
+    }
+
+    /// Plays the movie in the web client, and stops at `at_ms`.
+    async fn play_on_the_web(&self, at_ms: i64) -> Value {
+        let body = json!({
+            "work": self.work,
+            "device": "00000000-0000-0000-0000-00000000000a",
+            "profile": { "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"] },
+        });
+        let played = self.web(Method::POST, "/api/v1/play", Some(body)).await;
+        assert_eq!(played.status(), StatusCode::OK);
+        let decision = json(played).await;
+        let report = format!("/api/v1/playback/{}/report", decision["session"].as_str().unwrap());
+        self.clock.advance(Duration::from_secs(5));
+        let stopped = self.web(Method::POST, &report, Some(json!({ "position_ms": at_ms, "state": "stopped" }))).await;
+        assert_eq!(stopped.status(), StatusCode::OK);
+        decision
+    }
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap()
+}
+
+async fn bytes(response: Response) -> Vec<u8> {
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn an_app_finds_the_server_and_signs_in_with_a_password() {
+    let s = server().await;
+    let public = s.send(Method::GET, "/System/Info/Public", None, &[]).await;
+    assert_eq!(public.status(), StatusCode::OK);
+    let public = json(public).await;
+    shapes::check("PublicSystemInfo", &public);
+    assert_eq!(public["ProductName"], "Jellyfin Server");
+    assert!(public["StartupWizardCompleted"].as_bool().unwrap());
+    let server_id = public["Id"].as_str().unwrap().to_owned();
+    assert_eq!(server_id.len(), 32);
+
+    let wrong = json!({ "Username": "sam", "Pw": "not it" });
+    let refused = s.send(Method::POST, "/Users/AuthenticateByName", Some(wrong), &[("authorization", APP)]).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let answer = s.send(Method::POST, "/users/authenticatebyname", Some(body), &[("authorization", APP)]).await;
+    assert_eq!(answer.status(), StatusCode::OK, "paths are read in any case");
+    let answer = json(answer).await;
+    shapes::check("AuthenticationResult", &answer);
+    shapes::check("UserDto", &answer["User"]);
+    shapes::check("SessionInfoDto", &answer["SessionInfo"]);
+    assert_eq!(answer["ServerId"], server_id.as_str());
+    assert_eq!(answer["User"]["Name"], "sam");
+    assert_eq!(answer["User"]["Policy"]["IsAdministrator"], false, "the API administers nothing");
+    let token = answer["AccessToken"].as_str().unwrap().to_owned();
+    assert_eq!(token.len(), 64);
+
+    assert_eq!(s.send(Method::GET, "/Users/Me", None, &[]).await.status(), StatusCode::UNAUTHORIZED);
+    let me = s.app(Method::GET, "/Users/Me", None, &token).await;
+    assert_eq!(me.status(), StatusCode::OK);
+    assert_eq!(json(me).await["Id"], answer["User"]["Id"]);
+    let with_header = s.send(Method::GET, "/System/Info", None, &[("x-emby-token", &token)]).await;
+    assert_eq!(with_header.status(), StatusCode::OK);
+    shapes::check("SystemInfo", &json(with_header).await);
+    let in_query = s.send(Method::GET, &format!("/System/Info?api_key={token}"), None, &[]).await;
+    assert_eq!(in_query.status(), StatusCode::OK);
+
+    let out = s.app(Method::POST, "/Sessions/Logout", None, &token).await;
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.app(Method::GET, "/Users/Me", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_servers_own_api_still_answers_behind_it() {
+    let s = server().await;
+    let me = s.web(Method::GET, "/api/v1/me", None).await;
+    assert_eq!(me.status(), StatusCode::OK);
+    let (token, _) = s.sign_in().await;
+    let not_a_session = s.send(Method::GET, "/api/v1/me", None, &[("authorization", &format!("Bearer {token}"))]).await;
+    assert_eq!(not_a_session.status(), StatusCode::UNAUTHORIZED, "a Jellyfin token is only Jellyfin's");
+}
+
+#[tokio::test]
+async fn an_app_lists_the_movie_libraries_and_opens_a_movie() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let views = json(s.app(Method::GET, &format!("/Users/{user}/Views"), None, &token).await).await;
+    shapes::check("BaseItemDtoQueryResult", &views);
+    assert_eq!(views["TotalRecordCount"], 1);
+    let view = &views["Items"][0];
+    shapes::check("BaseItemDto", view);
+    assert_eq!((view["Name"].as_str(), view["CollectionType"].as_str()), (Some("Movies"), Some("movies")));
+
+    let parent = view["Id"].as_str().unwrap();
+    let uri = format!("/Users/{user}/Items?ParentId={parent}&IncludeItemTypes=Movie&Recursive=true&Fields=Overview");
+    let movies = json(s.app(Method::GET, &uri, None, &token).await).await;
+    shapes::check("BaseItemDtoQueryResult", &movies);
+    assert_eq!(movies["TotalRecordCount"], 1);
+    let movie = &movies["Items"][0];
+    shapes::check("BaseItemDto", movie);
+    assert_eq!((movie["Id"].as_str(), movie["Type"].as_str()), (Some(s.id().as_str()), Some("Movie")));
+    shapes::check("UserItemDataDto", &movie["UserData"]);
+    for (asked, found) in [("NameStartsWith=h", 1), ("NameStartsWith=t", 0), ("SearchTerm=ea", 1), ("Limit=1", 1)] {
+        let uri = format!("/Items?ParentId={parent}&{asked}");
+        let listed = json(s.app(Method::GET, &uri, None, &token).await).await;
+        assert_eq!(listed["Items"].as_array().unwrap().len(), found, "{asked}");
+    }
+    let past = json(s.app(Method::GET, &format!("/Items?ParentId={parent}&StartIndex=5"), None, &token).await).await;
+    assert_eq!((past["TotalRecordCount"].as_u64(), past["Items"].as_array().unwrap().len()), (Some(1), 0));
+
+    let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
+    assert_eq!(opened.status(), StatusCode::OK);
+    let opened = json(opened).await;
+    shapes::check("BaseItemDto", &opened);
+    assert_eq!(opened["RunTimeTicks"], DURATION_MS * TICKS_PER_MS);
+    let source = &opened["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    for stream in source["MediaStreams"].as_array().unwrap() {
+        shapes::check("MediaStream", stream);
+    }
+    assert_eq!(source["Container"], "mp4");
+    let elsewhere = s.app(Method::GET, &format!("/Items/{}", "0".repeat(32)), None, &token).await;
+    assert_eq!(elsewhere.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_app_plays_the_file_as_it_is_with_ranges() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let uri = format!("/Items/{}/PlaybackInfo?UserId={user}", s.id());
+    let info = s.app(Method::POST, &uri, Some(json!({})), &token).await;
+    assert_eq!(info.status(), StatusCode::OK);
+    let info = json(info).await;
+    shapes::check("PlaybackInfoResponse", &info);
+    let source = &info["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    assert_eq!(
+        (source["SupportsDirectPlay"].as_bool(), source["SupportsDirectStream"].as_bool()),
+        (Some(true), Some(true))
+    );
+    let source_id = source["Id"].as_str().unwrap();
+    let play_id = info["PlaySessionId"].as_str().unwrap();
+
+    // As players open it: with the media source alone, which stands for
+    // the token.
+    let url = format!("/Videos/{}/stream.mp4?Static=true&MediaSourceId={source_id}&PlaySessionId={play_id}", s.id());
+    let whole = s.send(Method::GET, &url, None, &[]).await;
+    assert_eq!(whole.status(), StatusCode::OK);
+    assert_eq!(whole.headers()[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(bytes(whole).await, s.bytes);
+    let part = s.send(Method::GET, &url, None, &[("range", "bytes=100-199")]).await;
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 100-199/10000");
+    assert_eq!(bytes(part).await, s.bytes[100..200]);
+
+    let without = format!("/Videos/{}/stream?Static=true", s.id());
+    assert_eq!(s.send(Method::GET, &without, None, &[]).await.status(), StatusCode::UNAUTHORIZED);
+    let guessed = format!("/Videos/{}/stream?MediaSourceId={}", s.id(), "0".repeat(32));
+    assert_eq!(s.send(Method::GET, &guessed, None, &[]).await.status(), StatusCode::UNAUTHORIZED);
+    let with_token = format!("/Videos/{}/stream?Static=true&api_key={token}", s.id());
+    assert_eq!(bytes(s.send(Method::GET, &with_token, None, &[]).await).await, s.bytes);
+
+    // Signed out, the media source no longer stands for anything.
+    s.app(Method::POST, "/Sessions/Logout", None, &token).await;
+    assert_eq!(s.send(Method::GET, &url, None, &[]).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_play_stopped_in_an_app_resumes_in_the_web_client() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let info =
+        json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({})), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": ms * TICKS_PER_MS, "IsPaused": false });
+    let started = s.app(Method::POST, "/Sessions/Playing", Some(report(0)), &token).await;
+    assert_eq!(started.status(), StatusCode::NO_CONTENT);
+    s.clock.advance(Duration::from_secs(10));
+    let progress = s.app(Method::POST, "/Sessions/Playing/Progress", Some(report(300_000)), &token).await;
+    assert_eq!(progress.status(), StatusCode::NO_CONTENT);
+    s.clock.advance(Duration::from_secs(10));
+    let stopped = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(330_000)), &token).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+
+    let decision = s.play_on_the_web(400_000).await;
+    assert_eq!(decision["start_ms"], 330_000, "the web client resumes where the app stopped");
+}
+
+#[tokio::test]
+async fn a_play_stopped_in_the_web_client_resumes_in_an_app_and_back() {
+    let s = server().await;
+    s.play_on_the_web(120_000).await;
+    let (token, user) = s.sign_in().await;
+    let opened = json(s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["UserData"]["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS, "the app shows the resume point");
+    let resume = json(s.app(Method::GET, &format!("/Users/{user}/Items/Resume"), None, &token).await).await;
+    assert_eq!(resume["Items"][0]["Id"], s.id());
+
+    // Infuse starts at the resume point it was shown, and reports 0 first.
+    let ticks = 120_000 * TICKS_PER_MS;
+    let body = json!({ "StartTimeTicks": ticks });
+    let info = json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(body), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": ms * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing", Some(report(0)), &token).await;
+    let opened = json(s.app(Method::GET, &format!("/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["UserData"]["PlaybackPositionTicks"], ticks, "a first report at 0 doesn't lose the place");
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(900_000)), &token).await;
+
+    let decision = s.play_on_the_web(950_000).await;
+    assert_eq!(decision["start_ms"], 900_000, "back in the web client, it resumes where the app stopped");
+}
+
+#[tokio::test]
+async fn reports_without_a_live_play_still_keep_the_place() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    // An app that never asked `PlaybackInfo`, or whose session ended while
+    // it was paused.
+    let report = json!({ "ItemId": s.id(), "PlaySessionId": "f".repeat(32), "PositionTicks": 200_000 * TICKS_PER_MS });
+    let stopped = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report), &token).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+    let decision = s.play_on_the_web(250_000).await;
+    assert_eq!(decision["start_ms"], 200_000);
+
+    let nothing = json!({ "PositionTicks": 1 });
+    let answered = s.app(Method::POST, "/Sessions/Playing/Progress", Some(nothing), &token).await;
+    assert_eq!(answered.status(), StatusCode::NO_CONTENT);
+    let unsigned = s.send(Method::POST, "/Sessions/Playing/Progress", Some(json!({})), &[]).await;
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_profile_that_cant_play_the_file_needs_the_transcoder() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let profile = json!({
+        "DirectPlayProfiles": [{ "Container": "mkv", "Type": "Video", "VideoCodec": "hevc", "AudioCodec": "ac3" }],
+        "TranscodingProfiles": [{
+            "Container": "ts", "Type": "Video", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac",
+        }],
+    });
+    let body = json!({ "DeviceProfile": profile });
+    let info = s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(body), &token).await;
+    // This server has no transcoder.
+    assert_eq!(info.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn a_stop_sent_again_after_its_session_ended_isnt_another_viewing() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let info =
+        json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({})), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let end = json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": DURATION_MS * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing", Some(json!({ "ItemId": s.id(), "PlaySessionId": play_id })), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(end.clone()), &token).await;
+    s.clock.advance(Duration::from_secs(120));
+    let again = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(end), &token).await;
+    assert_eq!(again.status(), StatusCode::NO_CONTENT);
+    let opened = json(s.app(Method::GET, &format!("/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["UserData"]["Played"], true);
+    assert_eq!(opened["UserData"]["PlayCount"], 1, "watched once");
+}
+
+#[tokio::test]
+async fn a_stream_opened_again_after_its_session_ended_plays_on_under_its_id() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let info =
+        json(s.app(Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({})), &token).await).await;
+    let play_id = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let source_id = info["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PlaySessionId": play_id, "PositionTicks": ms * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing/Progress", Some(report(200_000)), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(200_000)), &token).await;
+
+    let url = format!("/Videos/{}/stream?Static=true&MediaSourceId={source_id}&PlaySessionId={play_id}", s.id());
+    assert_eq!(bytes(s.send(Method::GET, &url, None, &[]).await).await, s.bytes, "the session ended: another starts");
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Progress", Some(report(500_000)), &token).await;
+    s.clock.advance(Duration::from_secs(10));
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report(520_000)), &token).await;
+    let decision = s.play_on_the_web(600_000).await;
+    assert_eq!(decision["start_ms"], 520_000);
+}

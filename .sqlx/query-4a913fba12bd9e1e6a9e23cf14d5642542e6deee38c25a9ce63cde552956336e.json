@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE id IN (\n                 SELECT id FROM jellyfin_tokens WHERE profile_id = ?1 ORDER BY last_used DESC, id DESC\n                 LIMIT -1 OFFSET ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4a913fba12bd9e1e6a9e23cf14d5642542e6deee38c25a9ce63cde552956336e"
+}

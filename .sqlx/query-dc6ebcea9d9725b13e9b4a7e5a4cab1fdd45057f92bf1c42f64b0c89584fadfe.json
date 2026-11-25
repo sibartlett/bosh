@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"work!: Uuid\", duration AS \"duration!: i64\" FROM copies\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0\n               ORDER BY added, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "duration!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "dc6ebcea9d9725b13e9b4a7e5a4cab1fdd45057f92bf1c42f64b0c89584fadfe"
+}

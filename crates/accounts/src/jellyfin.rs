@@ -1,0 +1,244 @@
+//! Jellyfin tokens ([accounts.md](../../../specs/accounts.md#apps-and-tools)):
+//! what an app signed in through the Jellyfin-compatible API holds. Each is
+//! for one profile, named after the app and device that signed in, and
+//! works on that API only: it opens nothing of the server's own, whose
+//! sessions are another table.
+//!
+//! So far they're made by signing in with a name and password; Quick
+//! Connect, app passwords, scopes and the web client's list of them come
+//! with phases 1c and 1d.
+
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use crate::{Accounts, AccountsError, Device, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token, ms};
+
+/// A Jellyfin token ends this long after it was last used.
+pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
+/// A profile holds at most this many; past that, the least recently used
+/// ends.
+pub const JELLYFIN_TOKENS_AT_MOST: i64 = 100;
+/// The longest app or device name kept, in characters.
+const NAME_AT_MOST: usize = 128;
+
+/// The app and device signing in, as the app's `Authorization` header
+/// names them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppDevice {
+    pub app: String,
+    pub device: String,
+    /// The app's own id for the device.
+    pub device_id: String,
+    pub version: String,
+}
+
+/// A Jellyfin token: 256 random bits, as hex. Given to the app once, never
+/// stored, never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct JellyfinToken(String);
+
+impl JellyfinToken {
+    /// The token, for the one place it goes: the sign-in's answer.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for JellyfinToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JellyfinToken(…)")
+    }
+}
+
+/// A sign-in through the Jellyfin-compatible API that worked.
+#[derive(Debug)]
+pub struct JellyfinSignedIn {
+    pub token: JellyfinToken,
+    /// The token's id, which is no secret.
+    pub id: Uuid,
+    pub me: Me,
+}
+
+/// Who a Jellyfin token is for, as each request finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenViewer {
+    /// The token's id.
+    pub id: Uuid,
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub role: Role,
+    /// The device it signed in on, as the app named it.
+    pub device_id: String,
+}
+
+/// A name from an app: unprintable characters out, cut to
+/// [`NAME_AT_MOST`].
+fn clean(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect::<String>().trim().to_owned()
+}
+
+impl Accounts {
+    /// Signs in to the Jellyfin-compatible API with a name and password,
+    /// by the same checks as the web client's sign-in (attempt limits,
+    /// disabled accounts), as the account's main profile: a Jellyfin token
+    /// named after `app`.
+    pub async fn jellyfin_sign_in(
+        &self,
+        name: &str,
+        password: &str,
+        app: &AppDevice,
+        device: &Device,
+    ) -> Result<JellyfinSignedIn, AccountsError> {
+        let (account, profile) = self.right_password(name, password, device).await?;
+        let bytes: [u8; TOKEN_LEN] = self.random();
+        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
+        let (app_name, device_name, device_id, version) =
+            (clean(&app.app), clean(&app.device), clean(&app.device_id), clean(&app.version));
+        let address = device.address.map(|a| a.to_string()).unwrap_or_default();
+        let idle_since = now - ms(JELLYFIN_IDLE);
+        let keep = JELLYFIN_TOKENS_AT_MOST - 1;
+        let mut tx = self.inner.db.write().await?;
+        // Every account's ended tokens go, not only this one's.
+        sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
+        // The profile's least recently used, past the most it may hold.
+        sqlx::query!(
+            "DELETE FROM jellyfin_tokens WHERE id IN (
+                 SELECT id FROM jellyfin_tokens WHERE profile_id = ?1 ORDER BY last_used DESC, id DESC
+                 LIMIT -1 OFFSET ?2)",
+            profile.id,
+            keep
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
+                 created, last_used, address)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+            id,
+            hash,
+            account.id,
+            profile.id,
+            app_name,
+            device_name,
+            device_id,
+            version,
+            now,
+            address
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        tracing::info!(account = %account.id, token = %id, "an app signed in through the Jellyfin-compatible API");
+        let me = Me {
+            account: account.id,
+            account_name: account.name,
+            profile: profile.id,
+            profile_name: profile.name,
+            role: profile.role,
+        };
+        Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
+    }
+
+    /// Who the Jellyfin token `token` is for, if it's still good: not ended,
+    /// not idle 180 days, its account not disabled.
+    pub async fn jellyfin_token(&self, token: &str) -> Result<Option<TokenViewer>, AccountsError> {
+        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let hash = hash_token(&token.to_ascii_lowercase());
+        let row = sqlx::query!(
+            r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
+                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool"
+               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
+               WHERE t.token_hash = ?1"#,
+            hash
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let viewer = TokenViewer {
+            id: row.id,
+            account: row.account,
+            profile: row.profile,
+            role: Role::from_number(row.role),
+            device_id: row.device_id,
+        };
+        self.still_good(viewer, row.last_used, row.disabled).await
+    }
+
+    /// Who the Jellyfin token with id `id` is for, if it's still good: for
+    /// what stands for a token without being it (a media source's id).
+    pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
+                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool"
+               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
+               WHERE t.id = ?1"#,
+            id
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let viewer = TokenViewer {
+            id: row.id,
+            account: row.account,
+            profile: row.profile,
+            role: Role::from_number(row.role),
+            device_id: row.device_id,
+        };
+        self.still_good(viewer, row.last_used, row.disabled).await
+    }
+
+    async fn still_good(
+        &self,
+        viewer: TokenViewer,
+        last_used: i64,
+        disabled: bool,
+    ) -> Result<Option<TokenViewer>, AccountsError> {
+        let now = self.now();
+        let ended = now - last_used > ms(JELLYFIN_IDLE);
+        if ended && let Err(err) = self.end_jellyfin_token(viewer.id).await {
+            tracing::warn!("can't remove an ended Jellyfin token: {err}");
+        }
+        if ended || disabled {
+            return Ok(None);
+        }
+        // Writing when it was last used keeps it from ending, and shows
+        // people; a token that can't be touched now still works.
+        if now - last_used > ms(TOUCH_EVERY) {
+            let touched = async {
+                let mut tx = self.inner.db.write().await?;
+                sqlx::query!("UPDATE jellyfin_tokens SET last_used = ?2 WHERE id = ?1", viewer.id, now)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                Ok::<(), AccountsError>(())
+            };
+            if let Err(err) = touched.await {
+                tracing::warn!("can't record a Jellyfin token's use: {err}");
+            }
+        }
+        Ok(Some(viewer))
+    }
+
+    /// Ends the Jellyfin token with id `id`, if there is one.
+    pub async fn end_jellyfin_token(&self, id: Uuid) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_from_apps_are_cleaned_and_bounded() {
+        assert_eq!(clean(" Swiftfin\u{0} "), "Swiftfin");
+        assert_eq!(clean(&"x".repeat(500)).len(), NAME_AT_MOST);
+    }
+}

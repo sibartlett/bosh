@@ -5,7 +5,9 @@
 //  - the transcoder is a separate program, spoken to only over HTTP: no
 //    other crate depends on it, directly or through another crate;
 //  - `transcoder-api` holds the protocol's types and neither side's code:
-//    it depends on no crate of ours.
+//    it depends on no crate of ours;
+//  - `jellyfin`, the Jellyfin-compatible API, sits beside the server's own
+//    API and never depends on it: both are made of the same parts.
 //
 // Licenses are cargo deny's (deny.toml). Development dependencies don't
 // count: tests may reach across.
@@ -24,7 +26,7 @@ const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
 const idOf = (name) => [...ours].find(([, n]) => n === name)?.[0];
 
 // A renamed crate would otherwise turn its check off without a word.
-const missing = ["transcoder", "transcoder-api"].filter((name) => !idOf(name));
+const missing = ["transcoder", "transcoder-api", "jellyfin", "api"].filter((name) => !idOf(name));
 if (missing.length) {
   console.error(`Not in the workspace: ${missing.join(", ")}. Update scripts/check-boundaries.mjs.`);
   process.exit(1);
@@ -51,6 +53,8 @@ for (const [id, name] of ours) {
   if (name !== "transcoder" && reaches(id).includes("transcoder"))
     found.push(`${name} depends on transcoder: the server speaks to it only over HTTP`);
 }
+if (reaches(idOf("jellyfin")).includes("api"))
+  found.push("jellyfin depends on api: the Jellyfin-compatible API sits beside the server's own");
 for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
 
 if (found.length) {
