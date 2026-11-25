@@ -9,7 +9,10 @@ them, and for administrators adding and removing them:
 (`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
-with the session's cookie until keyed addresses come), searching works
+with the session's cookie until keyed addresses come), Home's rows (`/api/v1/home`: Continue Watching
+and each library's Recently Added), a work with its copies, the tracks
+each offers and the profile's place (`/api/v1/works/{id}`), the profile's
+place and watched state in listings, searching works
 by their names (`/api/v1/search`, titles only so far), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
 library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,

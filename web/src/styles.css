@@ -7,6 +7,7 @@
    every value comes from the tokens. */
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./browse.css";
 
 @theme inline {
   --color-*: initial;
@@ -123,6 +124,23 @@
     min-height: 100dvh;
   }
 
+  /* Headings in the display face; the pages size them. */
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  /* A drawn icon's size, unless it says its own. */
+  .icon {
+    width: 18px;
+    height: 18px;
+  }
+
   /* The focus ring (DESIGN.md#focus-and-keyboard): on :focus-visible only,
      3px with 2px offset; spring on night surfaces. */
   :focus-visible {
@@ -145,6 +163,9 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0s !important;
       scroll-behavior: auto !important;
+    }
+    @view-transition {
+      navigation: none;
     }
   }
 }

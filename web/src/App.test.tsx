@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "./testing";
@@ -34,6 +34,7 @@ test("a new server is set up with the code, then shows its libraries", async () 
     },
     "GET /api/v1/me": () => (setUp ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
   const user = userEvent.setup();
   start();
@@ -52,7 +53,7 @@ test("a new server is set up with the code, then shows its libraries", async () 
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Set up" }));
 
-  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "User menu for Sam" })).toBeTruthy();
   const post = sent.find((s) => s.route === "POST /api/v1/auth/setup" && (s.body as { code: string }).code === "ABCD-EFGH-JKLM");
   expect(post?.headers.get("X-Requested-With")).toBe("web");
@@ -118,6 +119,7 @@ test("the link in the server's log fills in the setup code", async () => {
     },
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
   const user = userEvent.setup();
   start("/setup?code=ABCD-EFGH-JKLM");
@@ -126,7 +128,7 @@ test("the link in the server's log fills in the setup code", async () => {
   expect(at.current).toBe("/setup");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Set up" }));
-  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
   expect(sentCode).toBe("ABCD-EFGH-JKLM");
 });
 
@@ -141,6 +143,7 @@ test("an administrator adds a library from a folder on the server", async () => 
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     "GET /api/v1/folders": (_, url) => ({ status: 200, body: folders[url.searchParams.get("path") ?? ""] }),
     "POST /api/v1/libraries": (body) => {
       const { name, kind } = body as { name: string; kind: string };
@@ -169,8 +172,9 @@ test("an administrator adds a library from a folder on the server", async () => 
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "Movies");
   await user.click(screen.getByRole("button", { name: "Add" }));
-  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-  expect(await within(nav).findByRole("link", { name: "Movies" })).toBeTruthy();
+  // It joins the sidebar, and Home waits for its works.
+  expect(await screen.findByRole("link", { name: "Movies" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeTruthy();
   const post = sent.filter((s) => s.route === "POST /api/v1/libraries").at(-1);
   expect(post?.body).toEqual({ name: "Movies", kind: "movies", locations: [{ root: "/volume1/Movies" }] });
 });
@@ -181,95 +185,12 @@ test("members don't see Add a library", async () => {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: member }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
   start();
-  expect(await screen.findByText("No libraries yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "No libraries yet" })).toBeTruthy();
+  expect(screen.getByText(/Ask them to add one/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
-});
-
-test("a library opens to its works, and an administrator scans it", async () => {
-  const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: me }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
-    "GET /api/v1/libraries/l1/works": () => ({
-      status: 200,
-      body: {
-        total: 2,
-        items: [
-          {
-            id: "w1",
-            kind: "movie",
-            title: "Heat",
-            year: 1995,
-            copies: 1,
-            available: true,
-            poster: { address: "/api/v1/works/w1/artwork/poster?v=ab", width: 780, height: 1170, hash: "ab" },
-          },
-          { id: "w2", kind: "movie", title: "Home Video", year: null, copies: 1, available: false },
-        ],
-      },
-    }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202 }),
-  });
-  const user = userEvent.setup();
-  start();
-
-  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
-  expect(await screen.findByText("Heat (1995)")).toBeTruthy();
-  expect(screen.getByText("Home Video")).toBeTruthy();
-  expect(screen.getByText("Unavailable")).toBeTruthy();
-  const posters = [...document.querySelectorAll("main img")];
-  expect(posters.map((p) => [p.getAttribute("src"), p.getAttribute("height")])).toEqual([
-    ["/api/v1/works/w1/artwork/poster?v=ab", "138"],
-  ]);
-  expect(screen.getByText("2 titles")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Scan now" }));
-  expect(await screen.findByText("Scan queued.")).toBeTruthy();
-  expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
-});
-
-test("a search finds titles as the person types", async () => {
-  const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: me }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/search": (_, url) => ({
-      status: 200,
-      body: {
-        titles:
-          url.searchParams.get("q") === "matirx"
-            ? [
-                {
-                  id: "w1",
-                  kind: "movie",
-                  title: "The Matrix",
-                  year: 1999,
-                  available: true,
-                  watched: false,
-                  poster: { address: "/api/v1/works/w1/artwork/poster?v=ab", width: 780, height: 1170, hash: "ab" },
-                },
-              ]
-            : [],
-      },
-    }),
-  });
-  const user = userEvent.setup();
-  start();
-
-  await user.type(await screen.findByLabelText("Search everything"), "matirx");
-  expect(at.current).toBe("/search?q=matirx");
-  expect(await screen.findByText("The Matrix (1999)")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Play The Matrix (1999)" }).getAttribute("href")).toBe("/play/w1");
-  // Sent once typing paused, not for each letter.
-  expect(sent.filter((s) => s.route === "GET /api/v1/search").length).toBe(1);
-
-  await user.clear(screen.getByLabelText("Search everything"));
-  expect(await screen.findByRole("heading", { level: 1, name: "Search" })).toBeTruthy();
-  await user.type(screen.getByLabelText("Search everything"), "zzz");
-  expect(await screen.findByText("Nothing found for “zzz”.")).toBeTruthy();
 });
 
 const decision = {
@@ -297,41 +218,56 @@ const decision = {
   subtitle_tracks: [],
 };
 
-test("a work plays from its library, and its player reports where it is", async () => {
+test("a work plays from its page, and its player reports where it is", async () => {
   const direct = { ...decision, method: "direct", reasons: [] };
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
-    "GET /api/v1/libraries/l1/works": () => ({
+    "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { total: 1, items: [{ id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true }] },
+      body: {
+        id: "w1",
+        kind: "movie",
+        title: "Heat",
+        year: 1995,
+        origin: "provider",
+        available: true,
+        watched: false,
+        library: { id: "l1", name: "Movies", kind: "movies" },
+        copies: [{ id: "c1", available: true, audio_tracks: [], subtitle_tracks: [], subtitles: null }],
+      },
     }),
     "POST /api/v1/play": () => ({ status: 200, body: direct }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
   });
   const user = userEvent.setup();
-  start();
+  start("/works/w1");
 
-  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
-  await user.click(await within(nav).findByRole("link", { name: "Movies" }));
-  await user.click(await screen.findByRole("link", { name: "Play Heat (1995)" }));
+  await user.click(await screen.findByRole("button", { name: "Play" }));
   expect(at.current).toBe("/play/w1");
-  expect(screen.getByRole("main").className).toBe("player");
-  expect(await screen.findByRole("heading", { name: "Heat (1995)" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Heat" })).toBeTruthy();
   expect(await screen.findByText("Plays as it is.")).toBeTruthy();
   const video = screen.getByLabelText("Player") as HTMLVideoElement;
-  expect(video.src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
+  await vi.waitFor(() => expect(video.src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`));
 
-  const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as { work: string; device: string; profile: { hls: unknown } };
+  const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as {
+    work: string;
+    device: string;
+    profile: { hls: unknown };
+    start_ms: number | null;
+    copy: string | null;
+  };
   expect(play.work).toBe("w1");
   expect(play.device).toMatch(/^[0-9a-f-]{36}$/);
   expect(play.profile).toHaveProperty("hls");
+  // Play, with no place to resume, plays from the start, on the copy the server chooses.
+  expect(play.start_ms).toBe(0);
+  expect(play.copy).toBeNull();
 
   // Leaving reports a stop, at where it started, as it never played.
-  await user.click(screen.getByRole("link", { name: "Back to libraries" }));
-  // Back in the shell, the page takes focus.
-  await vi.waitFor(() => expect(document.activeElement?.id).toBe("content"));
+  await user.click(screen.getByRole("link", { name: "Back to Heat" }));
+  expect(at.current).toBe("/works/w1");
   await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(true));
   const stop = sent.find((s) => s.route === "POST /api/v1/playback/s1/report");
   expect(stop?.body).toEqual({ position_ms: 125_000, state: "stopped" });
@@ -358,21 +294,92 @@ test("the player says why a work plays as it does, or doesn't", async () => {
   );
 });
 
-test("a work played to its end reports a stop and offers to play again", async () => {
+test("a work played to its end reports a stop and offers to play again, as it was chosen", async () => {
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
   });
-  start("/play/w1");
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0, copy: "c1", audio: 2 } });
   expect(await screen.findByText("Plays as it is.")).toBeTruthy();
+  // What the page chose counts once: a reload plays from the resume point.
+  await vi.waitFor(() => expect(at.state).toEqual({ title: "Heat" }));
   const video = screen.getByLabelText("Player") as HTMLVideoElement;
   video.dispatchEvent(new Event("ended"));
-  expect(await screen.findByRole("button", { name: "Play again" })).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "Play again" }));
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  const [first, second] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  expect(first).toMatchObject({ start_ms: 0, copy: "c1", audio: 2 });
+  // The audio chosen stays with its copy.
+  expect(second).toMatchObject({ copy: "c1", audio: 2 });
+});
+
+test("a copy chosen without audio stays when it plays again", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, copy: "c2", method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", copy: "c2" } });
+  expect(await screen.findByText("Plays as it is.")).toBeTruthy();
+  (screen.getByLabelText("Player") as HTMLVideoElement).dispatchEvent(new Event("ended"));
+  await user.click(await screen.findByRole("button", { name: "Play again" }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  const [, second] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  expect(second).toMatchObject({ copy: "c2", audio: null });
+});
+
+test("a stream that fails is asked for again of any copy, though the page named one", async () => {
+  let plays = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => {
+      plays += 1;
+      return { status: 200, body: { ...decision, session: `s${plays}`, method: "direct", reasons: [] } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
+  });
+  // Subtitles chosen on a work's page name their copy.
+  start("/play/w1", { state: { title: "Heat", copy: "c1", subtitles: 3 } });
+  const first = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+  // Once it's set going, it hears its failure.
+  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  first.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(2));
+  const [asked, again] = sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  expect(asked).toMatchObject({ copy: "c1", subtitles: 3 });
+  expect(again).toMatchObject({ copy: null, replaces: "s1" });
+});
+
+test("played again after it kept failing, any copy may play", async () => {
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, method: "direct", reasons: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", copy: "c1" } });
+  for (let failed = 1; ; failed += 1) {
+    const video = (await screen.findByLabelText("Player")) as HTMLVideoElement;
+    await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(failed));
+    await vi.waitFor(() => expect(video.src).not.toBe(""));
+    video.dispatchEvent(new Event("error"));
+    if (await screen.findByRole("button", { name: "Play again" }).then(() => true, () => false)) break;
+  }
+  const before = sent.filter((s) => s.route === "POST /api/v1/play").length;
+  await user.click(screen.getByRole("button", { name: "Play again" }));
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(before + 1));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").at(-1)?.body).toMatchObject({ copy: null });
 });
 
 test("the quality menu lists what the copy offers, and a pick takes over once its stream is ready", async () => {

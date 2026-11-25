@@ -31,6 +31,7 @@ export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "seconda
       setOpen(false);
       setFolder(null);
       void client.invalidateQueries({ queryKey: ["libraries"] });
+      void client.invalidateQueries({ queryKey: ["home"] });
     },
   });
   if (!open) {

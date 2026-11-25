@@ -327,7 +327,7 @@ pub struct SubtitleTrack {
 }
 
 impl SubtitleTrack {
-    fn of(stream: &MediaStream) -> Self {
+    pub(crate) fn of(stream: &MediaStream) -> Self {
         Self {
             index: stream.index,
             codec: stream.codec.clone(),

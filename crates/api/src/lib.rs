@@ -19,6 +19,7 @@ mod play;
 mod search;
 mod settings;
 mod web;
+mod works;
 
 use std::future::Future;
 use std::io;
@@ -286,6 +287,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::scan))
         .routes(routes!(libraries::works))
         .routes(routes!(artwork::get))
+        .routes(routes!(works::home))
+        .routes(routes!(works::get))
         .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::change, connections::remove))

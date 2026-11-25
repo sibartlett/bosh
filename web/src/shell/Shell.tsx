@@ -4,8 +4,8 @@
 // bar with Home and the library switcher. The same on every page; the page
 // goes in `main`.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import iconUrl from "../brand/icon.svg";
 import logoUrl from "../brand/logo.svg";
@@ -20,6 +20,34 @@ export function isAdmin(me: Me): boolean {
   return me.profile.role !== "member";
 }
 
+/** The library a work's page is in, as the page says once it knows, with its setter. */
+const PageLibrary = createContext<[string | null, (library: string | null) => void]>([null, () => undefined]);
+
+/** Says which library the page is in, for the sidebar and the switcher, while it's open. */
+export function useSetCurrentLibrary(library: string | null) {
+  const [, set] = useContext(PageLibrary);
+  useEffect(() => {
+    set(library);
+    return () => set(null);
+  }, [library, set]);
+}
+
+/** The library the page is in: the one open, or the one whose work is shown. */
+export function useCurrentLibrary(): string | null {
+  return useLibraryCurrent().id;
+}
+
+/**
+ * The library the page is in, and how a link to it is current: the page
+ * itself ("page"), or the library a work's page belongs to ("true").
+ */
+function useLibraryCurrent(): { id: string | null; current: (id: string) => "page" | "true" | undefined } {
+  const library = useMatch("/libraries/:id")?.params.id;
+  const [ofPage] = useContext(PageLibrary);
+  const id = library ?? ofPage;
+  return { id, current: (of) => (of !== id ? undefined : library ? "page" : "true") };
+}
+
 /** Whether the shell was shown since the page loaded. */
 let shellShown = false;
 
@@ -29,6 +57,7 @@ export function forgetShellShown() {
 }
 
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
+  const pageLibrary = useState<string | null>(null);
   const libraries = useQuery(librariesQuery);
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
@@ -80,44 +109,46 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const reach = useServerReach();
   const items = libraries.data?.items ?? [];
   return (
-    <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
-      <a
-        href="#content"
-        className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-      >
-        Skip to content
-      </a>
-      <Sidebar libraries={items} />
-      <div className="flex min-w-0 flex-col">
-        <TopBar me={me} />
-        {/* Always in the page, so what fills it is heard. */}
-        <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
-          {reach.state && (
-            <ServerBar
-              state={reach.state}
-              retrying={reach.retrying}
-              onRetry={reach.retry}
-              onReload={() => window.location.reload()}
-              onLater={reach.later}
-            />
-          )}
-        </div>
-        <main
-          id="content"
-          ref={main}
-          tabIndex={-1}
-          className="mx-auto w-full max-w-[1480px] flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28"
+    <PageLibrary.Provider value={pageLibrary}>
+      <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
+        <a
+          href="#content"
+          className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
         >
-          {children}
-        </main>
+          Skip to content
+        </a>
+        <Sidebar libraries={items} />
+        <div className="flex min-w-0 flex-col">
+          <TopBar me={me} />
+          {/* Always in the page, so what fills it is heard. */}
+          <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+            {reach.state && (
+              <ServerBar
+                state={reach.state}
+                retrying={reach.retrying}
+                onRetry={reach.retry}
+                onReload={() => window.location.reload()}
+                onLater={reach.later}
+              />
+            )}
+          </div>
+          <main
+            id="content"
+            ref={main}
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1480px] flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28"
+          >
+            {children}
+          </main>
+        </div>
+        <BottomBar libraries={items} />
       </div>
-      <BottomBar libraries={items} />
-    </div>
+    </PageLibrary.Provider>
   );
 }
 
 const navItem =
-  "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink aria-[current=page]:bg-tint aria-[current=page]:font-semibold aria-[current=page]:text-primary-strong";
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 function Sidebar({ libraries }: { libraries: Library[] }) {
   return (
@@ -135,10 +166,7 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
         </NavLink>
         {libraries.length > 0 && <p className="mt-4 mb-1 px-3 text-sm text-muted">Libraries</p>}
         {libraries.map((library) => (
-          <NavLink key={library.id} to={`/libraries/${library.id}`} className={navItem}>
-            <Icon name={kindIcon(library.kind)} className="size-5" />
-            <span className="truncate">{library.name}</span>
-          </NavLink>
+          <LibraryLink key={library.id} library={library} />
         ))}
       </nav>
       <NavLink to="/settings" className={cx(navItem, "mt-auto")}>
@@ -146,6 +174,17 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
         Settings
       </NavLink>
     </aside>
+  );
+}
+
+/** A library in the sidebar: current on its page, and on its works' pages. */
+function LibraryLink({ library }: { library: Library }) {
+  const { current } = useLibraryCurrent();
+  return (
+    <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
+      <Icon name={kindIcon(library.kind)} className="size-5" />
+      <span className="truncate">{library.name}</span>
+    </Link>
   );
 }
 
@@ -158,8 +197,8 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
-  const current = /^\/libraries\/([^/]+)/.exec(pathname)?.[1];
-  const name = libraries.find((l) => l.id === current)?.name ?? "Libraries";
+  const { id: currentId, current } = useLibraryCurrent();
+  const name = libraries.find((l) => l.id === currentId)?.name ?? "Libraries";
   return (
     <nav
       aria-label="Main navigation on phones"
@@ -186,7 +225,7 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
             <Link
               key={library.id}
               to={`/libraries/${library.id}`}
-              aria-current={library.id === current ? "page" : undefined}
+              aria-current={current(library.id)}
               className={menuItemClass}
             >
               <Icon name={kindIcon(library.kind)} className="size-5" />

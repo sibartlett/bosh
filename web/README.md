@@ -1,10 +1,12 @@
 # The web client
 
-First-start setup and signing in, then the shell around thin pages for
-Home, a library and search, and the player ([specs/web.md](../specs/web.md)).
+First-start setup and signing in, then the shell around Home, the
+libraries, a work's page and search, and the player ([specs/web.md](../specs/web.md)).
 Styled with Tailwind 4 over the design's tokens (`src/tokens.css`, the
 mockup's as is, mapped in `src/styles.css`); the shared components are
-in `src/ui/` and the shell in `src/shell/` ([DESIGN.md](../DESIGN.md#mapping-to-the-stack)).
+in `src/ui/`, the shell in `src/shell/`, and the browsing pieces
+(posters, shelves, grids) in `src/browse.tsx` with their styles in
+`src/browse.css` ([DESIGN.md](../DESIGN.md#mapping-to-the-stack)).
 `public/theme.js` applies the chosen appearance before the page draws.
 
 ```sh

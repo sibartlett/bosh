@@ -1,13 +1,29 @@
 # The web client
 
-Status: **draft**. Expect changes. Built so far: first-start setup and
-signing in; the foundations from [DESIGN.md](../DESIGN.md#mapping-to-the-stack)
-(the tokens in Tailwind 4, the theme script, the shared components in
-`web/src/ui/` and the shell: sidebar, top bar with search and the user
-menu with Appearance, bottom bar, server bar); thin pages in it for Home,
-a library and search, and the player. Not yet: the browsing pages
-(posters, Home's rows, a work's page), Settings, profiles, the
-administrator's indicator, i18next and the rest below.
+Status: **draft**. Expect changes. Built so far, in `web/`: signing in
+and first-run setup (plain forms, not yet setup's steps); the foundations
+from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
+Tailwind 4, the theme script, the shared components in `web/src/ui/`);
+the shell with its sidebar, top bar and bottom bar on phones, the user
+menu with Appearance and Sign out, Settings (a placeholder for now), Skip
+to content, `/` to search and the server bar; Home's rows from
+`/api/v1/home` (the hero from Continue Watching, the rest of it, each
+library's Recently Added), unknown row kinds skipped, and filling as the
+first reading goes; a library as a grid of posters by title, a page at a
+time, with placeholders, the watched and unavailable badges and the
+place, and Scan now for administrators of film libraries; a work's page
+with its banner, poster, facts, story, Play or Resume split with From the
+start, the place, and the playback line opening How it plays (copy,
+audio, subtitles, sent with the play request); and search as it's typed,
+titles only, with the recent searches (kept in the browser for now) and
+the libraries to browse. The player is the plain one of phase 0, loaded
+on demand.
+Not yet: i18next (the words are still in the code); live updates from the
+event stream; Continue Watching's remove; My List, ratings, marks, cast
+and crew, seasons and episodes, people, collections, playlists; sorts,
+filters and the alphabet bar; virtualized grids; casting; profiles'
+switching; the administrator's indicator; the player's design; end-to-end
+tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web

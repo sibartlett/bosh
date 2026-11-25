@@ -12,7 +12,7 @@
 // of several parts played as it is plays its files one after the other, in
 // one timeline (specs/playback.md#streams); streamed, the server joins them.
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, call, Failure } from "./api";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
@@ -81,18 +81,50 @@ export function PlayerPage() {
   return work ? <PlayerFor key={work} work={work} /> : null;
 }
 
-/** A play request: from where, replacing which session, at what quality, with which subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
+/** A play request: from where, replacing which session, at what quality, with which audio and subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
 interface Ask {
   start_ms?: number;
   replaces?: string;
   quality?: QualityName;
+  audio?: number;
   subtitles?: number | null;
   copy?: string;
   beside?: boolean;
 }
 
+/** What the page that opened the player chose (`PlayChoice`): its title, and where, which copy and which tracks to play. */
+interface Opened {
+  title?: string;
+  start_ms?: number;
+  copy?: string;
+  audio?: number;
+  subtitles?: number | null;
+}
+
+/** The first request: what the page chose, or the resume point at the quality chosen on this device. */
+function firstAsk(opened: Opened | null): Ask {
+  if (!opened) return {};
+  const ask: Ask = {};
+  if (typeof opened.start_ms === "number") ask.start_ms = opened.start_ms;
+  if (typeof opened.copy === "string") ask.copy = opened.copy;
+  if (typeof opened.audio === "number") ask.audio = opened.audio;
+  if (typeof opened.subtitles === "number" || opened.subtitles === null) ask.subtitles = opened.subtitles;
+  return ask;
+}
+
 function PlayerFor({ work }: { work: string }) {
-  const title = (useLocation().state as { title?: string } | null)?.title;
+  const location = useLocation();
+  const navigate = useNavigate();
+  // What the page chose counts for the first request only: a reload, or
+  // coming Back here, plays from the resume point again.
+  const [opened] = useState(() => location.state as Opened | null);
+  const title = opened?.title;
+  useEffect(() => {
+    if (opened && Object.keys(opened).some((key) => key !== "title")) {
+      navigate(location.pathname + location.search, { replace: true, state: opened.title ? { title: opened.title } : null });
+    }
+    // Once, as the player opens.
+  }, []);
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.
   const [next, setNext] = useState<Decision | null>(null);
@@ -100,8 +132,13 @@ function PlayerFor({ work }: { work: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   // Where it was when the session ended.
   const [ended, setEnded] = useState<number | null>(null);
-  // The next request; none at first: the resume point, at the quality chosen on this device.
-  const [ask, setAsk] = useState<Ask>({});
+  // The next request: at first what the page chose, else the resume point
+  // at the quality chosen on this device.
+  const [ask, setAsk] = useState<Ask>(() => firstAsk(opened));
+  // The audio the person chose, of the copy it's in: asked for again while that copy plays.
+  const audioPicked = useRef<{ track: number; copy: string } | undefined>(
+    opened && typeof opened.audio === "number" && typeof opened.copy === "string" ? { track: opened.audio, copy: opened.copy } : undefined,
+  );
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
   // Where the stream playing now is, in ms; and where the next one takes over.
@@ -137,6 +174,7 @@ function PlayerFor({ work }: { work: string }) {
           keep_previous: !!ask.beside,
           quality: ask.quality ?? null,
           copy: ask.copy ?? null,
+          audio: ask.audio ?? null,
           // Left out, the subtitles chosen before; null, none.
           ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
         },
@@ -167,14 +205,24 @@ function PlayerFor({ work }: { work: string }) {
     };
   }, [work, ask]);
 
-  // Any copy may play: the one that failed may be the trouble. The
-  // subtitles kept as chosen are found on whichever plays.
-  const again = (position: number, replaces?: string) => setAsk({ start_ms: position, replaces });
+  // Again: the audio the person chose stays, with its copy. Played again
+  // from its end, a copy the page asked for stays too, as the one that
+  // played to the end; after a failure, any copy may play, as the one
+  // that failed may be the trouble. The subtitles kept as chosen are
+  // found on whichever plays.
+  const again = (position: number, replaces?: string, copy?: string | null) => {
+    const named = copy && typeof opened?.copy === "string" ? { copy } : {};
+    const audio = audioPicked.current ? { copy: audioPicked.current.copy, audio: audioPicked.current.track } : {};
+    setAsk({ start_ms: position, replaces, ...named, ...audio });
+  };
+  /** The copy that played to its end; null when playing ended in a failure. */
+  const endedOn = useRef<string | null>(null);
   const failed = (position: number, session: string) => {
     failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
+      endedOn.current = null;
       setEnded(position);
       setError(new Error("The stream keeps failing."));
     } else {
@@ -189,7 +237,8 @@ function PlayerFor({ work }: { work: string }) {
     setNotice(null);
     // The same copy: a quality or subtitles change the stream, not what's played.
     const kept = picked.current?.copy === decision.copy ? { subtitles: picked.current.track } : {};
-    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...to, copy: decision.copy, beside: true });
+    const audio = audioPicked.current?.copy === decision.copy ? { audio: audioPicked.current.track } : {};
+    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...audio, ...to, copy: decision.copy, beside: true });
   };
   const changeTo = (quality: QualityName) => change({ quality });
   const changeSubtitles = (subtitles: number | null) => change({ subtitles });
@@ -214,7 +263,14 @@ function PlayerFor({ work }: { work: string }) {
   const notReady = () => {
     if (!decision) return;
     setNext(null);
-    setAsk({ start_ms: position.current(), replaces: decision.session, quality: ask.quality, subtitles: ask.subtitles, copy: ask.copy });
+    setAsk({
+      start_ms: position.current(),
+      replaces: decision.session,
+      quality: ask.quality,
+      audio: ask.audio,
+      subtitles: ask.subtitles,
+      copy: ask.copy,
+    });
   };
 
   const playing = [decision, next].filter((d): d is Decision => d !== null);
@@ -222,7 +278,15 @@ function PlayerFor({ work }: { work: string }) {
   return (
     <>
       <p>
-        <Link to="/">Back to libraries</Link>
+        <Link className="back" to={`/works/${work}`}>
+          {title ? (
+            <>
+              Back to <bdi>{title}</bdi>
+            </>
+          ) : (
+            "Back"
+          )}
+        </Link>
       </p>
       <h1>{title ?? "Playing"}</h1>
       {error && <Problem error={error} />}
@@ -238,7 +302,10 @@ function PlayerFor({ work }: { work: string }) {
               handoff={active ? handoff : null}
               takesOver={active && (handoff !== null || replaced)}
               position={position}
-              onEnded={setEnded}
+              onEnded={(at) => {
+                endedOn.current = d.copy;
+                setEnded(at);
+              }}
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
@@ -256,7 +323,7 @@ function PlayerFor({ work }: { work: string }) {
             type="button"
             onClick={() => {
               failures.current = 0;
-              again(ended);
+              again(ended, undefined, endedOn.current);
             }}
           >
             Play again

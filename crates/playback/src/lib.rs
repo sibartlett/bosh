@@ -19,6 +19,7 @@ pub mod decide;
 pub mod language;
 pub mod managed;
 pub mod network;
+pub mod offered;
 pub mod parts;
 pub mod probe;
 pub mod profile;

@@ -26,13 +26,14 @@ export function TopBar({ me }: { me: Me }) {
     sent.current = asked;
     setTyped(asked);
   }, [asked]);
-  const go = (q: string, replace: boolean) => {
+  // Sent with Enter: the search page keeps it among the recent ones.
+  const go = (q: string, replace: boolean, send = false) => {
     sent.current = q.trim() ? q : "";
-    navigate(q.trim() ? `/search?q=${encodeURIComponent(q)}` : "/search", { replace });
+    navigate(q.trim() ? `/search?q=${encodeURIComponent(q)}` : "/search", { replace, state: send ? { sent: true } : null });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    go(typed, !!onSearch);
+    go(typed, !!onSearch, true);
   };
   return (
     <header className="sticky top-0 z-30 has-[[role=dialog]]:z-40 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
