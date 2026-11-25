@@ -1,6 +1,8 @@
 //! Watching a movie library's folder for changes, and walking it on a
 //! schedule, against a real catalog and job queue.
 
+// No `unsafe`, as the workspace has it (the crate only denies it: Cargo.toml).
+#![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;

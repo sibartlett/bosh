@@ -1,6 +1,8 @@
 //! Scanning a movie library in a folder on this computer, against a real
 //! catalog.
 
+// No `unsafe`, as the workspace has it (the crate only denies it: Cargo.toml).
+#![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
