@@ -73,7 +73,7 @@ struct Inner {
     cpu: CpuPool,
     words: RwLock<Option<Arc<Words>>>,
     building: AtomicBool,
-    /// When the index was last built or found current, on the clock's
+    /// When a build last started, or last made a new index, on the clock's
     /// `elapsed`.
     checked: Mutex<Option<Duration>>,
 }
@@ -99,7 +99,8 @@ impl Search {
     }
 
     /// Starts building the index of slips in the background, unless it's
-    /// being built, or was built or found current within [`BUILD_EVERY`].
+    /// being built, or a build started or made a new index within
+    /// [`BUILD_EVERY`].
     /// Never waits for it. Outside an async runtime, does nothing.
     pub fn refresh(&self) {
         let now = self.inner.catalog.context.clock().elapsed();
@@ -151,6 +152,10 @@ impl Search {
             return Ok(false);
         }
         *kept = Some(Arc::new(words));
+        drop(kept);
+        // And from its end, so a long build isn't followed by another at
+        // once.
+        self.set_checked();
         Ok(true)
     }
 
@@ -160,39 +165,73 @@ impl Search {
         self.refresh();
         let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
+        // Names kept in fullwidth letters are matched in them too.
+        let fullwidth = query.chars().any(|c| ('\u{ff01}'..='\u{ff5e}').contains(&c));
         // A year at the end keeps titles of that year or one either side,
         // unless none of those has the other words, as typed or through
-        // slips: then it's a word of the title. Names alike enough are
-        // looked for last, without the year, as its digits aren't letters
-        // of a name alike.
+        // slips: then it's a word of the title. Names alike enough come
+        // last, when nothing else is found: of the year without its digits
+        // first, then with them, of any year.
         if let [rest @ .., last] = words.as_slice()
             && !rest.is_empty()
             && let Some(year) = year(last)
         {
-            let found = self.find(rest, Some(year), profile, limit, None).await?;
+            for (words, year) in [(rest, Some(year)), (words.as_slice(), None)] {
+                let found = self.find(words, year, profile, limit, fullwidth).await?;
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+            }
+            let found = self.alike(rest, Some(year), profile, limit).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
-            return self.find(&words, None, profile, limit, Some(rest)).await;
+            return self.alike(&words, None, profile, limit).await;
         }
-        self.find(&words, None, profile, limit, Some(&words)).await
+        let found = self.find(&words, None, profile, limit, fullwidth).await?;
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        self.alike(&words, None, profile, limit).await
     }
 
-    /// What `words` find, of `year` or one either side if given; when
-    /// nothing else is, names alike enough to `alike`, if given.
+    /// The works with a name alike enough to `words`' letters, of `year` or
+    /// one either side if given, the most alike first.
+    async fn alike(
+        &self,
+        words: &[String],
+        year: Option<i64>,
+        profile: Uuid,
+        limit: usize,
+    ) -> Result<Vec<Found>, CatalogError> {
+        let Some(index) = self.words().filter(|_| !words.is_empty() && !words.iter().any(|w| has_cjk(w))) else {
+            return Ok(Vec::new());
+        };
+        let asked = words.concat();
+        let alike = self.inner.cpu.run(move || index.alike(&asked)).await?;
+        let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
+        let mut rows = self.inner.catalog.works_by_id(&ids, year, profile).await?;
+        let order: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
+        rows.sort_by_key(|row| order.get(&row.work).copied().unwrap_or(usize::MAX));
+        rows.truncate(limit);
+        Ok(rows.into_iter().map(NameRow::found).collect())
+    }
+
+    /// What `words` find, as typed and through slips, of `year` or one
+    /// either side if given.
     async fn find(
         &self,
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
         limit: usize,
-        alike: Option<&[String]>,
+        fullwidth: bool,
     ) -> Result<Vec<Found>, CatalogError> {
         if words.is_empty() {
             return Ok(Vec::new());
         }
         let catalog = &self.inner.catalog;
-        let names = catalog.names_as_typed(words, year, profile).await?;
+        let names = catalog.names_as_typed(words, year, profile, fullwidth).await?;
         let mut found = rank_as_typed(words, names);
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
@@ -209,16 +248,6 @@ impl Search {
             if let Some(slips) = slips {
                 let names = catalog.names_matching(&slips, year, profile).await?;
                 found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
-            }
-            // When that finds nothing, names alike enough.
-            if let Some(alike) = alike.filter(|_| found.is_empty()) {
-                let (asked, index_) = (alike.concat(), index.clone());
-                let alike = self.inner.cpu.run(move || index_.alike(&asked)).await?;
-                let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
-                let mut rows = catalog.works_by_id(&ids, year, profile).await?;
-                let order: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
-                rows.sort_by_key(|row| order.get(&row.work).copied().unwrap_or(usize::MAX));
-                found.extend(rows.into_iter().filter(|row| seen.insert(row.work)).map(NameRow::found));
             }
         }
         found.truncate(limit);
@@ -283,14 +312,23 @@ impl Catalog {
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
+        fullwidth: bool,
     ) -> Result<Vec<NameRow>, CatalogError> {
         // Chinese and Japanese, written without spaces, are matched by
         // characters: by trigram from three, by scanning the names below.
         let (cjk, latin): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| has_cjk(w));
         let (long, short): (Vec<&String>, Vec<&String>) = cjk.into_iter().partition(|w| w.chars().count() >= 3);
-        let words =
-            (!latin.is_empty()).then(|| latin.iter().map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" "));
-        let chars = (!long.is_empty()).then(|| long.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" "));
+        // A query typed in fullwidth letters matches names kept in them
+        // too, as the tokenizers keep them.
+        let term = |w: &str, star: &str| {
+            if fullwidth && w.chars().any(|c| c.is_ascii_alphanumeric()) {
+                format!("(\"{w}\"{star} OR \"{}\"{star})", to_fullwidth(w))
+            } else {
+                format!("\"{w}\"{star}")
+            }
+        };
+        let words = (!latin.is_empty()).then(|| latin.iter().map(|w| term(w, "*")).collect::<Vec<_>>().join(" AND "));
+        let chars = (!long.is_empty()).then(|| long.iter().map(|w| term(w, "")).collect::<Vec<_>>().join(" AND "));
         let scan =
             (!short.is_empty()).then(|| Value::from(short.iter().map(|w| w.as_str()).collect::<Vec<_>>()).to_string());
         match (words, chars) {
@@ -780,9 +818,6 @@ pub fn fold(text: &str) -> Vec<String> {
         }
     };
     for c in text.chars() {
-        if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
-            continue;
-        }
         let c = match c {
             // Fullwidth forms, as Japanese and Chinese input methods type
             // Latin letters and digits.
@@ -793,6 +828,9 @@ pub fn fold(text: &str) -> Vec<String> {
             'ſ' => 's',
             _ => c,
         };
+        if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
+            continue;
+        }
         // An accent written apart, after its letter.
         if ('\u{300}'..='\u{36f}').contains(&c) {
             continue;
@@ -805,6 +843,13 @@ pub fn fold(text: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+/// `word` with its ASCII letters and digits in fullwidth forms.
+fn to_fullwidth(word: &str) -> String {
+    word.chars()
+        .map(|c| if c.is_ascii_graphic() { char::from_u32(u32::from(c) + 0xfee0).unwrap_or(c) } else { c })
+        .collect()
 }
 
 /// Hiragana and katakana, CJK ideographs (with extension A and the
@@ -848,6 +893,8 @@ mod tests {
         assert_eq!(fold("Ἀλέξανδρος"), ["ἀλέξανδροσ"]);
         // Fullwidth, as input methods type it.
         assert_eq!(fold("ＨＥＡＴ　１９９５"), ["heat", "1995"]);
+        assert_eq!(fold("ＤＯＮ＇Ｔ ＬＯＯＫ ＵＰ"), fold("Don't Look Up"));
+        assert_eq!(to_fullwidth("naruto2"), "ｎａｒｕｔｏ２");
         assert_eq!(fold("Łódź"), ["łodz"]);
         assert_eq!(fold("Ame\u{301}lie"), ["amelie"]);
         assert_eq!(fold("千と千尋の神隠し"), ["千と千尋の神隠し"]);

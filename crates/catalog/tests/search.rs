@@ -185,8 +185,25 @@ async fn a_year_keeps_only_what_has_the_words_not_names_merely_alike() {
     f.search.build().await.unwrap();
     assert_eq!(f.titles("bladrunnr").await, ["Blade Runner"]);
     assert_eq!(f.titles("bladrunnr 1982").await, ["Blade Runner"]);
-    // Typed in fullwidth, as input methods do.
+    // Alike, of the year first; then the year a word of the name.
+    f.movie("Blade Runner 2049", None, 2017).await;
+    f.movie("Blade Runner", None, 2030).await;
+    f.search.build().await.unwrap();
+    let years = |found: Vec<catalog::Found>| found.into_iter().map(|w| (w.title, w.year)).collect::<Vec<_>>();
+    assert_eq!(
+        years(f.search.works("bladrunnr 1982", PROFILE, 40).await.unwrap()),
+        [("Blade Runner".into(), Some(1982))]
+    );
+    assert_eq!(
+        years(f.search.works("bladrunnr 2049", PROFILE, 40).await.unwrap()),
+        [("Blade Runner 2049".into(), Some(2017))]
+    );
+    // Typed in fullwidth, as input methods do, for names in either form.
     assert_eq!(f.titles("ｂｌａｄｅ　ｒｕｎｎｅｒ　１９８２").await, ["Blade Runner"]);
+    f.movie("ＮＡＲＵＴＯ", None, 2004).await;
+    f.movie("ゴジラ２", None, 1955).await;
+    assert_eq!(f.titles("ＮＡＲＵＴＯ").await, ["ＮＡＲＵＴＯ"]);
+    assert_eq!(f.titles("ゴジラ２").await, ["ゴジラ２"]);
 }
 
 #[tokio::test]
