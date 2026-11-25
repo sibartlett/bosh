@@ -598,9 +598,11 @@ them:
     unalike) all have it converted: to the codec each would be converted
     to where they agree, else AAC, in the fewest channels any has, at
     48 kHz; a part without sound is left out of it. A transcoder that
-    doesn't take the rate (no `audio_sample_rate`) keeps each part's at
-    44.1 or 48 kHz: parts known to be at both aren't joined there
-    (`several_parts`), rather than the stream changing rate at the join. The
+    doesn't take the rate (no `audio_sample_rate`) isn't asked one, and
+    keeps each part's at 44.1 or 48 kHz: parts at both still play, the
+    stream changing rate at the join as it did before the rate was asked
+    (a player may glitch there), and the server warns that the
+    transcoder lacks `audio_sample_rate`. The
     multivariant playlist is the first part's,
     with its sizes only when every part's video is the same size. One session counts as
     one stream and one conversion, whatever its jobs. This is how Plex

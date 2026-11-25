@@ -2423,8 +2423,9 @@ fn plan_parts(
     // the one each would be converted to where they agree, else AAC, in as
     // few channels as the fewest, at 48 kHz. A part without sound is left
     // out of it: converting the others gives it none. A transcoder that
-    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: parts
-    // known to be at both can't be joined there.
+    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: parts at
+    // both play there each at its own, the stream changing rate at the
+    // join, as before it took one (a player may glitch there).
     if lead.method.is_stream() {
         let sounds: Vec<String> = std::iter::once(heard(first, &lead))
             .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
@@ -2469,10 +2470,10 @@ fn plan_parts(
                     .collect();
                 if rates.len() > 1 && rates.iter().any(|rate| rate.is_none() || *rate != rates[0]) {
                     tracing::warn!(
-                        "a copy's parts can't be joined at one sample rate: the transcoder doesn't take \
-                         `sample_rate` (no `audio_sample_rate`); updating it lets them play"
+                        "a copy's parts play at their own sample rates, which may glitch where they join: the \
+                         transcoder doesn't take `sample_rate` (no `audio_sample_rate`); updating it makes them \
+                         one"
                     );
-                    return Err(NotPlayable(vec![Reason::SeveralParts]));
                 }
             }
             for (_, decision) in &mut parts {

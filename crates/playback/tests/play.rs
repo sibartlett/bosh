@@ -1752,17 +1752,18 @@ async fn parts_whose_sound_differs_only_in_its_rate_are_converted_at_one() {
 }
 
 #[tokio::test]
-async fn a_transcoder_that_ignores_the_rate_doesnt_join_parts_at_two_rates() {
+async fn a_transcoder_that_ignores_the_rate_plays_parts_at_their_own_rates() {
     // Older than the sample rate: it keeps each part's 44.1 or 48 kHz (#69).
+    // They play as before it took one, not asked a rate it ignores.
     let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
     fake.audios.lock().unwrap().push(("cd1.mkv".into(), "aac".into(), 2, Some(44_100)));
     fake.audios.lock().unwrap().push(("cd2.mkv".into(), "aac".into(), 2, Some(48_000)));
     let s = two_parts(&fake).await;
-    match s.play(sam_on(TV), plays_it_all()).await {
-        Err(PlayError::NotPlayable(reasons)) => assert!(reasons.contains(&Reason::SeveralParts), "{reasons:?}"),
-        other => panic!("{other:?}"),
-    }
-    assert!(fake.jobs.lock().unwrap().is_empty(), "no stream changing rate at the join");
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert_eq!(played.method, Method::Audio);
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| a.sample_rate)).collect();
+    assert_eq!(rates, [Some(None), Some(None)]);
 
     // Their sound unalike at one rate, it converts them as before, without
     // asking a rate it doesn't take.
@@ -1778,13 +1779,14 @@ async fn a_transcoder_that_ignores_the_rate_doesnt_join_parts_at_two_rates() {
 }
 
 #[tokio::test]
-async fn a_transcoder_that_ignores_the_rate_doesnt_join_a_part_whose_rate_isnt_known() {
+async fn a_transcoder_that_ignores_the_rate_plays_a_part_whose_rate_isnt_known() {
     let fake = Fake { sample_rate: false, ..Fake::new(TOKEN) };
     fake.audios.lock().unwrap().push(("cd1.mkv".into(), "ac3".into(), 2, Some(44_100)));
     fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 2, None));
     let s = two_parts(&fake).await;
-    assert!(matches!(s.play(sam_on(PHONE), browser()).await, Err(PlayError::NotPlayable(_))));
-    assert!(fake.jobs.lock().unwrap().is_empty());
+    s.play(sam_on(PHONE), browser()).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    assert!(jobs.iter().all(|(_, j)| j.audio.as_ref().is_some_and(|a| a.sample_rate.is_none())));
 }
 
 #[tokio::test]
