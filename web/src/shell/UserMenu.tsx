@@ -53,7 +53,7 @@ export function UserMenu({ me }: { me: Me }) {
       >
         {initial(name)}
       </button>
-      <Menu label="User menu" open={open} onClose={() => setOpen(false)} trigger={trigger} className="right-0 top-full mt-2 w-72">
+      <Menu label="User menu" open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
         <div className="flex items-center gap-3 px-2 py-2">
           <span className={cx(avatar, "size-11 text-xl")} aria-hidden="true">
             {initial(name)}

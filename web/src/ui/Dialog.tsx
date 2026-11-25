@@ -36,6 +36,10 @@ export function Dialog(props: {
       ref={dialog}
       aria-labelledby={`${id}-title`}
       aria-describedby={props.description ? `${id}-description` : undefined}
+      onClose={() => {
+        // Closed by the browser itself (a second Escape): the page hears it.
+        if (props.open) props.onClose();
+      }}
       onCancel={(event) => {
         // Escape: the page decides, by `open`.
         event.preventDefault();

@@ -6,7 +6,7 @@
 // asked again. A version other than the one the page started with means
 // the server was updated.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, call, Failure } from "../api";
 import type { ServerState } from "../ui";
 
@@ -16,6 +16,17 @@ export const retryEvery = 10_000;
 export const backFor = 4_000;
 /** How often the server is asked whether it's been updated. */
 const checkEvery = 5 * 60_000;
+
+/**
+ * Whether a status means the server didn't answer: no answer at all, or a
+ * proxy in front of it saying it couldn't reach it.
+ */
+export function unreachable(status: number): boolean {
+  return status === 0 || status === 502 || status === 503 || status === 504;
+}
+
+/** The version the page was loaded with: kept for the page's life, not the shell's. */
+let pageVersion: string | null = null;
 
 export function useServerReach() {
   const client = useQueryClient();
@@ -39,7 +50,7 @@ export function useServerReach() {
       client.getQueryCache().subscribe((event) => {
         if (event.type !== "updated" || event.action.type !== "error") return;
         const error = event.action.error;
-        if (error instanceof Failure && error.status === 0) lose();
+        if (error instanceof Failure && unreachable(error.status)) lose();
       }),
     [client, lose],
   );
@@ -66,10 +77,8 @@ export function useServerReach() {
     return () => clearTimeout(wait);
   }, [back]);
 
-  // The version the page started with.
-  const first = useRef<string | null>(null);
-  if (first.current === null && server.data) first.current = server.data.version;
-  const newer = !!server.data && server.data.version !== first.current;
+  if (pageVersion === null && server.data) pageVersion = server.data.version;
+  const newer = !!server.data && server.data.version !== pageVersion;
 
   const state: ServerState | null = lostAt !== null ? "offline" : back ? "back" : newer && !later ? "newer" : null;
   return {

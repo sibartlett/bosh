@@ -2,6 +2,7 @@
 // routes, and the client started at an address.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
+import { Fragment, StrictMode } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
@@ -34,14 +35,18 @@ function Where() {
   return null;
 }
 
-export function start(path = "/") {
+/** The client at `path`; `strict` runs it in StrictMode, as `bun run dev` does, effects twice on mount. */
+export function start(path = "/", strict = false) {
+  const Wrap = strict ? StrictMode : Fragment;
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-        <Where />
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <Wrap>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </Wrap>,
   );
 }
 

@@ -71,9 +71,14 @@ export function HomePage({ me }: { me: Me }) {
   );
 }
 
-/** A library's works, which a scan fills in as it goes. */
+/** A library's page, afresh for each library. */
 export function LibraryPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
+  return <Library key={id} id={id} me={me} />;
+}
+
+/** A library's works, which a scan fills in as it goes. */
+function Library({ id, me }: { id: string; me: Me }) {
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
   const works = useQuery({
@@ -114,6 +119,15 @@ export function LibraryPage({ me }: { me: Me }) {
           </>
         ))}
     </div>
+  );
+}
+
+/** Where Settings goes, until it's built. */
+export function SettingsPlaceholder() {
+  return (
+    <EmptyState level={1} icon="settings" title="Settings">
+      Settings aren't here yet.
+    </EmptyState>
   );
 }
 

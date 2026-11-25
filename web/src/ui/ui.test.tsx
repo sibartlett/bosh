@@ -130,6 +130,16 @@ test("a number steps within its limits, and what's typed is kept within them", a
   expect((screen.getByRole("button", { name: "Fewer: Video conversions" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
+test("a number typed between steps goes to the nearest step", async () => {
+  const changed = vi.fn();
+  render(<NumberStepper label="Minutes" value={0} min={0} max={60} step={5} onChange={changed} />);
+  const field = screen.getByLabelText("Minutes");
+  await userEvent.clear(field);
+  await userEvent.type(field, "7");
+  await userEvent.tab();
+  expect(changed).toHaveBeenCalledWith(5);
+});
+
 test("a notice is an alert only for a person's own error", () => {
   render(
     <>
@@ -192,6 +202,15 @@ test("a dialog asks, and Escape or Cancel closes it", async () => {
   await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
 });
 
+test("a dialog the browser closes by itself tells the page", () => {
+  const closed = vi.fn();
+  render(<Dialog open onClose={closed} title="Remove Movies?" />);
+  const dialog = screen.getByRole("dialog", { name: "Remove Movies?" });
+  dialog.removeAttribute("open");
+  dialog.dispatchEvent(new Event("close"));
+  expect(closed).toHaveBeenCalledTimes(1);
+});
+
 function MenuWith({ inner }: { inner?: boolean }) {
   const [open, setOpen] = useState(false);
   const [innerOpen, setInnerOpen] = useState(false);
@@ -233,12 +252,47 @@ test("a menu starts on the chosen choice, and Escape closes it back to its trigg
   expect(document.activeElement?.textContent).toBe("Open");
 });
 
-test("a press outside a menu closes it", async () => {
+test("a press outside a menu closes it, and does nothing else", async () => {
   const user = userEvent.setup();
-  render(<MenuWith />);
+  const pressed = vi.fn();
+  render(
+    <>
+      <MenuWith />
+      <button type="button" onClick={pressed}>
+        Elsewhere
+      </button>
+    </>,
+  );
   await user.click(screen.getByRole("button", { name: "Open" }));
-  await user.click(screen.getByText("Outside"));
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
   expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
+  expect(pressed).not.toHaveBeenCalled();
+  // Closed, the next press does what it says.
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+test("a menu of places starts on the one you're in", async () => {
+  function Places() {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+          Libraries
+        </button>
+        <Menu label="Libraries" open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          <a href="/libraries/l1">Movies</a>
+          <a href="/libraries/l2" aria-current="page">
+            Films
+          </a>
+        </Menu>
+      </>
+    );
+  }
+  render(<Places />);
+  await userEvent.click(screen.getByRole("button", { name: "Libraries" }));
+  expect(document.activeElement?.textContent).toBe("Films");
 });
 
 test("Escape closes only the innermost menu", async () => {

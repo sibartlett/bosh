@@ -35,7 +35,7 @@ export function TopBar({ me }: { me: Me }) {
     go(typed, !!onSearch);
   };
   return (
-    <header className="sticky top-0 z-20 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
+    <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
       <form role="search" onSubmit={submit} className="relative flex max-w-[34rem] flex-1 items-center">
         <Icon name="search" className="pointer-events-none absolute left-3 size-5 text-muted" />
         <input

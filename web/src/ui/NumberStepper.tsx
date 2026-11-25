@@ -56,7 +56,7 @@ export function NumberStepper(props: {
           onBlur={() => {
             const n = Number(typed);
             if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
-            else set(Math.round(n));
+            else set(min + Math.round((n - min) / step) * step);
           }}
           className={cx(controlClass, "w-20 text-center tabular-nums")}
         />

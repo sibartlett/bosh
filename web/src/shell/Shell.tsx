@@ -39,12 +39,10 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // After a route change, the new page starts at its top, and focus goes
   // to it (DESIGN.md#focus-and-keyboard); the first page keeps the
   // browser's.
-  const first = useRef(true);
+  const shown = useRef(pathname);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (shown.current === pathname) return;
+    shown.current = pathname;
     window.scrollTo(0, 0);
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;

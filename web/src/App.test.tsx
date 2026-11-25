@@ -317,6 +317,7 @@ test("a work plays from its library, and its player reports where it is", async 
   await user.click(await within(nav).findByRole("link", { name: "Movies" }));
   await user.click(await screen.findByRole("link", { name: "Play Heat (1995)" }));
   expect(at.current).toBe("/play/w1");
+  expect(screen.getByRole("main").className).toBe("player");
   expect(await screen.findByRole("heading", { name: "Heat (1995)" })).toBeTruthy();
   expect(await screen.findByText("Plays as it is.")).toBeTruthy();
   const video = screen.getByLabelText("Player") as HTMLVideoElement;

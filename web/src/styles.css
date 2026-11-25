@@ -148,3 +148,44 @@
     }
   }
 }
+
+/* The player, plain until its own design lands (DESIGN.md#the-player):
+   enough for its controls to look like controls. */
+@layer components {
+  .player {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 60rem;
+    margin-inline: auto;
+    padding: 24px var(--space-gutter);
+  }
+  .player h1 {
+    font-family: var(--font-display);
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+  }
+  .player a {
+    color: var(--color-primary-strong);
+    text-decoration: underline;
+  }
+  .player a:hover {
+    color: var(--color-accent);
+  }
+  .player button,
+  .player select {
+    min-height: 44px;
+    padding-inline: 12px;
+    border: 1px solid var(--color-line-control);
+    border-radius: var(--radius-md);
+    background: var(--color-raised);
+    cursor: pointer;
+  }
+  .player video {
+    width: 100%;
+    background: var(--color-letterbox);
+  }
+  .player [role="alert"] {
+    color: var(--color-danger);
+  }
+}

@@ -1,4 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -32,8 +32,11 @@ afterEach(() => {
 test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
   signedIn();
   const user = userEvent.setup();
-  start();
+  start("/", true);
   const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  // The first page keeps the browser's focus.
+  expect(document.activeElement).toBe(document.body);
+  expect(window.scrollTo).not.toHaveBeenCalled();
   expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#content");
@@ -148,4 +151,52 @@ test("a refusal isn't asked again; a failure or no answer is, three times", () =
   expect(retry(0, new Failure(503, "Busy."))).toBe(true);
   expect(retry(2, new Failure(0, "Can't reach the server."))).toBe(true);
   expect(retry(3, new Failure(0, "Can't reach the server."))).toBe(false);
+});
+
+test("a server behind a proxy that can't reach it is out of reach too, and the page stays", async () => {
+  let down = false;
+  signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"] } }) });
+  const answer = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    down ? Promise.resolve(new Response("Bad Gateway", { status: 502 })) : answer(request),
+  );
+  start("/libraries/l1");
+  expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+  down = true;
+  // Coming back to the tab asks who's signed in again; it fails.
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  expect(await screen.findByText(/Can't reach the server\./)).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+  expect(screen.getByText("Nothing here yet.")).toBeTruthy();
+  focusManager.setFocused(undefined);
+});
+
+test("Settings opens in the shell", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  await user.click(await screen.findByRole("link", { name: "Settings" }));
+  expect(at.current).toBe("/settings");
+  expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+});
+
+test("a scan's word stays with its library", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [library, { id: "l2", name: "Films", kind: "movies" }] },
+    }),
+    "GET /api/v1/libraries/l2/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202 }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText("Scan queued.")).toBeTruthy();
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  await user.click(within(nav).getByRole("link", { name: "Films" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect(screen.queryByText("Scan queued.")).toBeNull();
 });

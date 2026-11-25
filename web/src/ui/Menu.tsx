@@ -28,6 +28,16 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
       const target = event.target as Node | null;
       if (target && refs.current.some((ref) => ref.current?.contains(target))) return;
       latest.current(false);
+      // The press only closes the menu: the click it makes does nothing.
+      const swallow = (click: MouseEvent) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      document.addEventListener("click", swallow, { capture: true, once: true });
+      const stop = () => document.removeEventListener("click", swallow, { capture: true });
+      // After the press's own click, or if it never comes (a touch moved away).
+      document.addEventListener("pointerup", () => setTimeout(stop), { once: true });
+      setTimeout(stop, 1000);
     };
     document.addEventListener("keydown", key);
     document.addEventListener("pointerdown", press);
@@ -45,7 +55,7 @@ function drawn(element: HTMLElement): boolean {
 }
 
 /** Where focus starts in a menu: the chosen choice, else the first thing to press. */
-const starts = ["input:checked", "[aria-checked=true]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+const starts = ["input:checked", "[aria-checked=true]", "[aria-current=page]", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
 
 export function Menu(props: {
   label: string;

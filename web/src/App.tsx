@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 import logoUrl from "./brand/logo.svg";
-import { HomePage, LibraryPage, SearchPage } from "./pages";
+import { HomePage, LibraryPage, SearchPage, SettingsPlaceholder } from "./pages";
 import { PlayerPage } from "./Player";
 import { Shell } from "./shell";
 import { Button, Field, fieldsOf, Problem, Spinner } from "./ui";
@@ -19,13 +19,25 @@ export function App() {
     <Routes>
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/sign-in" element={<SignInPage />} />
-      <Route path="/play/:work" element={<SignedIn>{() => <PlayerPage />}</SignedIn>} />
+      <Route
+        path="/play/:work"
+        element={
+          <SignedIn>
+            {() => (
+              <main className="player">
+                <PlayerPage />
+              </main>
+            )}
+          </SignedIn>
+        }
+      />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />
         <Route path="/search" element={<SearchPage />} />
-        {/* Settings (web/src/settings) mounts here, in the shell, at /settings. */}
+        {/* Settings (web/src/settings) replaces this placeholder, in the shell. */}
+        <Route path="/settings/*" element={<SettingsPlaceholder />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -54,10 +66,12 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
 function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
-  if (setup.error) return <Outside><Problem error={setup.error} retry={() => void setup.refetch()} /></Outside>;
+  // Only when nothing is known yet: a failure later leaves the page, and
+  // the server bar says the server is out of reach.
+  if (setup.error && !setup.data) return <Outside><Problem error={setup.error} retry={() => void setup.refetch()} /></Outside>;
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
   if (signedOut(me.error)) return <Navigate to="/sign-in" replace />;
-  if (me.error) return <Outside><Problem error={me.error} retry={() => void me.refetch()} /></Outside>;
+  if (me.error && !me.data) return <Outside><Problem error={me.error} retry={() => void me.refetch()} /></Outside>;
   if (!me.data) {
     return (
       <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
