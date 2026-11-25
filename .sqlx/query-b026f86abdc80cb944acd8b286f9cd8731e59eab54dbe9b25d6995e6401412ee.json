@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET fetch_tries = ?2, fetch_retry_at = ?3, fetch_error = ?4 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b026f86abdc80cb944acd8b286f9cd8731e59eab54dbe9b25d6995e6401412ee"
+}

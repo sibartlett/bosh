@@ -1,0 +1,238 @@
+//! What fetching artwork writes (catalog.md#artwork): the chosen picture
+//! of each kind, once fetched, is in the blob store, and its row refers to
+//! it as `blob:<sha256>` (ops.md#the-data-folder) with its width and
+//! height. One that couldn't be fetched is tried again later, waiting
+//! longer each time, as a file that couldn't be probed is.
+//!
+//! The picture is fetched outside a transaction, so each write checks the
+//! row is as it was read: one replaced meanwhile (the work matched again)
+//! keeps nothing of the old address.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::{Catalog, CatalogError, next_seq, now_ms};
+
+/// How long a picture that couldn't be fetched waits before it's tried
+/// again; each time after, twice as long, up to [`FETCH_AGAIN_AT_MOST`].
+pub const FETCH_AGAIN_FIRST: Duration = Duration::from_secs(5 * 60);
+pub const FETCH_AGAIN_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long one that won't be fetched by trying again soon waits: the
+/// provider doesn't have it, or what it gave isn't a picture.
+pub const FETCH_AGAIN_FOR_GOOD: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// The most of a failed fetch's reason kept, in bytes.
+pub const FETCH_ERROR_AT_MOST: usize = 1024;
+
+/// A chosen picture to fetch, as it was when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToFetch {
+    pub id: Uuid,
+    pub work: Uuid,
+    /// `poster`, `backdrop`…
+    pub kind: String,
+    pub url: String,
+}
+
+/// A work's chosen picture of a kind, in the blob store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub kind: String,
+    /// Its SHA-256, in lowercase hex.
+    pub hash: String,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+}
+
+/// How long a picture that couldn't be fetched `tries` times in a row
+/// waits before the next try.
+pub fn fetch_again_after(tries: u32) -> Duration {
+    let doublings = tries.saturating_sub(1).min(16);
+    FETCH_AGAIN_FIRST.saturating_mul(1 << doublings).min(FETCH_AGAIN_AT_MOST)
+}
+
+/// `blob:<sha256>`, as the database keeps a picture.
+fn blob_of(hash: &str) -> String {
+    format!("blob:{hash}")
+}
+
+/// The hash in a `blob:<sha256>`; `None` for anything else.
+fn hash_of(blob: &str) -> Option<&str> {
+    blob.strip_prefix("blob:")
+}
+
+impl Catalog {
+    /// Chosen pictures with an address and nothing fetched, in the order
+    /// of their ids, after `after`. None waiting to be tried again
+    /// ([`Catalog::fetch_later`]).
+    pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+        let now = now_ms(&self.context);
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind, url AS "url!" FROM artwork
+               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
+                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1)
+                 AND (?2 IS NULL OR id > ?2)
+               ORDER BY id LIMIT ?3"#,
+            now,
+            after,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| ToFetch { id: r.id, work: r.work, kind: r.kind, url: r.url }).collect())
+    }
+
+    /// `picture` was fetched into the blob store as `hash`. `false`,
+    /// writing nothing, when the row changed or went since it was read.
+    pub async fn artwork_fetched(
+        &self,
+        picture: &ToFetch,
+        hash: &str,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<bool, CatalogError> {
+        let blob = blob_of(hash);
+        let (width, height) = (width.map(i64::from), height.map(i64::from));
+        let mut tx = self.db.write().await?;
+        let written = sqlx::query!(
+            "UPDATE artwork SET blob = ?3, width = ?4, height = ?5, fetch_tries = 0, fetch_retry_at = NULL,
+                 fetch_error = NULL
+             WHERE id = ?1 AND url = ?2 AND blob IS NULL",
+            picture.id,
+            picture.url,
+            blob,
+            width,
+            height
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if written == 0 {
+            return Ok(false);
+        }
+        // Its listings show the picture now: the work is read again.
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", picture.work, seq).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// `picture` couldn't be fetched, for `error`: it isn't tried again for
+    /// [`fetch_again_after`] its tries in a row, or for
+    /// [`FETCH_AGAIN_FOR_GOOD`] when trying soon won't help. Returns how
+    /// many times in a row it couldn't be; 0, writing nothing, when the
+    /// row changed or went since it was read.
+    pub async fn fetch_later(&self, picture: &ToFetch, error: &str, for_good: bool) -> Result<u32, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let Some(tries) = sqlx::query_scalar!(
+            r#"SELECT fetch_tries AS "tries!: i64" FROM artwork WHERE id = ?1 AND url = ?2 AND blob IS NULL"#,
+            picture.id,
+            picture.url
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(0);
+        };
+        let tries = u32::try_from(tries).unwrap_or(u32::MAX).saturating_add(1);
+        let wait = if for_good { FETCH_AGAIN_FOR_GOOD } else { fetch_again_after(tries) };
+        let at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let error = cut(error, FETCH_ERROR_AT_MOST);
+        let stored = i64::from(tries);
+        sqlx::query!(
+            "UPDATE artwork SET fetch_tries = ?2, fetch_retry_at = ?3, fetch_error = ?4 WHERE id = ?1",
+            picture.id,
+            stored,
+            at,
+            error
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(tries)
+    }
+
+    /// The chosen picture of `kind` of each of `works` that's been fetched,
+    /// by work.
+    pub async fn chosen_pictures(&self, works: &[Uuid], kind: &str) -> Result<HashMap<Uuid, Picture>, CatalogError> {
+        // The ids as a JSON array of hex, for one query for all of them.
+        let wanted = Value::Array(works.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let rows = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", kind, blob AS "blob!", width, height FROM artwork
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2 AND chosen = 1
+                 AND blob IS NOT NULL"#,
+            wanted,
+            kind
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let hash = hash_of(&r.blob)?.to_owned();
+                Some((r.work, Picture { kind: r.kind, hash, width: r.width, height: r.height }))
+            })
+            .collect())
+    }
+
+    /// `work`'s chosen picture of `kind`, if it's been fetched.
+    pub async fn chosen_picture(&self, work: Uuid, kind: &str) -> Result<Option<Picture>, CatalogError> {
+        Ok(self.chosen_pictures(&[work], kind).await?.remove(&work))
+    }
+
+    /// The blob `hash` isn't in the blob store (the data folder restored
+    /// without it, ops.md#restoring): every picture that refers to it and
+    /// has an address is fetched again. Returns how many.
+    pub async fn blob_missing(&self, hash: &str) -> Result<u64, CatalogError> {
+        let blob = blob_of(hash);
+        let mut tx = self.db.write().await?;
+        let cleared = sqlx::query!(
+            "UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,
+                 fetch_error = NULL
+             WHERE blob = ?1 AND url IS NOT NULL",
+            blob
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(cleared)
+    }
+}
+
+/// `text` cut to at most `bytes`, on a character's boundary.
+fn cut(text: &str, bytes: usize) -> &str {
+    if text.len() <= bytes {
+        return text;
+    }
+    let mut end = bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_double_up_to_a_day() {
+        assert_eq!(fetch_again_after(1), FETCH_AGAIN_FIRST);
+        assert_eq!(fetch_again_after(2), FETCH_AGAIN_FIRST * 2);
+        assert!(fetch_again_after(9) < FETCH_AGAIN_AT_MOST);
+        assert_eq!(fetch_again_after(10), FETCH_AGAIN_AT_MOST);
+        assert_eq!(fetch_again_after(u32::MAX), FETCH_AGAIN_AT_MOST);
+    }
+
+    #[test]
+    fn reasons_are_cut_between_characters() {
+        assert_eq!(cut("abc", 5), "abc");
+        assert_eq!(cut("aé", 2), "a");
+        assert_eq!(cut("aé", 3), "aé");
+    }
+}
