@@ -14,7 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -242,6 +242,9 @@ pub struct Job {
     /// no longer made ahead (see [`JobManager::stop_ahead`]). The job's
     /// own, not its variants'.
     came: AtomicBool,
+    /// Held while the player's first request stops the inits made ahead:
+    /// requests at the same time wait for it.
+    stopping: tokio::sync::Mutex<()>,
     /// Where each segment made is: `None` until it is.
     ready: Mutex<Vec<Option<Place>>>,
     ready_count: AtomicU32,
@@ -1037,16 +1040,25 @@ impl JobManager {
         if job.asked.load(Relaxed) || job.closed.load(Relaxed) || job.has_init() {
             return;
         }
-        job.ahead.store(true, Relaxed);
-        // The player came meanwhile ([`JobManager::stop_ahead`] checked
-        // before this was marked).
-        if parent.came.load(Relaxed) {
-            job.ahead.store(false, Relaxed);
-            return;
-        }
-        if let Err(err) = self.ensure_producing(job, 0).await {
-            tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
-            return;
+        // Marked before the player's coming is checked, under the process
+        // lock [`JobManager::stop_ahead`] takes after marking it: one sees
+        // the other, so no process starts ahead once the player came.
+        job.ahead.store(true, SeqCst);
+        {
+            let mut guard = job.process.lock().await;
+            if parent.came.load(SeqCst) || job.asked.load(Relaxed) || job.closed.load(Relaxed) {
+                job.ahead.store(false, SeqCst);
+                return;
+            }
+            if guard.is_none() {
+                match self.spawn(job, 0, None) {
+                    Ok(process) => *guard = Some(process),
+                    Err(err) => {
+                        tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
+                        return;
+                    }
+                }
+            }
         }
         let deadline = Instant::now() + SEGMENT_WAIT;
         loop {
@@ -1081,12 +1093,19 @@ impl JobManager {
     /// rendition `k`: they'd hold slots, and count in what its process
     /// gets. One whose init wasn't made yet isn't made ahead after all;
     /// one made stays, to be settled if its player moves to it.
+    /// Requests at the same time wait for the first to have stopped them.
+    /// The rendition it came to is asked: a process making its init ahead
+    /// carries on for it.
     async fn stop_ahead(&self, job: &Arc<Job>, k: usize) {
-        if job.came.swap(true, Relaxed) {
+        let _stopping = job.stopping.lock().await;
+        if let Ok(rendition) = job.rendition(k) {
+            rendition.asked.store(true, Relaxed);
+        }
+        if job.came.swap(true, SeqCst) {
             return;
         }
         for (i, rendition) in job.renditions().iter().enumerate() {
-            if i == k || !rendition.ahead.load(Relaxed) {
+            if i == k || !rendition.ahead.load(SeqCst) {
                 continue;
             }
             let mut guard = rendition.process.lock().await;
@@ -2085,6 +2104,7 @@ impl Job {
             asked: AtomicBool::new(false),
             ahead: AtomicBool::new(false),
             came: AtomicBool::new(false),
+            stopping: tokio::sync::Mutex::new(()),
             ready: Mutex::new(vec![None; count]),
             ready_count: AtomicU32::new(0),
             waiting: Mutex::default(),
@@ -3931,6 +3951,44 @@ mod tests {
         assert!(lower.process.lock().await.is_none(), "stopped");
         // And it gives up at once: the next part's job can make its inits.
         drop(tokio::time::timeout(Duration::from_secs(5), jobs.ahead.lock()).await.expect("not held"));
+        jobs.remove(&job.id).await;
+    }
+
+    /// The player coming to the rendition whose init is being made ahead
+    /// takes that process over: FFmpeg isn't started again for it. Needs
+    /// FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_player_coming_to_the_rendition_being_made_ahead_keeps_its_process() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        let lower = job.rendition(1).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !(job.has_init() && lower.process.lock().await.as_ref().is_some_and(Proc::running)) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        jobs.rendition_init(&job, 1).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 2, "the one making it ahead");
+        jobs.remove(&job.id).await;
+    }
+
+    /// Once its player came, nothing is made ahead for a job. Needs FFmpeg
+    /// on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_made_ahead_once_the_player_came() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        jobs.stop_ahead(&job, 0).await;
+        tokio::time::sleep(INIT_AHEAD_AFTER + Duration::from_secs(1)).await;
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), 0);
         jobs.remove(&job.id).await;
     }
 
