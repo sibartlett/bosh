@@ -236,6 +236,7 @@ impl Scanner {
         // there moved, to one stack: its folder renamed. One disc renamed
         // alone leaves it, for the stack its new name is in.
         let missing_now: HashSet<Uuid> = missing.iter().copied().collect();
+        let returned_now: HashSet<Uuid> = returned.iter().copied().collect();
         // Each copy's parts in all, and those there before this scan's
         // moves (back this scan counts as there).
         let mut parts_of: HashMap<Uuid, (usize, usize)> = HashMap::new();
@@ -243,7 +244,7 @@ impl Scanner {
             if let Some(copy) = k.copy {
                 let entry = parts_of.entry(copy).or_default();
                 entry.0 += 1;
-                if (!k.missing || returned.contains(&k.id)) && !missing_now.contains(&k.id) {
+                if (!k.missing || returned_now.contains(&k.id)) && !missing_now.contains(&k.id) {
                     entry.1 += 1;
                 }
             }
@@ -336,7 +337,7 @@ impl Scanner {
         scanned.missing = missing.iter().filter(|id| !replaced.contains(id)).count();
         scanned.returned = returned.len();
         let still_missing =
-            known.iter().filter(|k| k.missing && !returned.contains(&k.id) && !replaced.contains(&k.id)).count();
+            known.iter().filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id)).count();
         let absent = scanned.missing + still_missing;
         if absent > MANY_MISSING && absent * 5 > known.len() {
             // A share half mounted, a disk going: what's there plays, what
