@@ -224,7 +224,7 @@
         "tags": [
           "connections"
         ],
-        "summary": "Adds a connection, taking every role its integration offers, and opens\nit: one that doesn't open (a key refused, a service that can't be\nreached) isn't kept, and the answer says why. A metadata provider starts\nmatching what's waiting in the libraries.",
+        "summary": "Adds a connection, taking every role its integration offers, and opens\nit: one that doesn't open (a key refused, a service that can't be\nreached) isn't kept, and the answer says why. A metadata provider starts\nmatching what's waiting in the libraries. Once asked, it's added and\nopened whether or not the client waits for the answer.",
         "operationId": "add_connection",
         "requestBody": {
           "content": {

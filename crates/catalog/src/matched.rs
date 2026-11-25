@@ -188,7 +188,7 @@ impl Catalog {
         }
         let written = match other {
             Some(into) if kept_apart(&mut tx, work.id, into).await? => {
-                record_attempt(&mut tx, work.id, provider, &[], now).await?;
+                record_attempt(&mut tx, work.id, provider, Some(&[]), now).await?;
                 Written::KeptApart
             }
             Some(into) => {
@@ -214,14 +214,15 @@ impl Catalog {
     }
 
     /// `work` couldn't be matched on its own: it waits in Needs a match,
-    /// with the best `candidates`, and isn't asked of providers again until
-    /// the matcher's next try. False if the work changed or went
-    /// meanwhile.
+    /// with the best `candidates` (`None` keeps those an earlier try found:
+    /// the provider's answer couldn't be read), and isn't asked of
+    /// providers again until the matcher's next try. False if the work
+    /// changed or went meanwhile.
     pub async fn match_failed(
         &self,
         work: &Unmatched,
         provider: &str,
-        candidates: &[MatchCandidate],
+        candidates: Option<&[MatchCandidate]>,
     ) -> Result<bool, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
@@ -308,27 +309,29 @@ async fn record_attempt(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     provider: &str,
-    candidates: &[MatchCandidate],
+    candidates: Option<&[MatchCandidate]>,
     now: i64,
 ) -> Result<(), CatalogError> {
-    let candidates = Value::Array(
-        candidates
-            .iter()
-            .map(|c| {
-                let mut entry = Map::new();
-                entry.insert("id".into(), c.id.clone().into());
-                entry.insert("title".into(), c.title.clone().into());
-                entry.insert("year".into(), c.year.into());
-                entry.insert("score".into(), c.score.into());
-                Value::Object(entry)
-            })
-            .collect(),
-    )
-    .to_string();
+    let candidates = candidates.map(|candidates| {
+        Value::Array(
+            candidates
+                .iter()
+                .map(|c| {
+                    let mut entry = Map::new();
+                    entry.insert("id".into(), c.id.clone().into());
+                    entry.insert("title".into(), c.title.clone().into());
+                    entry.insert("year".into(), c.year.into());
+                    entry.insert("score".into(), c.score.into());
+                    Value::Object(entry)
+                })
+                .collect(),
+        )
+        .to_string()
+    });
     sqlx::query!(
-        "INSERT INTO match_attempts (work_id, tried, provider, candidates) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO match_attempts (work_id, tried, provider, candidates) VALUES (?1, ?2, ?3, coalesce(?4, '[]'))
          ON CONFLICT (work_id) DO UPDATE SET tried = excluded.tried, provider = excluded.provider,
-             candidates = excluded.candidates",
+             candidates = coalesce(?4, candidates)",
         work,
         now,
         provider,
@@ -393,6 +396,15 @@ async fn merge(
         )
         .execute(&mut **tx)
         .await?;
+        // What couldn't move (`into` had its own) goes with `from`: the
+        // profile's rows on `into` are marked changed, so its clients read
+        // the work again.
+        sqlx::query!("UPDATE work_states SET seq = ?3 WHERE work_id = ?1 AND profile_id = ?2", into, profile, changed)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query!("UPDATE progress SET seq = ?3 WHERE work_id = ?1 AND profile_id = ?2", into, profile, changed)
+            .execute(&mut **tx)
+            .await?;
     }
     sqlx::query!("UPDATE history SET work_id = ?2 WHERE work_id = ?1", from, into).execute(&mut **tx).await?;
     sqlx::query!("UPDATE wants SET work_id = ?2, seq = ?3 WHERE work_id = ?1", from, into, seq)

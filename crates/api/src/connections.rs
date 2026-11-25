@@ -130,7 +130,8 @@ pub(crate) struct AddedConnection {
 /// Adds a connection, taking every role its integration offers, and opens
 /// it: one that doesn't open (a key refused, a service that can't be
 /// reached) isn't kept, and the answer says why. A metadata provider starts
-/// matching what's waiting in the libraries.
+/// matching what's waiting in the libraries. Once asked, it's added and
+/// opened whether or not the client waits for the answer.
 #[utoipa::path(
     post,
     path = "/connections",
@@ -168,8 +169,16 @@ pub(crate) async fn add(
     // so a request dropped meanwhile (the client gone, the time limit)
     // never leaves one saved that didn't open.
     let adding = tokio::spawn({
-        let connections = state.connections.clone();
-        async move { add_and_open(&connections, integration, &name, settings).await }
+        let (connections, jobs) = (state.connections.clone(), state.jobs.clone());
+        async move {
+            let added = add_and_open(&connections, integration, &name, settings).await?;
+            if added.0.roles.contains(&Role::MetadataProvider)
+                && let Err(err) = metadata::queue_all(&jobs, jobs::Class::Waiting).await
+            {
+                tracing::error!("matching can't be queued: {err}");
+            }
+            Ok::<_, Box<Response>>(added)
+        }
     });
     let (info, summary) = match adding.await {
         Ok(Ok(added)) => added,
@@ -179,11 +188,6 @@ pub(crate) async fn add(
             return ApiError::new(ErrorCode::Internal, "The connection couldn't be added.").into_response();
         }
     };
-    if info.roles.contains(&Role::MetadataProvider)
-        && let Err(err) = metadata::queue_all(&state.jobs, jobs::Class::Waiting).await
-    {
-        tracing::error!("matching can't be queued: {err}");
-    }
     let added = AddedConnection { connection: view(&state, info), facts: summary.facts };
     (StatusCode::CREATED, Json(added)).into_response()
 }

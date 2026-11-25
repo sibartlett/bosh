@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE progress SET seq = ?3 WHERE work_id = ?1 AND profile_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "1bf9dca8aeb97e46ca368f930b447faac9ba99b079b167a28f85a4686d3146a7"
+}

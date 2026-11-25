@@ -244,6 +244,10 @@ impl Client {
                 self.refused.store(false, Ordering::Relaxed);
                 Ok(Some(answer.body))
             }
+            // A timeout, a conflict or "too early" may pass.
+            StatusCode::REQUEST_TIMEOUT | StatusCode::CONFLICT | StatusCode::TOO_EARLY => {
+                Err(ProviderError::Unavailable(format!("TMDB answered {}", answer.status.as_u16())))
+            }
             // Another refusal is of this request, not the connection: what
             // it asked for won't be answered on the next try either.
             status if status.is_client_error() => {

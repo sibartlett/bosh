@@ -245,7 +245,9 @@ async fn the_same_movie_twice_is_one_work() {
     let matched = s.run().await;
     // Which is written first decides whether the second merges or finds
     // the first already matched.
+    assert_eq!(matched.matched + matched.merged + matched.stale, 2, "{matched:?}");
     assert!(matched.matched + matched.merged >= 1, "{matched:?}");
+    assert_eq!(matched.waiting, 0, "{matched:?}");
     let page = s.catalog.library_works(s.library, None, 10).await.unwrap();
     assert_eq!(page.items.len(), 1, "{:?}", page.items);
     assert_eq!(page.items[0].title, "Heat");
@@ -321,7 +323,7 @@ async fn a_stale_result_is_dropped() {
     // looked up instead.
     assert_eq!(s.add("Heat", Some(1995), &[("imdb", "tt0113277")]).await, work);
     assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Stale);
-    assert!(!s.catalog.match_failed(&read, "tmdb", &[]).await.unwrap());
+    assert!(!s.catalog.match_failed(&read, "tmdb", Some(&[])).await.unwrap());
 
     let read = s.catalog.unmatched_works(s.library, "movie", 0, None, 10).await.unwrap().remove(0);
     assert_eq!(s.catalog.write_match(&read, "tmdb", &found).await.unwrap(), Written::Matched);

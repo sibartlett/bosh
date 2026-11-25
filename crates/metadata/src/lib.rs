@@ -84,6 +84,8 @@ pub struct Matcher {
 enum Outcome {
     Found(Box<Movie>),
     Waiting(Vec<MatchCandidate>),
+    /// Its answer couldn't be read: why.
+    Unreadable(String),
 }
 
 impl Matcher {
@@ -190,6 +192,22 @@ impl Matcher {
                 .buffer_unordered(AT_ONCE)
                 .collect()
                 .await;
+            // Every answer unreadable is the provider's failing (a change in
+            // its answers), not each work's: nothing is recorded, and the
+            // run fails, to be tried again.
+            let unreadable: Vec<&str> = outcomes
+                .iter()
+                .filter_map(|(_, o)| match o {
+                    Ok(Outcome::Unreadable(why)) => Some(why.as_str()),
+                    _ => None,
+                })
+                .collect();
+            if works.len() > 1
+                && unreadable.len() == works.len()
+                && let Some(why) = unreadable.first()
+            {
+                return Err(ProviderError::Malformed(format!("no answer could be read: {why}")).into());
+            }
             // What was found is written before a failure ends the run, so
             // a retry doesn't ask again.
             let mut failed = None;
@@ -205,8 +223,14 @@ impl Matcher {
                             Written::Stale => matched.stale += 1,
                         }
                     }
-                    Ok(Outcome::Waiting(candidates)) => {
-                        if self.catalog.match_failed(work, provider.provider(), &candidates).await? {
+                    Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable(_))) => {
+                        // An answer that couldn't be read keeps the
+                        // candidates an earlier try found.
+                        let candidates = match &outcome {
+                            Outcome::Waiting(candidates) => Some(candidates.as_slice()),
+                            _ => None,
+                        };
+                        if self.catalog.match_failed(work, provider.provider(), candidates).await? {
                             matched.waiting += 1;
                         } else {
                             matched.stale += 1;
@@ -233,7 +257,9 @@ impl Matcher {
 fn provider_language(language: &str, country: &str) -> String {
     let mut subtags = language.split('-');
     let primary = subtags.next().unwrap_or_default().to_ascii_lowercase();
+    // A region comes before any extension (`u-…`, `x-…`).
     let region = subtags
+        .take_while(|s| s.len() > 1)
         .find(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_alphabetic()))
         .map_or_else(|| country.to_ascii_uppercase(), str::to_ascii_uppercase);
     format!("{primary}-{region}")
@@ -248,7 +274,7 @@ async fn identify(provider: &dyn MetadataProvider, work: &Unmatched, language: &
     match find(provider, work, language).await {
         Err(ProviderError::Malformed(why)) => {
             tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
-            Ok(Outcome::Waiting(Vec::new()))
+            Ok(Outcome::Unreadable(why))
         }
         outcome => outcome,
     }
@@ -407,5 +433,7 @@ mod tests {
         assert_eq!(provider_language("pt-BR", "PT"), "pt-BR");
         assert_eq!(provider_language("zh-Hant", "TW"), "zh-TW");
         assert_eq!(provider_language("sr-Latn-RS", "BA"), "sr-RS");
+        assert_eq!(provider_language("en-u-ca-gregory", "GB"), "en-GB");
+        assert_eq!(provider_language("de-x-ch", "DE"), "de-DE");
     }
 }
