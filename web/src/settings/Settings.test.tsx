@@ -1,0 +1,663 @@
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { forgetShellShown } from "../shell/Shell";
+import { at, me, serve, start, type Handler } from "../testing";
+import { useFlash } from "./common";
+import { languageName } from "./places";
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const shows = { id: "l2", name: "Shows", kind: "shows" };
+const detail = (library: typeof movies, root: string) => ({
+  ...library,
+  language: "en",
+  country: "US",
+  locations: [{ id: `${library.id}-f`, connection: "c", root, reachable: true }],
+});
+const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
+
+/** Signed in as `who`, with the shell's own routes, and `more`. */
+function signedIn(more: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    ...more,
+  });
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("a member is told Settings are for administrators", async () => {
+  const sent = signedIn({}, member);
+  start("/settings/server");
+  expect(await screen.findByText(/Settings are for the server's administrators/)).toBeTruthy();
+  expect(sent.some((s) => s.route.includes("/settings"))).toBe(false);
+});
+
+test("every area's entry shows, in four groups, and one not built yet says so", async () => {
+  signedIn();
+  start("/settings");
+  // A wide screen opens the first area.
+  await waitFor(() => expect(at.current).toBe("/settings/libraries"));
+  const nav = await screen.findByRole("navigation", { name: "Settings" });
+  for (const group of ["Media", "People", "This server", "Upkeep"]) expect(within(nav).getByText(group)).toBeTruthy();
+  expect(within(nav).getAllByRole("link")).toHaveLength(14);
+  expect(within(nav).getByRole("link", { name: "Libraries" }).getAttribute("aria-current")).toBe("page");
+  await userEvent.click(within(nav).getByRole("link", { name: "Backups" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Backups" })).toBeTruthy();
+  expect(screen.getByText(/comes in a later version/)).toBeTruthy();
+});
+
+test("the server's name saves when it changes; one never set isn't wrong for passing through", async () => {
+  let name: string | null = null;
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name, language: "en", country: "US" } }),
+    "PATCH /api/v1/server/settings": (body) => {
+      name = (body as { name: string }).name;
+      return { status: 200, body: { settings: { name, language: "en", country: "US" }, refetch: [] } };
+    },
+  });
+  start("/settings/server");
+  const field = await screen.findByLabelText("Server name");
+  // Not named yet: passing through says nothing.
+  await userEvent.click(field);
+  await userEvent.tab();
+  expect(field.getAttribute("aria-invalid")).toBeNull();
+  expect(screen.queryByText(/Enter a name/)).toBeNull();
+
+  await userEvent.type(field, "Sam's");
+  await userEvent.tab();
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(1));
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Sam's" });
+  expect(await screen.findByText("Saved")).toBeTruthy();
+
+  // Emptied once it has one: said, and not sent.
+  await userEvent.clear(field);
+  await userEvent.tab();
+  expect(await screen.findByText("Enter a name. People see it when they sign in.")).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(1);
+});
+
+test("changing the language says what's looked up again, and only that", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "PATCH /api/v1/server/settings": () => ({
+      status: 200,
+      body: { settings: { name: "Home", language: "fr", country: "US" }, refetch: [{ what: "titles", libraries: ["l1", "l2"] }] },
+    }),
+  });
+  start("/settings/server");
+  const language = await screen.findByLabelText("Language for titles and summaries");
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries")).toBe(true));
+  await userEvent.selectOptions(language, "fr");
+  expect(await screen.findByText(/^Movies and Shows now follow French: works waiting for a match are looked up again/)).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ language: "fr" });
+});
+
+test("a language the browser can't name as a locale doesn't break the page", () => {
+  expect(languageName("en-a")).toBeTruthy();
+  expect(languageName("fr")).toBe("Français");
+});
+
+const tmdb = (secrets: boolean, state = "online") => ({
+  id: "t",
+  integration: "tmdb",
+  name: "TMDB",
+  roles: ["metadata_provider"],
+  config: {},
+  secrets_set: secrets ? ["api_key"] : [],
+  secret_endings: secrets ? { api_key: "cdef" } : {},
+  health: { state },
+});
+
+test("TMDB says whose key it uses, never more than its last four characters", async () => {
+  let builtIn: string[] = ["api_key"];
+  let connections: unknown[] = [tmdb(false)];
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: builtIn }] } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: connections } }),
+  });
+  start("/settings/connections");
+  expect(await screen.findByText("Bosh's own, built into this copy")).toBeTruthy();
+  expect(screen.getByText("Working")).toBeTruthy();
+  cleanup();
+  forgetShellShown();
+
+  connections = [tmdb(true)];
+  start("/settings/connections");
+  expect(await screen.findByText("cdef")).toBeTruthy();
+  expect(screen.getByText(/Yours, ending in/)).toBeTruthy();
+  cleanup();
+  forgetShellShown();
+
+  builtIn = [];
+  connections = [];
+  start("/settings/connections");
+  expect(await screen.findByText(/built without a TMDB key/)).toBeTruthy();
+  expect(screen.getByText("No key")).toBeTruthy();
+  expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
+});
+
+test("a key TMDB refuses says why, and removing yours asks first", async () => {
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [tmdb(true)] } }),
+    "PATCH /api/v1/connections/t": (body) =>
+      (body as { settings: { api_key: string | null } }).settings.api_key === null
+        ? { status: 200, body: { connection: tmdb(false), facts: [] } }
+        : { status: 422, body: { code: "invalid", message: "The connection didn't open.", details: { reason: "tmdb.key_refused" } } },
+  });
+  start("/settings/connections");
+  await userEvent.type(await screen.findByLabelText("Replace your key"), "ffff");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/TMDB refused that key/)).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove your key…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove your TMDB key?" });
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(sentTo(sent, "PATCH /api/v1/connections/t")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "Remove your key…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the key" }));
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/connections/t")).toHaveLength(2));
+  expect(sentTo(sent, "PATCH /api/v1/connections/t")[1]?.body).toEqual({ settings: { api_key: null } });
+});
+
+test("playback's limits stay within what they can be, and video conversion turns off", async () => {
+  let view = {
+    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv"], cores: 4, burns_pictures: true },
+    video_conversions: { value: 4, set: null as number | null, default: 4, at_most: 32 },
+    streams: { value: 8, set: null as number | null, default: 8, at_most: 64 },
+    convert_video: true,
+    picture_subtitles: "burn",
+  };
+  const sent = signedIn({
+    "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
+    "PATCH /api/v1/playback/settings": (body) => {
+      const change = body as { video_conversions?: number | null; convert_video?: boolean };
+      const set = change.video_conversions === undefined ? view.video_conversions.set : change.video_conversions;
+      view = {
+        ...view,
+        video_conversions: { ...view.video_conversions, set, value: set ?? 4 },
+        convert_video: change.convert_video ?? view.convert_video,
+      };
+      return { status: 200, body: view };
+    },
+  });
+  start("/settings/playback");
+  expect(await screen.findByText("h264_qsv")).toBeTruthy();
+  const conversions = screen.getByLabelText("Video conversions");
+  await userEvent.clear(conversions);
+  await userEvent.type(conversions, "40");
+  await userEvent.tab();
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(1));
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")[0]?.body).toEqual({ video_conversions: 32 });
+  await userEvent.click(await screen.findByRole("button", { name: "Use the defaults" }));
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(2));
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")[1]?.body).toEqual({ video_conversions: null, streams: null });
+
+  await userEvent.click(screen.getByRole("switch", { name: "Convert video for devices that can't play it" }));
+  await waitFor(() => expect(screen.getByText(/Off: devices play only copies/)).toBeTruthy());
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings").at(-1)?.body).toEqual({ convert_video: false });
+});
+
+test("libraries move in order, and removing one asks first and says so once", async () => {
+  let order = [movies, shows];
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: order } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+    "PUT /api/v1/libraries/order": (body) => {
+      const ids = (body as { libraries: string[] }).libraries;
+      order = ids.map((id) => (id === "l1" ? movies : shows));
+      return { status: 200, body: { items: order } };
+    },
+    "DELETE /api/v1/libraries/l1": () => {
+      order = [shows];
+      return { status: 204 };
+    },
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText("/media/Movies")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Move Movies up" }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
+  await waitFor(() => expect(sentTo(sent, "PUT /api/v1/libraries/order")[0]?.body).toEqual({ libraries: ["l2", "l1"] }));
+  const list = screen.getByRole("list", { name: "Shows's folders" }).closest("ol") as HTMLElement;
+  await waitFor(() =>
+    expect(within(list).getAllByRole("heading", { level: 2 }).map((t) => t.textContent)).toEqual(["Shows", "Movies"]),
+  );
+
+  await userEvent.click(screen.getByRole("link", { name: "Edit Movies" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove Movies?" });
+  expect(within(dialog).getByText(/Nothing on disk is touched/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(sent.some((s) => s.route === "DELETE /api/v1/libraries/l1")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Remove Movies…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the library" }));
+  await waitFor(() => expect(at.current).toBe("/settings/libraries"));
+  expect(sent.some((s) => s.route === "DELETE /api/v1/libraries/l1")).toBe(true);
+  expect(await screen.findByText(/Removed Movies. Its files on disk are untouched./)).toBeTruthy();
+});
+
+test("what a page said when it sent you on is said once, not again on Back and Forward", async () => {
+  function Page() {
+    const flash = useFlash();
+    const navigate = useNavigate();
+    return (
+      <>
+        <p>{flash ?? "Nothing said"}</p>
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+        <button type="button" onClick={() => navigate(1)}>
+          Forward
+        </button>
+      </>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]} initialIndex={1}>
+      <Page />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Removed Movies.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Forward" }));
+  // The same page, kept: what it said stays until it goes.
+  expect(screen.getByText("Removed Movies.")).toBeTruthy();
+  cleanup();
+
+  // Opened again at that history entry, it says nothing.
+  function Elsewhere() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate(-1)}>
+        Back again
+      </button>
+    );
+  }
+  function Away() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <Page />
+        <button type="button" onClick={() => navigate("/elsewhere")}>
+          Away
+        </button>
+      </>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]} initialIndex={1}>
+      <Routes>
+        <Route path="/after" element={<Away />} />
+        <Route path="*" element={<Elsewhere />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Removed Movies.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Away" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Back again" }));
+  expect(await screen.findByText("Nothing said")).toBeTruthy();
+});
+
+test("a new library is made with the language and country it shows, the server's until another is chosen", async () => {
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "fr", country: "GB" } }),
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
+    "POST /api/v1/libraries": (body) => ({ status: 201, body: { ...movies, name: (body as { name: string }).name } }),
+  });
+  start("/settings/libraries/new");
+  expect(((await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement).value).toBe("fr");
+  await userEvent.type(screen.getByLabelText("Name"), "Films");
+  await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Add library" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/libraries")[0]?.body).toEqual({
+    name: "Films",
+    kind: "movies",
+    language: "fr",
+    country: "GB",
+    locations: [{ root: "/media" }],
+  });
+  expect(await screen.findByText(/Added Films/)).toBeTruthy();
+});
+
+test("without the server's language and country, a new library shows none to choose and isn't sent", async () => {
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 500, body: { code: "internal", message: "The settings can't be read." } }),
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
+  });
+  start("/settings/libraries/new");
+  expect(await screen.findByText("The settings can't be read.")).toBeTruthy();
+  expect(screen.queryByLabelText("Language for titles and summaries")).toBeNull();
+  await userEvent.type(screen.getByLabelText("Name"), "Films");
+  await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Add library" }));
+  expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(0);
+});
+
+test("a library's folder is added from the server's folders", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/folders": (_, url) =>
+      url.searchParams.get("path") === "/media"
+        ? { status: 200, body: { path: "/media", parent: null, items: [{ name: "More", path: "/media/More" }], more: false } }
+        : { status: 200, body: { path: null, parent: null, items: [{ name: "media", path: "/media" }], more: false } },
+    "POST /api/v1/libraries/l1/locations": (body) => ({
+      status: 201,
+      body: { id: "f2", connection: "c", root: (body as { root: string }).root, reachable: true },
+    }),
+  });
+  start("/settings/libraries/l1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+  await userEvent.click(await screen.findByRole("button", { name: "media" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries/l1/locations")[0]?.body).toEqual({ root: "/media" }));
+});
+
+test("a folder that can't be read is left the way it came", async () => {
+  signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/folders": (_, url) =>
+      url.searchParams.get("path") === "/locked"
+        ? { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } }
+        : { status: 200, body: { path: null, parent: null, items: [{ name: "locked", path: "/locked" }], more: false } },
+  });
+  start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "locked" }));
+  expect(await screen.findByText("That folder isn't there, or can't be read.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(await screen.findByRole("button", { name: "locked" })).toBeTruthy();
+});
+
+test("once a removal is sent, Cancel waits for it", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "DELETE" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove Movies?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove the library" }));
+  expect((within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  answer(new Response(null, { status: 204 }));
+  await waitFor(() => expect(at.current).toBe("/settings/libraries"));
+});
+
+test("a playback part that fails says so under itself, isn't 'Saved', and shows what's saved", async () => {
+  let fail = false;
+  const view = {
+    transcoder: null,
+    video_conversions: { value: null, set: null, default: null, at_most: 32 },
+    streams: { value: null, set: null, default: null, at_most: 64 },
+    convert_video: true,
+    picture_subtitles: "burn",
+  };
+  signedIn({
+    "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
+    "PATCH /api/v1/playback/settings": () =>
+      fail ? { status: 500, body: { code: "internal", message: "It couldn't be saved." } } : { status: 200, body: view },
+  });
+  start("/settings/playback");
+  const limits = (await screen.findByRole("heading", { name: "Limits" })).closest("section") as HTMLElement;
+  await userEvent.click(within(limits).getByRole("button", { name: "More: Video conversions" }));
+  expect(await within(limits).findByText("Saved")).toBeTruthy();
+  fail = true;
+  await userEvent.click(within(limits).getByRole("button", { name: "More: Video conversions" }));
+  expect(await within(limits).findByText("It couldn't be saved.")).toBeTruthy();
+  expect(within(limits).queryByText("Saved")).toBeNull();
+  expect((within(limits).getByLabelText("Video conversions") as HTMLInputElement).value).toBe("1");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More: Video conversions");
+  // Another part saving doesn't hide it.
+  fail = false;
+  const subtitles = screen.getByRole("heading", { name: "Subtitles" }).closest("section") as HTMLElement;
+  await userEvent.click(within(subtitles).getByRole("radio", { name: /Leave them out/ }));
+  expect(await within(subtitles).findByText("Saved")).toBeTruthy();
+  expect(within(limits).getByText("It couldn't be saved.")).toBeTruthy();
+});
+
+test("a country nothing follows is just said, and library names keep their case", async () => {
+  let refetch: unknown[] = [];
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l3", name: "iTunes", kind: "music" }] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "PATCH /api/v1/server/settings": () => ({
+      status: 200,
+      body: { settings: { name: "Home", language: "en", country: "GB" }, refetch },
+    }),
+  });
+  start("/settings/server");
+  const country = await screen.findByLabelText("Country");
+  await screen.findAllByText("iTunes");
+  await userEvent.selectOptions(country, "GB");
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(screen.queryByText("Looking up again in the background")).toBeNull();
+  refetch = [{ what: "ratings", libraries: ["l3"] }];
+  await userEvent.selectOptions(country, "IE");
+  expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
+});
+
+test("only movie libraries offer Scan now", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText("/media/Shows")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(1);
+});
+
+test("an order the server refuses goes back, and the list is read again", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+    "PUT /api/v1/libraries/order": () => ({ status: 422, body: { code: "invalid", message: "Send every library once." } }),
+  });
+  start("/settings/libraries");
+  await screen.findByText("/media/Movies");
+  const reads = sentTo(sent, "GET /api/v1/libraries").length;
+  await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
+  expect(await screen.findByText("Send every library once.")).toBeTruthy();
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries").length).toBeGreaterThan(reads));
+});
+
+test("a TMDB key saved a second time changes the connection the first made", async () => {
+  const added = tmdb(true);
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+    // Read again, it fails: the page has only the answer to go on.
+    "GET /api/v1/connections": () =>
+      sentTo(sent, "POST /api/v1/connections").length === 0
+        ? { status: 200, body: { items: [] } }
+        : { status: 500, body: { code: "internal", message: "Not now." } },
+    "POST /api/v1/connections": () => ({ status: 201, body: { connection: added, facts: [] } }),
+    "PATCH /api/v1/connections/t": () => ({ status: 200, body: { connection: added, facts: [] } }),
+  });
+  start("/settings/connections");
+  await userEvent.type(await screen.findByLabelText("TMDB API key"), "abcdefabcdefabcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(await screen.findByLabelText("Replace your key"), "fedcbafedcbafedcba");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/connections/t")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/connections")).toHaveLength(1);
+});
+
+test("typing after a name is sent isn't wiped by its answer", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "PATCH" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter} HD");
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect((field as HTMLInputElement).value).toBe("Films HD");
+});
+
+test("a dialog the browser shuts while its action is under way is shown again", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.method === "DELETE" ? new Promise<Response>((resolve) => (answer = resolve)) : served(request),
+  );
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  const dialog = (await screen.findByRole("dialog", { name: "Remove Movies?" })) as HTMLDialogElement;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove the library" }));
+  // The browser closes it by itself (a second Escape).
+  dialog.removeAttribute("open");
+  dialog.dispatchEvent(new Event("close"));
+  expect(await screen.findByRole("dialog", { name: "Remove Movies?" })).toBeTruthy();
+  answer(new Response(JSON.stringify({ code: "internal", message: "It couldn't be removed." }), { status: 500 }));
+  expect(await within(await screen.findByRole("dialog")).findByText("It couldn't be removed.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
+});
+
+test("a name typed back to what it was, before the answer, is kept and sent", async () => {
+  let answer: (value: Response) => void = () => {};
+  const sent = signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method !== "PATCH") return served(request);
+    patches += 1;
+    if (patches === 1) return new Promise<Response>((resolve) => (answer = resolve));
+    return served(request);
+  });
+  start("/settings/libraries/l1");
+  const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter}");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Movies");
+  // Left before the answer: what it will be is "Films", so "Movies" is sent.
+  await userEvent.tab();
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  await waitFor(() => expect(patches).toBe(2));
+  expect(field.value).toBe("Movies");
+  expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1").length).toBeGreaterThan(0);
+});
+
+test("Enter and then leaving the field sends a name once", async () => {
+  let answer: (value: Response) => void = () => {};
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }) });
+  const served = globalThis.fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", (request: Request) => {
+    if (request.method !== "PATCH") return served(request);
+    patches += 1;
+    return new Promise<Response>((resolve) => (answer = resolve));
+  });
+  start("/settings/libraries/l1");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Films{Enter}");
+  await userEvent.tab();
+  answer(new Response(JSON.stringify({ ...detail(movies, "/media/Movies"), name: "Films" }), { status: 200 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  expect(patches).toBe(1);
+});
+
+test("after your key and its connection are removed, a key saved makes one again", async () => {
+  let removed = false;
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+    "GET /api/v1/connections": () =>
+      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+    "DELETE /api/v1/connections/t": () => {
+      removed = true;
+      return { status: 204 };
+    },
+    "POST /api/v1/connections": () => ({ status: 201, body: { connection: tmdb(true), facts: [] } }),
+  });
+  start("/settings/connections");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove your key…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the key" }));
+  await userEvent.type(await screen.findByLabelText("TMDB API key"), "abcdefabcdefabcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/connections")).toHaveLength(1));
+  expect(sent.some((s) => s.route === "PATCH /api/v1/connections/t")).toBe(false);
+});
+
+test("going back from a top that can't be read", async () => {
+  let sentTops = 0;
+  signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/folders": (_, url) =>
+      url.searchParams.get("path") === "/media"
+        ? { status: 200, body: { path: "/media", parent: null, items: [], more: false } }
+        : sentTops++ === 0
+          ? { status: 200, body: { path: null, parent: null, items: [{ name: "media", path: "/media" }], more: false } }
+          : { status: 500, body: { code: "internal", message: "The top can't be read." } },
+  });
+  start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "media" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Up" }));
+  expect(await screen.findByText("The top can't be read.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(await screen.findByRole("button", { name: "Use this folder" })).toBeTruthy();
+});
+
+test("a name typed back to what's saved follows a change from elsewhere", async () => {
+  let reads = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1": () => {
+      reads += 1;
+      return { status: 200, body: { ...detail(movies, "/media/Movies"), name: reads === 1 ? "Movies" : "Films" } };
+    },
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
+    "POST /api/v1/libraries/l1/locations": () => ({ status: 201, body: { id: "f2", connection: "c", root: "/media", reachable: true } }),
+  });
+  start("/settings/libraries/l1");
+  const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
+  await userEvent.type(field, "x{Backspace}");
+  // Renamed elsewhere; read again when a folder's added.
+  await userEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
+  await waitFor(() => expect(field.value).toBe("Films"));
+});
+
+test("removing your key with Bosh's own to fall back on shows Bosh's own at once", async () => {
+  let removed = false;
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/connections": () =>
+      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+    "PATCH /api/v1/connections/t": () => {
+      removed = true;
+      return { status: 200, body: { connection: tmdb(false), facts: [] } };
+    },
+  });
+  start("/settings/connections");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove your key…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the key" }));
+  expect(await screen.findByText("Bosh's own, built into this copy")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove your key…" })).toBeNull();
+});

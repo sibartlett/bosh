@@ -181,8 +181,9 @@ test("Settings opens in the shell", async () => {
   const user = userEvent.setup();
   start();
   await user.click(await screen.findByRole("link", { name: "Settings" }));
-  expect(at.current).toBe("/settings");
-  expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+  // On a wide screen, Settings opens at its first area.
+  expect(await screen.findByRole("heading", { level: 1, name: "Libraries" })).toBeTruthy();
+  expect(at.current).toBe("/settings/libraries");
   expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
 });
 

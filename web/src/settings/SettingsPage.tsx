@@ -1,0 +1,154 @@
+// Settings, for administrators (specs/web.md#administration,
+// DESIGN.md#the-shell): a side list of its areas in four groups beside the
+// area open, or on phones the list as a page of its own. Loaded on demand.
+// Phase 1a has Libraries and Playback whole, and of Server and Connections
+// what setup lets you skip; every other area's entry is here, saying it
+// comes later.
+import { useSyncExternalStore, type ReactNode } from "react";
+import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
+import type { Me } from "../api";
+import { isAdmin } from "../shell";
+import { cx, EmptyState, Icon } from "../ui";
+import { areas, groups, isArea, type AreaId } from "./areas";
+import { Announcer, AreaHead, LaterNote } from "./common";
+import { ConnectionsArea } from "./ConnectionsArea";
+import { LibrariesArea, LibraryPage } from "./LibrariesArea";
+import { PlaybackArea } from "./PlaybackArea";
+import { ServerArea } from "./ServerArea";
+
+/** Phones list the areas as a page of their own (DESIGN.md#breakpoints). */
+const phone = "(max-width: 680px)";
+
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = globalThis.matchMedia?.(phone);
+      query?.addEventListener("change", changed);
+      return () => query?.removeEventListener("change", changed);
+    },
+    () => globalThis.matchMedia?.(phone).matches ?? false,
+  );
+}
+
+export default function SettingsPage({ me }: { me: Me }) {
+  if (!isAdmin(me)) {
+    return (
+      <EmptyState level={1} icon="settings" title="Settings">
+        Settings are for the server's administrators. Ask the owner if something needs changing.
+      </EmptyState>
+    );
+  }
+  return (
+    <Announcer>
+      <Routes>
+        <Route index element={<Index />} />
+        <Route path="libraries/new" element={<Beside area="libraries"><LibraryPage id={null} /></Beside>} />
+        <Route path="libraries/:id" element={<LibraryById />} />
+        <Route path=":area" element={<AreaById />} />
+        <Route path="*" element={<Navigate to="/settings" replace />} />
+      </Routes>
+    </Announcer>
+  );
+}
+
+/** The areas, as a page of their own on phones; else the first area. */
+function Index() {
+  const onPhone = usePhone();
+  if (!onPhone) return <Navigate to="/settings/libraries" replace />;
+  return (
+    <div className="flex flex-col gap-section">
+      <header className="flex flex-col gap-2">
+        <h1 className="font-display text-heading">Settings</h1>
+        <p className="text-base text-ink-soft">For administrators: the whole server's settings.</p>
+      </header>
+      <Nav current={null} />
+    </div>
+  );
+}
+
+function AreaById() {
+  const { area } = useParams();
+  if (!isArea(area)) return <Navigate to="/settings" replace />;
+  return <Beside area={area}>{body(area)}</Beside>;
+}
+
+function LibraryById() {
+  const { id } = useParams();
+  return (
+    <Beside area="libraries">
+      <LibraryPage id={id ?? null} />
+    </Beside>
+  );
+}
+
+function body(area: AreaId): ReactNode {
+  switch (area) {
+    case "libraries":
+      return <LibrariesArea />;
+    case "playback":
+      return <PlaybackArea />;
+    case "server":
+      return <ServerArea />;
+    case "connections":
+      return <ConnectionsArea />;
+    default:
+      return <Later area={area} />;
+  }
+}
+
+/** The side list beside an area; on phones, the area alone. */
+function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
+  return (
+    <div className="grid gap-section wide:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="max-wide:hidden">
+        <Nav current={area} />
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function Nav({ current }: { current: AreaId | null }) {
+  return (
+    <nav aria-label="Settings" className="flex flex-col gap-5">
+      {groups.map((group, n) => (
+        <div key={group.name} className="flex flex-col gap-1">
+          <p id={`settings-group-${n}`} className="px-3 text-sm text-muted">
+            {group.name}
+          </p>
+          <ul aria-labelledby={`settings-group-${n}`} className="flex flex-col gap-0.5">
+            {group.areas.map((id) => (
+              <li key={id}>
+                <NavLink
+                  to={`/settings/${id}`}
+                  aria-current={id === current ? "page" : undefined}
+                  className={cx(
+                    "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-md no-underline",
+                    id === current ? "bg-tint text-primary-strong font-semibold" : "text-ink hover:bg-well",
+                  )}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span>{areas[id].name}</span>
+                    {/* The line under each name only where the list is a page of its own. */}
+                    {current === null && <span className="text-sm font-normal text-muted">{areas[id].line}</span>}
+                  </span>
+                  {current === null && <Icon name="right" className="size-5 text-muted" />}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** An area that comes in a later phase: its entry shows Settings' shape. */
+function Later({ area }: { area: AreaId }) {
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area={area} />
+      <LaterNote>This area comes in a later version of Bosh. Its entry is here so Settings shows its whole shape.</LaterNote>
+    </div>
+  );
+}

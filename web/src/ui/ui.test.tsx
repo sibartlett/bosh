@@ -9,6 +9,7 @@ import {
   EmptyState,
   Field,
   IconButton,
+  LoadBoundary,
   Menu,
   Notice,
   NumberStepper,
@@ -427,4 +428,63 @@ test("a stepper's buttons keep to its steps, and a step off from a fractional st
   await userEvent.type(field, "0.15");
   await userEvent.tab();
   expect(changed).toHaveBeenLastCalledWith(0.15);
+});
+
+test("a part that fails to load says so, with Reload, rather than blanking the page", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  function Gone(): never {
+    throw new TypeError("Failed to fetch dynamically imported module");
+  }
+  render(
+    <>
+      <p>The shell</p>
+      <LoadBoundary what="Settings">
+        <Gone />
+      </LoadBoundary>
+    </>,
+  );
+  quiet.mockRestore();
+  expect(screen.getByText("The shell")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
+  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+});
+
+test("a part with a fault says so, apart from one that didn't load", () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  function Broken(): never {
+    throw new TypeError("Cannot read properties of undefined");
+  }
+  render(
+    <LoadBoundary what="Settings">
+      <Broken />
+    </LoadBoundary>,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("Something went wrong showing Settings.");
+  logged.mockRestore();
+});
+
+test("a stepper shows its value again when what was set didn't hold, keeping focus", async () => {
+  function Failing() {
+    const [revision, setRevision] = useState(0);
+    return <NumberStepper label="Streams" value={4} min={1} max={8} revision={revision} onChange={() => setRevision((n) => n + 1)} />;
+  }
+  render(<Failing />);
+  const more = screen.getByRole("button", { name: "More: Streams" });
+  await userEvent.click(more);
+  expect((screen.getByLabelText("Streams") as HTMLInputElement).value).toBe("4");
+  expect(document.activeElement).toBe(more);
+});
+
+test("a part whose styles didn't come didn't load either", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  function NoStyles(): never {
+    throw new Error("Unable to preload CSS for /assets/SettingsPage-abc.css");
+  }
+  render(
+    <LoadBoundary what="Settings">
+      <NoStyles />
+    </LoadBoundary>,
+  );
+  quiet.mockRestore();
+  expect(screen.getByRole("alert").textContent).toContain("Settings couldn't load.");
 });

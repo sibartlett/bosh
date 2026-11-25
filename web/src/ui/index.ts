@@ -7,6 +7,7 @@ export { Dialog } from "./Dialog";
 export { EmptyState } from "./EmptyState";
 export { controlClass, Field, fieldsOf, type ControlProps } from "./Field";
 export { Icon, kindIcon, type IconName } from "./Icon";
+export { LoadBoundary } from "./LoadBoundary";
 export { Menu, menuItemClass, useDismiss } from "./Menu";
 export { Notice, Problem, type NoticeTone } from "./Notice";
 export { NumberStepper } from "./NumberStepper";

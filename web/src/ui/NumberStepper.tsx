@@ -31,11 +31,14 @@ export function NumberStepper(props: {
   hint?: ReactNode;
   disabled?: boolean;
   className?: string;
+  /** Changed when what was set didn't hold (its save failed): the field
+   * shows `value` again, keeping focus where it is. */
+  revision?: number;
 }) {
   const id = useId();
   const { min = 0, max = Number.MAX_SAFE_INTEGER, step = 1 } = props;
   const [typed, setTyped] = useState(String(props.value));
-  useEffect(() => setTyped(String(props.value)), [props.value]);
+  useEffect(() => setTyped(String(props.value)), [props.value, props.revision]);
   const within = (n: number) => Math.min(max, Math.max(min, n));
   const set = (n: number) => {
     const next = within(n);
