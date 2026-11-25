@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT work_id AS \"w!: Uuid\" FROM artwork WHERE blob = ?1 AND source = 'local'",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "51d44fed6cfa0935d3df1db8ee71f81bcf13bbdcf1318a728904e37c43fc9af7"
+}

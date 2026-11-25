@@ -1731,3 +1731,54 @@ async fn a_stacks_discs_share_its_pictures() {
     assert_eq!(s.scan().await.artwork, 2);
     assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
 }
+
+#[tokio::test]
+async fn a_name_that_isnt_a_picture_leaves_the_next_one() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/Heat (1995)-fanart.jpg", b"");
+    s.picture("Heat (1995)/fanart.png", &png(1920, 1080));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["backdrop local 1920x1080*"]);
+    assert_eq!(s.scan().await.artwork, 0, "neither is read again");
+}
+
+#[tokio::test]
+async fn a_missing_files_pictures_stay_until_it_goes() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    std::fs::remove_dir_all(s.media.path().join("Heat (1995)")).unwrap();
+    s.file("Ronin (1998)/Ronin (1998).mkv", 300_000);
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"], "missing, not gone");
+    s.clock.advance(Duration::from_secs(2 * 24 * 60 * 60));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_lost_blob_is_read_again() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.chosen_picture("Heat", "poster", "provider").await;
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
+    let blobs = s._dir.path().join("blobs");
+    let hash = std::fs::read_dir(std::fs::read_dir(&blobs).unwrap().next().unwrap().unwrap().path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap();
+    std::fs::remove_dir_all(&blobs).unwrap();
+    assert_eq!(s.catalog.blob_missing(&hash).await.unwrap(), 1);
+    assert_eq!(s.artwork("Heat").await, ["poster provider 1x1*"], "the provider's meanwhile");
+    assert_eq!(s.scan().await.artwork, 1);
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*", "poster provider 1x1"]);
+}

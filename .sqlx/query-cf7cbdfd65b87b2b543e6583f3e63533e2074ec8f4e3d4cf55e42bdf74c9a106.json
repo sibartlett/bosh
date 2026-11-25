@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id WHERE c.work_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "sidecars",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "sidecars"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "cf7cbdfd65b87b2b543e6583f3e63533e2074ec8f4e3d4cf55e42bdf74c9a106"
+}

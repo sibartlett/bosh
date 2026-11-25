@@ -103,6 +103,8 @@ pub enum FollowUp {
     Location(&'static str),
     /// Its subject is the location's library.
     Library(&'static str),
+    /// A job of the whole server's, without a subject.
+    Server(&'static str),
 }
 
 /// Scans locations, and runs [`SCAN_LOCATION`] jobs.
@@ -147,10 +149,11 @@ impl Scanner {
         };
         for follow_up in &self.follow_ups {
             let (kind, subject) = match follow_up {
-                FollowUp::Location(kind) => (kind, location),
-                FollowUp::Library(kind) => (kind, library),
+                FollowUp::Location(kind) => (kind, location.to_string()),
+                FollowUp::Library(kind) => (kind, library.to_string()),
+                FollowUp::Server(kind) => (kind, String::new()),
             };
-            if let Err(err) = job.queue(kind, &subject.to_string(), Class::New).await {
+            if let Err(err) = job.queue(kind, &subject, Class::New).await {
                 tracing::error!(%location, kind, "a scan's follow-up can't be queued: {err}");
             }
         }
@@ -459,27 +462,46 @@ impl Scanner {
                 .filter(|k| !k.missing && !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)));
             for k in there {
                 if stop() {
+                    // What's written stands; the rest is for the next scan.
                     scanned.stopped = true;
-                    return Ok(scanned);
+                    break;
                 }
                 let mut now: Vec<ArtworkSidecar> = Vec::new();
-                for (kind, entry) in artwork::pictures_for(&listed, &k.path) {
-                    let had = k.artwork.iter().find(|a| a.kind == kind);
-                    let as_it_is = had
-                        .filter(|had| artwork::same(had, entry))
-                        .or_else(|| taken.get(entry.path.as_str()).copied().filter(|t| artwork::same(t, entry)));
-                    let read = match as_it_is {
-                        Some(read) => Some(ArtworkSidecar { kind: kind.to_owned(), ..read.clone() }),
-                        None if unsettled(entry) => {
-                            settling.insert(entry.path.as_str());
-                            None
+                for (kind, tried) in artwork::pictures_for(&listed, &k.path) {
+                    let had: Vec<&ArtworkSidecar> = k.artwork.iter().filter(|a| a.kind == kind).collect();
+                    // Each in turn until one is a picture; those that
+                    // aren't are kept too, so they aren't read again.
+                    let mut found = Vec::new();
+                    let mut waits = false;
+                    for entry in tried {
+                        let as_it_is =
+                            had.iter().copied().find(|had| artwork::same(had, entry)).or_else(|| {
+                                taken.get(entry.path.as_str()).copied().filter(|t| artwork::same(t, entry))
+                            });
+                        let read = match as_it_is {
+                            Some(read) => Some(ArtworkSidecar { kind: kind.to_owned(), ..read.clone() }),
+                            None if unsettled(entry) => {
+                                settling.insert(entry.path.as_str());
+                                None
+                            }
+                            None => pictures.read(source.as_ref(), blobs, kind, entry).await,
+                        };
+                        let Some(read) = read else {
+                            waits = true;
+                            break;
+                        };
+                        let picture = read.hash.is_some();
+                        found.push(read);
+                        if picture {
+                            break;
                         }
-                        None => pictures.read(source.as_ref(), blobs, kind, entry).await,
-                    };
+                    }
                     // One still being written, or that can't be read, leaves
                     // what the file had until the next scan.
-                    if let Some(picture) = read.or_else(|| had.cloned()) {
-                        now.push(picture);
+                    if waits {
+                        now.extend(had.into_iter().cloned());
+                    } else {
+                        now.extend(found);
                     }
                 }
                 if now != k.artwork {
@@ -559,7 +581,7 @@ impl Handler for Scanner {
                 "a location was scanned"
             );
             // What it wrote stands even when it stopped early.
-            if scanned.added + scanned.changed + scanned.moved + scanned.returned + scanned.nfos > 0 {
+            if scanned.added + scanned.changed + scanned.moved + scanned.returned + scanned.nfos + scanned.artwork > 0 {
                 self.follow_up(&job, location).await;
             }
             if scanned.stopped {

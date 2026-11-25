@@ -49,37 +49,46 @@ pub struct Listed<'a> {
     pub one_movie: &'a HashSet<String>,
 }
 
-/// The pictures a video at `path` takes, one of each kind: beside it, else
-/// beside its stack (`Heat-fanart.jpg` for `Heat - cd1.mkv`), else in its
-/// folder when that holds one movie, below the location's root. Names are
+/// The pictures a video at `path` may take, by kind, in the order they're
+/// tried: beside it, then beside its stack (`Heat-fanart.jpg` for
+/// `Heat - cd1.mkv`), then in its folder when that holds one movie, below
+/// the location's root. The first that's a picture is taken. Names are
 /// compared ignoring case, the same case first, then by extension in
 /// [`EXTENSIONS`]' order.
-pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, &'a Entry)> {
+pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    let at = |wanted: String| {
-        let found = listed.by_stem.get(&wanted.to_lowercase())?;
+    // A stack's key is in lower case: its names have no case to keep.
+    let at = |wanted: String, exact: bool| {
         let rank = |e: &Entry| {
             let ext = e.path.as_str().rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
-            let same_case = e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
+            let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
             (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
         };
-        found.iter().min_by_key(|e| rank(e))
+        let mut found: Vec<&Entry> = listed.by_stem.get(&wanted.to_lowercase()).into_iter().flatten().collect();
+        found.sort_by_key(|e| rank(e));
+        found
     };
-    let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
+    let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }, true);
     let stack = names::stack_key(path);
     let stack = stack.trim_start_matches('/');
     let one_movie = !folder.is_empty() && listed.one_movie.contains(folder);
     let mut found = Vec::new();
     for (kind, suffixes) in BESIDE {
-        let beside = suffixes
+        let mut tried: Vec<&Entry> = Vec::new();
+        let names = suffixes
             .iter()
-            .find_map(|suffix| in_folder(&format!("{stem}{suffix}")))
-            .or_else(|| suffixes.iter().find_map(|suffix| at(format!("{stack}{suffix}"))));
+            .flat_map(|suffix| in_folder(&format!("{stem}{suffix}")))
+            .chain(suffixes.iter().flat_map(|suffix| at(format!("{stack}{suffix}"), false)));
         let folder_names = IN_FOLDER.iter().find(|(k, _)| k == kind).map(|(_, names)| *names).unwrap_or_default();
-        let in_one = || if one_movie { folder_names.iter().find_map(|name| in_folder(name)) } else { None };
-        if let Some(entry) = beside.or_else(in_one) {
-            found.push((*kind, entry));
+        let in_one = folder_names.iter().filter(|_| one_movie).flat_map(|name| in_folder(name));
+        for entry in names.chain(in_one) {
+            if !tried.iter().any(|t| t.path == entry.path) {
+                tried.push(entry);
+            }
+        }
+        if !tried.is_empty() {
+            found.push((*kind, tried));
         }
     }
     found
@@ -191,7 +200,10 @@ mod tests {
         }
         let one_movie: HashSet<String> = one_movie.iter().map(|f| (*f).to_owned()).collect();
         let listed = Listed { by_stem: &by_stem, one_movie: &one_movie };
-        pictures_for(&listed, video).into_iter().map(|(kind, e)| (kind, e.path.as_str().to_owned())).collect()
+        pictures_for(&listed, video)
+            .into_iter()
+            .map(|(kind, tried)| (kind, tried.first().unwrap().path.as_str().to_owned()))
+            .collect()
     }
 
     #[test]
@@ -216,6 +228,26 @@ mod tests {
         assert_eq!(taken(&["Films/poster.jpg"], &[], "Films/Heat.mkv"), []);
         assert_eq!(taken(&["poster.jpg"], &[""], "Heat.mkv"), [], "never the root's");
         assert_eq!(taken(&["Films/Heat.jpg"], &[], "Films/Heat.mkv"), [("poster", "Films/Heat.jpg".to_owned())]);
+    }
+
+    #[test]
+    fn every_picture_of_a_kind_is_tried_in_order() {
+        let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
+        for path in ["Heat/Heat-fanart.png", "Heat/fanart.jpg", "Heat/backdrop.jpg", "Heat/Heat-backdrop.jpg"] {
+            by_stem.entry(path.rsplit_once('.').unwrap().0.to_lowercase()).or_default().push(entry(path));
+        }
+        let one_movie: HashSet<String> = ["Heat".to_owned()].into();
+        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie };
+        let found = pictures_for(&listed, "Heat/Heat.mkv");
+        let tried: Vec<&str> = found[0].1.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(found[0].0, "backdrop");
+        assert_eq!(tried, ["Heat/Heat-fanart.png", "Heat/Heat-backdrop.jpg", "Heat/fanart.jpg", "Heat/backdrop.jpg"]);
+    }
+
+    #[test]
+    fn a_stacks_names_are_any_case() {
+        let found = taken(&["Heat/heat-poster.png", "Heat/Heat-poster.jpg"], &[], "Heat/Heat - cd1.mkv");
+        assert_eq!(found, [("poster", "Heat/Heat-poster.jpg".to_owned())], "by extension");
     }
 
     #[test]

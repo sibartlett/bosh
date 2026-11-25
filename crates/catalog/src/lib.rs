@@ -273,6 +273,7 @@ impl Catalog {
             for work in works {
                 scanned::remove_empty_copies(&mut tx, work).await?;
                 scanned::availability(&mut tx, work, now).await?;
+                local::local_artwork(&mut tx, &self.context, work).await?;
             }
             next_seq(&mut tx).await?;
         }

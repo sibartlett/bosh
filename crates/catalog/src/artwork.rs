@@ -190,7 +190,9 @@ impl Catalog {
 
     /// The blob `hash` isn't in the blob store, or isn't whole (the data
     /// folder restored without it, ops.md#restoring): every picture that
-    /// refers to it and has an address is fetched again. Returns how many.
+    /// refers to it and has an address is fetched again, and one beside a
+    /// file is read again at its next scan, the provider's chosen
+    /// meanwhile. Returns how many works it was.
     pub async fn blob_missing(&self, hash: &str) -> Result<u64, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
@@ -202,9 +204,15 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        if works.is_empty() {
+        let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
+        if works.is_empty() && local.is_empty() {
+            tx.commit().await?;
             return Ok(0);
         }
+        let mut works = works;
+        works.extend(local);
+        works.sort_unstable();
+        works.dedup();
         // Their listings show no picture until it's fetched again.
         let seq = next_seq(&mut tx).await?;
         for work in &works {
