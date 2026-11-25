@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
@@ -33,6 +33,11 @@ use crate::MAX_DEPTH;
 
 /// How often the watching thread looks whether its stream was dropped.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+
+/// How long a location's watch waits for another's start to end, before
+/// going ahead all the same: one stuck (a share that stopped answering)
+/// holds up the others no longer.
+const TURN_WAIT: Duration = Duration::from_secs(60);
 
 /// Whether each folder is watched by itself.
 const PER_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
@@ -49,10 +54,10 @@ pub(crate) fn start(root: &Path, ignore: Ignore, nudges: mpsc::Sender<Nudge>) ->
     // cause no events; a link out of the root isn't followed.
     let config = Config::default().with_follow_symlinks(false).with_event_kinds(EventKindMask::CORE);
     let mut watcher = RecommendedWatcher::new(events, config).map_err(failed)?;
-    let mut watching = Watching::new(real, ignore, nudges, &SHARED, watch_limit());
+    let mut watching = Watching::new(real, ignore, nudges, &SHARED);
     if PER_FOLDER {
-        // Too big, its watches are given back as `watching` and `watcher`
-        // drop.
+        // The limit may have been raised or lowered since another started.
+        SHARED.set_limit(watch_limit());
         watching.begin(&mut watcher)?;
     } else {
         watcher.watch(&watching.real, RecursiveMode::Recursive).map_err(failed)?;
@@ -82,14 +87,70 @@ fn set_aside(held: &AtomicUsize, folders: usize, room: usize) -> Result<(), usiz
 /// What all locations' watches share: inotify's limit is the user's, not
 /// each watch's.
 struct Shared {
-    /// The folders watched one by one, by all locations, each set aside
-    /// before its watch is taken.
+    /// The folders watched one by one, by all locations, each counted
+    /// once.
     held: AtomicUsize,
-    /// Held while a location's watch starts: one start at a time.
-    starting: Mutex<()>,
+    /// How many watches all locations may hold: nine tenths of the
+    /// system's limit as last read, the rest left for other programs.
+    room: AtomicUsize,
+    /// The system's limit as last read; 0 where it doesn't say.
+    limit: AtomicUsize,
+    /// Whether a location's watch is starting: starts take turns.
+    starting: Mutex<bool>,
+    /// Told when a start ends.
+    started: Condvar,
+    /// How long a watch waits for a start to end ([`TURN_WAIT`]).
+    turn_wait: Duration,
 }
 
-static SHARED: Shared = Shared { held: AtomicUsize::new(0), starting: Mutex::new(()) };
+static SHARED: Shared = Shared {
+    held: AtomicUsize::new(0),
+    room: AtomicUsize::new(usize::MAX),
+    limit: AtomicUsize::new(0),
+    starting: Mutex::new(false),
+    started: Condvar::new(),
+    turn_wait: TURN_WAIT,
+};
+
+impl Shared {
+    fn set_limit(&self, limit: Option<usize>) {
+        // Without the last tenth, small limits aren't rounded down to
+        // nothing, and a 32-bit one doesn't overflow.
+        self.room.store(limit.map_or(usize::MAX, |limit| limit - limit / 10), Ordering::Relaxed);
+        self.limit.store(limit.unwrap_or_default(), Ordering::Relaxed);
+    }
+
+    /// Waits for no start to be under way, or for [`TURN_WAIT`]; with
+    /// `take`, then marks one under way, if none is.
+    fn wait_turn(&self, take: bool) -> Turn<'_> {
+        let starting = self.starting.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut starting, _) = self
+            .started
+            .wait_timeout_while(starting, self.turn_wait, |starting| *starting)
+            .unwrap_or_else(PoisonError::into_inner);
+        let mine = take && !*starting;
+        if mine {
+            *starting = true;
+        }
+        Turn { shared: self, mine }
+    }
+}
+
+/// A start's turn, ended as it drops.
+struct Turn<'a> {
+    shared: &'a Shared,
+    /// Whether the turn was taken: not when another start took too long.
+    mine: bool,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        if self.mine {
+            *self.shared.starting.lock().unwrap_or_else(PoisonError::into_inner) = false;
+            self.shared.started.notify_all();
+        }
+    }
+}
 
 struct Watching {
     /// The root, where it really is.
@@ -99,12 +160,7 @@ struct Watching {
     /// The folders watched one by one, each counted once in `shared.held`.
     watched: BTreeSet<PathBuf>,
     shared: &'static Shared,
-    /// How many watches all locations may hold: nine tenths of the
-    /// system's limit, the rest left for other programs.
-    room: usize,
-    /// The system's limit, where it says.
-    limit: Option<usize>,
-    /// Whether this watch is starting, holding `shared.starting`.
+    /// Whether this watch is starting, in its turn.
     starting: bool,
 }
 
@@ -132,17 +188,8 @@ impl WatchFolder for RecommendedWatcher {
 }
 
 impl Watching {
-    fn new(
-        real: PathBuf,
-        ignore: Ignore,
-        nudges: mpsc::Sender<Nudge>,
-        shared: &'static Shared,
-        limit: Option<usize>,
-    ) -> Self {
-        // Without the last tenth, small limits aren't rounded down to
-        // nothing, and a 32-bit one doesn't overflow.
-        let room = limit.map_or(usize::MAX, |limit| limit - limit / 10);
-        Self { real, ignore, nudges, watched: BTreeSet::new(), shared, room, limit, starting: false }
+    fn new(real: PathBuf, ignore: Ignore, nudges: mpsc::Sender<Nudge>, shared: &'static Shared) -> Self {
+        Self { real, ignore, nudges, watched: BTreeSet::new(), shared, starting: false }
     }
 
     /// Nudges, unless a nudge is already waiting.
@@ -150,19 +197,24 @@ impl Watching {
         let _ = self.nudges.try_send(Nudge);
     }
 
-    /// Watches the location's folders, in one walk, each set aside before
+    /// Watches the location's folders, in one walk, each counted before
     /// its watch is taken. Taking every watch there is, to fail at the
     /// last, would leave none for other locations, so a location whose
     /// folders would take all locations past the room fails once it gets
-    /// there; its watches are given back as it drops. Starts take turns:
-    /// two at once could each take part of the room and both fail, where
-    /// one by one the first gets what it needs.
+    /// there, giving back what it counted before its turn ends. Starts
+    /// take turns: two at once could each take part of the room and both
+    /// fail, where one by one the first gets what it needs.
     fn begin(&mut self, watcher: &mut impl WatchFolder) -> Result<(), SourceError> {
-        let _turn = self.shared.starting.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = self.shared.wait_turn(true);
         self.starting = true;
         let root = self.real.clone();
-        let begun = self.watch_under(watcher, &root, None);
+        let begun = self.watch_under(watcher, &root);
         self.starting = false;
+        if begun.is_err() {
+            // Its watches go as its watcher drops.
+            self.shared.held.fetch_sub(self.watched.len(), Ordering::Relaxed);
+            self.watched.clear();
+        }
         begun
     }
 
@@ -211,49 +263,47 @@ impl Watching {
     /// start.
     fn follow(&mut self, watcher: &mut impl WatchFolder, event: &Event, lost: bool) -> Result<(), SourceError> {
         if lost {
-            // Those gone go first, to make room for those made; what's
-            // still watched is counted as it is, not again; those not
-            // found again (ignored now, or that can't be watched again)
-            // go after.
-            let gone: Vec<PathBuf> = self.watched.iter().filter(|folder| !self.watchable(folder)).cloned().collect();
-            for folder in &gone {
-                self.release(folder);
+            if !self.watchable(&self.real) {
+                // Its own event lost with the others.
+                return Err(SourceError::Offline(std::io::Error::other("the root is gone")));
             }
-            let mut found = BTreeSet::new();
             let root = self.real.clone();
-            self.watch_under(watcher, &root, Some(&mut found))?;
-            let unfound: Vec<PathBuf> = self.watched.difference(&found).cloned().collect();
-            for folder in &unfound {
-                self.release(folder);
-            }
-            return Ok(());
+            return self.refresh(watcher, &root);
         }
-        let watch: &[PathBuf] = match event.kind {
-            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
-                // A folder's watch goes with it: removed or unmounted, the
-                // system drops it; renamed away, notify does.
+        match event.kind {
+            // What a folder was renamed from isn't watched again: where
+            // case doesn't matter (a USB drive, a casefolded folder), one
+            // renamed only by case is still found there, and would be
+            // watched, and counted, under both names. What's there now,
+            // renamed over it or made, has its own event. A folder's
+            // watch goes with it: notify drops it.
+            EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
                 for path in &event.paths {
                     self.forget(path);
                 }
-                match event.kind {
-                    // What a folder was renamed from isn't watched again:
-                    // on a file system where case doesn't matter, one
-                    // renamed only by case is still found there, and would
-                    // be watched, and counted, under both names. What's
-                    // there now, renamed over it or made, has its own
-                    // event.
-                    EventKind::Modify(ModifyKind::Name(RenameMode::From)) => &[],
-                    EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => event.paths.get(1..).unwrap_or(&[]),
-                    // Removed: what's there now (a folder made again, or
-                    // renamed over it, or a mount point) is watched.
-                    _ => &event.paths,
+            }
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => {
+                if let Some(from) = event.paths.first() {
+                    self.forget(from);
+                }
+                for path in event.paths.get(1..).unwrap_or_default() {
+                    self.refresh(watcher, path)?;
                 }
             }
-            EventKind::Create(_) => &event.paths,
-            _ => &[],
-        };
-        for path in watch {
-            self.watch_under(watcher, path, None)?;
+            // Removed or unmounted, the system drops its watch; what's
+            // there now (a folder made again, or renamed over it, or a
+            // mount point) is watched.
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
+                for path in &event.paths {
+                    self.refresh(watcher, path)?;
+                }
+            }
+            EventKind::Create(_) => {
+                for path in &event.paths {
+                    self.watch_under(watcher, path)?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -307,79 +357,114 @@ impl Watching {
 
     /// Watches the folder at `path` and every folder under it, each by
     /// itself, leaving out those ignored and links: a link to a folder is
-    /// watched where it really is, if that's inside the root. Each is set
-    /// aside, then watched, then listed: a folder made in it meanwhile is
-    /// then listed, or its event comes. Watched again (its event came
+    /// watched where it really is, if that's inside the root. Each is
+    /// counted, then watched, then listed: a folder made in it meanwhile
+    /// is then listed, or its event comes. Watched again (its event came
     /// after its parent's listing found it), a folder is counted once. A
     /// folder that can't be watched (gone meanwhile) is no failure, and
     /// those under it are still watched; no room left, or reaching the
-    /// system's limit, is. Those watched are added to `found`.
-    fn watch_under(
-        &mut self,
-        watcher: &mut impl WatchFolder,
-        path: &Path,
-        mut found: Option<&mut BTreeSet<PathBuf>>,
-    ) -> Result<(), SourceError> {
+    /// system's limit, is.
+    fn watch_under(&mut self, watcher: &mut impl WatchFolder, path: &Path) -> Result<(), SourceError> {
         let mut folders = vec![path.to_path_buf()];
         while let Some(folder) = folders.pop() {
             if !self.watchable(&folder) {
                 continue;
             }
-            self.hold(&folder)?;
+            let counted = self.hold(&folder)?;
             match watcher.watch_folder(&folder) {
-                Ok(()) => {
-                    folders.extend(watcher.subfolders(&folder));
-                    if let Some(found) = found.as_deref_mut() {
-                        found.insert(folder);
-                    }
-                }
-                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => {
-                    self.release(&folder);
-                    return Err(failed(err));
-                }
+                Ok(()) => folders.extend(watcher.subfolders(&folder)),
                 Err(err) => {
+                    // One watched before keeps its watch.
+                    if counted {
+                        self.release(&folder);
+                    }
+                    if matches!(err.kind, ErrorKind::MaxFilesWatch) {
+                        return Err(failed(err));
+                    }
                     tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
                     folders.extend(watcher.subfolders(&folder));
-                    self.release(&folder);
                 }
             }
         }
         Ok(())
     }
 
+    /// Watches what's at `path` now, as [`watch_under`](Self::watch_under)
+    /// does, and counts it in place of what was counted there: those
+    /// still there are counted once, as they were; those gone stop being
+    /// counted before those new are, so what's both gone and new (renamed,
+    /// or still found under another name where case doesn't matter) isn't
+    /// counted twice meanwhile, nor its room given up.
+    fn refresh(&mut self, watcher: &mut impl WatchFolder, path: &Path) -> Result<(), SourceError> {
+        let mut found = BTreeSet::new();
+        let mut folders = vec![path.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            if !self.watchable(&folder) {
+                continue;
+            }
+            match watcher.watch_folder(&folder) {
+                Ok(()) => {
+                    folders.extend(watcher.subfolders(&folder));
+                    found.insert(folder);
+                }
+                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch) => return Err(failed(err)),
+                Err(err) => {
+                    tracing::debug!(folder = %folder.display(), "a folder isn't watched: {err}");
+                    folders.extend(watcher.subfolders(&folder));
+                    // One watched before keeps its watch.
+                    if self.watched.contains(&folder) {
+                        found.insert(folder);
+                    }
+                }
+            }
+        }
+        let gone: Vec<PathBuf> = self.under(path).filter(|folder| !found.contains(*folder)).cloned().collect();
+        for folder in &gone {
+            self.release(folder);
+        }
+        for folder in &found {
+            self.hold(folder)?;
+        }
+        Ok(())
+    }
+
+    /// The folders counted at `path` and under it.
+    fn under<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+        self.watched.range(path.to_path_buf()..).take_while(move |folder| folder.starts_with(path))
+    }
+
     /// Counts `folder` in [`Shared::held`], unless it's counted already
-    /// or there's no room.
-    fn hold(&mut self, folder: &Path) -> Result<(), SourceError> {
+    /// (then says it wasn't counted now) or there's no room.
+    fn hold(&mut self, folder: &Path) -> Result<bool, SourceError> {
         if self.watched.contains(folder) {
-            return Ok(());
+            return Ok(false);
         }
-        match self.set_aside_one() {
-            Ok(()) => {
-                self.watched.insert(folder.to_path_buf());
-                Ok(())
-            }
-            Err(held) => {
-                let mine = self.watched.len();
-                Err(SourceError::Io(std::io::Error::other(format!(
-                    "it has over {mine} folders, and other locations hold {} watches, of the {} inotify \
-                     allows (fs.inotify.max_user_watches)",
-                    held.saturating_sub(mine),
-                    self.limit.unwrap_or_default()
-                ))))
-            }
+        if let Err(held) = self.set_aside_one() {
+            let mine = self.watched.len();
+            let room = self.shared.room.load(Ordering::Relaxed);
+            let others = held.saturating_sub(mine);
+            return Err(SourceError::Io(std::io::Error::other(format!(
+                "it has more folders than the {} watches left for it: other locations hold {others} of the \
+                 {room} watches they may, nine tenths of the {} inotify allows (fs.inotify.max_user_watches)",
+                room.saturating_sub(others),
+                self.shared.limit.load(Ordering::Relaxed)
+            ))));
         }
+        self.watched.insert(folder.to_path_buf());
+        Ok(true)
     }
 
     /// Sets one watch aside. A location starting may be holding room it
     /// will give back: with none left, a watch that isn't starting waits
     /// for the start to end, and tries again.
     fn set_aside_one(&self) -> Result<(), usize> {
-        set_aside(&self.shared.held, 1, self.room).or_else(|held| {
+        let room = || self.shared.room.load(Ordering::Relaxed);
+        set_aside(&self.shared.held, 1, room()).or_else(|held| {
             if self.starting {
                 return Err(held);
             }
-            let _turn = self.shared.starting.lock().unwrap_or_else(PoisonError::into_inner);
-            set_aside(&self.shared.held, 1, self.room)
+            drop(self.shared.wait_turn(false));
+            set_aside(&self.shared.held, 1, room())
         })
     }
 
@@ -392,8 +477,7 @@ impl Watching {
 
     /// Stops counting the folder at `path` and those under it.
     fn forget(&mut self, path: &Path) {
-        let gone: Vec<PathBuf> =
-            self.watched.range(path.to_path_buf()..).take_while(|p| p.starts_with(path)).cloned().collect();
+        let gone: Vec<PathBuf> = self.under(path).cloned().collect();
         for folder in &gone {
             self.release(folder);
         }
@@ -532,9 +616,24 @@ mod tests {
         }
     }
 
-    /// Its own count of watches held, apart from other tests'.
-    fn shared() -> &'static Shared {
-        Box::leak(Box::new(Shared { held: AtomicUsize::new(0), starting: Mutex::new(()) }))
+    /// Its own count of watches held, apart from other tests', with
+    /// `limit`.
+    fn shared(limit: Option<usize>) -> &'static Shared {
+        waiting(limit, TURN_WAIT)
+    }
+
+    /// One whose watches wait `turn_wait` for a start to end.
+    fn waiting(limit: Option<usize>, turn_wait: Duration) -> &'static Shared {
+        let shared = Box::leak(Box::new(Shared {
+            held: AtomicUsize::new(0),
+            room: AtomicUsize::new(usize::MAX),
+            limit: AtomicUsize::new(0),
+            starting: Mutex::new(false),
+            started: Condvar::new(),
+            turn_wait,
+        }));
+        shared.set_limit(limit);
+        shared
     }
 
     fn watching(root: &Path, ignore: Ignore) -> Watching {
@@ -542,8 +641,32 @@ mod tests {
     }
 
     fn limited(root: &Path, ignore: Ignore, limit: Option<usize>) -> Watching {
+        sharing(root, ignore, shared(limit))
+    }
+
+    fn sharing(root: &Path, ignore: Ignore, shared: &'static Shared) -> Watching {
         let (nudges, _) = mpsc::channel(1);
-        Watching::new(std::fs::canonicalize(root).unwrap(), ignore, nudges, shared(), limit)
+        Watching::new(std::fs::canonicalize(root).unwrap(), ignore, nudges, shared)
+    }
+
+    fn lost() -> Event {
+        Event::new(EventKind::Other).set_flag(Flag::Rescan)
+    }
+
+    fn renamed(mode: RenameMode, from: &Path, to: &Path) -> Event {
+        let event = Event::new(EventKind::Modify(ModifyKind::Name(mode)));
+        match mode {
+            RenameMode::From => event.add_path(from.to_path_buf()),
+            RenameMode::To => event.add_path(to.to_path_buf()),
+            _ => event.add_path(from.to_path_buf()).add_path(to.to_path_buf()),
+        }
+    }
+
+    /// Follows a folder's rename as inotify tells of it: from, to, both.
+    fn follow_rename(watching: &mut Watching, watcher: &mut impl WatchFolder, from: &Path, to: &Path) {
+        for mode in [RenameMode::From, RenameMode::To, RenameMode::Both] {
+            watching.follow(watcher, &renamed(mode, from, to), false).unwrap();
+        }
     }
 
     fn nothing_ignored() -> Ignore {
@@ -574,7 +697,7 @@ mod tests {
                 std::fs::create_dir(&made).unwrap();
             }
         });
-        watching.watch_under(&mut watcher, &new, None).unwrap();
+        watching.watch_under(&mut watcher, &new).unwrap();
         assert_eq!(watcher.watched, [new, extras]);
     }
 
@@ -611,28 +734,39 @@ mod tests {
         });
         let err = watching.begin(&mut watcher).unwrap_err();
         assert!(err.to_string().contains("of the 3 inotify allows"), "{err}");
-        assert_eq!(held(&watching), 3, "no more than the room is held");
-        let shared = watching.shared;
-        drop(watching);
-        assert_eq!(shared.held.load(Ordering::Relaxed), 0, "a location that failed gives its watches back");
+        assert_eq!(watcher.watched.len(), 3, "no more than the room is watched");
+        assert_eq!(held(&watching), 0, "a location that failed gives its watches back");
     }
 
     #[test]
     fn a_location_that_fails_to_start_leaves_room_for_another() {
         let dir = tempfile::tempdir().unwrap();
-        let big = dir.path().join("big");
-        let small = dir.path().join("small");
+        let (big, small) = (dir.path().join("big"), dir.path().join("small"));
         std::fs::create_dir_all(big.join("a/b/c")).unwrap();
         std::fs::create_dir_all(small.join("a")).unwrap();
-        let shared = shared();
-        let (nudges, _) = mpsc::channel(1);
-        let real = |path: &Path| std::fs::canonicalize(path).unwrap();
-        let mut first = Watching::new(real(&big), nothing_ignored(), nudges.clone(), shared, Some(3));
+        let shared = shared(Some(3));
+        let mut first = sharing(&big, nothing_ignored(), shared);
         assert!(first.begin(&mut recording()).is_err());
-        drop(first);
-        let mut second = Watching::new(real(&small), nothing_ignored(), nudges, shared, Some(3));
+        // Given back before its turn ended: not as it drops.
+        let mut second = sharing(&small, nothing_ignored(), shared);
         second.begin(&mut recording()).unwrap();
         assert_eq!(shared.held.load(Ordering::Relaxed), 2);
+        drop(first);
+        assert_eq!(shared.held.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_start_that_takes_too_long_holds_up_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = waiting(None, Duration::ZERO);
+        // Another location's start stopped answering in its turn.
+        let stuck = shared.wait_turn(true);
+        assert!(stuck.mine);
+        let mut watching = sharing(dir.path(), nothing_ignored(), shared);
+        watching.begin(&mut recording()).unwrap();
+        assert_eq!(held(&watching), 1);
+        drop(stuck);
+        assert!(!*shared.starting.lock().unwrap(), "the turn is the stuck one's, and ends with it");
     }
 
     #[test]
@@ -668,28 +802,40 @@ mod tests {
         watching.begin(&mut watcher).unwrap();
         assert_eq!(held(&watching), 3);
         std::fs::rename(&lower, &upper).unwrap();
-        // Where case doesn't matter (macOS, a USB drive, an SMB share),
-        // the old name still finds the folder; elsewhere, a folder made
-        // there has an event of its own. Either way, the rename alone
-        // doesn't watch what's at the old name.
+        // Where case doesn't matter (macOS, a USB drive, a casefolded
+        // folder), the old name still finds the folder; elsewhere, a
+        // folder made there has an event of its own. Either way, the
+        // rename alone doesn't watch what's at the old name.
         if !lower.exists() {
             std::fs::create_dir_all(lower.join("Extras")).unwrap();
         }
-        let renamed = |mode| {
-            let event = Event::new(EventKind::Modify(ModifyKind::Name(mode)));
-            match mode {
-                RenameMode::From => event.add_path(lower.clone()),
-                RenameMode::To => event.add_path(upper.clone()),
-                _ => event.add_path(lower.clone()).add_path(upper.clone()),
-            }
-        };
-        // inotify tells of a rename three times: from, to, and both.
-        for mode in [RenameMode::From, RenameMode::To, RenameMode::Both] {
-            watching.follow(&mut watcher, &renamed(mode), false).unwrap();
-        }
+        follow_rename(&mut watching, &mut watcher, &lower, &upper);
         let left: Vec<_> = watching.watched.iter().cloned().collect();
         assert_eq!(left, [root.clone(), upper.clone(), upper.join("Extras")]);
         assert_eq!(held(&watching), 3);
+    }
+
+    #[test]
+    fn a_folder_moved_keeps_its_room() {
+        let dir = tempfile::tempdir().unwrap();
+        // Room for 4 of 4.
+        let mut watching = limited(dir.path(), nothing_ignored(), Some(4));
+        let root = watching.real.clone();
+        let (old, new) = (root.join("Old (2001)"), root.join("New (2002)"));
+        std::fs::create_dir_all(old.join("Extras")).unwrap();
+        watching.begin(&mut recording()).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        // Another location takes what room it finds as New is watched.
+        let shared = watching.shared;
+        let mut watcher = doing(|folder: &Path| {
+            if folder.ends_with("New (2002)") {
+                let _ = set_aside(&shared.held, 1, 4);
+            }
+        });
+        follow_rename(&mut watching, &mut watcher, &old, &new);
+        let left: Vec<_> = watching.watched.iter().cloned().collect();
+        assert_eq!(left, [root.clone(), new.clone(), new.join("Extras")]);
+        assert_eq!(held(&watching), 4, "its 3, and the one the other took as From freed it");
     }
 
     #[test]
@@ -720,8 +866,7 @@ mod tests {
         // Events lost: what went is forgotten, what came is watched.
         std::fs::remove_dir(root.join("New (2002) Extras")).unwrap();
         std::fs::create_dir_all(root.join("Old (2001)/Extras")).unwrap();
-        let lost = Event::new(EventKind::Other).set_flag(Flag::Rescan);
-        watching.follow(&mut watcher, &lost, true).unwrap();
+        watching.follow(&mut watcher, &lost(), true).unwrap();
         let left: Vec<_> = watching.watched.iter().cloned().collect();
         assert_eq!(left, [root.clone(), root.join("Old (2001)"), root.join("Old (2001)/Extras")]);
         assert_eq!(held(&watching), 3);
@@ -734,17 +879,61 @@ mod tests {
         let mut watching = limited(dir.path(), nothing_ignored(), Some(3));
         let root = watching.real.clone();
         std::fs::create_dir_all(root.join("Old (2001)/Extras")).unwrap();
-        let mut watcher = recording();
-        watching.begin(&mut watcher).unwrap();
+        watching.begin(&mut recording()).unwrap();
         assert_eq!(held(&watching), 3);
         // Old was renamed to New while events were lost: as many folders
         // as before.
         std::fs::rename(root.join("Old (2001)"), root.join("New (2002)")).unwrap();
-        let lost = Event::new(EventKind::Other).set_flag(Flag::Rescan);
-        watching.follow(&mut watcher, &lost, true).unwrap();
+        watching.follow(&mut recording(), &lost(), true).unwrap();
         let left: Vec<_> = watching.watched.iter().cloned().collect();
         assert_eq!(left, [root.clone(), root.join("New (2002)"), root.join("New (2002)/Extras")]);
         assert_eq!(held(&watching), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn events_lost_make_room_from_folders_still_there_but_not_reached() {
+        let dir = tempfile::tempdir().unwrap();
+        // Room for 3.
+        let mut watching = limited(dir.path(), nothing_ignored(), Some(3));
+        let root = watching.real.clone();
+        std::fs::create_dir_all(root.join("Old (2001)/Extras")).unwrap();
+        watching.begin(&mut recording()).unwrap();
+        // Old moved to New, and a link put in its place: Old/Extras is
+        // still a folder, through the link, but not one a walk reaches.
+        std::fs::rename(root.join("Old (2001)"), root.join("New (2002)")).unwrap();
+        std::os::unix::fs::symlink(root.join("New (2002)"), root.join("Old (2001)")).unwrap();
+        watching.follow(&mut recording(), &lost(), true).unwrap();
+        let left: Vec<_> = watching.watched.iter().cloned().collect();
+        assert_eq!(left, [root.clone(), root.join("New (2002)"), root.join("New (2002)/Extras")]);
+        assert_eq!(held(&watching), 3);
+    }
+
+    #[test]
+    fn events_lost_with_the_root_gone_end_the_watch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Movies");
+        std::fs::create_dir(&root).unwrap();
+        let mut watching = watching(&root, nothing_ignored());
+        watching.begin(&mut recording()).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+        assert!(watching.follow(&mut recording(), &lost(), true).is_err());
+    }
+
+    #[test]
+    fn the_room_follows_the_limit_as_last_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut watching = limited(dir.path(), nothing_ignored(), Some(10));
+        let root = watching.real.clone();
+        watching.begin(&mut recording()).unwrap();
+        // Raised, and another location started and took more than the
+        // old limit.
+        watching.shared.set_limit(Some(100));
+        watching.shared.held.fetch_add(50, Ordering::Relaxed);
+        let folder = root.join("New (2002)");
+        std::fs::create_dir(&folder).unwrap();
+        watching.follow(&mut recording(), &made(&folder), false).unwrap();
+        assert_eq!(held(&watching), 52);
     }
 
     #[test]
@@ -760,15 +949,16 @@ mod tests {
         assert_eq!(watcher.watched, [root.clone(), root.join("Old (2001)/Extras")]);
         assert_eq!(held(&watching), 2, "one that can't be watched isn't counted");
 
-        // Watched, then refused when watched again after events were lost,
-        // it's no longer counted.
+        // Watched, then refused when watched again (made unreadable), it
+        // keeps the watch it had, and is still counted.
         let mut watcher = recording();
-        watching.watch_under(&mut watcher, &root, None).unwrap();
+        watching.watch_under(&mut watcher, &root).unwrap();
         assert_eq!(held(&watching), 3);
         watcher.refused = Some("Old (2001)");
-        let lost = Event::new(EventKind::Other).set_flag(Flag::Rescan);
-        watching.follow(&mut watcher, &lost, true).unwrap();
-        assert_eq!(held(&watching), 2);
+        watching.follow(&mut watcher, &made(&root.join("Old (2001)")), false).unwrap();
+        assert_eq!(held(&watching), 3);
+        watching.follow(&mut watcher, &lost(), true).unwrap();
+        assert_eq!(held(&watching), 3);
     }
 
     #[test]
@@ -805,10 +995,10 @@ mod tests {
         let folder = root.join("New (2002)");
         std::fs::create_dir(&folder).unwrap();
         // Others hold the last of the room, and no start is under way: it
-        // takes the starts' turn, finds none left still, and fails.
+        // finds none left still, and fails.
         watching.shared.held.fetch_add(1, Ordering::Relaxed);
-        assert!(watching.follow(&mut recording(), &made(&folder), false).is_err());
-        assert!(watching.shared.starting.try_lock().is_ok(), "the turn is given back");
+        let err = watching.follow(&mut recording(), &made(&folder), false).unwrap_err();
+        assert!(err.to_string().contains("than the 1 watches left for it"), "{err}");
         // Given back, it's taken.
         watching.shared.held.fetch_sub(1, Ordering::Relaxed);
         watching.follow(&mut recording(), &made(&folder), false).unwrap();
