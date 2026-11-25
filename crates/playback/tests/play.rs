@@ -214,6 +214,15 @@ async fn a_file_the_device_plays_is_read_as_it_is_and_resumed_where_it_was_left(
     assert_eq!(played.method, Method::Direct);
     assert_eq!((played.entry.as_str(), played.start_ms, played.duration_ms), ("file.mkv", 0, Some(HOUR)));
     assert_eq!(played.key.len(), 64);
+    // The hold is sent from a task of its own (hold_background), so the
+    // fake counts it some time after play() returns.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while *s.fake.as_ref().unwrap().holds.lock().unwrap() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a direct play holds background work");
 
     let StreamAnswer::File { source, path, size, content_type } =
         s.playback.stream(&played.key, "file.mkv").await.unwrap()
@@ -231,7 +240,6 @@ async fn a_file_the_device_plays_is_read_as_it_is_and_resumed_where_it_was_left(
     s.later(5);
     s.report(sam_on(TV), &played, 125_000, PlayState::Paused).await.unwrap();
     assert_eq!(s.resume_point(SAM).await, Some(125_000), "a pause is written at once");
-    assert!(*s.fake.as_ref().unwrap().holds.lock().unwrap() > 0, "a direct play holds background work");
 
     s.later(1);
     let again = s.play(sam_on(TV), plays_it_all()).await.unwrap();
