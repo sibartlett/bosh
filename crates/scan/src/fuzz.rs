@@ -259,27 +259,31 @@ fn check_with<T: fmt::Debug + 'static>(
 /// an ellipsis: formatting stops there, so a megabyte's input costs no more
 /// than a short one's.
 fn shown(input: &impl fmt::Debug) -> String {
-    struct Upto(String);
+    struct Upto {
+        shown: String,
+        cut: bool,
+    }
     impl fmt::Write for Upto {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            if self.0.len() > SHOWN {
-                // Cut already: a Debug that writes on is told so again.
+            if self.cut {
+                // A Debug that writes on is told so again.
                 return Err(fmt::Error);
             }
-            let room = SHOWN - self.0.len();
+            let room = SHOWN - self.shown.len();
             if text.len() <= room {
-                self.0.push_str(text);
+                self.shown.push_str(text);
                 return Ok(());
             }
             let end = (0..=room).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
-            self.0.push_str(&text[..end]);
-            self.0.push('…');
+            self.shown.push_str(&text[..end]);
+            self.shown.push('…');
+            self.cut = true;
             Err(fmt::Error)
         }
     }
-    let mut upto = Upto(String::new());
+    let mut upto = Upto { shown: String::new(), cut: false };
     let _ = fmt::write(&mut upto, format_args!("{input:?}"));
-    upto.0
+    upto.shown
 }
 
 /// What the thread running a case holds, counted by [`Counting`] from the
@@ -449,29 +453,33 @@ mod tests {
     /// A case's time counts its input's making and its test together.
     #[test]
     fn a_case_is_timed_whole() {
-        let time = Duration::from_millis(300);
+        let time = Duration::from_millis(600);
         let failed = std::panic::catch_unwind(|| {
-            let slow = move |_: &mut Rng| std::thread::sleep(time * 6 / 10);
-            check_with("slow", 1, SEED, time, slow, |_| usize::MAX, move |_| std::thread::sleep(time * 6 / 10));
+            // Each well within the time, the two of them well past it.
+            let slow = move |_: &mut Rng| std::thread::sleep(time * 3 / 4);
+            check_with("slow", 1, SEED, time, slow, |_| usize::MAX, move |_| std::thread::sleep(time * 3 / 4));
         });
         let report = failed.unwrap_err().downcast::<String>().unwrap();
-        assert!(report.contains("still running after 300ms"), "{report}");
+        assert!(report.contains("still running after 600ms"), "{report}");
     }
 
     /// A Debug that writes on after it's cut is cut still.
     #[test]
     fn writing_on_after_the_cut_stays_cut() {
-        struct OnAndOn;
+        struct OnAndOn(&'static str);
         impl fmt::Debug for OnAndOn {
             fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 for _ in 0..3 {
-                    let _ = f.write_str(&"x".repeat(SHOWN));
+                    let _ = f.write_str(&self.0.repeat(SHOWN));
                 }
                 Ok(())
             }
         }
-        let shown = shown(&OnAndOn);
-        assert_eq!(shown.len(), SHOWN + '…'.len_utf8());
+        assert_eq!(shown(&OnAndOn("x")).len(), SHOWN + '…'.len_utf8());
+        // A character across the limit leaves the rest short of it, and one
+        // ellipsis still.
+        let emoji = shown(&OnAndOn("abc😀"));
+        assert_eq!(emoji.matches('…').count(), 1, "{}", &emoji[emoji.len() - 12..]);
     }
 
     #[test]

@@ -455,7 +455,7 @@ pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
         year,
         tmdb_id,
         imdb_id,
-        edition: edition(stem, folder, max_year).map(|edition| edition.nfc().collect()),
+        edition: edition(stem, folder, max_year),
         part,
     }
 }
@@ -666,8 +666,10 @@ pub(crate) mod tests {
         assert_eq!(normalize_key("Am\u{301}lie m\u{301}"), "am\u{301}lie m\u{301}");
         assert_eq!(normalize_key("\u{301}a - \u{301}b"), "a b", "after no letter, nothing");
         assert_eq!(prefix_end("Film\u{308}", "Film"), None);
-        let (nfd, nfc) = ("Film (2010) {edition-Cafe\u{301} Cut}.mkv", "Film (2010) {edition-Caf\u{e9} Cut}.mkv");
-        assert_eq!(movie(nfd).edition, movie(nfc).edition, "an edition is composed as a title is");
+        // A tagged edition stays as it's written: catalog's edition keys,
+        // and the progress saved under them, are made from it as it is.
+        let tagged = movie("Film (2010) {edition-Cafe\u{301} Cut}.mkv");
+        assert_eq!(tagged.edition.as_deref(), Some("Cafe\u{301} Cut"));
     }
 
     /// Any name, made of what names are made of, reads within its time

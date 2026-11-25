@@ -162,7 +162,12 @@ mod tests {
     /// An arbitrary path, as a source names it: no empty name, `.`, `..`
     /// or NUL, and no longer than a path may be.
     fn as_a_source_names(rng: &mut fuzz::Rng) -> String {
-        let path = arbitrary_path(rng).replace('\0', "_");
+        as_a_source_would(&arbitrary_path(rng))
+    }
+
+    /// `path` as a source would name it: see [`as_a_source_names`].
+    fn as_a_source_would(path: &str) -> String {
+        let path = path.replace('\0', "_");
         let names = path.split('/').map(|name| if matches!(name, "" | "." | "..") { "_" } else { name });
         let path = names.collect::<Vec<_>>().join("/");
         // Cut in its folders or its name's stem, so the longest keeps its
@@ -174,7 +179,9 @@ mod tests {
         let room = sources_api::MAX_PATH - ext.len();
         let end = (0..=room.min(body.len())).rev().find(|&i| body.is_char_boundary(i)).unwrap_or(0);
         let mut body = body[..end].to_owned();
-        while body.ends_with('/') || body.ends_with("/.") || body.ends_with("/..") {
+        // Without an extension after it, a cut may leave an empty name, `.`
+        // or `..` at the end; with one, it's the start of a hidden file's.
+        while ext.is_empty() && (body.ends_with('/') || body.ends_with("/.") || body.ends_with("/..")) {
             body.pop();
         }
         let path = format!("{body}{ext}");
@@ -196,6 +203,11 @@ mod tests {
             }
         }
         assert!(long > 0, "some as long as a path may be");
+        for hidden in ["Film/.mkv", "Film/..mkv", ".mkv", "Film/.hidden.mkv"] {
+            assert_eq!(as_a_source_would(hidden), hidden);
+        }
+        assert_eq!(as_a_source_would("Film//.."), "Film/_/_");
+        assert_eq!(as_a_source_would(&format!("{}/.x", "a".repeat(5000))), "a".repeat(4094) + ".x");
     }
 
     /// Any path a source gives is told what it is, quickly; and one under a
