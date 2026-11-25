@@ -141,13 +141,12 @@ fn is_written_as_code(token: &str) -> bool {
         && parts.all(|p| p.bytes().skip(1).all(|b| !b.is_ascii_lowercase()) || p.len() == 4)
 }
 
-/// Whether `token` reads as a language's code: two or three letters, and
-/// a region or script after a hyphen (`pt-BR`, `zh-Hant`).
+/// Whether `token` is a language's code ([`crate::languages`]), with a
+/// region or script after a hyphen (`pt-BR`, `zh-Hant`): a word that only
+/// looks like one (`The`, `Cut`) isn't.
 fn is_language(token: &str) -> bool {
     let mut parts = token.split('-');
-    let first = parts.next().unwrap_or_default();
-    (2..=3).contains(&first.len())
-        && first.bytes().all(|b| b.is_ascii_alphabetic())
+    crate::languages::is_code(parts.next().unwrap_or_default())
         && parts.all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
@@ -178,6 +177,14 @@ mod tests {
         assert_eq!((sdh.language.as_deref(), sdh.hearing_impaired, sdh.default), (Some("en"), true, true));
         let cut = named("Heat (1995).Extended.Cut.srt");
         assert_eq!((cut.language, cut.title.as_deref()), (None, Some("Extended Cut")));
+        let the = named("Heat (1995).The.Extended.Cut.srt");
+        assert_eq!((the.language, the.title.as_deref()), (None, Some("The Extended Cut")));
+        let lower = named("Heat (1995).extended.cut.srt");
+        assert_eq!((lower.language, lower.title.as_deref()), (None, Some("extended cut")));
+        let by = named("Heat (1995).commentary.by.me.srt");
+        assert_eq!((by.language, by.title.as_deref()), (None, Some("commentary by me")));
+        let upper = named("Heat (1995).ENG.FORCED.srt");
+        assert_eq!((upper.language.as_deref(), upper.forced), (Some("ENG"), true));
         let by = named("Heat (1995).Commentary.by.Mann.srt");
         assert_eq!((by.language, by.title.as_deref()), (None, Some("Commentary by Mann")));
         let after = named("Heat (1995).Commentary.en.forced.srt");

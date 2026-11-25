@@ -12,6 +12,7 @@
 
 pub mod artwork;
 mod fingerprint;
+mod languages;
 pub mod media;
 pub mod names;
 pub mod nfo;
