@@ -10,15 +10,19 @@ movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
 language, on a schedule and after a library is added or scanned; works
 that can't be matched on their own wait, with their candidates, and are
-tried again after a week. In `crates/playback`, the probe, as a job that
+tried again after a week; each matched work's chosen poster and backdrop
+fetched into the blob store, as a job after matching and on a schedule,
+from the public internet only, kept only if it's a JPEG, PNG, WebP or
+GIF, and tried again later, waiting longer each time, when it can't be.
+In `crates/playback`, the probe, as a job that
 probes files with none (or an older prober's) one at a time,
 queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Not yet: probing as a step of the scan
 itself, the list of files with problems, NFO and sidecars, extras as
 works, `.plexignore`, watching for changes, an administrator confirming an
-offline location's files gone, the Needs a match screen, fetching
-pictures, people, ratings, collections, refreshing, other providers, and
+offline location's files gone, the Needs a match screen, choosing
+among pictures by language, resizing them, people, ratings, collections, refreshing, other providers, and
 shows and music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from

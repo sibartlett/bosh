@@ -13,10 +13,15 @@
 //! is added or scanned, and when a TMDB connection is added; it finds its
 //! own work in the catalog, so a scan needn't tell it.
 //!
-//! Not yet: fetching the pictures (their addresses are kept, with the
-//! work's artwork), people, content ratings, collections, other
+//! A run that matched works queues [`artwork::FETCH`], which downloads
+//! their chosen pictures into the [`Blobs`] store.
+//!
+//! Not yet: people, content ratings, collections, other
 //! languages, refreshing, and shows, music and books.
 
+pub mod artwork;
+pub mod blobs;
+pub mod picture;
 pub mod score;
 
 use std::sync::Arc;
@@ -30,6 +35,8 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
+pub use crate::artwork::{FETCH, Fetched, Fetcher, picture_client};
+pub use crate::blobs::Blobs;
 use crate::score::Decision;
 
 /// The job that matches works not yet identified: its subject is a
@@ -395,6 +402,12 @@ impl Handler for Matcher {
                     stale = matched.stale,
                     "works were matched"
                 );
+            }
+            // The works matched have pictures to fetch.
+            if matched.matched + matched.merged > 0
+                && let Err(err) = job.queue(artwork::FETCH, "", Class::New).await
+            {
+                tracing::warn!("fetching pictures can't be queued: {err}");
             }
             if matched.stopped {
                 // Nothing to go on from: what was matched is out of the

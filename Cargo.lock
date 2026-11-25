@@ -2249,6 +2249,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "metadata"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "catalog",
  "context",
  "db",
@@ -2258,12 +2259,14 @@ dependencies = [
  "metadata-api",
  "metadata-tmdb",
  "serde_json",
+ "sha2",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "unicode-normalization",
+ "url",
  "uuid",
 ]
 

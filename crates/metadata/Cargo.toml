@@ -1,6 +1,6 @@
 [package]
 name = "metadata"
-description = "Matching works to providers' and fetching their metadata: so far, movies on TMDB"
+description = "Matching works to providers', fetching their metadata and artwork, and the blob store: so far, movies on TMDB"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,18 +15,23 @@ futures-util.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 metadata-api.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "rt"] }
 tracing.workspace = true
 unicode-normalization.workspace = true
+url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 context = { workspace = true, features = ["test-util"] }
+integrations = { workspace = true, features = ["test-util"] }
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true
 sqlx.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 
 [lints]
 workspace = true
