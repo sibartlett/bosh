@@ -49,3 +49,17 @@ export function countryChoices(current: string): { value: string; label: string 
   const codes = countries.includes(current) ? countries : [...countries, current];
   return codes.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** The choice that follows the server's, as against one set. */
+export const followsServer = "";
+
+/**
+ * `choices` with the server's own first: chosen, the library follows the
+ * server's when that changes; `named` is what it is now, where it's known.
+ */
+export function withServers(
+  choices: { value: string; label: string }[],
+  named: string | undefined,
+): { value: string; label: string }[] {
+  return [{ value: followsServer, label: named ? `The server's (${named})` : "The server's" }, ...choices];
+}

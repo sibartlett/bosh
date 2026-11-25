@@ -108,7 +108,7 @@ function ServerForm(props: { name: string; language: string; country: string }) 
       <Section id="server-place" title="Language and country" saved={Boolean(saved.place)}>
         <p className="text-base text-ink-soft">
           The language Bosh fetches titles and summaries in, and the country for age ratings and streaming services.
-          Libraries set the same follow them. Bosh's own screens stay in English.
+          Libraries left on the server's follow them. Bosh's own screens stay in English.
         </p>
         <div className="flex flex-wrap gap-4">
           <Choose
