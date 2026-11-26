@@ -4,6 +4,7 @@
 // innermost one and gives focus back to its trigger; a press outside
 // closes it without doing anything else.
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
 
 /** The menus open now, newest last: Escape closes only the newest. */
@@ -76,6 +77,7 @@ export function Menu(props: {
   title?: string;
   children: ReactNode;
 }) {
+  const { t } = useTranslation("ui");
   const panel = useRef<HTMLDivElement>(null);
   useDismiss(props.open, [panel, props.trigger], (escape) => {
     props.onClose();
@@ -115,7 +117,7 @@ export function Menu(props: {
               props.trigger.current?.focus();
             }}
           >
-            Done
+            {t("menu.done")}
           </button>
         </div>
       )}

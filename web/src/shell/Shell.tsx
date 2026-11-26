@@ -5,6 +5,7 @@
 // goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import iconUrl from "../brand/icon.svg";
@@ -107,6 +108,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     return () => document.removeEventListener("keydown", key);
   }, []);
   const reach = useServerReach();
+  const { t } = useTranslation("shell");
   const items = libraries.data?.items ?? [];
   return (
     <PageLibrary.Provider value={pageLibrary}>
@@ -116,7 +118,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             href="#content"
             className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
           >
-            Skip to content
+            {t("skipToContent")}
           </a>
           <Sidebar libraries={items} />
           <div className="flex min-w-0 flex-col">
@@ -153,27 +155,28 @@ const navItem =
   "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 function Sidebar({ libraries }: { libraries: Library[] }) {
+  const { t } = useTranslation("shell");
   return (
     <aside
-      aria-label="Destinations"
+      aria-label={t("destinations")}
       className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
     >
-      <Link to="/" aria-label="Bosh Home" className="px-3">
+      <Link to="/" aria-label={t("boshHome")} className="px-3">
         <Logo />
       </Link>
-      <nav aria-label="Main navigation" className="flex flex-col gap-1">
+      <nav aria-label={t("mainNavigation")} className="flex flex-col gap-1">
         <NavLink to="/" end className={navItem}>
           <Icon name="home" className="size-5" />
-          Home
+          {t("home")}
         </NavLink>
-        {libraries.length > 0 && <p className="mt-4 mb-1 px-3 text-sm text-muted">Libraries</p>}
+        {libraries.length > 0 && <p className="mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
         {libraries.map((library) => (
           <LibraryLink key={library.id} library={library} />
         ))}
       </nav>
       <NavLink to="/settings" className={cx(navItem, "mt-auto")}>
         <Icon name="settings" className="size-5" />
-        Settings
+        {t("settings")}
       </NavLink>
     </aside>
   );
@@ -200,15 +203,16 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
   const { id: currentId, current } = useLibraryCurrent();
-  const name = libraries.find((l) => l.id === currentId)?.name ?? "Libraries";
+  const { t } = useTranslation("shell");
+  const name = libraries.find((l) => l.id === currentId)?.name ?? t("libraries");
   return (
     <nav
-      aria-label="Main navigation on phones"
+      aria-label={t("mainNavigationPhones")}
       className="fixed inset-x-0 bottom-0 z-30 has-[[role=dialog]]:z-40 flex items-center gap-2 border-t border-line bg-paper px-gutter pt-2 pb-[max(8px,env(safe-area-inset-bottom))] wide:hidden"
     >
       <NavLink to="/" end className={navItem}>
         <img src={iconUrl} width={24} height={24} alt="" className="rounded-xs" />
-        Home
+        {t("home")}
       </NavLink>
       <div className="relative ml-auto">
         <button
@@ -221,8 +225,8 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
           <span className="max-w-[45vw] truncate">{name}</span>
           <Icon name="up" className="size-5" />
         </button>
-        <Menu label="Libraries" title="Libraries" open={open} onClose={() => setOpen(false)} trigger={trigger}>
-          {libraries.length === 0 && <p className="px-3 py-2 text-muted">No libraries yet.</p>}
+        <Menu label={t("libraries")} title={t("libraries")} open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          {libraries.length === 0 && <p className="px-3 py-2 text-muted">{t("noLibraries")}</p>}
           {libraries.map((library) => (
             <Link
               key={library.id}

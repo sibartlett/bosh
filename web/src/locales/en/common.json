@@ -41,5 +41,29 @@
     "tryAgainSeconds_other": "Try again in {{count}} seconds.",
     "tryAgainMinutes_one": "Try again in {{count}} minute.",
     "tryAgainMinutes_other": "Try again in {{count}} minutes."
+  },
+  "themes": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "roles": {
+    "owner": "Owner",
+    "admin": "Administrator",
+    "member": "Member"
+  },
+  "libraryKinds": {
+    "movies": "Movies",
+    "shows": "TV shows",
+    "music": "Music",
+    "audiobooks": "Audiobooks",
+    "podcasts": "Podcasts",
+    "videos": "Home videos"
+  },
+  "quality": {
+    "original": "Original",
+    "auto": "Automatic",
+    "mbps": "{{mbps}} Mbps",
+    "at": "{{mbps}} {{lines}}"
   }
 }

@@ -10,14 +10,15 @@
 //    `label` and any prop named like them: `emptyLabel`, `message`…);
 //  - object properties named like them (`{ label: "Movies" }`);
 //  - anywhere else, a string that reads as a sentence: a capital, then a
-//    lowercase word and a space or apostrophe ("Can't reach…", "Try again").
+//    lowercase word and a space, an apostrophe or punctuation ("Can't
+//    reach…", "Try again", "Trying…").
 //
 // Not words: text with no letter ("·", "—", "4:05"), and the names in
 // `allow` (the product's). A deliberate exception says why:
 // `// eslint-disable-next-line bosh/no-literal-words -- a codec's name`.
 
 const LETTER = /\p{L}/u;
-const SENTENCE = /^\p{Lu}\p{Ll}*['’\s]/u;
+const SENTENCE = /^\p{Lu}\p{Ll}*['’\s….!?:,]/u;
 
 /** Attributes and props whose value people read. */
 const WORDS_ATTRIBUTE = /^(aria-(label|description|roledescription|valuetext|placeholder)|title|placeholder|alt|label|what|message|hint|description|heading|caption|summary|text|confirm|noun)$|(Label|Title|Text|Message|Hint|Description|Placeholder|Caption|Heading|Summary)$/;

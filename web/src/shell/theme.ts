@@ -6,11 +6,11 @@ import type { IconName } from "../ui";
 
 export type Theme = "system" | "light" | "dark";
 
-/** The choices, with their names and icons: the user menu's and setup's. */
-export const themes: [Theme, string, IconName][] = [
-  ["system", "System", "system"],
-  ["light", "Light", "sun"],
-  ["dark", "Dark", "moon"],
+/** The choices, with their icons: the user menu's and setup's. Their names are `common:themes.<theme>`. */
+export const themes: [Theme, IconName][] = [
+  ["system", "system"],
+  ["light", "sun"],
+  ["dark", "moon"],
 ];
 
 const key = "bosh-theme";

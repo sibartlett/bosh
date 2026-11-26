@@ -5,6 +5,7 @@
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { applyTheme, storedTheme, themes, type Theme } from "../shell/theme";
 import { cx, Icon, Logo } from "../ui";
@@ -122,11 +123,12 @@ function useMoveFocus(screen: string | undefined) {
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const name = useId();
+  const { t } = useTranslation(["signin", "common"]);
   return (
     <fieldset className="min-w-0 border-0 p-0 wide:max-w-none max-wide:max-w-[20rem]">
-      <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">Appearance</legend>
+      <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">{t("appearance")}</legend>
       <div className="door-theme flex gap-0.5 rounded-md bg-well p-1">
-        {themes.map(([value, label, icon]) => (
+        {themes.map(([value, icon]) => (
           <label
             key={value}
             className={cx(
@@ -149,7 +151,7 @@ function Appearance() {
               }}
             />
             <Icon name={icon} className="size-4" />
-            {label}
+            {t(`common:themes.${value}`)}
           </label>
         ))}
       </div>

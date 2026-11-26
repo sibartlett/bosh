@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 
@@ -20,36 +21,38 @@ export function ServerBar(props: {
   /** Newer: hides the bar for now. */
   onLater?: () => void;
 }) {
+  const { t } = useTranslation("ui");
+  const strong = <strong className="font-semibold" />;
   return (
     <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-well px-gutter py-1.5 text-sm text-ink">
       {props.state === "offline" && (
         <>
           <Icon name="offline" className="size-5 text-caution" />
           <span className="flex-1">
-            <strong className="font-semibold">Can't reach the server.</strong> What's on screen stays; trying again…
+            <Trans t={t} i18nKey="serverBar.offline" components={{ strong }} />
           </span>
-          <Button kind="quiet" onClick={props.onRetry} busy={props.retrying && "Trying…"}>
-            Try now
+          <Button kind="quiet" onClick={props.onRetry} busy={props.retrying && t("serverBar.trying")}>
+            {t("serverBar.tryNow")}
           </Button>
         </>
       )}
       {props.state === "back" && (
         <>
           <Icon name="check" className="size-5 text-primary-soft" />
-          <strong className="flex-1 font-semibold">Connected again.</strong>
+          <strong className="flex-1 font-semibold">{t("serverBar.back")}</strong>
         </>
       )}
       {props.state === "newer" && (
         <>
           <Icon name="refresh" className="size-5 text-primary-soft" />
           <span className="flex-1">
-            <strong className="font-semibold">The server has a newer Bosh.</strong> Reload to use it.
+            <Trans t={t} i18nKey="serverBar.newer" components={{ strong }} />
           </span>
           <Button kind="quiet" onClick={props.onReload}>
-            Reload
+            {t("serverBar.reload")}
           </Button>
           <Button kind="quiet" onClick={props.onLater}>
-            Later
+            {t("serverBar.later")}
           </Button>
         </>
       )}

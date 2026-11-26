@@ -6,9 +6,11 @@
 // administrators; the works it finds arrive in their rows as it goes.
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type Library, type Me } from "./api";
 import { count, scanLeft } from "./format";
+import { t } from "./i18n";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { Button, buttonClass, Icon } from "./ui";
 
@@ -31,8 +33,8 @@ export function useScanStatus(library: string) {
 /** "4,810 of 6,152 files ready", or so far while it's still finding them. */
 export function filesReady(status: { listed: boolean; found: number; grouped: number }): string {
   return status.listed
-    ? `${count(status.grouped)} of ${count(status.found)} ${status.found === 1 ? "file" : "files"} ready`
-    : `${count(status.grouped)} ${status.grouped === 1 ? "file" : "files"} ready so far`;
+    ? t("shell:scan.filesReadyOf", { count: status.found, ready: count(status.grouped), total: count(status.found) })
+    : t("shell:scan.filesReadySoFar", { count: status.grouped, ready: count(status.grouped) });
 }
 
 /**
@@ -101,6 +103,7 @@ type Status = NonNullable<ReturnType<typeof useScanStatus>["data"]>;
 function FirstScan(props: { library: Library; status: Status; running: boolean; admin: boolean; onDismiss: () => void }) {
   const { library, status, running } = props;
   const id = `scan-${library.id}`;
+  const { t } = useTranslation("shell");
   const ready = status.listed && status.found > 0 ? status.grouped / status.found : 0;
   return (
     <section
@@ -116,27 +119,27 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
         <div className="min-w-0 flex-1">
           <h2 id={id} className="font-display text-subheading">
             {running ? (
-              `First scan of ${library.name}`
+              t("scan.firstScanOf", { library: library.name })
             ) : (
               // Several may finish: screen readers hear which.
               <>
-                <span aria-hidden="true">First scan finished</span>
-                <span className="sr-only">{`First scan of ${library.name} finished`}</span>
+                <span aria-hidden="true">{t("scan.finished")}</span>
+                <span className="sr-only">{t("scan.finishedOf", { library: library.name })}</span>
               </>
             )}
           </h2>
           <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-soft">
             {running ? (
               <>
-                <span>{status.seconds_left == null ? "Working out how long it will take" : scanLeft(status.seconds_left)}</span>
+                <span>{status.seconds_left == null ? t("scan.workingOut") : scanLeft(status.seconds_left)}</span>
                 <span aria-hidden="true" className="text-faint @max-[34rem]:hidden">
                   ·
                 </span>
-                <span>What's found so far can be played.</span>
+                <span>{t("scan.playable")}</span>
               </>
             ) : (
               <span>
-                {count(status.files)} {status.files === 1 ? "file" : "files"} in {library.name} {status.files === 1 ? "is" : "are"} ready.
+                {t("scan.ready", { count: status.files, files: count(status.files), library: library.name })}
               </span>
             )}
           </p>
@@ -146,9 +149,9 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
               <Link
                 className={buttonClass("secondary", "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start")}
                 to="/settings/libraries"
-                aria-label={`Details of ${library.name}'s scan`}
+                aria-label={t("scan.detailsOf", { library: library.name })}
               >
-                Details
+                {t("scan.details")}
               </Link>
             )
           : (
@@ -157,7 +160,7 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
                 className="self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start"
                 onClick={props.onDismiss}
               >
-                Dismiss
+                {t("scan.dismiss")}
               </Button>
             )}
       </div>
@@ -167,7 +170,7 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
             className="scan-bar"
             max={1}
             value={ready}
-            aria-label={`${library.name}'s first scan, files ready`}
+            aria-label={t("scan.progress", { library: library.name })}
           />
           <span className="text-sm font-medium text-ink-soft tabular-nums">{filesReady(status)}</span>
         </p>

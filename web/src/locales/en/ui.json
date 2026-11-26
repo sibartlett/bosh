@@ -1,1 +1,47 @@
-{}
+{
+  "field": {
+    "hideLabel": "Hide {{label}}",
+    "showLabel": "Show {{label}}",
+    "hide": "Hide",
+    "show": "Show"
+  },
+  "folders": {
+    "chosen": "Folder: <folder/>",
+    "noneChosen": "none chosen yet",
+    "here": "Folders on the server: <folder/>",
+    "top": "the top",
+    "use": "Use this folder",
+    "goBack": "Go back",
+    "up": "Up",
+    "none": "No folders in here.",
+    "more": "There are more folders than are shown here."
+  },
+  "load": {
+    "fault": "Something went wrong showing {{what}}.",
+    "reload": "Reload",
+    "faultHint": "React logs what in the browser's console. If reloading doesn't help, the server's owner can report it.",
+    "failed": "{{what}} couldn't load.",
+    "failedHint": "The server may have been updated since this page opened. Reloading gets its pages as they are now."
+  },
+  "menu": {
+    "done": "Done"
+  },
+  "notice": {
+    "tryAgain": "Try again",
+    "stale": "This page couldn't be brought up to date.",
+    "retry": "Retry"
+  },
+  "stepper": {
+    "fewer": "Fewer: {{label}}",
+    "more": "More: {{label}}"
+  },
+  "serverBar": {
+    "offline": "<strong>Can't reach the server.</strong> What's on screen stays; trying again…",
+    "trying": "Trying…",
+    "tryNow": "Try now",
+    "back": "Connected again.",
+    "newer": "<strong>The server has a newer Bosh.</strong> Reload to use it.",
+    "reload": "Reload",
+    "later": "Later"
+  }
+}

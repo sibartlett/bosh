@@ -3,6 +3,7 @@
 // added to a library. The one picker in the client.
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
@@ -32,6 +33,7 @@ export function FolderPicker(props: {
     setBefore((was) => was.slice(0, -1));
   };
   const id = useId();
+  const { t } = useTranslation("ui");
   const folders = useQuery({
     queryKey: ["folders", path ?? ""],
     queryFn: () => call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } })),
@@ -45,16 +47,20 @@ export function FolderPicker(props: {
     >
       {props.chosen !== undefined && (
         <p className="text-sm font-semibold text-ink-soft">
-          Folder: <strong className="font-mono font-normal text-ink">{props.chosen ?? "none chosen yet"}</strong>
+          <Trans
+            t={t}
+            i18nKey="folders.chosen"
+            components={{ folder: <strong className="font-mono font-normal text-ink">{props.chosen ?? t("folders.noneChosen")}</strong> }}
+          />
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p id={`${id}-h`} className="text-sm text-ink-soft">
-          Folders on the server: <span className="font-mono text-ink">{here ?? "the top"}</span>
+          <Trans t={t} i18nKey="folders.here" components={{ folder: <span className="font-mono text-ink">{here ?? t("folders.top")}</span> }} />
         </p>
         {here && (
           <Button kind="secondary" busy={props.busy} onClick={() => props.onChoose(here)}>
-            Use this folder
+            {t("folders.use")}
           </Button>
         )}
       </div>
@@ -63,7 +69,7 @@ export function FolderPicker(props: {
           <Problem error={folders.error} retry={() => void folders.refetch()} />
           {before.length > 0 && (
             <Button kind="secondary" icon="left" className="self-start" onClick={goBack}>
-              Go back
+              {t("folders.goBack")}
             </Button>
           )}
         </>
@@ -73,7 +79,7 @@ export function FolderPicker(props: {
           <li>
             <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
               <Icon name="up" className="size-5 text-muted" />
-              Up
+              {t("folders.up")}
             </button>
           </li>
         )}
@@ -86,8 +92,8 @@ export function FolderPicker(props: {
           </li>
         ))}
       </ul>
-      {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">No folders in here.</p>}
-      {folders.data?.more && <p className="text-sm text-muted">There are more folders than are shown here.</p>}
+      {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
+      {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
       {props.error && (
         <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
           <Icon name="alert" className="mt-px size-4" />

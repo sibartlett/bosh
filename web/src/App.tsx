@@ -3,6 +3,7 @@
 // page and search; the player covers the whole window.
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
 import { HomePage } from "./home";
@@ -36,12 +37,13 @@ export function App() {
   );
 }
 function Pages() {
+  const { t } = useTranslation("shell");
   return (
     <Routes>
       <Route
         path="/setup/*"
         element={
-          <LoadBoundary what="Setup">
+          <LoadBoundary what={t("loads.setup")}>
             <Suspense fallback={<Starting />}>
               <SetupPage />
             </Suspense>
@@ -87,8 +89,9 @@ function Pages() {
  */
 function Settings({ me }: { me: Me }) {
   const { pathname } = useLocation();
+  const { t } = useTranslation("shell");
   return (
-    <LoadBoundary key={pathname} what="Settings">
+    <LoadBoundary key={pathname} what={t("loads.settings")}>
       <Suspense fallback={<Spinner />}>
         <SettingsPage me={me} />
       </Suspense>
@@ -150,10 +153,11 @@ function Outside({ children }: { children: ReactNode }) {
 }
 
 function Starting() {
+  const { t } = useTranslation("shell");
   return (
     <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
       <Spinner />
-      Loading…
+      {t("loading")}
     </p>
   );
 }
