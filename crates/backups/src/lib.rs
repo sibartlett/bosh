@@ -1034,7 +1034,7 @@ mod tests {
         let missing = BackupError::NoFolder(folder.clone()).reason();
         assert_eq!(
             (missing.code.as_str(), missing.values.get("folder").map(String::as_str)),
-            ("no_folder", Some("/mnt/b"))
+            ("no_folder", Some(folder.display().to_string().as_str()))
         );
         // The database copied into a full folder is the folder's trouble,
         // not the database's.
@@ -1042,7 +1042,8 @@ mod tests {
         let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::Io(full));
         let full = BackupError::File(FileError::Db(copy)).reason();
         assert_eq!(full.code, "cant_write");
-        assert_eq!(full.values.get("path").map(String::as_str), Some("/mnt/b/x.partial"));
+        let partial = folder.join("x.partial").display().to_string();
+        assert_eq!(full.values.get("path"), Some(&partial));
         assert!(full.values.contains_key("said"));
         // One that never reached the folder (the database busy) is the
         // database's.
