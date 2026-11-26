@@ -195,13 +195,14 @@ Two places, each for its own kind of setting:
   stops part-way; the run holds a lock beside it while it works, and the
   next backup removes a partial whose lock no one holds, which a crash
   left; on a share that can't lock files, a crash's partial stays for the
-  owner to remove). Backups are 0600 in a 0700 folder. On Windows, each
-  backup is made with an access list of its own, taking nothing from the
-  folder it's in: full control for the account that made it (the
-  server's, or whoever ran `bosh backup`, as on Unix), and nothing for
-  anyone else. A file system without access lists (FAT, a share that
-  ignores them) takes the backup all the same. The data folder's own
-  files keep its permissions, inherited. One backup a day is kept for
+  owner to remove). Backups are 0600 in a 0700 folder. On Windows, a
+  backup on a local disk is made with an access list of its own, taking
+  nothing from the folder it's in: full control for the account that made
+  it (the server's, or whoever ran `bosh backup`), the system and
+  administrators (who, like root, can take any file anyway), and nothing
+  for anyone else. A backup on a share takes the share's permissions,
+  since its server doesn't know this computer's accounts. The data
+  folder's own files keep its permissions, inherited. One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
   settable); a day's backup is its daily one, or the newest asked-for one
   on a day with none. An asked-for backup (Back up now, `bosh backup`)

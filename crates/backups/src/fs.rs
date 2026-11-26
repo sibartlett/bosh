@@ -39,10 +39,16 @@ pub fn private_file(path: &Path) -> io::Result<File> {
 
 /// A new backup file, replacing a partial one left by a crash: as
 /// [`private_file`], and on Windows, where it may be in a folder others
-/// read (a share, or a disk's own), made the server's account's alone from
-/// the start ([`acl`]).
+/// read on a local disk, the server's account's (and the system's and
+/// administrators') alone from the start ([`acl`]). On a share it takes the
+/// share's permissions: the share's server doesn't know this computer's
+/// accounts.
 #[cfg(windows)]
 pub fn backup_file(path: &Path) -> io::Result<File> {
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    if acl::remote(folder) {
+        return private_file(path);
+    }
     let _ = std::fs::remove_file(path);
     acl::create(path)
 }

@@ -1,7 +1,10 @@
-//! Owner-only backups on Windows, as 0600 is on Unix: each backup is made
-//! with an access list of its own (taking nothing from the folder it's in)
-//! that lets the server's account do everything and no one else anything.
-//! It's on the file from the moment it exists, so no one opens it first.
+//! Owner-only backups on Windows, as 0600 is on Unix: each backup on a
+//! local disk is made with an access list of its own (taking nothing from
+//! the folder it's in) that lets the server's account, the system and
+//! administrators (who, like root, can take any file anyway) do everything,
+//! and no one else anything. It's on the file from the moment it exists, so
+//! no one opens it first. A share's server doesn't know this computer's
+//! accounts, so a backup on one takes the share's permissions.
 //!
 //! `unsafe` here is calls into Windows' security and file API, which have
 //! no safe wrapper among the crates the project takes (deny.toml); each
@@ -21,17 +24,49 @@ use windows_sys::Win32::Security::Authorization::{
     EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SetEntriesInAclW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
-    ACL, GetTokenInformation, InitializeSecurityDescriptor, NO_INHERITANCE, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES,
-    SECURITY_DESCRIPTOR, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    ACL, CreateWellKnownSid, GetTokenInformation, InitializeSecurityDescriptor, NO_INHERITANCE, PSID,
+    SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SetSecurityDescriptorControl,
+    SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid,
+    WinLocalSystemSid,
 };
-use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL};
+use windows_sys::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, GetDriveTypeW, GetVolumePathNameW,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// `SECURITY_DESCRIPTOR_REVISION`.
 const REVISION: u32 = 1;
+/// `GetDriveTypeW`'s answer for a network drive.
+const DRIVE_REMOTE: u32 = 4;
 
 fn error(code: WIN32_ERROR) -> io::Error {
     io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX))
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+/// Whether `folder` is on a share: a UNC path, or a drive that's one.
+pub fn remote(folder: &Path) -> bool {
+    let text = folder.as_os_str().to_string_lossy();
+    let unc = match text.strip_prefix(r"\\?\") {
+        Some(rest) => rest.get(..4).is_some_and(|unc| unc.eq_ignore_ascii_case(r"UNC\")),
+        None => text.starts_with(r"\\") && !text.starts_with(r"\\.\"),
+    };
+    if unc {
+        return true;
+    }
+    let name = wide(folder);
+    let mut root = vec![0_u16; name.len().max(260) + 1];
+    let length = u32::try_from(root.len()).unwrap_or(u32::MAX);
+    // SAFETY: `name` ends in a NUL; `root` holds `length` characters, and
+    // the call writes no more than that, ending in a NUL.
+    if unsafe { GetVolumePathNameW(name.as_ptr(), root.as_mut_ptr(), length) } == 0 {
+        return false;
+    }
+    // SAFETY: `root` holds the NUL-ended volume path just written.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
 }
 
 /// The process's own account, as the `TOKEN_USER` Windows answers, in a
@@ -58,6 +93,19 @@ fn token_user() -> io::Result<Vec<u64>> {
     result
 }
 
+/// A well-known group's SID, in a buffer aligned and large enough for any.
+fn well_known(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<u64>> {
+    let mut buffer = vec![0_u64; usize::try_from(SECURITY_MAX_SID_SIZE).unwrap_or(68).div_ceil(8)];
+    let mut size = SECURITY_MAX_SID_SIZE;
+    // SAFETY: `buffer` holds `size` bytes, the most any SID needs, and the
+    // call writes no more; these SIDs need no domain.
+    let made = unsafe { CreateWellKnownSid(kind, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size) };
+    if made == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(buffer)
+}
+
 /// An access list Windows allocated, freed when this goes.
 struct Acl(*mut ACL);
 
@@ -68,13 +116,8 @@ impl Drop for Acl {
     }
 }
 
-/// The list: full control for this process's account, and nothing else.
-fn account_alone() -> io::Result<Acl> {
-    let user = token_user()?;
-    // SAFETY: `user` holds the `TOKEN_USER` Windows wrote, aligned; its SID
-    // points into the same buffer, which lives to the end of this function.
-    let sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-    let access = EXPLICIT_ACCESS_W {
+fn full_control(sid: PSID) -> EXPLICIT_ACCESS_W {
+    EXPLICIT_ACCESS_W {
         grfAccessPermissions: FILE_ALL_ACCESS,
         grfAccessMode: SET_ACCESS,
         grfInheritance: NO_INHERITANCE,
@@ -85,27 +128,41 @@ fn account_alone() -> io::Result<Acl> {
             TrusteeType: TRUSTEE_IS_UNKNOWN,
             ptstrName: sid.cast(),
         },
-    };
+    }
+}
+
+/// The list: full control for this process's account, the system and
+/// administrators, and nothing for anyone else.
+fn account_alone() -> io::Result<Acl> {
+    let user = token_user()?;
+    let mut system = well_known(WinLocalSystemSid)?;
+    let mut administrators = well_known(WinBuiltinAdministratorsSid)?;
+    // SAFETY: `user` holds the `TOKEN_USER` Windows wrote, aligned; its SID
+    // points into the same buffer, which lives to the end of this function.
+    let sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    let entries =
+        [full_control(sid), full_control(system.as_mut_ptr().cast()), full_control(administrators.as_mut_ptr().cast())];
     let mut acl: *mut ACL = std::ptr::null_mut();
-    // SAFETY: one entry, read during the call (its SID kept alive by
-    // `user`), with no list to add to; the new list Windows allocates is
-    // written to `acl`, and copies the SID, so it outlives `user`.
-    let made = unsafe { SetEntriesInAclW(1, &access, std::ptr::null(), &mut acl) };
+    // SAFETY: the entries are read during the call (their SIDs kept alive
+    // by `user`, `system` and `administrators`), with no list to add to;
+    // the list Windows allocates holds copies of the SIDs, and is written
+    // to `acl`, freed by `Acl`.
+    let made = unsafe { SetEntriesInAclW(3, entries.as_ptr(), std::ptr::null(), &mut acl) };
     if made != ERROR_SUCCESS {
         return Err(error(made));
     }
     Ok(Acl(acl))
 }
 
-/// Makes the new file `path`, to write, the server's account's alone from
+/// Makes the new file `path`, to write, with [`account_alone`]'s list from
 /// the start, and opened by no one else while this has it. A file system
-/// with no access lists (FAT, a share that ignores them) makes it as any.
+/// with no access lists (FAT) makes it as any.
 pub fn create(path: &Path) -> io::Result<File> {
     let acl = account_alone()?;
     let mut descriptor = SECURITY_DESCRIPTOR::default();
     let pointer: *mut SECURITY_DESCRIPTOR = &mut descriptor;
     // SAFETY: `descriptor` is a local, large enough, that lives (as do
-    // `acl` and `wide`) until `CreateFileW` has returned; it's set up as an
+    // `acl` and `name`) until `CreateFileW` has returned; it's set up as an
     // absolute descriptor pointing at `acl`, which isn't freed before then.
     let ready = unsafe {
         InitializeSecurityDescriptor(pointer.cast(), REVISION) != 0
@@ -120,13 +177,13 @@ pub fn create(path: &Path) -> io::Result<File> {
         lpSecurityDescriptor: pointer.cast(),
         bInheritHandle: 0,
     };
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // SAFETY: `wide` ends in a NUL; `attributes` and what it points to are
+    let name = wide(path);
+    // SAFETY: `name` ends in a NUL; `attributes` and what it points to are
     // alive for the call; no template file. Sharing 0: no one else opens
     // it while the handle's open.
     let handle = unsafe {
         CreateFileW(
-            wide.as_ptr(),
+            name.as_ptr(),
             GENERIC_WRITE,
             0,
             &attributes,
@@ -148,6 +205,7 @@ mod tests {
     use std::fs::OpenOptions;
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
+    use std::path::Path;
 
     #[test]
     fn a_backup_is_the_accounts_alone_from_the_start() {
@@ -160,11 +218,22 @@ mod tests {
         let out = std::process::Command::new("icacls").arg(&path).output().unwrap();
         assert!(out.status.success());
         let acl = String::from_utf8_lossy(&out.stdout);
-        // One entry, full control, nothing taken from the folder.
-        assert_eq!(acl.matches(":(").count(), 1, "{acl}");
-        assert!(acl.contains(":(F)"), "{acl}");
+        // The account, the system and administrators (two when the account
+        // is one of those), full control, nothing taken from the folder.
+        let entries = acl.matches(":(").count();
+        assert!((2..=3).contains(&entries), "{acl}");
+        assert_eq!(acl.matches(":(F)").count(), entries, "{acl}");
         assert!(!acl.contains("(I)"), "{acl}");
         assert_eq!(std::fs::read(&path).unwrap(), b"written by the account");
         assert!(crate::fs::backup_file(&path).is_ok(), "a partial left by a crash is replaced");
+    }
+
+    #[test]
+    fn shares_are_told_from_local_disks() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!super::remote(dir.path()));
+        assert!(super::remote(Path::new(r"\\nas.invalid\backups")));
+        assert!(super::remote(Path::new(r"\\?\UNC\nas.invalid\backups")));
+        assert!(!super::remote(Path::new(r"\\?\C:\backups")));
     }
 }
