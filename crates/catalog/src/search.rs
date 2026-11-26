@@ -166,7 +166,10 @@ impl Search {
         .into_iter()
         .map(|row| {
             let min_age = row.min_age.and_then(|a| u8::try_from(a).ok());
-            (row.id, Indexed { access: WorkAccess { kind: row.kind, min_age, labels: Vec::new() }, ..Indexed::default() })
+            (
+                row.id,
+                Indexed { access: WorkAccess { kind: row.kind, min_age, labels: Vec::new() }, ..Indexed::default() },
+            )
         })
         .collect();
         let labels = sqlx::query!(
@@ -809,7 +812,9 @@ impl Seen {
     }
 
     fn has(&self, work: u32) -> bool {
-        self.works.as_ref().is_none_or(|seen| usize::try_from(work).ok().and_then(|w| seen.get(w)).copied() == Some(true))
+        self.works
+            .as_ref()
+            .is_none_or(|seen| usize::try_from(work).ok().and_then(|w| seen.get(w)).copied() == Some(true))
     }
 }
 
@@ -1172,8 +1177,11 @@ mod tests {
 
     /// An index of works named so, each in [`LIBRARY`], with its age.
     fn index_of(works: &[(&str, Option<u8>)]) -> Words {
-        let names: Vec<(Uuid, String)> =
-            works.iter().enumerate().map(|(n, (name, _))| (Uuid::from_u128(n as u128 + 1), (*name).to_owned())).collect();
+        let names: Vec<(Uuid, String)> = works
+            .iter()
+            .enumerate()
+            .map(|(n, (name, _))| (Uuid::from_u128(n as u128 + 1), (*name).to_owned()))
+            .collect();
         let indexed = works
             .iter()
             .enumerate()

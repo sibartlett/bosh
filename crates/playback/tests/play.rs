@@ -1901,13 +1901,16 @@ async fn limits_changed_while_a_play_starts_end_it() {
 async fn a_file_being_sent_stops_once_limits_end_its_session() {
     let s = setup(Some(Fake::new(TOKEN))).await;
     let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
-    let StreamAnswer::File { source, path, cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap()
-    else {
+    let StreamAnswer::File { source, path, cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap() else {
         panic!("not the file")
     };
     // A file sent whole while the session plays.
-    let whole: Vec<bytes::Bytes> =
-        cut.clone().guard(source.read(&path, None).await.unwrap().map_err(std::io::Error::other)).try_collect().await.unwrap();
+    let whole: Vec<bytes::Bytes> = cut
+        .clone()
+        .guard(source.read(&path, None).await.unwrap().map_err(std::io::Error::other))
+        .try_collect()
+        .await
+        .unwrap();
     assert_eq!(whole.concat(), s.bytes);
     // One being sent as limits end the session stops short, with an error.
     let body = futures_util::stream::pending::<Result<bytes::Bytes, std::io::Error>>();

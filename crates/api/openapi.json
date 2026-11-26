@@ -5603,7 +5603,7 @@
         "tags": [
           "household"
         ],
-        "summary": "Sets a member profile's limits: an administrator's, or its account's\nmain profile's for its other profiles, within the main profile's own.\nThey apply at once: to every request of the profile's sessions and\ntokens, and to the sessions it plays, which end if they no longer let\nthem through (a file response already being sent runs to its end).",
+        "summary": "Sets a member profile's limits: an administrator's, or its account's\nmain profile's for its other profiles, within the main profile's own.\nThey apply at once: to every request of the profile's sessions and\ntokens, and to the sessions it plays, which end if they no longer let\nthem through (a file response being sent stops short).",
         "operationId": "set_profile_limits",
         "parameters": [
           {
@@ -11045,7 +11045,8 @@
         "required": [
           "profile",
           "name",
-          "limits"
+          "limits",
+          "rating_unknown"
         ],
         "properties": {
           "limits": {
@@ -11057,6 +11058,10 @@
           "profile": {
             "type": "string",
             "format": "uuid"
+          },
+          "rating_unknown": {
+            "type": "boolean",
+            "description": "As the profile's own `rating_unknown`."
           }
         }
       },
@@ -12202,7 +12207,8 @@
         "required": [
           "profile",
           "role",
-          "limits"
+          "limits",
+          "rating_unknown"
         ],
         "properties": {
           "limits": {
@@ -12212,6 +12218,10 @@
           "profile": {
             "type": "string",
             "format": "uuid"
+          },
+          "rating_unknown": {
+            "type": "boolean",
+            "description": "Its age limit is a rating Bosh no longer knows (the ratings changed\nsince it was set): it holds to works for all ages until it's\nchosen again, which the editor asks for."
           },
           "role": {
             "type": "string",
@@ -12400,6 +12410,10 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "meaning": {
+            "type": "string",
+            "description": "What it means, in the request's language: \"Suitable for all\",\n\"Suitable for 12 and over\". Always given."
           },
           "rating": {
             "type": "string"
@@ -13065,7 +13079,7 @@
           "found": {
             "type": "integer",
             "format": "int64",
-            "description": "The scans running: the files found, those new or changed to read\nand read, and those in their copies, ready to play (all found, once\ndone).",
+            "description": "The scans running: the files found, those new or changed to read\nand read, and those in their copies, ready to play (all found, once\ndone). For a profile whose limits hide works, only the files of\nworks it sees, as `grouped`: the rest are 0, `listed` false and\n`seconds_left` none, so nothing hints at what's hidden.",
             "minimum": 0
           },
           "grouped": {
