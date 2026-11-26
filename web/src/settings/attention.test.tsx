@@ -296,7 +296,7 @@ test("files with problems each say why and what to do, and can be tried again no
   expect(screen.getByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeTruthy();
   // It can be asked again: a file the probe passes by stays marked.
   expect(screen.getByRole("button", { name: "Try Heat.mkv again now" })).toHaveProperty("disabled", false);
-  await waitFor(() => expect(screen.queryByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeNull(), { timeout: 5000 });
+  await waitFor(() => expect(screen.queryByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeNull());
   expect(screen.getByText("/media/Movies/Ronin (1998)/Ronin.avi")).toBeTruthy();
 });
 
@@ -317,7 +317,7 @@ test("a file that fails again says so, and can be tried again", async () => {
   start("/settings/libraries/problems");
   await userEvent.click(await screen.findByRole("button", { name: "Try Ronin.avi again now" }));
   expect(await screen.findByText(/Trying it again…/)).toBeTruthy();
-  await waitFor(() => expect(screen.queryByText(/Trying it again…/)).toBeNull(), { timeout: 5000 });
+  await waitFor(() => expect(screen.queryByText(/Trying it again…/)).toBeNull());
   expect(screen.getByText(/Tried again on the next scan you ask for/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try Ronin.avi again now" })).toHaveProperty("disabled", false);
 });
@@ -358,7 +358,7 @@ test("a library's card shows its scan's stages and time left while it runs, then
   expect(screen.getByRole("button", { name: "Scanning…" })).toHaveProperty("disabled", true);
 
   status = { ...status, listed: true, seconds_left: 240 };
-  expect(await within(scan).findByText("About 4 minutes left", {}, { timeout: 4000 })).toBeTruthy();
+  expect(await within(scan).findByText("About 4 minutes left")).toBeTruthy();
   expect(within(scan).getAllByRole("listitem")[1]?.textContent).toBe("Read (now)120");
 
   status = idle;

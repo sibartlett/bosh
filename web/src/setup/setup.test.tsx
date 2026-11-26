@@ -211,6 +211,8 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(await screen.findByRole("heading", { name: "Your server" })).toBeTruthy();
   expect(at.current).toBe("/setup/server");
+  // Straight there: not sent back to the setup code on the way.
+  expect(at.visited.slice(at.visited.indexOf("/setup/server"))).toEqual(["/setup/server"]);
   // Just made, not come back to.
   expect(screen.queryByText("Welcome back.")).toBeNull();
   expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({ code, name: "Sam", password: "correct horse battery", profile_name: null });
@@ -285,7 +287,8 @@ test("Your server: the name, and the language and country from the browser, then
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB" });
-  expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] });
+  // Where setup resumes follows the step shown, which may come a render after the step was done.
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] }));
 });
 
 test("a build without TMDB's key asks for the owner's, and says when TMDB refuses it", async () => {
@@ -670,9 +673,9 @@ test("where the browser keeps nothing, setup still remembers its steps for the v
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
-  // A long way through: given longer than most.
-  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.", undefined, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.")).toBeTruthy();
 });
 
 test("a session that ends during setup says so on the sign-in page", async () => {
@@ -709,7 +712,7 @@ test("where the browser keeps nothing, Finish setup later stays Home for the vis
   await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  await user.click(await screen.findByRole("link", { name: "Finish setup later" }, { timeout: 3000 }));
+  await user.click(await screen.findByRole("link", { name: "Finish setup later" }));
   expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
   expect(at.current).toBe("/");
 });
@@ -724,6 +727,8 @@ test("where the browser can't write over an older record, the steps taken since 
   const user = userEvent.setup();
   start("/setup/server");
   await user.click(await screen.findByRole("button", { name: "Continue" }));
+  // The server step has a Skip for now too: it's libraries' once the settings are saved.
+  await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   expect(await screen.findByText("You skipped libraries. Skipped steps wait in Settings.")).toBeTruthy();
   expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();

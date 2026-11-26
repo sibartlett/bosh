@@ -8,7 +8,7 @@
 // sent again with the account; if it's gone wrong since (the server
 // restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { useSay } from "../settings/common";
@@ -69,7 +69,6 @@ async function checkCode(code: string): Promise<void> {
 
 export function FirstAccount() {
   const client = useQueryClient();
-  const navigate = useNavigate();
   const say = useSay();
   // The link in the server's log carries the code (`/setup?code=…`); it's
   // taken out of the address bar, so it isn't left on screen or copied on.
@@ -148,10 +147,13 @@ export function FirstAccount() {
             setRefused(refusal(error));
           }}
           onAlreadySetUp={() => setDone(true)}
-          onMade={(me) => {
-            startSetup(me.account.id);
-            navigate("/setup/server", { replace: true });
-          }}
+          // No navigating from here: told setup is no longer needed, the setup
+          // page goes on to the first step itself. Sent to /setup/server first,
+          // it could get there before hearing so, and be sent back to /setup.
+          // It hears after this returns (useSignIn sets the queries, whose
+          // observers are told on a later tick), so the step it opens reads
+          // the progress started here.
+          onMade={(me) => startSetup(me.account.id)}
         />
       )}
     </Door>
