@@ -523,3 +523,35 @@ async fn who_reads_and_sets_limits_and_labels() {
     let (_, kids) = s.get("kid", &page).await;
     assert!(kids.get("labels").is_none() && !kids.to_string().contains("Pixar"), "{kids}");
 }
+
+#[tokio::test]
+async fn a_work_merged_past_fifty_labels_keeps_them_and_can_lose_them() {
+    let s = server().await;
+    // As a merge leaves them: more than a work may be given.
+    let mut tx = s.db.write().await.unwrap();
+    for n in 0..55 {
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', ?2, ?3)")
+            .bind(s.heat)
+            .bind(format!("L{n}"))
+            .bind(n)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let labels = format!("/api/v1/works/{}/labels", s.heat);
+    let some = |range: std::ops::Range<i32>| range.map(|n| format!("l{n}")).collect::<Vec<_>>();
+    // Taking some off is fine, though still past 50.
+    let fewer = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": some(1..55) }))).await;
+    assert_eq!(fewer.status(), StatusCode::OK);
+    assert_eq!(json(fewer).await["items"].as_array().unwrap().len(), 54);
+    // Adding one isn't, until it's within 50.
+    let mut more = some(1..55);
+    more.push("New".into());
+    let more = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": more }))).await;
+    assert_eq!(more.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let mut within = some(1..50);
+    within.push("New".into());
+    let within = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": within }))).await;
+    assert_eq!(within.status(), StatusCode::OK);
+}

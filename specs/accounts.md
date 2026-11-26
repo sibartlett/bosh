@@ -145,7 +145,10 @@ there:
   end.
 - **Labels on works**: administrators add and remove a work's labels, and
   list the server's. A label is up to 50 characters, a work has 50 at most,
-  and they're matched without regard to ASCII case. The rules, in order:
+  and they're matched without regard to ASCII case. Merging two works
+  keeps both's labels, past 50 if need be, since one dropped could show
+  what it hid; such a work's labels can be taken off, and none added
+  until it's back within 50. The rules, in order:
   1. A **hidden** label hides the work, whatever else.
   2. With **"only show works with these labels"**, a shown label is needed
      and is enough: it shows a work above the age limit or unrated.
