@@ -358,6 +358,8 @@
       "probeTooLongTodo": "It may hold a great many tracks or chapters. Remux it with fewer, then try it again.",
       "answerUnreadable": "The transcoder's answer about it couldn't be read.",
       "answerUnreadableTodo": "Check that the transcoder is the same version as the server, then try it again.",
+      "transcoderRefused": "The transcoder wouldn't read it.",
+      "couldntRead": "Bosh couldn't read it.",
       "unopenedTimes": "It couldn't be opened, {{times}} times in a row.",
       "unopened": "It couldn't be opened just now.",
       "unopenedTodo": "Check that its disk or share is awake and that Bosh may read it.",

@@ -188,7 +188,7 @@ export function timeOfDay(hhmm: string): string {
  * one without a reason known here, by the server's English.
  */
 export function failedBecause(failure: BackupFailure): string {
-  const values = failure.reason_values ?? {};
+  const values: Record<string, string | undefined> = failure.reason_values ?? {};
   const said = values.said ?? "";
   switch (failure.reason) {
     case "no_folder":
@@ -208,6 +208,6 @@ export function failedBecause(failure: BackupFailure): string {
     case "busy":
       return t("backups:failed.reasons.busy");
     default:
-      return said || failure.error;
+      return failure.error;
   }
 }

@@ -954,7 +954,10 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             backups::Change::Failed { error, reason } => {
                 data.insert("error".into(), error.into());
                 data.insert("reason".into(), reason.code.into());
-                if let Ok(values) = serde_json::to_value(reason.values) {
+                // As the list has them: none when there are none.
+                if !reason.values.is_empty()
+                    && let Ok(values) = serde_json::to_value(reason.values)
+                {
                     data.insert("reason_values".into(), values);
                 }
             }

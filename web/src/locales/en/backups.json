@@ -10,7 +10,7 @@
     "progress": "Backing up",
     "done": "Backed up and checked.",
     "doneSaid": "Backed up and checked.",
-    "failedSaid": "The backup failed: {{why}}"
+    "failedSaid": "The backup failed. {{why}}"
   },
   "failed": {
     "title_one": "A backup failed since the last good one.",

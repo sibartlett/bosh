@@ -202,6 +202,11 @@ impl BackupError {
             Self::Folder(folder, err) => reason("folder_unusable").with("folder", folder.display()).with("said", err),
             Self::NoKeys => reason("no_keys"),
             Self::Uploads(said) => reason("uploads").with("said", said),
+            // Copying the database into the backups folder: the folder's
+            // disk, most likely.
+            Self::Db(DbError::Copy(path, err)) | Self::File(FileError::Db(DbError::Copy(path, err))) => {
+                reason("cant_write").with("path", path.display()).with("said", err)
+            }
             Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", err),
             Self::File(FileError::Damaged(said)) => reason("check_failed").with("said", said),
             Self::File(FileError::Write(path, err)) => {
@@ -991,6 +996,24 @@ mod tests {
     use super::*;
 
     const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn a_failure_is_kept_as_a_code_with_what_goes_in_its_words() {
+        let folder = PathBuf::from("/mnt/b");
+        let missing = BackupError::NoFolder(folder.clone()).reason();
+        assert_eq!(
+            (missing.code.as_str(), missing.values.get("folder").map(String::as_str)),
+            ("no_folder", Some("/mnt/b"))
+        );
+        // The database copied into a full folder is the folder's trouble,
+        // not the database's.
+        let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::PoolClosed);
+        let full = BackupError::File(FileError::Db(copy)).reason();
+        assert_eq!(full.code, "cant_write");
+        assert_eq!(full.values.get("path").map(String::as_str), Some("/mnt/b/x.partial"));
+        assert!(full.values.contains_key("said"));
+        assert_eq!(BackupError::Busy.reason(), Reason::new("busy"));
+    }
 
     fn info(kind: Kind, made: i64) -> Info {
         Info {

@@ -46,16 +46,20 @@ pub enum ProbeFailure {
     TooLong,
     /// The transcoder's answer wasn't a probe.
     AnswerUnreadable,
+    /// The transcoder refused to read it (its own `bad_request`): what it
+    /// said is kept for logs.
+    TranscoderRefused,
 }
 
 impl ProbeFailure {
     /// The code the API sends: `ffprobe`, `probe_too_long`,
-    /// `answer_unreadable`.
+    /// `answer_unreadable`, `transcoder_refused`.
     pub fn code(self) -> &'static str {
         match self {
             Self::Rejected => "ffprobe",
             Self::TooLong => "probe_too_long",
             Self::AnswerUnreadable => "answer_unreadable",
+            Self::TranscoderRefused => "transcoder_refused",
         }
     }
 }

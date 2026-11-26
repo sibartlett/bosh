@@ -11914,7 +11914,7 @@
               "string",
               "null"
             ],
-            "description": "Why a `rejected` file couldn't be read, as a code the client words:\n`ffprobe` (FFprobe rejected it: `reason` is what it said),\n`probe_too_long` (what FFprobe found is more than the catalog keeps)\nor `answer_unreadable` (the transcoder's answer wasn't a probe).\nMore may come. None for a file rejected before codes were kept:\n`reason` says what was said."
+            "description": "Why a `rejected` file couldn't be read, as a code the client words:\n`ffprobe` (FFprobe rejected it: `reason` is what it said),\n`probe_too_long` (what FFprobe found is more than the catalog keeps)\n`answer_unreadable` (the transcoder's answer wasn't a probe) or\n`transcoder_refused` (the transcoder wouldn't read it).\nMore may come. None for a file rejected before codes were kept:\n`reason` says what was said."
           },
           "id": {
             "type": "string",

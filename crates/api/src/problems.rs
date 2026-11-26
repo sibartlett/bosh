@@ -36,7 +36,8 @@ pub(crate) struct ProblemInfo {
     /// Why a `rejected` file couldn't be read, as a code the client words:
     /// `ffprobe` (FFprobe rejected it: `reason` is what it said),
     /// `probe_too_long` (what FFprobe found is more than the catalog keeps)
-    /// or `answer_unreadable` (the transcoder's answer wasn't a probe).
+    /// `answer_unreadable` (the transcoder's answer wasn't a probe) or
+    /// `transcoder_refused` (the transcoder wouldn't read it).
     /// More may come. None for a file rejected before codes were kept:
     /// `reason` says what was said.
     #[serde(skip_serializing_if = "Option::is_none")]

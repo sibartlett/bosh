@@ -204,7 +204,13 @@ impl Prober {
             // finds the same, until it changes or a scan is asked for.
             Err(err @ TranscoderError::Refused { status: 400 | 500, .. }) if is_rejection(&err) => {
                 pass.trouble = 0;
-                self.failed(file, version, ProbeFailure::Rejected, &rejection(&err), pass).await
+                // FFprobe's own words, or the transcoder's when it refused.
+                let why = if err.code() == Some("ffmpeg_failed") {
+                    ProbeFailure::Rejected
+                } else {
+                    ProbeFailure::TranscoderRefused
+                };
+                self.failed(file, version, why, &rejection(&err), pass).await
             }
             // An answer that isn't a probe: the same again next time.
             Err(err @ TranscoderError::Unreadable(_)) => {

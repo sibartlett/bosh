@@ -13,8 +13,9 @@ use uuid::Uuid;
 /// "slow down".
 pub const RATE_LIMITED: &str = "rate_limited";
 
-/// Why a connection isn't online: a key the server translates, and values
-/// to fill it in. Never text from the outside service as it is.
+/// Why a connection isn't online: a stable key, and values to fill it in,
+/// that the client words in its language (specs/integrations.md#health).
+/// Never words, nor text from the outside service as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reason {
     pub key: String,

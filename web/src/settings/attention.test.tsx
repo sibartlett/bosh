@@ -269,12 +269,14 @@ test("a file Bosh itself couldn't keep the probe of says so in its own words, no
   const tooLong = { ...rejected, id: "p3", cause: "probe_too_long", reason: undefined };
   const unanswered = { ...rejected, id: "p4", path: "/media/Movies/Alien (1979)/Alien.mkv", cause: "answer_unreadable", reason: undefined };
   const ffprobe = { ...rejected, id: "p5", path: "/media/Movies/Heat (1995)/Heat.mkv", cause: "ffprobe" };
-  signedIn({ "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [tooLong, unanswered, ffprobe], total: 3 } }) });
+  const unknown = { ...rejected, id: "p6", path: "/media/Movies/Up (2009)/Up.mkv", cause: "something_new", reason: undefined };
+  signedIn({ "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [tooLong, unanswered, ffprobe, unknown], total: 4 } }) });
   start("/settings/libraries/problems");
   const list = await screen.findByRole("list", { name: "Files with problems" });
   expect(within(list).getByText("FFprobe read it, but found more in it than Bosh keeps for a file.")).toBeTruthy();
   expect(within(list).getByText("The transcoder's answer about it couldn't be read.")).toBeTruthy();
   expect(within(list).getByText("FFprobe couldn't read it: Invalid data found when processing input")).toBeTruthy();
+  expect(within(list).getByText("Bosh couldn't read it."), "a cause not known here isn't put on FFprobe").toBeTruthy();
 });
 
 test("nothing waiting says so", async () => {

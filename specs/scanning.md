@@ -695,7 +695,7 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   the files the probe rejected. Its tabs are Needs a match and Files with
   problems: the files the probe rejected, with FFprobe's reason as it
   said it, or Bosh's own as a code the client words (`cause`:
-  `probe_too_long`, `answer_unreadable`), or
+  `probe_too_long`, `answer_unreadable`, `transcoder_refused`), or
   couldn't open, with how many times and when it tries again, each with
   Try again now, which keeps it listed, marked as being tried, until the
   probe has read it or failed again, and can't while its location is
