@@ -93,7 +93,7 @@
     "count_other": "{{count, number}} files",
     "online": "Online",
     "offline": "Offline",
-    "part": "Part {{n}}",
+    "part": "Part {{n, number}}",
     "file": "File",
     "unreachable": "(can't be reached)",
     "container": "Container",

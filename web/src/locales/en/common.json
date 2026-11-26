@@ -1,9 +1,9 @@
 {
   "duration": {
     "underAMinute": "under a minute",
-    "minutes": "{{minutes}} min",
-    "hours": "{{hours}} hr",
-    "hoursMinutes": "{{hours}} hr {{minutes}} min",
+    "minutes": "{{minutes, number}} min",
+    "hours": "{{hours, number}} hr",
+    "hoursMinutes": "{{hours, number}} hr {{minutes, number}} min",
     "left": "{{duration}} left"
   },
   "audio": {

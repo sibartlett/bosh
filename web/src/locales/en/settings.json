@@ -260,7 +260,6 @@
     "scanBar": "{{name}} scan, files ready",
     "now": "(now)",
     "watching": "Watching for changes",
-    "checksEvery": "Checks for changes every {{hours}} hours",
     "files_one": "{{shown}} file",
     "files_other": "{{shown}} files",
     "checkingSaid": "Checking {{root}} again.",
@@ -331,7 +330,9 @@
       "confirm": "Take the folder away",
       "busy": "Taking it away…",
       "more": "The files in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library."
-    }
+    },
+    "checksEvery_one": "Checks for changes every {{count, number}} hour",
+    "checksEvery_other": "Checks for changes every {{count, number}} hours"
   },
   "attention": {
     "needsMatch": "Needs a match",

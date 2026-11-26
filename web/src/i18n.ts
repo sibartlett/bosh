@@ -49,10 +49,15 @@ void i18next.use(initReactI18next).init({
 });
 
 // A number in an entry (`{{count, number}}`) in the language shown, as
-// `Intl` names it ("en-US"), like every number `format.ts` writes.
-i18next.services.formatter?.add("number", (value: number, _language, options: Intl.NumberFormatOptions) =>
-  new Intl.NumberFormat(locale(), options).format(value),
-);
+// `Intl` names it ("en-US"), like every number `format.ts` writes. Its
+// options aren't Intl's (they're all of `t`'s), so none are passed on.
+const numbers = new Map<string, Intl.NumberFormat>();
+i18next.services.formatter?.add("number", (value: number) => {
+  const tag = locale();
+  let format = numbers.get(tag);
+  if (!format) numbers.set(tag, (format = new Intl.NumberFormat(tag)));
+  return format.format(value);
+});
 
 /**
  * The single place the language is chosen. Once profiles carry a language

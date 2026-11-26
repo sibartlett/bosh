@@ -288,7 +288,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const client = useQueryClient();
   const say = useSay();
   const [forgetting, setForgetting] = useState(false);
-  const finds = folder.watched ? t("libraries.watching") : t("libraries.checksEvery", { hours: count(folder.walk_every_hours) });
+  const finds = folder.watched ? t("libraries.watching") : t("libraries.checksEvery", { count: folder.walk_every_hours });
   const files = t("libraries.files", { count: folder.files, shown: count(folder.files) });
   const path = { id: library.id, location: folder.id };
   const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
