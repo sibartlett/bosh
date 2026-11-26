@@ -308,13 +308,19 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
   const check = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/scan", { params: { path } })),
-    onSuccess: () => say(t("libraries.checkingSaid", { root: folder.root })),
+    onSuccess: () => {
+      say(t("libraries.checkingSaid", { root: folder.root }));
+      refresh();
+    },
   });
   // Its scan's end, or the folder read again changed, and it can be
-  // checked again (still offline, it says so again).
+  // checked again (still offline, it says so again), unless the server
+  // says its scan is still queued or running: read again after the end,
+  // or after `reset` when an end was missed.
   const ended = useLocationScansEnded(folder.id);
   const { reset } = check;
   useEffect(() => reset(), [ended, folder, reset]);
+  const checking = check.isSuccess || folder.scan_queued;
   const forget = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
     onSuccess: (answer) => {
@@ -344,7 +350,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           action={
             <div className="flex flex-wrap gap-2">
               <Button kind="secondary" icon="refresh" busy={check.isPending && t("libraries.asking")} onClick={() => check.mutate()}>
-                {check.isSuccess ? t("libraries.checking") : t("libraries.checkAgain")}
+                {checking ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
                 <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>

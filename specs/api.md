@@ -325,20 +325,27 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
 - When a library is added, changed or removed, those who see it get
-  `library_changed` with its `library`; and when its works change after
-  their scan, as matching finds them or their pictures are fetched
-  (pictures fetched tell every library), so pages showing them refresh
-  ([scanning.md](scanning.md#progress)). `library_changed`, `scan_started`
-  and `scan_finished` go to those who see the library
-  ([accounts.md](accounts.md#limits)), read again as they come, so a change
-  to limits applies at once.
+  `library_changed` with its `library`. When its works change after their
+  scan, as matching finds them, their pictures are fetched (which tells
+  every library) or they're refreshed in the library's language
+  ([scanning.md](scanning.md#refreshing)), they get `works_changed` with its
+  `library` instead, so pages showing its works refresh: their titles,
+  pictures and credits, and what's waiting for a match
+  ([scanning.md](scanning.md#progress)). `library_changed`,
+  `works_changed`, `scan_started` and `scan_finished` go to those who see
+  the library ([accounts.md](accounts.md#limits)), read again as they
+  come, so a change to limits applies at once.
 - When a scan of a library's location starts, everyone who sees it gets
-  `scan_started` with its `library` and `location`, and `scan_finished`
-  with the same when it ends, however it ended; what it found is in the
-  library by then ([scanning.md](scanning.md#progress)). A stream that
-  starts afresh (no `after`), or after `reset`, begins with a
+  `scan_started` with its `library` and `scan`, the scan's own number
+  (the `seq` of its `scan_started`), and `scan_finished` with the same when
+  it ends, however it ended; what it found is in the library by then
+  ([scanning.md](scanning.md#progress)). Administrators also get its
+  `location`; others don't, as locations are shown only to
+  administrators, and a client pairs a start with its end by `scan`. A
+  stream that starts afresh (no `after`), or after `reset`, begins with a
   `scan_started` for each scan running then, numbered as the stream's
-  last event, so a client knows what's being scanned without asking. A
+  last event but with its own `scan`, so a client knows what's being
+  scanned without asking. A
   client asks again while a library is scanned, and stops at its end:
   never by guessing how long a scan takes. The counts aren't on the
   stream: while a scan runs, a client asks `GET /libraries/{id}/scan`

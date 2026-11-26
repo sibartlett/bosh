@@ -278,7 +278,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // A library's matched works, fetched again when its language or
         // country changes.
         let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
-        let works_changes = (matcher.changes(), fetcher.changes(), catalog.clone());
+        let works_changes = (matcher.changes(), fetcher.changes(), refresher.changes(), catalog.clone());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -670,11 +670,12 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
     }
 }
 
-/// Sends `library_changed` for each library whose works matching changed
-/// after their scan, and for every library when pictures were fetched, so
-/// pages showing their works refresh.
+/// Sends `works_changed` for each library whose works matching or a
+/// refresh in its language changed after their scan, and for every library
+/// when pictures were fetched, so pages showing their works refresh.
 async fn send_works_changes(
-    (mut matched, mut fetched, catalog): (
+    (mut matched, mut fetched, mut refreshed, catalog): (
+        tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         catalog::Catalog,
@@ -685,6 +686,7 @@ async fn send_works_changes(
         let change = tokio::select! {
             Some(change) = matched.recv() => change,
             Some(change) = fetched.recv() => change,
+            Some(change) = refreshed.recv() => change,
             else => return,
         };
         let libraries = match change {
@@ -698,7 +700,7 @@ async fn send_works_changes(
             },
         };
         for library in libraries {
-            hub.publish(api::Event::library_changed(library));
+            hub.publish(api::Event::works_changed(library));
         }
     }
 }

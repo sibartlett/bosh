@@ -15,6 +15,7 @@ import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
@@ -71,9 +72,11 @@ function Library({ id, me }: { id: string; me: Me }) {
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
   // A scan asked for here is queued until more of the library's scans have
   // ended than had started when it was asked (those running then end
-  // first), once the ask has succeeded. Counted as they're asked, as the
-  // scan may start, or even end, before the answer comes; counted by ends,
-  // as a scan can start and end between two renders.
+  // first), once the ask has succeeded, and the server, asked after that
+  // end, says none of its folders' scans is queued or running: a library
+  // with several folders has a scan for each. Counted as they're asked, as
+  // the scan may start, or even end, before the answer comes; counted by
+  // ends, as a scan can start and end between two renders.
   const scans = useScans(id);
   const { ended } = scans;
   const now = useRef(scans);
@@ -84,9 +87,18 @@ function Library({ id, me }: { id: string; me: Me }) {
     scan.mutate();
   };
   const { reset: forgetScan, isSuccess: asked } = scan;
+  const ending = asked && ended > startedAtAsk.current;
+  // When the last end came: what the server said before it is old.
+  const endedAt = useRef(0);
   useEffect(() => {
-    if (asked && ended > startedAtAsk.current) forgetScan();
-  }, [asked, ended, forgetScan]);
+    endedAt.current = Date.now();
+  }, [ended]);
+  // Each end asks it again (shell/events.tsx).
+  const status = useQuery({ ...scanQuery(id), enabled: ending });
+  const settled = status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= endedAt.current;
+  useEffect(() => {
+    if (ending && settled) forgetScan();
+  }, [ending, settled, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) => worksPage(id, pageParam),

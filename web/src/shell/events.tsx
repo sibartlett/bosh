@@ -1,8 +1,9 @@
 // The event stream (specs/api.md#events, specs/web.md#shape): one per
 // signed-in page, held by the shell. What it says refreshes what changed:
 // a library added, changed or removed; a scan's end, which brings what it
-// found; the profile's own marks and place on a work, from another tab, a
-// play or a Jellyfin app. While a library is scanned its pages ask again every few seconds,
+// found; a library's works changed after it (matched, their pictures
+// fetched, refreshed in its language); the profile's own marks and place
+// on a work, from another tab, a play or a Jellyfin app. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -32,6 +33,7 @@ const names: Record<EventName, true> = {
   server_stopping: true,
   connection_health: true,
   library_changed: true,
+  works_changed: true,
   scan_started: true,
   scan_finished: true,
   work_changed: true,
@@ -48,7 +50,10 @@ export function useScanning(): ReadonlySet<string> {
   return useContext(Scanning);
 }
 
-/** The locations being scanned now: each one's library, by the location. */
+/**
+ * The scans running now: each one's library, by the scan's own number
+ * (its location's id goes to administrators alone).
+ */
 const Running = createContext<ReadonlyMap<string, string>>(new Map());
 
 /**
@@ -69,7 +74,7 @@ export function useLocationScansEnded(location: string): number {
 /** The events of `profile`: a switch of profile opens the stream afresh, as the new one. */
 export function Events({ profile, children }: { profile: string; children: ReactNode }) {
   const client = useQueryClient();
-  // The scans running: each location's library, by the location.
+  // The scans running: each one's library, by its number.
   const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [ended, setEnded] = useState<ReadonlyMap<string, number>>(() => new Map());
   useEffect(() => {
@@ -84,6 +89,8 @@ export function Events({ profile, children }: { profile: string; children: React
     const watched = watchChanges(client);
     const handle = (name: EventName, data: Record<string, unknown>) => {
       const { library, location } = data;
+      // A scan's number, the same in its start and its end.
+      const scan = typeof data.scan === "number" || typeof data.scan === "string" ? String(data.scan) : undefined;
       switch (name) {
         case "reset":
           // The scans running follow it.
@@ -95,6 +102,19 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") void client.invalidateQueries({ queryKey: ["works", library], exact: true });
           return;
+        case "works_changed":
+          // Their titles, pictures and credits, wherever they show, and
+          // what's left waiting for a match.
+          void client.invalidateQueries({ queryKey: ["home"] });
+          if (typeof library === "string") {
+            void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+            void client.invalidateQueries({ queryKey: ["scan", library] });
+          }
+          void client.invalidateQueries({ queryKey: ["work"] });
+          void client.invalidateQueries({ queryKey: ["person"] });
+          void client.invalidateQueries({ queryKey: ["search"] });
+          void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
+          return;
         case "work_changed":
           if (typeof data.work === "string") {
             const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
@@ -102,20 +122,24 @@ export function Events({ profile, children }: { profile: string; children: React
           }
           return;
         case "scan_started":
-          if (typeof library !== "string" || typeof location !== "string") return;
-          setScans((was) => (was.get(location) === library ? was : new Map(was).set(location, library)));
+          if (typeof library !== "string" || scan === undefined) return;
+          setScans((was) => (was.get(scan) === library ? was : new Map(was).set(scan, library)));
           // Its status, which is asked for again while it runs.
           void client.invalidateQueries({ queryKey: ["scan", library] });
           return;
         case "scan_finished":
-          if (typeof library !== "string" || typeof location !== "string") return;
+          if (typeof library !== "string" || scan === undefined) return;
           setScans((was) => {
-            if (!was.has(location)) return was;
+            if (!was.has(scan)) return was;
             const now = new Map(was);
-            now.delete(location);
+            now.delete(scan);
             return now;
           });
-          setEnded((was) => new Map(was).set(library, (was.get(library) ?? 0) + 1).set(location, (was.get(location) ?? 0) + 1));
+          setEnded((was) => {
+            const now = new Map(was).set(library, (was.get(library) ?? 0) + 1);
+            // Administrators', who get the location.
+            return typeof location === "string" ? now.set(location, (was.get(location) ?? 0) + 1) : now;
+          });
           // What it found is in the library now: every page loaded, once.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });

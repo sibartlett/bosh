@@ -31,12 +31,21 @@ function work(id: string, title: string, year: number | null, more: Record<strin
 const member = { ...me, profile: { ...me.profile, role: "member" } };
 
 /** A signed-in server with the Movies library, as `who` (its owner unless said), and `routes`. */
+/** A library's scan status: none queued or running, but as `was` says. */
+function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
+  return {
+    status: 200,
+    body: { scanning: false, queued: false, first: false, listed: true, found: 0, to_read: 0, read: 0, grouped: 0, files: 0, identified: 0, fetched: 0, ...was },
+  };
+}
+
 function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/libraries/l1/scan": () => scanStatus(),
     ...routes,
   });
 }
@@ -466,7 +475,7 @@ test("a library filling shows what arrives while it's scanned, and a page that f
   });
   start("/libraries/l1");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
   found = true;
   await vi.advanceTimersByTimeAsync(5000);
@@ -496,7 +505,7 @@ test("while a library is scanned only its first page is asked again, and its end
   expect(await screen.findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
   asked.length = 0;
 
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   arrived = true;
   await vi.advanceTimersByTimeAsync(5000);
   expect(await screen.findByRole("link", { name: "Alien, 1979" })).toBeTruthy();
@@ -507,7 +516,7 @@ test("while a library is scanned only its first page is asked again, and its end
   expect(screen.getByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
 
   asked.length = 0;
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(asked).toEqual(["", "n1"]));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toEqual(["", "n1"]);
@@ -530,7 +539,7 @@ test("an empty library isn't asked again with no scan running", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(asked).toBe(1);
   // Another library's scan isn't this one's.
-  stream.send("scan_started", { library: "l9", location: "o9" });
+  stream.send("scan_started", { library: "l9", location: "o9", scan: 9 });
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toBe(1);
 });
@@ -545,9 +554,9 @@ test("a scan asked for is queued, then scanning, then done", async () => {
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/Scanning|A scan is queued/)).toBeNull());
 });
 
@@ -621,10 +630,10 @@ test("Home asks again while a library is scanned, and stops at the scan's end", 
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toBe(1);
 
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(asked).toBeGreaterThanOrEqual(3);
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(asked).toBeGreaterThanOrEqual(4));
   const ended = asked;
   await vi.advanceTimersByTimeAsync(20_000);
@@ -644,7 +653,7 @@ test("a stream that starts afresh says which scans are running, and reset reload
   start("/");
   expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
   expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events"]);
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   // `reset` forgets the scans, reloads, and the server says again which run.
   stream.send("reset");
   await vi.waitFor(() => expect(asked).toBe(2));
@@ -735,13 +744,60 @@ test("a scan asked for while another ran stays queued until one that starts afte
   const user = userEvent.setup();
   start("/libraries/l1");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a scan of a library with several folders stays queued until the last folder's has ended", async () => {
+  const stream = events();
+  // The second folder's scan waits while the first's runs.
+  let queued = true;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    "GET /api/v1/libraries/l1/scan": () => scanStatus({ queued }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  await vi.waitFor(() => expect(screen.queryByText(/Scanning/)).toBeNull());
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  queued = false;
+  stream.send("scan_started", { library: "l1", location: "o2", scan: 2 });
+  stream.send("scan_finished", { library: "l1", location: "o2", scan: 2 });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a member's scans come without their folder, and still show", async () => {
+  const stream = events();
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }) }, member);
+  start("/libraries/l1");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("scan_started", { library: "l1", scan: 1 });
+  stream.send("scan_started", { library: "l1", scan: 2 });
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  stream.send("scan_finished", { library: "l1", scan: 1 });
+  expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  stream.send("scan_finished", { library: "l1", scan: 2 });
+  await vi.waitFor(() => expect(screen.queryByText(/Scanning/)).toBeNull());
+});
+
+test("a library's works changing after their scan refreshes the pages showing them", async () => {
+  const stream = events();
+  let title = "Heat";
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 1, items: [work("w1", title, 1995)] } }) });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  title = "Heat, la traque";
+  stream.send("works_changed", { library: "l1" });
+  expect(await screen.findByRole("link", { name: "Heat, la traque, 1995" })).toBeTruthy();
 });
 
 test("a scan that starts and ends before the ask's answer comes isn't left queued", async () => {
@@ -750,8 +806,8 @@ test("a scan that starts and ends before the ask's answer comes isn't left queue
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
     "POST /api/v1/libraries/l1/scan": () => {
       // The job runs at once: the stream says so before the answer.
-      stream.send("scan_started", { library: "l1", location: "o1" });
-      stream.send("scan_finished", { library: "l1", location: "o1" });
+      stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+      stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
       return { status: 202, body: {} };
     },
   });
@@ -759,7 +815,8 @@ test("a scan that starts and ends before the ask's answer comes isn't left queue
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Scan now" }).getAttribute("aria-busy")).not.toBe("true"));
-  expect(screen.queryByText(/A scan is queued/)).toBeNull();
+  // Once the server says so.
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
 test("a second ask while the first's scan runs stays queued after it", async () => {
@@ -772,12 +829,12 @@ test("a second ask while the first's scan runs stays queued after it", async () 
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await user.click(screen.getByRole("button", { name: "Scan now" }));
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
@@ -827,8 +884,8 @@ test("a scan that starts and ends between two renders still ends the ask", async
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
   // Both at once, as a stream opened again sends what it missed.
   act(() => {
-    stream.send("scan_started", { library: "l1", location: "o1" });
-    stream.send("scan_finished", { library: "l1", location: "o1" });
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
@@ -844,23 +901,23 @@ test("a failed ask stays said when another scan ends, and a library's other loca
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText("No scan today.")).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   expect(screen.getByText("No scan today.")).toBeTruthy();
 
   // Two of its locations scanned when it's asked: both end before its own.
   refuse = false;
-  stream.send("scan_started", { library: "l1", location: "o1" });
-  stream.send("scan_started", { library: "l1", location: "o2" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_started", { library: "l1", location: "o2", scan: 2 });
   await user.click(screen.getByRole("button", { name: "Scan now" }));
   // Said as Scanning while they run.
   expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
   await vi.waitFor(() => expect(screen.queryByText("No scan today.")).toBeNull());
-  stream.send("scan_finished", { library: "l1", location: "o1" });
-  stream.send("scan_finished", { library: "l1", location: "o2" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o2", scan: 2 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
@@ -874,12 +931,12 @@ test("a first page that failed while a library was scanned isn't held against it
   });
   start("/libraries/l1");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   fail = true;
   await vi.advanceTimersByTimeAsync(5000);
   expect(await screen.findByText("This page couldn't be brought up to date.")).toBeTruthy();
   fail = false;
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText("This page couldn't be brought up to date.")).toBeNull());
 });
 

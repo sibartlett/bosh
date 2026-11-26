@@ -39,11 +39,14 @@ page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles
 and people, with the recent searches (kept in the browser for now) and
-the libraries to browse; the event stream, for libraries changed,
-the profile's own marks and place on a work (`work_changed`, from
+the libraries to browse; the event stream, for libraries changed, their
+works changed after a scan (`works_changed`: matched, their pictures
+fetched or refreshed in another language, asked for again wherever they
+show), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
-minute), and scans' starts and ends (a page asks again every few seconds while a
+minute), and scans' starts and ends, told apart by each scan's number
+(a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page

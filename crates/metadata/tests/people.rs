@@ -815,9 +815,12 @@ async fn a_librarys_matched_works_are_fetched_again_in_its_new_language() {
     s.catalog.change_library(s.library, change).await.unwrap().unwrap();
 
     let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut changes = refresher.changes();
     let mut refreshed = metadata::Refreshed::default();
     refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
     assert_eq!(refreshed.refreshed, 2);
+    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Library(s.library), "pages showing them refresh");
+    assert!(changes.try_recv().is_err(), "once for the run");
     assert_eq!(title(&s, heat).await, "Heat, la traque");
     assert_eq!(title(&s, ronin).await, "Ronin");
     let language: String =
@@ -829,6 +832,7 @@ async fn a_librarys_matched_works_are_fetched_again_in_its_new_language() {
     let mut again = metadata::Refreshed::default();
     refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
     assert_eq!(again.refreshed, 0, "every work was done");
+    assert!(changes.try_recv().is_err(), "a run that changed nothing says nothing");
     // …and starts again in another.
     let change = catalog::LibraryChange { name: None, language: Some(Some("en".into())), country: None };
     s.catalog.change_library(s.library, change).await.unwrap().unwrap();
