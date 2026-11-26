@@ -19,6 +19,7 @@ hkdf.workspace = true
 if-addrs = "0.15.0"
 # AirPlay pairing's SRP-6a: its 3072-bit numbers.
 num-bigint = "0.4.8"
+limits.workspace = true
 playback.workspace = true
 # AirPlay's messages are binary property lists.
 plist = { version = "1.10.4", default-features = false }

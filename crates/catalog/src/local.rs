@@ -768,6 +768,7 @@ async fn write_local(
     )
     .execute(&mut **tx)
     .await?;
+    crate::labels::rate(tx, work).await?;
     for (tag, ok, values) in tags {
         if !ok {
             continue;
@@ -860,6 +861,7 @@ async fn forget(
     for field in cleared {
         clear_field(tx, work, field).await?;
     }
+    crate::labels::rate(tx, work).await?;
     Ok(())
 }
 

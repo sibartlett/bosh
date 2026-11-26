@@ -1,0 +1,112 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"work!: Uuid\", c.name AS \"name!\", w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0\n                              AND (?7 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?7))))\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM (SELECT sn.id, sn.name FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid\n                     JOIN works w ON w.id = sn.id\n                     WHERE search_words MATCH ?1 AND sn.kind = 'work'\n                       AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))\n                       AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))\n                       AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)\n                       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                                   AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))\n                       AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n                     ORDER BY length(sn.name), sn.rowid LIMIT ?6) c\n               JOIN works w ON w.id = c.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "search_names",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "search_names",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort_title",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "sort_title"
+          }
+        }
+      },
+      {
+        "name": "original_title",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "original_title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "available!: bool",
+        "ordinal": 7,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "watched!: bool",
+        "ordinal": 8,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "45566f2c65dd76865d9cca4b92d51e1342770946b2a6a9bee1e720b95d8993b4"
+}

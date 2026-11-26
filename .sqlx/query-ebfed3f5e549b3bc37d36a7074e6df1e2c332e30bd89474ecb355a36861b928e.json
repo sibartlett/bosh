@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM library_works WHERE library_id = ?1 AND parent_id IS NULL",
+  "query": "SELECT 1 AS one FROM works WHERE id = ?1 AND root_id = id",
   "describe": {
     "columns": [
       {
-        "name": "n!: i64",
+        "name": "one",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": "Expression"
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "9d61671ffbe456537a597598a6c18a7f4266237f486b81c8a8b1d572719f0575"
+  "hash": "ebfed3f5e549b3bc37d36a7074e6df1e2c332e30bd89474ecb355a36861b928e"
 }

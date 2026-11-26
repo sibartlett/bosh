@@ -25,6 +25,7 @@ i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 jellyfin.workspace = true
+limits.workspace = true
 metadata.workspace = true
 metadata-tmdb.workspace = true
 rpassword = "7.4.0"

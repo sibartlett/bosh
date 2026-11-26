@@ -323,12 +323,15 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   or one the server hasn't reached, the first event is `reset`: the client
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
-- When a library is added, changed or removed, everyone gets
+- When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`; and when its works change after
   their scan, as matching finds them or their pictures are fetched
   (pictures fetched tell every library), so pages showing them refresh
-  ([scanning.md](scanning.md#progress)).
-- When a scan of a library's location starts, everyone gets
+  ([scanning.md](scanning.md#progress)). `library_changed`, `scan_started`
+  and `scan_finished` go to those who see the library
+  ([accounts.md](accounts.md#limits)), read again as they come, so a change
+  to limits applies at once.
+- When a scan of a library's location starts, everyone who sees it gets
   `scan_started` with its `library` and `location`, and `scan_finished`
   with the same when it ends, however it ended; what it found is in the
   library by then ([scanning.md](scanning.md#progress)). A stream that
@@ -546,6 +549,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Server | `/server`, `/server/settings`, `/server/health`, `/server/backups`, `/server/logs`, `/server/tasks` | This page; settings with each part; health, backups and logs in [ops.md](ops.md); tasks in [overview.md](overview.md#work-and-the-scheduler) |
 | Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
 | Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
+| Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |

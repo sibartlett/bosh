@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_limits (profile_id, limits, updated) VALUES (?1, ?2, ?3)\n             ON CONFLICT (profile_id) DO UPDATE SET limits = excluded.limits, updated = excluded.updated",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "adcbe87139bc644d1b7f783ad0aca5c8c89b0a118e4dc90c6b9fd61c381f28ab"
+}

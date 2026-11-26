@@ -12,7 +12,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
-use crate::{Catalog, CatalogError, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
 /// steps (deleted, then copied in) keeps its people's data in between
@@ -713,31 +713,56 @@ impl Catalog {
         Ok(removed)
     }
 
-    /// A page of a library's top-level works (movies, shows…), by title.
-    /// Which ones a profile may see comes with profiles' limits (phase 1b).
+    /// A page of a library's top-level works (movies, shows…) that
+    /// `access` sees, by title, with their copies in every library it sees;
+    /// only those one of whose copies plays now, where `available_only`
+    /// (catalog.md#availability-and-wants). `total` counts the same works.
     pub async fn library_works(
         &self,
+        access: &Access,
         library: Uuid,
         after: Option<(String, Uuid)>,
         limit: u32,
+        available_only: bool,
     ) -> Result<WorksPage, CatalogError> {
         let mut read = self.db.read().begin().await?;
         let (after_title, after_id) = match after {
             Some((title, id)) => (Some(title), Some(id)),
             None => (None, None),
         };
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         // One more than asked, to tell whether there's a next page.
         let asked = i64::from(limit).saturating_add(1);
         let mut items: Vec<WorkSummary> = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year, lw.copies, lw.reachable
-               FROM library_works lw JOIN works w ON w.id = lw.work_id
-               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
-                 AND (?2 IS NULL OR (w.sort_title, w.id) > (?2, ?3))
-               ORDER BY w.sort_title, w.id LIMIT ?4"#,
+            r#"SELECT id AS "id!: Uuid", kind, title, sort_title, year, copies AS "copies!: i64",
+                      reachable AS "reachable!: i64"
+               FROM (SELECT w.id, w.kind, w.title, w.sort_title, w.year,
+                            (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id
+                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS copies,
+                            (SELECT IFNULL(SUM(v.reachable), 0) FROM library_works v WHERE v.work_id = w.id
+                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS reachable
+                     FROM library_works lw JOIN works w ON w.id = lw.work_id
+                     WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
+                       AND (?2 IS NULL OR (w.sort_title, w.id) > (?2, ?3))
+                       AND (?5 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?5)))
+                       AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+               WHERE ?7 = 0 OR reachable > 0
+               ORDER BY sort_title, id
+               LIMIT ?4"#,
             library,
             after_title,
             after_id,
-            asked
+            asked,
+            libraries,
+            rules,
+            available_only
         )
         .fetch_all(&mut *read)
         .await?
@@ -753,8 +778,23 @@ impl Catalog {
         })
         .collect();
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM library_works WHERE library_id = ?1 AND parent_id IS NULL"#,
-            library
+            r#"SELECT COUNT(*) AS "n!: i64" FROM library_works lw JOIN works w ON w.id = lw.work_id
+               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
+                 AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 AND (?4 = 0 OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.reachable > 0
+                                        AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            library,
+            libraries,
+            rules,
+            available_only
         )
         .fetch_one(&mut *read)
         .await?;

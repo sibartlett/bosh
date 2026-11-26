@@ -170,7 +170,14 @@ async fn a_match_writes_credits_people_and_the_age_rating() {
     let de_niro = s.person("Robert De Niro").await;
     let people: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM people").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(people, 3);
-    let works: Vec<Uuid> = s.catalog.person_works(de_niro).await.unwrap().into_iter().map(|w| w.work).collect();
+    let works: Vec<Uuid> = s
+        .catalog
+        .person_works(&catalog::Access::everything(), de_niro)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|w| w.work)
+        .collect();
     assert_eq!(works, [ronin, heat], "newest first");
 
     let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
@@ -399,7 +406,15 @@ async fn people_are_found_by_each_word_folded_for_case_and_accents() {
     s.run().await;
     let found = |query: &'static str| {
         let catalog = s.catalog.clone();
-        async move { catalog.find_people(query, 10).await.unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>() }
+        async move {
+            catalog
+                .find_people(&catalog::Access::everything(), query, 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|p| p.name)
+                .collect::<Vec<_>>()
+        }
     };
     assert_eq!(found("zoe").await, ["Zoë Saldaña"]);
     assert_eq!(found("SALDANA").await, ["Zoë Saldaña"]);
@@ -829,9 +844,9 @@ async fn people_written_before_their_names_were_folded_are_found_once_credited_a
     let heat = s.add(1, "Heat", 1995).await;
     s.run().await;
     s.sql("UPDATE people SET folded = '' WHERE ?1 IS NOT NULL", heat).await;
-    assert!(s.catalog.find_people("pacino", 10).await.unwrap().is_empty());
+    assert!(s.catalog.find_people(&catalog::Access::everything(), "pacino", 10).await.unwrap().is_empty());
     s.refresh(heat, "949", |_| {}).await;
-    assert_eq!(s.catalog.find_people("pacino", 10).await.unwrap()[0].name, "Al Pacino");
+    assert_eq!(s.catalog.find_people(&catalog::Access::everything(), "pacino", 10).await.unwrap()[0].name, "Al Pacino");
 }
 
 #[tokio::test]

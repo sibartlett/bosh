@@ -99,6 +99,9 @@ pub(crate) async fn mark(
             }
         },
     };
+    if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
+        return *response;
+    }
     let catalog = &state.catalog;
     let marked = match catalog.mark_watched(viewer.profile, work, mark).await {
         Ok(Some(marked)) => marked,
@@ -173,6 +176,9 @@ pub(crate) async fn hide(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "watched.notAChange").into_response();
     };
+    if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
+        return *response;
+    }
     match state.catalog.hide_from_continue(viewer.profile, work, request.hidden).await {
         Ok(Some(was)) => Json(HiddenState { hidden: request.hidden, was_hidden: was }).into_response(),
         Ok(None) => ApiError::not_found().into_response(),

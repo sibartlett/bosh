@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::client::Q;
 use crate::ids::{hex, parse};
 use crate::users::iso;
-use crate::{Caller, Jellyfin, JfError, JfResult};
+use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
 pub(crate) const TICKS_PER_MS: i64 = 10_000;
@@ -234,8 +234,9 @@ pub(crate) struct Stream {
 
 /// The views: the movie libraries, as Jellyfin's `CollectionFolder`s.
 /// Shows, music and videos come with phase 1c.
-async fn movie_libraries(jellyfin: &Jellyfin) -> JfResult<Vec<Library>> {
-    Ok(jellyfin.inner.catalog.libraries().await?.into_iter().filter(|l| l.kind == "movies").collect())
+async fn movie_libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
+    let seen = jellyfin.inner.catalog.libraries_seen(&caller.limits.access).await?;
+    Ok(seen.into_iter().filter(|l| l.kind == "movies").collect())
 }
 
 fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
@@ -265,7 +266,7 @@ async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let items: Vec<Item> = movie_libraries(&jellyfin).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    let items: Vec<Item> = movie_libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
     Ok(Json(QueryResult { total_record_count: items.len(), items, start_index: 0 }))
 }
 
@@ -307,12 +308,18 @@ impl Listed {
 /// catalog's pages until there are `at_least` (all of them for
 /// `usize::MAX`, up to [`WALK_AT_MOST`]); and how many it has, up to
 /// that too.
-async fn walk(jellyfin: &Jellyfin, library: Uuid, at_least: usize, into: &mut Vec<Listed>) -> JfResult<usize> {
+async fn walk(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    library: Uuid,
+    at_least: usize,
+    into: &mut Vec<Listed>,
+) -> JfResult<usize> {
     let mut after = None;
     let mut total = None;
     let before = into.len();
     loop {
-        let page = jellyfin.inner.catalog.library_works(library, after, PAGE).await?;
+        let page = jellyfin.inner.catalog.library_works(&caller.limits.access, library, after, PAGE, false).await?;
         let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0).min(WALK_AT_MOST));
         into.extend(page.items.into_iter().map(|w| Listed::of(w, library)));
         match page.next {
@@ -334,12 +341,12 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     }
     let types: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
     let wants_movies = types.is_empty() || types.iter().any(|t| t == "movie");
-    let libraries = movie_libraries(&jellyfin).await?;
+    let libraries = movie_libraries(&jellyfin, &caller).await?;
     let ids: Vec<Uuid> = q.list("Ids").iter().filter_map(|id| parse(id)).collect();
     let mut works: Vec<Listed> = Vec::new();
     if !q.list("Ids").is_empty() {
         for id in ids.into_iter().take(LIMIT_AT_MOST) {
-            if let Some(work) = jellyfin.inner.catalog.work_to_play(id).await? {
+            if let Some(work) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, id).await? {
                 works.push(Listed {
                     id: work.id,
                     sort_title: catalog::sort_title(&work.title),
@@ -366,7 +373,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
             if plain {
                 let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
                 let limit = page_limit(&q);
-                let total = walk(&jellyfin, library.id, start.saturating_add(limit), &mut works).await?;
+                let total = walk(&jellyfin, &caller, library.id, start.saturating_add(limit), &mut works).await?;
                 // Movies alone, the library's count is theirs; otherwise
                 // the library is walked and counted below.
                 if works.iter().all(|w| w.kind == "movie") {
@@ -377,12 +384,12 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
                 }
                 works.clear();
             }
-            walk(&jellyfin, library.id, usize::MAX, &mut works).await?;
+            walk(&jellyfin, &caller, library.id, usize::MAX, &mut works).await?;
         }
     } else if q.flag("Recursive") == Some(true) || !types.is_empty() {
         if wants_movies {
             for library in &libraries {
-                walk(&jellyfin, library.id, usize::MAX, &mut works).await?;
+                walk(&jellyfin, &caller, library.id, usize::MAX, &mut works).await?;
             }
             let mut seen = std::collections::HashSet::new();
             works.retain(|w| seen.insert(w.id));
@@ -471,10 +478,10 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         check_user(&caller, user)?;
     }
     let id = parse(&id).ok_or(JfError::NotFound)?;
-    if let Some(library) = movie_libraries(&jellyfin).await?.iter().find(|l| l.id == id) {
+    if let Some(library) = movie_libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
         return Ok(Json(view(&jellyfin, library)));
     }
-    let work = jellyfin.inner.catalog.work_to_play(id).await?.ok_or(JfError::NotFound)?;
+    let work = jellyfin.inner.catalog.work_to_play(&caller.limits.access, id).await?.ok_or(JfError::NotFound)?;
     if work.kind != "movie" {
         return Err(JfError::NotFound);
     }
@@ -508,10 +515,11 @@ async fn resume(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     if !types.is_empty() && !types.iter().any(|t| t == "movie") {
         return Ok(Json(QueryResult { items: Vec::new(), total_record_count: 0, start_index: 0 }));
     }
-    let ids = jellyfin.inner.catalog.resumable(caller.token.profile, RESUME_AT_MOST).await?;
+    let access = &caller.limits.access;
+    let ids = jellyfin.inner.catalog.resumable(access, caller.token.profile, RESUME_AT_MOST).await?;
     let mut works = Vec::new();
     for id in ids {
-        if let Some(work) = jellyfin.inner.catalog.work_to_play(id).await?
+        if let Some(work) = jellyfin.inner.catalog.work_to_play(access, id).await?
             && work.kind == "movie"
         {
             works.push(Listed {
@@ -586,7 +594,7 @@ async fn build(jellyfin: &Jellyfin, caller: &Caller, works: Vec<Listed>, with_so
             id: id.clone(),
             etag: None,
             can_delete: false,
-            can_download: true,
+            can_download: caller.limits.playing.downloads,
             sort_name: Some(work.sort_title.clone()),
             original_title: facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title),
             production_year: work.year,
@@ -610,7 +618,7 @@ async fn build(jellyfin: &Jellyfin, caller: &Caller, works: Vec<Listed>, with_so
             }),
             ..Item::default()
         };
-        if with_sources && let Some(full) = catalog.work_to_play(work.id).await? {
+        if with_sources && let Some(full) = catalog.work_to_play(&caller.limits.access, work.id).await? {
             let sources: Vec<MediaSource> =
                 full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work.id, copy)).collect();
             if let Some(first) = sources.first() {
@@ -870,25 +878,35 @@ fn picture_kind(kind: &str) -> Option<&'static str> {
 /// `/Items/{id}/Images/{kind}`: a work's chosen picture, as it was fetched
 /// (resizing to the size asked for comes later). Apps load pictures
 /// without a token, as Jellyfin lets them: a work's id opens its pictures
-/// and nothing else. Every work's id is one the server gives out, as every
-/// profile sees every library until access by profile comes (phase 1c).
-async fn image(State(jellyfin): State<Jellyfin>, Path((id, kind)): Path<(String, String)>) -> JfResult<Response> {
-    picture(&jellyfin, &id, &kind).await
+/// and nothing else. With a token, as some apps send, a work its profile
+/// doesn't see has no pictures.
+async fn image(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    Path((id, kind)): Path<(String, String)>,
+) -> JfResult<Response> {
+    picture(&jellyfin, caller, &id, &kind).await
 }
 
 async fn image_at(
     State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
     Path((id, kind, index)): Path<(String, String, String)>,
 ) -> JfResult<Response> {
     if index != "0" {
         return Err(JfError::NotFound);
     }
-    picture(&jellyfin, &id, &kind).await
+    picture(&jellyfin, caller, &id, &kind).await
 }
 
-async fn picture(jellyfin: &Jellyfin, id: &str, kind: &str) -> JfResult<Response> {
+async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str) -> JfResult<Response> {
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
     let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
+    if let Some(caller) = caller.0
+        && !jellyfin.inner.catalog.sees(&caller.limits.access, work).await?
+    {
+        return Err(JfError::NotFound);
+    }
     let picture = jellyfin.inner.catalog.chosen_picture(work, kind).await?.ok_or(JfError::NotFound)?;
     let bytes = match blobs.read(&picture.hash).await {
         Ok(Some(bytes)) => bytes,

@@ -141,7 +141,8 @@ impl Setup {
 
     /// The library's works: title, year and origin, by title.
     async fn works(&self) -> Vec<(String, Option<i64>, String)> {
-        let page = self.catalog.library_works(self.library, None, 100).await.unwrap();
+        let page =
+            self.catalog.library_works(&catalog::Access::everything(), self.library, None, 100, false).await.unwrap();
         let ids: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
         let facts = self.catalog.work_facts(&ids).await.unwrap();
         page.items.into_iter().map(|w| (w.title, w.year, facts[&w.id].origin.clone())).collect()
@@ -299,7 +300,7 @@ async fn the_same_movie_twice_is_one_work() {
     assert_eq!(matched.matched + matched.merged + matched.stale, 2, "{matched:?}");
     assert!(matched.matched + matched.merged >= 1, "{matched:?}");
     assert_eq!(matched.waiting, 0, "{matched:?}");
-    let page = s.catalog.library_works(s.library, None, 10).await.unwrap();
+    let page = s.catalog.library_works(&catalog::Access::everything(), s.library, None, 10, false).await.unwrap();
     assert_eq!(page.items.len(), 1, "{:?}", page.items);
     assert_eq!(page.items[0].title, "Heat");
     assert_eq!(page.items[0].copies, 2, "both copies, in one work");

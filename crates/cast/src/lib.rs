@@ -39,7 +39,7 @@ use std::time::Duration;
 use catalog::Catalog;
 use context::Context;
 use db::Db;
-use playback::Playback;
+use playback::{PlayLimits, Playback};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -145,15 +145,54 @@ impl Look for Mdns {
 /// may (casting.md#who-may-cast).
 pub trait Sees: Send + Sync + 'static {
     fn sees<'a>(&'a self, profile: Uuid, work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+
+    /// What the profile's limits allow in playing: what a cast it starts
+    /// may choose and convert. None by default.
+    fn play_limits<'a>(&'a self, _profile: Uuid) -> Pin<Box<dyn Future<Output = PlayLimits> + Send + 'a>> {
+        Box::pin(std::future::ready(PlayLimits::default()))
+    }
 }
 
-/// The catalog's rule: a work it has. Profiles' limits narrow it with
-/// phase 1b, in the catalog's queries.
-struct CatalogSees(Catalog);
+/// The catalog's rule, within each profile's limits where the household
+/// has them (accounts.md#limits): a work in a library the profile sees,
+/// that its age limit and labels let through.
+struct CatalogSees {
+    catalog: Catalog,
+    seer: Option<limits::Seer>,
+}
+
+impl CatalogSees {
+    /// What applies to `profile`; with its limits unreadable, nothing, so
+    /// a cast shows nothing rather than everything.
+    async fn effective(&self, profile: Uuid) -> limits::Effective {
+        let Some(seer) = &self.seer else { return limits::Effective::none() };
+        seer.effective(profile, false).await.unwrap_or_else(|err| {
+            tracing::warn!("casting can't read a profile's limits: {err}");
+            limits::Effective {
+                access: catalog::Access::new(Some(Vec::new()), Vec::new()),
+                playing: limits::Playing { streams: 0, conversion: false, downloads: false },
+            }
+        })
+    }
+}
 
 impl Sees for CatalogSees {
-    fn sees<'a>(&'a self, _profile: Uuid, work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(async move { matches!(self.0.work_to_play(work).await, Ok(Some(_))) })
+    fn sees<'a>(&'a self, profile: Uuid, work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let access = self.effective(profile).await.access;
+            matches!(self.catalog.sees(&access, work).await, Ok(true))
+        })
+    }
+
+    fn play_limits<'a>(&'a self, profile: Uuid) -> Pin<Box<dyn Future<Output = PlayLimits> + Send + 'a>> {
+        Box::pin(async move {
+            let effective = self.effective(profile).await;
+            PlayLimits {
+                access: effective.access,
+                streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+                conversion: effective.playing.conversion,
+            }
+        })
     }
 }
 
@@ -169,6 +208,8 @@ pub struct Options {
     pub cast_within: Duration,
     /// Who may see a work: the catalog's rule, but in tests.
     pub sees: Option<Box<dyn Sees>>,
+    /// Profiles' limits, for the catalog's rule: without, none apply.
+    pub seer: Option<limits::Seer>,
 }
 
 impl Options {
@@ -181,6 +222,7 @@ impl Options {
             docker_bridge: network::docker_bridge(),
             cast_within: CAST_WITHIN,
             sees: None,
+            seer: None,
         }
     }
 }
@@ -319,7 +361,7 @@ impl Casting {
         secret_key: &[u8; 32],
         options: Options,
     ) -> Self {
-        let catalog_for_sees = catalog.clone();
+        let catalog_sees = CatalogSees { catalog: catalog.clone(), seer: options.seer };
         Self {
             inner: Arc::new(Inner {
                 context,
@@ -333,7 +375,7 @@ impl Casting {
                 look: options.look,
                 docker_bridge: options.docker_bridge,
                 cast_within: options.cast_within,
-                sees: options.sees.unwrap_or_else(|| Box::new(CatalogSees(catalog_for_sees))),
+                sees: options.sees.unwrap_or_else(|| Box::new(catalog_sees)),
                 targets: OnceLock::new(),
                 state: Mutex::new(State::default()),
                 looking: tokio::sync::Mutex::new(()),

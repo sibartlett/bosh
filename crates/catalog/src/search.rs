@@ -24,7 +24,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError};
+use crate::{Access, Catalog, CatalogError};
 
 /// What a kind's results come to unless the request says.
 pub const RESULTS: u32 = 40;
@@ -159,9 +159,15 @@ impl Search {
         Ok(true)
     }
 
-    /// The works whose names `query` finds that `profile` may see, best
-    /// first, `limit` at most (catalog.md#search).
-    pub async fn works(&self, query: &str, profile: Uuid, limit: u32) -> Result<Vec<Found>, CatalogError> {
+    /// The works whose names `query` finds that `access` sees, best
+    /// first, with whether `profile` watched each, `limit` at most (catalog.md#search).
+    pub async fn works(
+        &self,
+        query: &str,
+        profile: Uuid,
+        access: &Access,
+        limit: u32,
+    ) -> Result<Vec<Found>, CatalogError> {
         self.refresh();
         let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
@@ -177,22 +183,22 @@ impl Search {
             && let Some(year) = year(last)
         {
             for (words, year) in [(rest, Some(year)), (words.as_slice(), None)] {
-                let found = self.find(words, year, profile, limit, fullwidth).await?;
+                let found = self.find(words, year, profile, access, limit, fullwidth).await?;
                 if !found.is_empty() {
                     return Ok(found);
                 }
             }
-            let found = self.alike(rest, Some(year), profile, limit).await?;
+            let found = self.alike(rest, Some(year), profile, access, limit).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
-            return self.alike(&words, None, profile, limit).await;
+            return self.alike(&words, None, profile, access, limit).await;
         }
-        let found = self.find(&words, None, profile, limit, fullwidth).await?;
+        let found = self.find(&words, None, profile, access, limit, fullwidth).await?;
         if !found.is_empty() {
             return Ok(found);
         }
-        self.alike(&words, None, profile, limit).await
+        self.alike(&words, None, profile, access, limit).await
     }
 
     /// The works with a name alike enough to `words`' letters, of `year` or
@@ -202,6 +208,7 @@ impl Search {
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
         limit: usize,
     ) -> Result<Vec<Found>, CatalogError> {
         let Some(index) = self.words().filter(|_| !words.is_empty() && !words.iter().any(|w| has_cjk(w))) else {
@@ -214,7 +221,7 @@ impl Search {
         // The index may be older than the names: each work is kept only if
         // a name it has now is alike enough, so a name gone finds nothing.
         let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
-        for row in self.inner.catalog.names_of(&ids, year, profile).await? {
+        for row in self.inner.catalog.names_of(&ids, year, profile, access).await? {
             let theirs: Vec<char> =
                 fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
             let Some(share) = alike_share(&ours, &theirs) else {
@@ -237,6 +244,7 @@ impl Search {
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
         limit: usize,
         fullwidth: bool,
     ) -> Result<Vec<Found>, CatalogError> {
@@ -244,7 +252,7 @@ impl Search {
             return Ok(Vec::new());
         }
         let catalog = &self.inner.catalog;
-        let names = catalog.names_as_typed(words, year, profile, fullwidth).await?;
+        let names = catalog.names_as_typed(words, year, profile, access, fullwidth).await?;
         let mut found = rank_as_typed(words, names);
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
@@ -259,7 +267,7 @@ impl Search {
             let slips = self.inner.cpu.run(move || index_.slips(&asked)).await?;
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
             if let Some(slips) = slips {
-                let names = catalog.names_matching(&slips, year, profile).await?;
+                let names = catalog.names_matching(&slips, year, profile, access).await?;
                 found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
             }
         }
@@ -325,6 +333,7 @@ impl Catalog {
         words: &[String],
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
         fullwidth: bool,
     ) -> Result<Vec<NameRow>, CatalogError> {
         // Chinese and Japanese, written without spaces, are matched by
@@ -347,19 +356,19 @@ impl Catalog {
         match (words, chars) {
             (Some(words), chars) => {
                 let mut names =
-                    self.names_matching_with(&words, chars.as_deref(), scan.as_deref(), year, profile).await?;
+                    self.names_matching_with(&words, chars.as_deref(), scan.as_deref(), year, profile, access).await?;
                 // The names read are the shortest: when there are more, those
                 // that begin with the query are read apart, so a long one
                 // isn't left out.
                 let cut = i64::try_from(names.len()).unwrap_or(i64::MAX) >= NAMES_AT_MOST;
                 if cut && chars.is_none() && scan.is_none() {
                     let phrase = latin.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
-                    names.extend(self.names_matching(&format!("^\"{phrase}\"*"), year, profile).await?);
+                    names.extend(self.names_matching(&format!("^\"{phrase}\"*"), year, profile, access).await?);
                 }
                 Ok(names)
             }
-            (None, Some(chars)) => self.names_by_chars(&chars, scan.as_deref(), year, profile).await,
-            (None, None) => self.names_scanned(scan.as_deref().unwrap_or("[]"), year, profile).await,
+            (None, Some(chars)) => self.names_by_chars(&chars, scan.as_deref(), year, profile, access).await,
+            (None, None) => self.names_scanned(scan.as_deref().unwrap_or("[]"), year, profile, access).await,
         }
     }
 
@@ -369,8 +378,9 @@ impl Catalog {
         words: &str,
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
     ) -> Result<Vec<NameRow>, CatalogError> {
-        self.names_matching_with(words, None, None, year, profile).await
+        self.names_matching_with(words, None, None, year, profile, access).await
     }
 
     async fn names_matching_with(
@@ -380,11 +390,14 @@ impl Catalog {
         scan: Option<&str>,
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
     ) -> Result<Vec<NameRow>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query_as!(
             NameRow,
             r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
-                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
+                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
+                              AND (?7 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?7))))
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
@@ -394,7 +407,16 @@ impl Catalog {
                        AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))
                        AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))
                        AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)
-                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                   AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
+                       AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?6) c
                JOIN works w ON w.id = c.id"#,
             words,
@@ -402,7 +424,9 @@ impl Catalog {
             chars,
             scan,
             year,
-            NAMES_AT_MOST
+            NAMES_AT_MOST,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -415,11 +439,14 @@ impl Catalog {
         scan: Option<&str>,
         year: Option<i64>,
         profile: Uuid,
+        access: &Access,
     ) -> Result<Vec<NameRow>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query_as!(
             NameRow,
             r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
-                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
+                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
+                              AND (?6 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?6))))
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
@@ -428,14 +455,25 @@ impl Catalog {
                      WHERE search_chars MATCH ?1 AND sn.kind = 'work'
                        AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE instr(sn.name, j.value) = 0))
                        AND (?4 IS NULL OR w.year BETWEEN ?4 - 1 AND ?4 + 1)
-                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                   AND (?6 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?6))))
+                       AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?5) c
                JOIN works w ON w.id = c.id"#,
             chars,
             profile,
             scan,
             year,
-            NAMES_AT_MOST
+            NAMES_AT_MOST,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -444,11 +482,19 @@ impl Catalog {
 
     /// Names with every one of `scan` (a JSON array of one or two
     /// characters each) in them, read one by one.
-    async fn names_scanned(&self, scan: &str, year: Option<i64>, profile: Uuid) -> Result<Vec<NameRow>, CatalogError> {
+    async fn names_scanned(
+        &self,
+        scan: &str,
+        year: Option<i64>,
+        profile: Uuid,
+        access: &Access,
+    ) -> Result<Vec<NameRow>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query_as!(
             NameRow,
             r#"SELECT c.id AS "work!: Uuid", c.name AS "name!", w.kind, w.title, w.sort_title, w.original_title, w.year,
-                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
+                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
+                              AND (?5 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?5))))
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
@@ -456,13 +502,24 @@ impl Catalog {
                      WHERE sn.kind = 'work'
                        AND NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(sn.name, j.value) = 0)
                        AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
-                       AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)
+                       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                   AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
+                       AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?4) c
                JOIN works w ON w.id = c.id"#,
             scan,
             profile,
             year,
-            NAMES_AT_MOST
+            NAMES_AT_MOST,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -470,22 +527,41 @@ impl Catalog {
     }
 
     /// The names now of works of `ids` the profile may see.
-    async fn names_of(&self, ids: &[Uuid], year: Option<i64>, profile: Uuid) -> Result<Vec<NameRow>, CatalogError> {
+    async fn names_of(
+        &self,
+        ids: &[Uuid],
+        year: Option<i64>,
+        profile: Uuid,
+        access: &Access,
+    ) -> Result<Vec<NameRow>, CatalogError> {
         let wanted = Value::Array(ids.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query_as!(
             NameRow,
             r#"SELECT w.id AS "work!: Uuid", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,
-                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)
+                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
+                              AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
                         AS "available!: bool",
                       EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
                FROM search_names sn JOIN works w ON w.id = sn.id
                WHERE sn.kind = 'work' AND sn.id IN (SELECT unhex(value) FROM json_each(?1))
                  AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)"#,
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                       AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
             wanted,
             profile,
-            year
+            year,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;

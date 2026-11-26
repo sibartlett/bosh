@@ -27,7 +27,7 @@ use crate::airplay::pairing::tests::FakeDevice;
 use crate::casts::Control;
 use crate::devices::{Found, Protocol};
 use crate::subtitled::Named;
-use crate::{Cast, CastError, Caster, Casting, Listening, Look, Options, Sees};
+use crate::{Cast, CastError, Caster, Casting, Listening, Look, Options};
 
 const TOKEN: &str = "a-token-long-enough-to-take";
 /// The owner's profile.
@@ -39,16 +39,6 @@ const FRIEND: Caster = Caster { account: Uuid::from_u128(4), profile: Uuid::from
 
 fn who(caster: Caster) -> targets::Who {
     targets::Who { account: caster.account, profile: caster.profile }
-}
-
-/// The catalog's rule as a profile's limits make it: every work, but none
-/// for the profile limited.
-struct Limited(Uuid);
-
-impl Sees for Limited {
-    fn sees<'a>(&'a self, profile: Uuid, _work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(std::future::ready(profile != self.0))
-    }
 }
 
 /// The devices a look finds, counted.
@@ -153,6 +143,12 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
             .unwrap();
     }
     tx.commit().await.unwrap();
+    // The kid's limits (accounts.md#limits): up to 12, unrated works
+    // hidden, so the movie, which has no rating, is hidden from it.
+    let limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    limits.set(KID.profile, kids).await.unwrap();
+    let seer = limits::Seer::new(limits, Arc::new(limits::NoHousehold));
     let seen = Arc::new(Seen::default());
     let options = Options {
         listening,
@@ -160,7 +156,9 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
         look: Box::new(FakeLook(seen.clone())),
         docker_bridge: false,
         cast_within,
-        sees: Some(Box::new(Limited(KID.profile))),
+        // The catalog's own rule, within the profiles' limits (#131).
+        sees: None,
+        seer: Some(seer),
     };
     let casting = Casting::new(context, db, catalog.clone(), playback.clone(), &[3; 32], options);
     casting.load().await.unwrap();
@@ -235,6 +233,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Off,
             choose_subtitles: false,
             direct_only: false,
+            limits: playback::PlayLimits::default(),
         };
         let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
         let played = self.playback.play(who, request).await.unwrap();
@@ -550,6 +549,7 @@ async fn an_airplay_casts_playlists_name_its_subtitles() {
         subtitles: SubtitlesAsked::Track(2),
         choose_subtitles: false,
         direct_only: false,
+        limits: playback::PlayLimits::default(),
     };
     let played = s.playback.play(Who { profile: SAM.profile, device: Uuid::from_u128(5) }, request).await.unwrap();
     assert!(played.method.is_stream());
@@ -763,6 +763,8 @@ async fn devices_are_the_households_targets_and_go_when_casting_does() {
     assert!(s.targets.list(&who(SAM)).is_empty());
 }
 
+/// With the catalog's own rule and real limits: a kid whose age limit hides
+/// the movie isn't shown what casts, and can't cast it (#131).
 #[tokio::test]
 async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_may_see_it() {
     let s = setup().await;

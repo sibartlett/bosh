@@ -15,7 +15,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD, fetch_again_after};
-use crate::{Catalog, CatalogError, Picture, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, Picture, next_seq, now_ms};
 
 /// A provider's credit, to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,16 +170,29 @@ impl Catalog {
         Ok(photo.as_deref().and_then(photo_of))
     }
 
-    /// `person`'s works that are in a library, newest first, with their
-    /// part in each.
-    pub async fn person_works(&self, person: Uuid) -> Result<Vec<PersonWork>, CatalogError> {
+    /// `person`'s works that `access` sees, newest first, with their part
+    /// in each.
+    pub async fn person_works(&self, access: &Access, person: Uuid) -> Result<Vec<PersonWork>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"SELECT c.work_id AS "work!: Uuid", COALESCE(w.date, CAST(w.year AS TEXT)) AS "date?: String",
                       c.role, c.character
                FROM credits c JOIN works w ON w.id = c.work_id
-               WHERE c.person_id = ?1 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)
+               WHERE c.person_id = ?1
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                ORDER BY COALESCE(w.date, CAST(w.year AS TEXT)) DESC, w.id, c.role != 'cast', c.role, c.position"#,
-            person
+            person,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -195,15 +208,28 @@ impl Catalog {
         Ok(works)
     }
 
-    /// How many works in a library each of `people` is credited in.
-    pub async fn people_counts(&self, people: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+    /// How many works `access` sees each of `people` is credited in.
+    pub async fn people_counts(&self, access: &Access, people: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::played::as_json(people);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
-            r#"SELECT c.person_id AS "person!: Uuid", COUNT(DISTINCT c.work_id) AS "works!: i64" FROM credits c
+            r#"SELECT c.person_id AS "person!: Uuid", COUNT(DISTINCT c.work_id) AS "works!: i64"
+               FROM credits c JOIN works w ON w.id = c.work_id
                WHERE c.person_id IN (SELECT unhex(value) FROM json_each(?1))
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                GROUP BY c.person_id"#,
-            wanted
+            wanted,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?
@@ -213,31 +239,60 @@ impl Catalog {
     }
 
     /// People whose name has a word starting with `query` (folded for
-    /// case), credited in a work in a library: those in the most works
-    /// first, at most `limit`.
-    pub async fn find_people(&self, query: &str, limit: u32) -> Result<Vec<PersonFound>, CatalogError> {
+    /// case), credited in a work `access` sees: those in the most such
+    /// works first, at most `limit`.
+    pub async fn find_people(
+        &self,
+        access: &Access,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<PersonFound>, CatalogError> {
         let words: Vec<String> = crate::search::fold(query);
         if words.is_empty() {
             return Ok(Vec::new());
         }
         let words = serde_json::Value::from(words).to_string();
         let limit = i64::from(limit);
-        // Each word searched for starts a word of the name, both folded.
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // Each word searched for starts a word of the name, both folded;
+        // the credits counted are those of works the profile sees.
         let rows = sqlx::query!(
-            r#"SELECT p.id AS "id!: Uuid", p.name, p.photo,
-                      (SELECT COUNT(DISTINCT c.work_id) FROM credits c WHERE c.person_id = p.id
-                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)) AS "works!: i64",
-                      (SELECT c.role FROM credits c WHERE c.person_id = p.id
-                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)
-                       GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role
-                       LIMIT 1) AS "role!: String"
-               FROM people p
-               WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) w WHERE instr(p.folded, ' ' || w.value) = 0)
-                 AND EXISTS (SELECT 1 FROM credits c JOIN library_works lw ON lw.work_id = c.work_id
-                             WHERE c.person_id = p.id)
-               ORDER BY "works!: i64" DESC, p.sort_name, p.id LIMIT ?2"#,
+            r#"SELECT id AS "id!: Uuid", name, photo, works AS "works!: i64", role AS "role!: String"
+               FROM (SELECT p.id, p.name, p.photo, p.sort_name,
+                            (SELECT COUNT(DISTINCT c.work_id) FROM credits c JOIN works w ON w.id = c.work_id
+                             WHERE c.person_id = p.id
+                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                               AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS works,
+                            (SELECT c.role FROM credits c JOIN works w ON w.id = c.work_id
+                             WHERE c.person_id = p.id
+                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                               AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                             GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role
+                             LIMIT 1) AS role
+                     FROM people p
+                     WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) q WHERE instr(p.folded, ' ' || q.value) = 0))
+               WHERE works > 0
+               ORDER BY works DESC, sort_name, id LIMIT ?2"#,
             words,
-            limit
+            limit,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;

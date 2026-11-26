@@ -1,0 +1,720 @@
+//! Profiles' limits and the owner's labels ([accounts.md](../../../specs/accounts.md#limits)):
+//! reading and setting a profile's limits, "What … sees" with its summary
+//! and "Check a title", labels on works, and the ratings a limit is picked
+//! from; and [`effective`], what every route that reads works asks first.
+//!
+//! Who may: an administrator, for every member profile; an account's main
+//! profile, for its account's other profiles, within its own limits (and
+//! it reads its own, the ceiling it sets them under). Nobody else reads a
+//! profile's limits, labels or birthday, and their refusals say none of
+//! them.
+
+use accounts::{HouseholdProfile, Role};
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use catalog::ratings;
+use limits::{Effective, Limits, LineKind};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
+use crate::{AppState, Viewer};
+
+/// What applies to `viewer` now: nothing for an administrator; otherwise
+/// its limits within its main profile's. Every route that reads works asks
+/// it first, and gives the catalog its access.
+pub(crate) async fn effective(state: &AppState, viewer: &Viewer) -> Result<Effective, Box<Response>> {
+    state.seer.effective(viewer.profile, viewer.admin).await.map_err(|err| {
+        tracing::error!("a profile's limits can't be read: {err}");
+        Box::new(ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response())
+    })
+}
+
+/// What `effective` allows in playing, as playback takes it.
+pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
+    playback::PlayLimits {
+        access: effective.access,
+        streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+        conversion: effective.playing.conversion,
+    }
+}
+
+/// `not_found` unless `viewer` sees `work`: a work it may not see answers
+/// as one that doesn't exist.
+pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Result<Effective, Box<Response>> {
+    let effective = effective(state, viewer).await?;
+    match state.catalog.sees(&effective.access, work).await {
+        Ok(true) => Ok(effective),
+        Ok(false) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(unreadable(err))),
+    }
+}
+
+fn unreadable(err: impl std::fmt::Display) -> Response {
+    tracing::error!("limits or the household can't be read: {err}");
+    ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response()
+}
+
+fn may_not() -> Response {
+    ApiError::new(ErrorCode::Forbidden, "limits.mayNot").into_response()
+}
+
+/// Who asks about whose limits.
+struct Asking {
+    /// The profile whose limits they are.
+    target: HouseholdProfile,
+    /// The asker is an administrator; otherwise its account's main profile.
+    admin: bool,
+}
+
+impl Asking {
+    /// The main profile whose limits cap the target's, if one does: its
+    /// account's, when that's a member's and isn't the target.
+    fn ceiling(&self) -> Option<(Uuid, String)> {
+        match &self.target.main_profile {
+            Some((id, role, name)) if *id != self.target.id && !role.is_admin() => Some((*id, name.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `viewer` may read `profile`'s limits: an administrator, or its
+/// account's main profile. A profile it can't know of answers `not_found`.
+async fn asking(state: &AppState, viewer: &Viewer, profile: Uuid) -> Result<Asking, Box<Response>> {
+    let target = state.accounts.household_profile(profile).await.map_err(|err| Box::new(unreadable(err)))?;
+    if viewer.admin {
+        return target
+            .map(|target| Asking { target, admin: true })
+            .ok_or_else(|| Box::new(ApiError::not_found().into_response()));
+    }
+    let Some(target) = target.filter(|t| t.account == viewer.account) else {
+        return Err(Box::new(ApiError::not_found().into_response()));
+    };
+    let main = target.main_profile.as_ref().is_some_and(|(id, _, _)| *id == viewer.profile);
+    if !main {
+        return Err(Box::new(may_not()));
+    }
+    Ok(Asking { target, admin: false })
+}
+
+/// A profile's limits, as an administrator or its main profile reads them.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProfileLimitsInfo {
+    profile: Uuid,
+    /// The profile's role: an administrator's has no limits.
+    role: String,
+    /// Its own limits, as set.
+    limits: Limits,
+    /// Its account's main profile's limits, which its own stay within,
+    /// when they cap it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    within: Option<MainLimits>,
+}
+
+/// The limits a profile's own stay within.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MainLimits {
+    profile: Uuid,
+    name: String,
+    limits: Limits,
+}
+
+/// The limits as `viewer` may read them: a main profile is told only of
+/// the libraries it sees itself, which an administrator may have set past
+/// its own.
+async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Result<ProfileLimitsInfo, Box<Response>> {
+    let read = |err| Box::new(unreadable(err));
+    let mut limits = state.seer.limits().of(asking.target.id).await.map_err(read)?;
+    if !asking.admin {
+        let asker = effective(state, viewer).await?;
+        if let Some(ids) = limits.libraries.as_mut() {
+            ids.retain(|id| asker.access.sees_library(*id));
+        }
+    }
+    let within = match asking.ceiling() {
+        Some((id, name)) => {
+            Some(MainLimits { profile: id, name, limits: state.seer.limits().of(id).await.map_err(read)? })
+        }
+        None => None,
+    };
+    Ok(ProfileLimitsInfo { profile: asking.target.id, role: asking.target.role.name().to_owned(), limits, within })
+}
+
+/// A profile's limits, and its main profile's that cap them.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/limits",
+    operation_id = "get_profile_limits",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The profile's id")),
+    responses(
+        (status = 200, description = "Its limits", body = ProfileLimitsInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 404, description = "There's no such profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_limits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let asking = match asking(&state, &viewer, id).await {
+        Ok(asking) => asking,
+        Err(response) => return *response,
+    };
+    match limits_info(&state, &viewer, &asking).await {
+        Ok(info) => Json(info).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Sets a member profile's limits: an administrator's, or its account's
+/// main profile's for its other profiles, within the main profile's own.
+/// They apply at once: to every request of the profile's sessions and
+/// tokens, and to the sessions it plays, which end if they no longer let
+/// them through (a file response already being sent runs to its end).
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/limits",
+    operation_id = "set_profile_limits",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The profile's id")),
+    request_body = Limits,
+    responses(
+        (status = 200, description = "Set", body = ProfileLimitsInfo),
+        (status = 400, description = "The body isn't limits", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 404, description = "There's no such profile", body = ApiError),
+        (status = 422, description = "A limit can't be used, or is past the main profile's; `details.fields` says which", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_limits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<Limits>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let asking = match asking(&state, &viewer, id).await {
+        Ok(asking) => asking,
+        Err(response) => return *response,
+    };
+    // A main profile sets its other profiles' limits, never its own.
+    if !asking.admin && asking.target.id == viewer.profile {
+        return may_not();
+    }
+    let Ok(Json(limits)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    if asking.target.role.is_admin() {
+        return ApiError::invalid("profile", "limits.invalid.adminHasNone").into_response();
+    }
+    let now = state.seer.limits().now();
+    if let Err(invalid) = limits.check(now) {
+        return ApiError::invalid(invalid.field, invalid.why).into_response();
+    }
+    if !asking.admin
+        && let Some((main, _)) = asking.ceiling()
+    {
+        let ceiling = match state.seer.limits().of(main).await {
+            Ok(ceiling) => ceiling,
+            Err(err) => return unreadable(err),
+        };
+        if let Err(invalid) = limits.within(&ceiling, now) {
+            return ApiError::invalid(invalid.field, invalid.why).into_response();
+        }
+    }
+    // A main profile isn't told of libraries an administrator set past its
+    // own, so what it sends keeps them.
+    let mut limits = limits;
+    if !asking.admin
+        && let Some(ids) = limits.libraries.as_mut()
+    {
+        let asker = match effective(&state, &viewer).await {
+            Ok(asker) => asker,
+            Err(response) => return *response,
+        };
+        let stored = match state.seer.limits().of(asking.target.id).await {
+            Ok(stored) => stored,
+            Err(err) => return unreadable(err),
+        };
+        for id in stored.libraries.unwrap_or_default() {
+            if !asker.access.sees_library(id) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    if let Err(err) = state.seer.limits().set(asking.target.id, limits).await {
+        return match err {
+            limits::LimitsError::Invalid(invalid) => ApiError::invalid(invalid.field, invalid.why).into_response(),
+            err => unreadable(err),
+        };
+    }
+    end_what_isnt_seen(&state).await;
+    match limits_info(&state, &viewer, &asking).await {
+        Ok(info) => Json(info).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Ends the sessions playing what their profile's limits no longer let
+/// through: limits and labels changed apply to sessions alive, a Jellyfin
+/// app's and a cast's included, not only to the next play. Every profile
+/// playing is checked, since a main profile's limits narrow its other
+/// profiles'. A stream's next request then finds its session ended; a
+/// file response already being sent runs to its end.
+pub(crate) async fn end_what_isnt_seen(state: &AppState) {
+    let Some(playback) = state.playback.get() else { return };
+    for profile in playback.live_profiles() {
+        match state.seer.effective(profile, false).await {
+            Ok(effective) => {
+                playback.end_unseen(profile, &effective.access).await;
+            }
+            Err(err) => tracing::warn!(%profile, "what a profile plays can't be checked against its limits: {err}"),
+        }
+    }
+}
+
+/// What a profile sees: how many works, of how many, and its limits in
+/// words.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Sees {
+    profile: Uuid,
+    /// Its name, for the words.
+    name: String,
+    /// The movies, shows… it sees now, in every library it sees.
+    works: i64,
+    /// The movies, shows… in every library the person asking sees.
+    of: i64,
+    /// Its own limits in words, in the request's language.
+    lines: Vec<SeesLine>,
+    /// Its main profile's limits, which come first, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    within: Option<SeesWithin>,
+}
+
+/// A main profile's limits in words.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SeesWithin {
+    name: String,
+    lines: Vec<SeesLine>,
+}
+
+/// A line of a summary of limits.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SeesLine {
+    /// `libraries`, `age`, `unrated`, `hidden`, `shown` or `playing`.
+    kind: String,
+    text: String,
+}
+
+fn lines(lines: Vec<limits::Line>, language: Lang) -> Vec<SeesLine> {
+    lines
+        .into_iter()
+        .map(|line| SeesLine {
+            kind: match line.kind {
+                LineKind::Libraries => "libraries",
+                LineKind::Age => "age",
+                LineKind::Unrated => "unrated",
+                LineKind::Hidden => "hidden",
+                LineKind::Shown => "shown",
+                LineKind::Playing => "playing",
+            }
+            .to_owned(),
+            text: line.text.render(language.0),
+        })
+        .collect()
+}
+
+/// What a profile sees under its limits within its main profile's: for
+/// administrators and the account's main profile.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/sees",
+    operation_id = "get_profile_sees",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The profile's id")),
+    responses(
+        (status = 200, description = "What it sees", body = Sees),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 404, description = "There's no such profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn sees(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    language: Lang,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let asking = match asking(&state, &viewer, id).await {
+        Ok(asking) => asking,
+        Err(response) => return *response,
+    };
+    let target_admin = asking.target.role.is_admin();
+    let effective = match state.seer.effective(asking.target.id, target_admin).await {
+        Ok(effective) => effective,
+        Err(err) => return unreadable(err),
+    };
+    // A main profile is told only of what it sees itself: the libraries it
+    // sees, by name, and the works in them as the whole.
+    let asker = if asking.admin {
+        Effective::none()
+    } else {
+        match self::effective(&state, &viewer).await {
+            Ok(asker) => asker,
+            Err(response) => return *response,
+        }
+    };
+    let (works, all) = match state.catalog.seen_count(&effective.access).await {
+        Ok(counts) => counts,
+        Err(err) => return unreadable(err),
+    };
+    let of = if asking.admin {
+        all
+    } else {
+        match state.catalog.seen_count(&asker.access).await {
+            Ok((theirs, _)) => theirs,
+            Err(err) => return unreadable(err),
+        }
+    };
+    let libraries = match state.catalog.libraries_seen(&asker.access).await {
+        Ok(libraries) => libraries,
+        Err(err) => return unreadable(err),
+    };
+    let now = state.seer.limits().now();
+    let own = if target_admin {
+        Limits::default()
+    } else {
+        match state.seer.limits().of(asking.target.id).await {
+            Ok(own) => own,
+            Err(err) => return unreadable(err),
+        }
+    };
+    let within = match asking.ceiling() {
+        Some((main, name)) => match state.seer.limits().of(main).await {
+            Ok(top) => Some(SeesWithin { name, lines: lines(limits::summary(&top, &libraries, now), language) }),
+            Err(err) => return unreadable(err),
+        },
+        None => None,
+    };
+    Json(Sees {
+        profile: asking.target.id,
+        name: asking.target.name.clone(),
+        works,
+        of,
+        lines: lines(limits::summary(&own, &libraries, now), language),
+        within,
+    })
+    .into_response()
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CheckQuery {
+    /// A title, or words of one.
+    q: String,
+}
+
+/// Whether a profile sees each work a title finds.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Checked {
+    items: Vec<CheckedWork>,
+}
+
+/// A work, and whether the profile sees it, with why.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CheckedWork {
+    id: Uuid,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i64>,
+    sees: bool,
+    /// Why, in order: what lets it through, then what keeps it out.
+    reasons: Vec<CheckReason>,
+}
+
+/// A reason a work is shown to a profile or not.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CheckReason {
+    /// It keeps the work out.
+    against: bool,
+    text: String,
+}
+
+/// How many works "Check a title" answers for.
+const CHECKED_AT_MOST: u32 = 8;
+
+/// "Check a title": the works a title finds among those the person asking
+/// sees, and whether the profile sees each, with why.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/sees/check",
+    operation_id = "check_profile_sees",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The profile's id"), CheckQuery),
+    responses(
+        (status = 200, description = "The works found, each with whether the profile sees it", body = Checked),
+        (status = 400, description = "`q` is missing or too long", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 404, description = "There's no such profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    language: Lang,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<CheckQuery>, QueryRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let asking = match asking(&state, &viewer, id).await {
+        Ok(asking) => asking,
+        Err(response) => return *response,
+    };
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
+    };
+    if query.q.trim().is_empty() || query.q.chars().count() > catalog::QUERY_AT_MOST {
+        return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
+    }
+    // The person asking finds only what they may see themselves, and is
+    // told only of the libraries they see.
+    let asker = match effective(&state, &viewer).await {
+        Ok(asker) => asker,
+        Err(response) => return *response,
+    };
+    let found = match state.search.works(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
+        Ok(found) => found,
+        Err(err) => return unreadable(err),
+    };
+    let ids: Vec<Uuid> = found.iter().map(|f| f.id).collect();
+    let works = match state.catalog.works_checked(&ids).await {
+        Ok(works) => works,
+        Err(err) => return unreadable(err),
+    };
+    let now = state.seer.limits().now();
+    let target_admin = asking.target.role.is_admin();
+    let own = if target_admin {
+        Limits::default()
+    } else {
+        match state.seer.limits().of(asking.target.id).await {
+            Ok(own) => own,
+            Err(err) => return unreadable(err),
+        }
+    };
+    let ceiling = match asking.ceiling() {
+        Some((main, name)) => match state.seer.limits().of(main).await {
+            Ok(top) => Some((top, name)),
+            Err(err) => return unreadable(err),
+        },
+        None => None,
+    };
+    let items = works
+        .into_iter()
+        .map(|mut work| {
+            work.libraries.retain(|l| asker.access.sees_library(l.id));
+            let verdict = limits::check(
+                &work,
+                &asking.target.name,
+                &own,
+                ceiling.as_ref().map(|(top, name)| (top, name.as_str())),
+                now,
+            );
+            CheckedWork {
+                id: work.id,
+                title: work.title,
+                year: work.year,
+                sees: verdict.sees,
+                reasons: verdict
+                    .reasons
+                    .into_iter()
+                    .map(|r| CheckReason { against: r.against, text: r.text.render(language.0) })
+                    .collect(),
+            }
+        })
+        .collect();
+    Json(Checked { items }).into_response()
+}
+
+/// The labels on works.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LabelList {
+    /// By name, each once.
+    items: Vec<String>,
+}
+
+/// The server's labels, each once: for administrators and accounts' main
+/// profiles, who set limits with them. Nobody else reads them.
+#[utoipa::path(
+    get,
+    path = "/labels",
+    operation_id = "list_labels",
+    tag = "household",
+    responses(
+        (status = 200, description = "The labels", body = LabelList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Neither an administrator nor an account's main profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn labels(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    if !viewer.admin {
+        match sees_labels(&state, &viewer).await {
+            Ok(true) => {}
+            Ok(false) => return may_not(),
+            Err(response) => return *response,
+        }
+    }
+    match state.catalog.labels().await {
+        Ok(items) => Json(LabelList { items }).into_response(),
+        Err(err) => unreadable(err),
+    }
+}
+
+/// Whether `viewer` may see labels: an administrator, or an account's
+/// main profile.
+pub(crate) async fn sees_labels(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
+    if viewer.admin {
+        return Ok(true);
+    }
+    let me = state.accounts.household_profile(viewer.profile).await.map_err(|err| Box::new(unreadable(err)))?;
+    Ok(me.is_some_and(|me| me.main || me.role != Role::Member))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct LabelsRequest {
+    /// The work's labels, all of them: those not named are taken off.
+    labels: Vec<String>,
+}
+
+/// Sets a work's labels, as an administrator.
+#[utoipa::path(
+    put,
+    path = "/works/{id}/labels",
+    operation_id = "set_work_labels",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    request_body = LabelsRequest,
+    responses(
+        (status = 200, description = "Its labels, as kept", body = LabelList),
+        (status = 400, description = "The body isn't labels", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work, or it's a season, an episode or an extra, which go by their top-level work's labels", body = ApiError),
+        (status = 422, description = "A label can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_work_labels(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<LabelsRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = crate::libraries::admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    match state.catalog.set_work_labels(id, &body.labels).await {
+        Ok(Some(items)) => {
+            end_what_isnt_seen(&state).await;
+            Json(LabelList { items }).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
+        Err(err) => unreadable(err),
+    }
+}
+
+/// The ratings a limit is picked from: each country's system.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RatingSystems {
+    items: Vec<RatingSystem>,
+}
+
+/// A country's ratings, youngest first.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RatingSystem {
+    /// ISO 3166.
+    country: String,
+    ratings: Vec<RatingInfo>,
+}
+
+/// A rating, and the age it's for (0 for all ages).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RatingInfo {
+    rating: String,
+    age: u8,
+}
+
+/// Every country's ratings a limit can be picked as.
+#[utoipa::path(
+    get,
+    path = "/limits/ratings",
+    operation_id = "list_limit_ratings",
+    tag = "household",
+    responses(
+        (status = 200, description = "Each country's ratings", body = RatingSystems),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if state.auth.viewer(&headers).await.is_none() {
+        return ApiError::unauthorized().into_response();
+    }
+    let items = ratings::rating_countries()
+        .into_iter()
+        .map(|country| RatingSystem {
+            country: country.to_owned(),
+            ratings: ratings::ratings_of(country)
+                .into_iter()
+                .map(|o| RatingInfo { rating: o.rating, age: o.age })
+                .collect(),
+        })
+        .collect();
+    Json(RatingSystems { items }).into_response()
+}

@@ -316,7 +316,8 @@ pub(crate) struct Decision {
     /// `subtitle_pictures` (the subtitles are pictures, drawn into the
     /// video), `subtitle_format` (the device shows neither the subtitles'
     /// format nor WebVTT: drawn in), `subtitles_left_out` (they can't
-    /// show here).
+    /// show here), `copy_unreachable` (the copy asked for is offline or
+    /// out of reach: another plays).
     reasons: Vec<String>,
     /// The subtitles that show; null for none.
     subtitles: Option<SubtitlesAnswer>,
@@ -494,9 +495,9 @@ impl Decision {
         (status = 200, description = "The decision", body = Decision),
         (status = 400, description = "The body isn't a play request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 404, description = "No such work or copy", body = ApiError),
+        (status = 404, description = "No such work, or one the profile doesn't see", body = ApiError),
         (status = 422, description = "`not_playable`: no copy plays on this device; `details.reasons` says why", body = ApiError),
-        (status = 429, description = "`limit_reached`: a stream or conversion limit; `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`", body = ApiError),
+        (status = 429, description = "`limit_reached`: a stream or conversion limit (`no_conversion`: the profile's limits allow none, and no copy plays as it is); `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`", body = ApiError),
         (status = 503, description = "Every copy is offline, or a stream is needed and the transcoder isn't running", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -515,6 +516,10 @@ pub(crate) async fn play(
     };
     let Some(playback) = state.playback.get() else {
         return unavailable();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
     };
     let request = PlayRequest {
         work: body.work,
@@ -538,6 +543,7 @@ pub(crate) async fn play(
         },
         choose_subtitles: true,
         direct_only: false,
+        limits: crate::profile_limits::play_limits(effective),
     };
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => Json(Decision::new(played)).into_response(),
@@ -937,6 +943,7 @@ fn play_error(err: PlayError) -> Response {
                 Limit::Streams => "play.limit.streams",
                 Limit::Conversions | Limit::VideoConversions => "play.limit.conversions",
                 Limit::NoVideoConversion => "play.limit.noVideoConversion",
+                Limit::NoConversion => "play.limit.noConversion",
             };
             ApiError::new(ErrorCode::LimitReached, message)
                 .with_details(serde_json::json!({ "limit": limit.as_str(), "sessions": sessions }))

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"work!: Uuid\", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0)\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM search_names sn JOIN works w ON w.id = sn.id\n               WHERE sn.kind = 'work' AND sn.id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id)",
+  "query": "SELECT w.id AS \"work!: Uuid\", sn.name, w.kind, w.title, w.sort_title, w.original_title, w.year,\n                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0\n                              AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))\n                        AS \"available!: bool\",\n                      EXISTS (SELECT 1 FROM work_states ws WHERE ws.profile_id = ?2 AND ws.work_id = w.id\n                              AND (ws.watched = 1 OR ws.times_watched > 0)) AS \"watched!: bool\"\n               FROM search_names sn JOIN works w ON w.id = sn.id\n               WHERE sn.kind = 'work' AND sn.id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)\n                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))\n                       AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))",
   "describe": {
     "columns": [
       {
@@ -94,7 +94,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 5
     },
     "nullable": [
       true,
@@ -108,5 +108,5 @@
       false
     ]
   },
-  "hash": "74983df80357c6ba17160607cb18d3a223c96bb7534c36d221f69e59b8b4a23d"
+  "hash": "14acbaac3e508b81adce0ca4335c468ae2dd31c2cab0c28879c5716375340f0f"
 }

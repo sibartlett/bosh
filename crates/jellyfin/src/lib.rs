@@ -131,6 +131,8 @@ struct Inner {
     catalog: Catalog,
     playback: Playback,
     blobs: Option<metadata::Blobs>,
+    /// What each profile may see and play (accounts.md#limits).
+    seer: limits::Seer,
     keys: Keys,
     plays: Mutex<play::Plays>,
     /// Held while a stream starts a play, so requests at once start one.
@@ -146,12 +148,14 @@ impl Jellyfin {
     /// restarts and differ between servers. `server_language` is the one
     /// the server's own API is given (`Api::with_server_language`), which
     /// forgets it when Settings → Server changes it.
+    #[allow(clippy::too_many_arguments, reason = "the server's parts it answers over, each required")]
     pub fn new(
         context: Context,
         accounts: Accounts,
         catalog: Catalog,
         playback: Playback,
         blobs: Option<metadata::Blobs>,
+        seer: limits::Seer,
         secret_key: &[u8; 32],
         server_language: i18n::ServerLanguage,
     ) -> Self {
@@ -162,6 +166,7 @@ impl Jellyfin {
                 catalog,
                 playback,
                 blobs,
+                seer,
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
                 starting: tokio::sync::Mutex::new(()),
@@ -374,6 +379,19 @@ pub(crate) type JfResult<T> = Result<T, JfError>;
 /// `X-MediaBrowser-Token`, or `api_key` in the query).
 pub(crate) struct Caller {
     pub(crate) token: TokenViewer,
+    /// What its profile may see and play: every listing, item, picture and
+    /// play goes through it, and a work it doesn't see isn't there.
+    pub(crate) limits: limits::Effective,
+}
+
+impl Jellyfin {
+    /// What applies to `token`'s profile now.
+    pub(crate) async fn limits_of(&self, token: &TokenViewer) -> JfResult<limits::Effective> {
+        self.inner.seer.effective(token.profile, token.role.is_admin()).await.map_err(|err| {
+            tracing::error!("the Jellyfin-compatible API can't read a profile's limits: {err}");
+            JfError::Internal
+        })
+    }
 }
 
 impl FromRequestParts<Jellyfin> for Caller {
@@ -383,7 +401,8 @@ impl FromRequestParts<Jellyfin> for Caller {
         let client = Client::of(&parts.headers);
         let token = request_token(parts, &client).ok_or(JfError::Unauthorized)?;
         let token = jellyfin.inner.accounts.jellyfin_token(&token).await?.ok_or(JfError::Unauthorized)?;
-        Ok(Self { token })
+        let limits = jellyfin.limits_of(&token).await?;
+        Ok(Self { token, limits })
     }
 }
 

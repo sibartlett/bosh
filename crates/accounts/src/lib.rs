@@ -860,6 +860,63 @@ impl Accounts {
     }
 }
 
+/// A profile in its household, for its limits (accounts.md#limits).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseholdProfile {
+    pub id: Uuid,
+    pub account: Uuid,
+    pub name: String,
+    pub role: Role,
+    /// It's its account's main profile.
+    pub main: bool,
+    /// Its account's main profile: id, role and name.
+    pub main_profile: Option<(Uuid, Role, String)>,
+}
+
+impl Accounts {
+    /// `profile` in its household: its account, role and name, and its
+    /// account's main profile.
+    pub async fn household_profile(&self, profile: Uuid) -> Result<Option<HouseholdProfile>, AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT p.id AS "id!: Uuid", p.account_id AS "account!: Uuid", p.name, p.role, p.main AS "main!: bool",
+                      m.id AS "main_id?: Uuid", m.role AS "main_role?: i64", m.name AS "main_name?: String"
+               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1
+               WHERE p.id = ?1"#,
+            profile
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        Ok(row.map(|r| HouseholdProfile {
+            id: r.id,
+            account: r.account,
+            name: r.name,
+            role: Role::from_number(r.role),
+            main: r.main,
+            main_profile: match (r.main_id, r.main_role, r.main_name) {
+                (Some(id), Some(role), Some(name)) => Some((id, Role::from_number(role), name)),
+                _ => None,
+            },
+        }))
+    }
+}
+
+/// Limits read the household from here (`::limits::Household`).
+impl ::limits::Household for Accounts {
+    fn who<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<::limits::Who>, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let found = self.household_profile(profile).await.map_err(|err| err.to_string())?;
+            Ok(found.map(|p| ::limits::Who {
+                profile: p.id,
+                admin: p.role.is_admin(),
+                main: p.main_profile.map(|(id, role, _)| ::limits::MainProfile { id, admin: role.is_admin() }),
+            }))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

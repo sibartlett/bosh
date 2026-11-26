@@ -1,0 +1,239 @@
+//! The age a content rating is for ([accounts.md](../../../specs/accounts.md#age-limits)):
+//! read by the country the rating was given in, since one rating means
+//! different ages in different countries ("A" is for all ages in Denmark
+//! and adults in India), movies' and TV's apart where they differ
+//! (Canada's PG is 10 for a movie and 8 on TV). A country not here goes by
+//! the US's ratings, then by the number in the rating; a rating nothing
+//! reads is unrated.
+//!
+//! The ages are each system's own: the youngest a work so rated is for,
+//! 0 for all ages. An advisory rating ("PG", "12A") is the age it advises.
+
+use std::collections::BTreeSet;
+
+/// Where a row of the table applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Both,
+    Movies,
+    Tv,
+}
+
+use Scope::{Both, Movies, Tv};
+
+/// The countries' ratings, in each system's order: a country, where the
+/// rating applies, the rating as the system writes it, and its age.
+#[rustfmt::skip]
+const TABLE: &[(&str, Scope, &str, u8)] = &[
+    ("US", Movies, "G", 0), ("US", Movies, "PG", 10), ("US", Movies, "PG-13", 13), ("US", Movies, "R", 17), ("US", Movies, "NC-17", 18),
+    ("US", Tv, "TV-Y", 0), ("US", Tv, "TV-G", 0), ("US", Tv, "TV-Y7", 7), ("US", Tv, "TV-PG", 10), ("US", Tv, "TV-14", 14), ("US", Tv, "TV-MA", 17),
+    ("GB", Both, "U", 0), ("GB", Both, "PG", 8), ("GB", Both, "12A", 12), ("GB", Both, "12", 12), ("GB", Both, "15", 15), ("GB", Both, "18", 18), ("GB", Both, "R18", 18),
+    ("IE", Movies, "G", 0), ("IE", Movies, "PG", 8), ("IE", Movies, "12A", 12), ("IE", Movies, "15A", 15), ("IE", Movies, "16", 16), ("IE", Movies, "18", 18),
+    ("IE", Tv, "GA", 0), ("IE", Tv, "CH", 0), ("IE", Tv, "PS", 15), ("IE", Tv, "MA", 18),
+    ("CA", Movies, "G", 0), ("CA", Movies, "PG", 10), ("CA", Movies, "14A", 14), ("CA", Movies, "18A", 18), ("CA", Movies, "R", 18), ("CA", Movies, "A", 18),
+    ("CA", Movies, "13+", 13), ("CA", Movies, "16+", 16), ("CA", Movies, "18+", 18),
+    ("CA", Tv, "C", 0), ("CA", Tv, "C8", 8), ("CA", Tv, "G", 0), ("CA", Tv, "PG", 8), ("CA", Tv, "14+", 14), ("CA", Tv, "18+", 18),
+    ("AU", Both, "G", 0), ("AU", Both, "PG", 8), ("AU", Both, "M", 15), ("AU", Both, "MA15+", 15), ("AU", Both, "R18+", 18), ("AU", Both, "X18+", 18),
+    ("AU", Tv, "P", 0), ("AU", Tv, "C", 0), ("AU", Tv, "AV15+", 15),
+    ("NZ", Both, "G", 0), ("NZ", Both, "PG", 8), ("NZ", Both, "M", 16), ("NZ", Both, "R13", 13), ("NZ", Both, "RP13", 13), ("NZ", Both, "R15", 15),
+    ("NZ", Both, "R16", 16), ("NZ", Both, "RP16", 16), ("NZ", Both, "R18", 18), ("NZ", Both, "RP18", 18), ("NZ", Both, "R", 18),
+    ("DE", Both, "0", 0), ("DE", Both, "6", 6), ("DE", Both, "12", 12), ("DE", Both, "16", 16), ("DE", Both, "18", 18),
+    ("DE", Both, "FSK 0", 0), ("DE", Both, "FSK 6", 6), ("DE", Both, "FSK 12", 12), ("DE", Both, "FSK 16", 16), ("DE", Both, "FSK 18", 18),
+    ("AT", Both, "0", 0), ("AT", Both, "6", 6), ("AT", Both, "10", 10), ("AT", Both, "12", 12), ("AT", Both, "14", 14), ("AT", Both, "16", 16), ("AT", Both, "18", 18),
+    ("CH", Both, "0", 0), ("CH", Both, "6", 6), ("CH", Both, "8", 8), ("CH", Both, "10", 10), ("CH", Both, "12", 12), ("CH", Both, "14", 14), ("CH", Both, "16", 16), ("CH", Both, "18", 18),
+    ("FR", Both, "U", 0), ("FR", Both, "TP", 0), ("FR", Both, "10", 10), ("FR", Both, "12", 12), ("FR", Both, "16", 16), ("FR", Both, "18", 18),
+    ("BE", Both, "AL", 0), ("BE", Both, "KT", 0), ("BE", Both, "EA", 0), ("BE", Both, "6", 6), ("BE", Both, "9", 9), ("BE", Both, "12", 12),
+    ("BE", Both, "14", 14), ("BE", Both, "16", 16), ("BE", Both, "KNT", 16), ("BE", Both, "ENA", 16), ("BE", Both, "18", 18),
+    ("NL", Both, "AL", 0), ("NL", Both, "6", 6), ("NL", Both, "9", 9), ("NL", Both, "12", 12), ("NL", Both, "14", 14), ("NL", Both, "16", 16), ("NL", Both, "18", 18),
+    ("DK", Both, "A", 0), ("DK", Both, "7", 7), ("DK", Both, "11", 11), ("DK", Both, "15", 15),
+    ("SE", Both, "Btl", 0), ("SE", Both, "7", 7), ("SE", Both, "11", 11), ("SE", Both, "15", 15),
+    ("NO", Both, "A", 0), ("NO", Both, "6", 6), ("NO", Both, "9", 9), ("NO", Both, "12", 12), ("NO", Both, "15", 15), ("NO", Both, "18", 18),
+    ("FI", Both, "S", 0), ("FI", Both, "T", 0), ("FI", Both, "K-7", 7), ("FI", Both, "K-12", 12), ("FI", Both, "K-16", 16), ("FI", Both, "K-18", 18),
+    ("ES", Both, "A", 0), ("ES", Both, "APTA", 0), ("ES", Both, "TP", 0), ("ES", Both, "Ai", 0), ("ES", Both, "7", 7), ("ES", Both, "12", 12),
+    ("ES", Both, "16", 16), ("ES", Both, "18", 18), ("ES", Both, "X", 18),
+    ("PT", Both, "M/3", 3), ("PT", Both, "M/4", 4), ("PT", Both, "M/6", 6), ("PT", Both, "M/12", 12), ("PT", Both, "M/14", 14), ("PT", Both, "M/16", 16), ("PT", Both, "M/18", 18),
+    ("IT", Both, "T", 0), ("IT", Both, "6+", 6), ("IT", Both, "VM14", 14), ("IT", Both, "14+", 14), ("IT", Both, "VM18", 18), ("IT", Both, "18+", 18),
+    ("BR", Both, "L", 0), ("BR", Both, "AL", 0), ("BR", Both, "10", 10), ("BR", Both, "12", 12), ("BR", Both, "14", 14), ("BR", Both, "16", 16), ("BR", Both, "18", 18),
+    ("MX", Both, "AA", 0), ("MX", Both, "A", 0), ("MX", Both, "B", 12), ("MX", Both, "B-15", 15), ("MX", Both, "C", 18), ("MX", Both, "D", 18),
+    ("AR", Both, "ATP", 0), ("AR", Both, "+13", 13), ("AR", Both, "+16", 16), ("AR", Both, "+18", 18), ("AR", Both, "C", 18),
+    ("JP", Both, "G", 0), ("JP", Both, "PG12", 12), ("JP", Both, "R15+", 15), ("JP", Both, "R18+", 18),
+    ("KR", Both, "ALL", 0), ("KR", Both, "12", 12), ("KR", Both, "15", 15), ("KR", Both, "18", 18), ("KR", Tv, "7", 7), ("KR", Tv, "19", 19),
+    ("IN", Both, "U", 0), ("IN", Both, "U/A 7+", 7), ("IN", Both, "UA", 12), ("IN", Both, "U/A 13+", 13), ("IN", Both, "U/A 16+", 16), ("IN", Both, "A", 18), ("IN", Both, "S", 18),
+    ("RU", Both, "0+", 0), ("RU", Both, "6+", 6), ("RU", Both, "12+", 12), ("RU", Both, "16+", 16), ("RU", Both, "18+", 18),
+    ("PL", Both, "AL", 0), ("PL", Both, "7", 7), ("PL", Both, "12", 12), ("PL", Both, "15", 15), ("PL", Both, "16", 16), ("PL", Both, "18", 18),
+    ("HK", Both, "I", 0), ("HK", Both, "IIA", 8), ("HK", Both, "IIB", 15), ("HK", Both, "III", 18),
+    ("ZA", Both, "A", 0), ("ZA", Both, "PG", 10), ("ZA", Both, "7-9PG", 7), ("ZA", Both, "10-12PG", 10), ("ZA", Both, "13", 13), ("ZA", Both, "16", 16), ("ZA", Both, "18", 18), ("ZA", Both, "X18", 18),
+];
+
+/// Ratings no system gives an age: the work is unrated.
+const UNRATED: &[&str] = &["NR", "UNRATED", "NOTRATED", "UR", "NONE"];
+
+/// The oldest age a limit can be: past it, nothing is held back.
+pub const AGE_AT_MOST: u8 = 21;
+
+/// Whether `kind` reads TV's ratings: shows and theirs.
+fn is_tv(kind: &str) -> bool {
+    matches!(kind, "show" | "season" | "episode")
+}
+
+/// A rating as compared: in capitals, without spaces, dashes, slashes or
+/// dots, and without a leading "Rated".
+fn normal(rating: &str) -> String {
+    let rating = rating.trim();
+    let rating = match rating.get(..6) {
+        Some(head) if head.eq_ignore_ascii_case("rated ") => rating.get(6..).unwrap_or(rating),
+        _ => rating,
+    };
+    rating.chars().filter(|c| !matches!(c, ' ' | '-' | '_' | '/' | '.')).flat_map(char::to_uppercase).collect()
+}
+
+/// The age of `rating` in `country`'s table for a work of `kind`, if the
+/// table has the country and the rating.
+fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
+    let tv = is_tv(kind);
+    let wanted = normal(rating);
+    let rows = || TABLE.iter().filter(|(c, _, r, _)| c.eq_ignore_ascii_case(country) && normal(r) == wanted);
+    // The row for movies or TV first, where they differ; then one for
+    // both; then the other's (a made-for-TV movie rated TV-MA, a show
+    // rated R), rather than reading it as unrated.
+    rows()
+        .find(|(_, scope, _, _)| *scope == if tv { Tv } else { Movies })
+        .or_else(|| rows().find(|(_, scope, _, _)| *scope == Both))
+        .or_else(|| rows().next())
+        .map(|(_, _, _, age)| *age)
+}
+
+/// Whether the table has `country`'s ratings.
+pub fn has_country(country: &str) -> bool {
+    TABLE.iter().any(|(c, ..)| c.eq_ignore_ascii_case(country))
+}
+
+/// The age `rating`, given in `country` (or, without one, in `fallback`,
+/// the server's country), is for, for a work of `kind`; `None` when it's
+/// unrated or can't be read.
+pub fn age_of(rating: &str, country: Option<&str>, fallback: &str, kind: &str) -> Option<u8> {
+    let country = country.filter(|c| !c.trim().is_empty()).unwrap_or(fallback);
+    let wanted = normal(rating);
+    if wanted.is_empty() || UNRATED.contains(&wanted.as_str()) {
+        return None;
+    }
+    if let Some(age) = in_table(country, kind, rating) {
+        return Some(age);
+    }
+    if !has_country(country)
+        && let Some(age) = in_table("US", kind, rating)
+    {
+        return Some(age);
+    }
+    number_in(rating)
+}
+
+/// The first number in `rating`, if it's an age.
+fn number_in(rating: &str) -> Option<u8> {
+    let digits: String =
+        rating.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).take(3).collect();
+    digits.parse::<u8>().ok().filter(|age| *age <= AGE_AT_MOST)
+}
+
+/// A rating of a country's system, as a limit offers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RatingOption {
+    /// As the system writes it: "12A".
+    pub rating: String,
+    pub age: u8,
+}
+
+/// The countries whose ratings a limit can be picked from, by code.
+pub fn rating_countries() -> Vec<&'static str> {
+    let countries: BTreeSet<&str> = TABLE.iter().map(|(c, ..)| *c).collect();
+    countries.into_iter().collect()
+}
+
+/// `country`'s movie ratings, youngest first, each once: what a limit
+/// picked as a rating offers. Empty for a country not in the table.
+pub fn ratings_of(country: &str) -> Vec<RatingOption> {
+    let mut options: Vec<RatingOption> = Vec::new();
+    for (c, scope, rating, age) in TABLE {
+        if c.eq_ignore_ascii_case(country)
+            && *scope != Tv
+            && !options.iter().any(|o| normal(&o.rating) == normal(rating))
+        {
+            options.push(RatingOption { rating: (*rating).to_owned(), age: *age });
+        }
+    }
+    options.sort_by_key(|o| o.age);
+    options
+}
+
+/// The age of `rating` picked from `country`'s system for a limit, if it's
+/// one of the system's.
+pub fn limit_age(country: &str, rating: &str) -> Option<u8> {
+    ratings_of(country).into_iter().find(|o| normal(&o.rating) == normal(rating)).map(|o| o.age)
+}
+
+/// The highest of `country`'s movie ratings for `age` or younger: a plain
+/// age said as a rating, where the system has one for it.
+pub fn rating_for(country: &str, age: u8) -> Option<String> {
+    ratings_of(country).into_iter().filter(|o| o.age <= age).max_by_key(|o| o.age).map(|o| o.rating)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rating_is_read_by_the_country_it_was_given_in() {
+        assert_eq!(age_of("A", Some("DK"), "US", "movie"), Some(0));
+        assert_eq!(age_of("A", Some("IN"), "US", "movie"), Some(18));
+        assert_eq!(age_of("12A", Some("GB"), "US", "movie"), Some(12));
+        assert_eq!(age_of("PG-13", Some("US"), "GB", "movie"), Some(13));
+        assert_eq!(age_of("pg13", Some("us"), "GB", "movie"), Some(13));
+        assert_eq!(age_of("Rated R", Some("US"), "GB", "movie"), Some(17));
+    }
+
+    #[test]
+    fn movies_and_tv_differ_where_the_system_does() {
+        assert_eq!(age_of("PG", Some("CA"), "US", "movie"), Some(10));
+        assert_eq!(age_of("PG", Some("CA"), "US", "show"), Some(8));
+        assert_eq!(age_of("TV-MA", Some("US"), "US", "episode"), Some(17));
+        // The other's rating where the system has none of its own for it.
+        assert_eq!(age_of("TV-MA", Some("US"), "US", "movie"), Some(17));
+        assert_eq!(age_of("R", Some("US"), "US", "show"), Some(17));
+    }
+
+    #[test]
+    fn without_a_country_the_servers_is_read() {
+        assert_eq!(age_of("PG", None, "GB", "movie"), Some(8));
+        assert_eq!(age_of("PG", None, "US", "movie"), Some(10));
+        assert_eq!(age_of("PG", Some(" "), "GB", "movie"), Some(8));
+    }
+
+    #[test]
+    fn a_country_not_in_the_table_goes_by_the_us_then_the_number() {
+        assert_eq!(age_of("PG-13", Some("XK"), "US", "movie"), Some(13));
+        assert_eq!(age_of("K-15", Some("XK"), "US", "movie"), Some(15));
+        // A known country's rating it doesn't have: its number.
+        assert_eq!(age_of("FSK ab 12", Some("DE"), "US", "movie"), Some(12));
+        assert_eq!(age_of("Banned", Some("XK"), "US", "movie"), None);
+    }
+
+    #[test]
+    fn unrated_and_unreadable_ratings_have_no_age() {
+        assert_eq!(age_of("NR", Some("US"), "US", "movie"), None);
+        assert_eq!(age_of("Not Rated", Some("US"), "US", "movie"), None);
+        assert_eq!(age_of("", Some("US"), "US", "movie"), None);
+        assert_eq!(age_of("99", Some("XK"), "US", "movie"), None);
+    }
+
+    #[test]
+    fn a_system_offers_its_movie_ratings_youngest_first() {
+        let gb: Vec<String> = ratings_of("GB").into_iter().map(|o| o.rating).collect();
+        assert_eq!(gb, ["U", "PG", "12A", "12", "15", "18", "R18"]);
+        assert_eq!(limit_age("GB", "12a"), Some(12));
+        assert_eq!(limit_age("GB", "PG-13"), None);
+        assert_eq!(rating_for("US", 8), Some("G".into()));
+        assert_eq!(rating_for("US", 13), Some("PG-13".into()));
+        assert!(ratings_of("XK").is_empty());
+        assert_eq!(rating_countries().len(), 29);
+    }
+}

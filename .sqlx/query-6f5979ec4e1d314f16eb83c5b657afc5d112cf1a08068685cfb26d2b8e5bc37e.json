@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", kind, title, year FROM works WHERE id = ?1",
+  "query": "SELECT b.id AS \"id!: Uuid\", b.name, b.kind FROM library_works lw\n                   JOIN libraries b ON b.id = lw.library_id\n                   WHERE lw.work_id = ?1 ORDER BY b.position, b.name",
   "describe": {
     "columns": [
       {
@@ -9,41 +9,30 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "works",
+            "table": "libraries",
             "name": "id"
           }
         }
       },
       {
-        "name": "kind",
+        "name": "name",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "kind"
+            "table": "libraries",
+            "name": "name"
           }
         }
       },
       {
-        "name": "title",
+        "name": "kind",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "title"
-          }
-        }
-      },
-      {
-        "name": "year",
-        "ordinal": 3,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "works",
-            "name": "year"
+            "table": "libraries",
+            "name": "kind"
           }
         }
       }
@@ -54,9 +43,8 @@
     "nullable": [
       true,
       false,
-      false,
-      true
+      false
     ]
   },
-  "hash": "5eb4291401001ecc8ec2d091630d052a3b2b90431bfbda345ca34ff477f39a34"
+  "hash": "6f5979ec4e1d314f16eb83c5b657afc5d112cf1a08068685cfb26d2b8e5bc37e"
 }

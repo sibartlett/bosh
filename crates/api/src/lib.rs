@@ -25,6 +25,7 @@ mod manage;
 mod needs_match;
 mod network;
 mod people;
+mod profile_limits;
 mod play;
 mod problems;
 mod remote;
@@ -153,6 +154,9 @@ pub(crate) struct Inner {
     session_check: OnceLock<Duration>,
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
+    /// What each profile may see and play: its limits, within its main
+    /// profile's.
+    pub(crate) seer: limits::Seer,
     pub(crate) catalog: Catalog,
     /// Search over the catalog, with its index of slips.
     pub(crate) search: catalog::Search,
@@ -234,6 +238,8 @@ impl Api {
     ) -> Self {
         let hub = Hub::new(context.clone());
         let search = catalog::Search::new(catalog.clone(), jobs.cpu().clone());
+        let seer =
+            limits::Seer::new(limits::ProfileLimits::new(context.clone(), db.clone()), Arc::new(accounts.clone()));
         let state = AppState(Arc::new(Inner {
             context,
             db,
@@ -242,6 +248,7 @@ impl Api {
             session_check: OnceLock::new(),
             auth,
             accounts,
+            seer,
             catalog,
             search,
             connections,
@@ -344,6 +351,12 @@ impl Api {
         self
     }
 
+    /// What each profile may see and play, for the server's other parts
+    /// (the Jellyfin-compatible API, playback's callers, casting).
+    pub fn seer(&self) -> &limits::Seer {
+        &self.state.seer
+    }
+
     /// Where the server's parts publish events.
     pub fn hub(&self) -> &Hub {
         &self.state.hub
@@ -426,6 +439,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
+        (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
@@ -497,6 +511,12 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(people::get))
         .routes(routes!(people::photo))
         .routes(routes!(search::search))
+        .routes(routes!(profile_limits::get_limits, profile_limits::set_limits))
+        .routes(routes!(profile_limits::sees))
+        .routes(routes!(profile_limits::check))
+        .routes(routes!(profile_limits::labels))
+        .routes(routes!(profile_limits::set_work_labels))
+        .routes(routes!(profile_limits::ratings))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::change, connections::remove))
         .routes(routes!(connections::integrations))

@@ -12,7 +12,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::CatalogError;
+use catalog::{Access, CatalogError};
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -81,16 +81,20 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    match rows(&state, language, viewer.profile).await {
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    match rows(&state, language, viewer.profile, &effective.access).await {
         Ok(rows) => Json(Home { rows }).into_response(),
         Err(err) => internal(&err),
     }
 }
 
-async fn rows(state: &AppState, language: Lang, profile: Uuid) -> Result<Vec<HomeRow>, CatalogError> {
+async fn rows(state: &AppState, language: Lang, profile: Uuid, access: &Access) -> Result<Vec<HomeRow>, CatalogError> {
     let mut rows = Vec::new();
-    let resumable = state.catalog.resumable(profile, CONTINUE_AT_MOST).await?;
-    let mut found = state.catalog.work_summaries(&resumable).await?;
+    let resumable = state.catalog.resumable(access, profile, CONTINUE_AT_MOST).await?;
+    let mut found = state.catalog.work_summaries(access, &resumable).await?;
     let works = resumable.iter().filter_map(|id| found.remove(id)).collect();
     let items = cards(state, profile, works, true).await?;
     if !items.is_empty() {
@@ -101,8 +105,8 @@ async fn rows(state: &AppState, language: Lang, profile: Uuid) -> Result<Vec<Hom
             items,
         });
     }
-    for library in state.catalog.libraries().await? {
-        let works = state.catalog.recently_added(library.id, ROW_AT_MOST).await?;
+    for library in state.catalog.libraries_seen(access).await? {
+        let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
         let items = cards(state, profile, works, false).await?;
         if !items.is_empty() {
             rows.push(HomeRow {
@@ -135,6 +139,10 @@ pub(crate) struct WorkDetail {
     date: Option<String>,
     /// Its genres, in the provider's order.
     genres: Vec<String>,
+    /// Its labels: for administrators and accounts' main profiles only,
+    /// and empty for everyone else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<String>,
     /// Its age rating (`PG-13`) in the library's country, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     content_rating: Option<String>,
@@ -282,16 +290,33 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match detail(&state, viewer.profile, viewer.admin, id).await {
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
+        Ok(labels) => labels,
+        Err(response) => return *response,
+    };
+    match detail(&state, viewer.profile, viewer.admin, labels, &effective.access, id).await {
         Ok(Some(detail)) => Json(detail).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
 }
 
-async fn detail(state: &AppState, profile: Uuid, admin: bool, id: Uuid) -> Result<Option<WorkDetail>, CatalogError> {
+/// The work as `profile` sees it: `None` when it doesn't (as if there were
+/// no such work), with only the copies in libraries it sees.
+async fn detail(
+    state: &AppState,
+    profile: Uuid,
+    admin: bool,
+    with_labels: bool,
+    access: &Access,
+    id: Uuid,
+) -> Result<Option<WorkDetail>, CatalogError> {
     let catalog = &state.catalog;
-    let Some(work) = catalog.work_to_play(id).await? else {
+    let Some(work) = catalog.work_to_play(access, id).await? else {
         return Ok(None);
     };
     let Some(facts) = catalog.work_facts(&[id]).await?.remove(&id) else {
@@ -299,7 +324,8 @@ async fn detail(state: &AppState, profile: Uuid, admin: bool, id: Uuid) -> Resul
     };
     let data = catalog.people_data(profile, &[id]).await?.remove(&id).unwrap_or_default();
     let chosen = catalog.subtitles_chosen(profile, id).await?;
-    let library = catalog.libraries_of(id).await?.into_iter().next();
+    let library = catalog.libraries_of(access, id).await?.into_iter().next();
+    let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
     let copies: Vec<CopyInfo> = work
         .copies
         .iter()
@@ -342,6 +368,7 @@ async fn detail(state: &AppState, profile: Uuid, admin: bool, id: Uuid) -> Resul
         summary: facts.summary,
         date: facts.date,
         genres: facts.genres,
+        labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
         credits,

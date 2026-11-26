@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET min_age = ?2 WHERE root_id = ?1 AND id != ?1 AND min_age IS NOT ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0dee6bff8da4ef7358d0f8c4da68ecb1c0da3dcb081ef68dd795fe9c92ae76fe"
+}

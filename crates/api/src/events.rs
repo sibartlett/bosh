@@ -125,14 +125,19 @@ pub enum Audience {
     Everyone,
     Administrators,
     Profile(Uuid),
+    /// Those that see the library (accounts.md#limits).
+    Library(Uuid),
 }
 
 impl Audience {
-    pub fn includes(self, viewer: &Viewer) -> bool {
+    /// Whether `viewer` sees the event; `access` is what its limits let it
+    /// see, read for an event about a library (`None`: no limits apply).
+    pub fn includes(self, viewer: &Viewer, access: Option<&catalog::Access>) -> bool {
         match self {
             Self::Everyone => true,
             Self::Administrators => viewer.admin,
             Self::Profile(id) => viewer.profile == id,
+            Self::Library(id) => viewer.admin || access.is_none_or(|a| a.sees_library(id)),
         }
     }
 }
@@ -152,22 +157,23 @@ impl Event {
     }
 
     /// A scan's start or end: `scan_started` or `scan_finished`, with its
-    /// library and location, for everyone, as `library_changed` is.
+    /// library and location, for those that see the library, as
+    /// `library_changed` is.
     pub fn scan(change: scan::ScanChange) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(change.library.to_string()));
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
         let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
-        Self::new(kind, Audience::Everyone, data)
+        Self::new(kind, Audience::Library(change.library), data)
     }
 
     /// A library added, changed or removed, or its works changed after
     /// their scan (matched, their pictures fetched): `library_changed`, for
-    /// everyone.
+    /// those who see the library.
     pub fn library_changed(library: Uuid) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(library.to_string()));
-        Self::new(EventType::LibraryChanged, Audience::Everyone, data)
+        Self::new(EventType::LibraryChanged, Audience::Library(library), data)
     }
 
     /// A change to a profile's data on a work: `work_changed`, to that
@@ -379,7 +385,8 @@ pub(crate) async fn stream(
         Some(header.to_str().ok().and_then(|v| v.trim().parse().ok()).unwrap_or(u64::MAX))
     });
     let sign_in = SignIn { auth: state.auth.clone(), headers: headers.clone() };
-    let events = events(state.hub.clone(), viewer, after, state.stopping.subscribe(), Some(sign_in));
+    let events =
+        events_within(state.hub.clone(), viewer, Some(state.seer.clone()), after, state.stopping.subscribe(), Some(sign_in));
     let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)).into_response();
     // nginx buffers answers unless told not to, which holds events back.
     response.headers_mut().insert("x-accel-buffering", axum::http::HeaderValue::from_static("no"));
@@ -389,6 +396,9 @@ pub(crate) async fn stream(
 struct Reader {
     hub: Hub,
     viewer: Viewer,
+    /// The viewer's limits, read again for each batch with an event about
+    /// a library, so a change applies at once.
+    seer: Option<limits::Seer>,
     last: u64,
     pending: VecDeque<SseEvent>,
     latest: watch::Receiver<u64>,
@@ -400,8 +410,36 @@ struct Reader {
     check: tokio::time::Interval,
 }
 
+impl Reader {
+    /// What the viewer's limits let it see, when `events` has one about a
+    /// library and limits may apply; with them unreadable, no library.
+    async fn access(&self, events: &[Arc<Kept>]) -> Option<catalog::Access> {
+        let seer = self.seer.as_ref()?;
+        if self.viewer.admin || !events.iter().any(|e| matches!(e.audience, Audience::Library(_))) {
+            return None;
+        }
+        Some(match seer.effective(self.viewer.profile, self.viewer.admin).await {
+            Ok(effective) => effective.access,
+            Err(err) => {
+                tracing::warn!("the events stream can't read a profile's limits: {err}");
+                catalog::Access::new(Some(Vec::new()), Vec::new())
+            }
+        })
+    }
+
+    async fn push_seen(&mut self, events: Vec<Arc<Kept>>) {
+        let access = self.access(&events).await;
+        for e in events {
+            if e.audience.includes(&self.viewer, access.as_ref()) {
+                self.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
+            }
+        }
+    }
+}
+
 /// The events for `viewer` after `after` (or from now), until the server
-/// stops.
+/// stops, with no limits.
+#[cfg(test)]
 fn events(
     hub: Hub,
     viewer: Viewer,
@@ -409,28 +447,36 @@ fn events(
     stopping: watch::Receiver<bool>,
     sign_in: Option<SignIn>,
 ) -> impl Stream<Item = Result<SseEvent, Infallible>> + Send + 'static {
+    events_within(hub, viewer, None, after, stopping, sign_in)
+}
+
+/// The events for `viewer` after `after` (or from now), until the server
+/// stops; those about a library only if its limits (from `seer`) let it
+/// see the library.
+fn events_within(
+    hub: Hub,
+    viewer: Viewer,
+    seer: Option<limits::Seer>,
+    after: Option<u64>,
+    stopping: watch::Receiver<bool>,
+    sign_in: Option<SignIn>,
+) -> impl Stream<Item = Result<SseEvent, Infallible>> + Send + 'static {
     // Subscribed before the first read, so nothing published between the
     // two is missed.
     let latest = hub.latest.subscribe();
-    let mut pending = VecDeque::new();
-    let last = match after {
-        Some(after) => after,
-        None => {
-            let (last, scanning) = hub.start();
-            pending.extend(
-                scanning
-                    .into_iter()
-                    .filter(|e| e.audience.includes(&viewer))
-                    .map(|e| sse(e.seq, e.kind, e.data.clone())),
-            );
-            last
-        }
+    let (last, scanning) = match after {
+        Some(after) => (after, Vec::new()),
+        None => hub.start(),
     };
     // Its first tick is at once: a check as the stream starts waiting.
     let mut check = tokio::time::interval(CHECK_EVERY);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let reader = Reader { hub, viewer, last, pending, latest, stopping, told_stopping: false, sign_in, check };
-    futures_util::stream::unfold(reader, |mut r| async move {
+    let pending = VecDeque::new();
+    let reader = Reader { hub, viewer, seer, last, pending, latest, stopping, told_stopping: false, sign_in, check };
+    futures_util::stream::unfold((reader, Some(scanning)), |(mut r, mut first)| async move {
+        if let Some(scanning) = first.take() {
+            r.push_seen(scanning).await;
+        }
         loop {
             // Checked when due even while events keep coming, so a busy
             // stream ends as soon as an idle one.
@@ -441,13 +487,14 @@ fn events(
                 return None;
             }
             if let Some(event) = r.pending.pop_front() {
-                return Some((Ok(event), r));
+                return Some((Ok(event), (r, None)));
             }
             match r.hub.since(r.last) {
                 Since::Events(events) => {
+                    let access = r.access(&events).await;
                     for e in events {
                         r.last = e.seq;
-                        if e.audience.includes(&r.viewer) {
+                        if e.audience.includes(&r.viewer, access.as_ref()) {
                             r.told_stopping |= e.kind == EventType::ServerStopping;
                             r.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
                         }
@@ -456,12 +503,7 @@ fn events(
                 Since::TooMuch { latest, scanning } => {
                     r.last = latest;
                     r.pending.push_back(sse(r.last, EventType::Reset, format!("{{\"seq\":{}}}", r.last)));
-                    r.pending.extend(
-                        scanning
-                            .into_iter()
-                            .filter(|e| e.audience.includes(&r.viewer))
-                            .map(|e| sse(e.seq, e.kind, e.data.clone())),
-                    );
+                    r.push_seen(scanning).await;
                 }
             }
             if !r.pending.is_empty() {
@@ -570,9 +612,18 @@ mod tests {
     #[test]
     fn audiences() {
         let (sam, alex) = (viewer(true), Viewer { profile: Uuid::from_u128(3), ..viewer(false) });
-        assert!(Audience::Everyone.includes(&alex));
-        assert!(Audience::Administrators.includes(&sam) && !Audience::Administrators.includes(&alex));
-        assert!(Audience::Profile(sam.profile).includes(&sam) && !Audience::Profile(sam.profile).includes(&alex));
+        assert!(Audience::Everyone.includes(&alex, None));
+        assert!(Audience::Administrators.includes(&sam, None) && !Audience::Administrators.includes(&alex, None));
+        assert!(
+            Audience::Profile(sam.profile).includes(&sam, None)
+                && !Audience::Profile(sam.profile).includes(&alex, None)
+        );
+        let kids = Uuid::from_u128(7);
+        let only_kids = catalog::Access::new(Some(vec![kids]), Vec::new());
+        let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+        assert!(Audience::Library(kids).includes(&alex, Some(&only_kids)));
+        assert!(!Audience::Library(kids).includes(&alex, Some(&none)), "a library a profile doesn't see");
+        assert!(Audience::Library(kids).includes(&sam, Some(&none)), "an administrator sees every library");
     }
 
     async fn next(stream: &mut (impl Stream<Item = Result<SseEvent, Infallible>> + Unpin)) -> Option<String> {

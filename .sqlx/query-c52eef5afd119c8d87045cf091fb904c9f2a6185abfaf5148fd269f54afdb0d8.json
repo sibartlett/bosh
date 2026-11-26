@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT b.id AS \"id!: Uuid\", b.name, b.kind FROM library_works lw JOIN libraries b ON b.id = lw.library_id\n               WHERE lw.work_id = ?1 ORDER BY b.position, b.name",
+  "query": "SELECT b.id AS \"id!: Uuid\", b.name, b.kind FROM library_works lw JOIN libraries b ON b.id = lw.library_id\n               WHERE lw.work_id = ?1 AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               ORDER BY b.position, b.name",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "7fcce0e1d8006720c86a71c3f64ac42332e0367f2bf953d542f851a78f6fcd55"
+  "hash": "c52eef5afd119c8d87045cf091fb904c9f2a6185abfaf5148fd269f54afdb0d8"
 }

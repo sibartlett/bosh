@@ -243,6 +243,17 @@ A work with several copies plays the first of them, in this order:
    size isn't known.
 6. The **newest** copy.
 
+- A copy asked for that is offline, or out of the profile's reach
+  ([accounts.md](accounts.md#limits)), isn't a failure: the server
+  chooses among the copies that are reachable, and the decision's reasons
+  start with `copy_unreachable`. A copy out of reach answers exactly as
+  one that isn't there, so nothing tells a profile another copy exists.
+  A request for the file as it is (`direct_only`, a Jellyfin app fetching
+  a copy's file by its address) keeps to the copy named: another copy's
+  file under that address would be another file.
+- Only copies the profile reaches are candidates: every part in a library
+  it sees. With none reachable, playing is refused as unavailable, with no
+  path or trace of a copy elsewhere.
 - A copy that fails to start (its source refuses a grant, its file is gone)
   is marked for the session and the next one is tried, once each, before
   the request fails.

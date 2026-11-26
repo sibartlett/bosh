@@ -92,14 +92,17 @@ pub(crate) async fn get(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     query: Result<Query<PictureQuery>, QueryRejection>,
 ) -> Response {
-    if state.auth.viewer(&headers).await.is_none() {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
-    }
+    };
     let Ok(Path((work, kind))) = path else {
         return ApiError::not_found().into_response();
     };
     if !KINDS.contains(&kind.as_str()) {
         return ApiError::not_found().into_response();
+    }
+    if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
+        return *response;
     }
     let asked = query.ok().and_then(|Query(q)| q.v);
     let picture = match state.catalog.chosen_picture(work, &kind).await {

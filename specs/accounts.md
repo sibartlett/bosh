@@ -4,9 +4,15 @@ Status: **draft**. Expect changes. Built so far, in `crates/accounts`: the
 first account with the setup code, passwords, signing in with them,
 sessions, their list and ending them, accounts and profiles, roles,
 invitations, PINs, switching profile, disabling and deleting, and
-confirming for administration (phase 1b's server side). The limits are the
-catalog's ([Limits](#limits)). The data download, two-step sign-in, single
-sign-on, passkeys, apps and Quick Connect come later (phase 1d).
+confirming for administration (phase 1b's server side). And, in
+`crates/limits`, profiles' [limits](#limits): kept per profile, read and
+set through the API by administrators and an account's main profile, a
+main profile's capping its other profiles', given to a new profile from
+its main profile's and to an invitation's new account, and applied in the
+catalog's queries everywhere a work shows, in playback and casting; "What
+… sees" with its count, summary and Check a title. The data download,
+two-step sign-in, single sign-on, passkeys, apps and Quick Connect come
+later (phase 1d).
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -112,8 +118,50 @@ there:
 - Limits apply everywhere: listings, search, counts, streams, the event
   stream, the Jellyfin-compatible API, Live TV's guide. Hidden works
   answer as if they didn't exist.
-- Only administrators see labels and a profile's limits, so a child doesn't
-  read what a label says.
+- Only administrators and an account's main profile see labels and a
+  profile's limits, so a child doesn't read what a label says. No response
+  to any other profile carries labels, limits or a birthday, an error's
+  included.
+- Limits are kept as one JSON value per profile (`profile_limits`); one
+  that can't be read is the tightest there is, no library at all, so a
+  damaged row hides rather than shows. An administrator's profile has
+  none, and none can be set for it.
+- **Who sets them**: an administrator, any member profile's; an account's
+  main profile, its other profiles' (never its own), and only within its
+  own: no library it doesn't see, no age past its own, unrated works only
+  if it sees them. What a profile sees is its own limits and its main
+  profile's together, so a main profile narrowed later narrows its other
+  profiles at once.
+- **Changes apply at once**: to the next request of every session and
+  token of the profile, and to what it plays: a session playing a work or
+  copy its limits (or a label) no longer let through ends, a cast's and a
+  Jellyfin app's included. A file response already being sent runs to its
+  end.
+- **Labels on works**: administrators add and remove a work's labels, and
+  list the server's. A label is up to 50 characters, a work has 50 at most,
+  and they're matched without regard to ASCII case. The rules, in order:
+  1. A **hidden** label hides the work, whatever else.
+  2. With **"only show works with these labels"**, a shown label is needed
+     and is enough: it shows a work above the age limit or unrated.
+  3. Otherwise the age limit decides, and a shown label lets through what
+     it would keep out (**"as well as the rest"**). With no age limit,
+     shown labels in this mode do nothing: the editor offers "only" then.
+     Shown labels left over from an age limit taken off do nothing either.
+- **Streams and conversion** apply in playback: a profile's streams at
+  once, and without conversion, only a copy that plays as it is (else
+  `limit_reached`, `no_conversion`). Away from home and its quality are
+  kept until remote access tells home from away (phase 1d); Live TV,
+  subtitles and downloads are kept until those features come.
+- **What … sees**: for an administrator or the main profile, how many works
+  the profile sees of all, its limits (and its main profile's that come
+  first) in words, and Check a title: a search among the works the one
+  asking sees, each with whether the profile sees it and why, in order.
+- **The API**: `GET`/`PUT /profiles/{id}/limits`, `GET /profiles/{id}/sees`
+  and `/profiles/{id}/sees/check?q=`, `GET /labels`,
+  `PUT /works/{id}/labels`, and `GET /limits/ratings` (each country's
+  ratings, for the editor). A profile of another account answers
+  `not_found`; one of the same account the asker may not manage,
+  `forbidden`.
 - The limits decide what the server shows, not what's on the disks: anyone
   who can read the media folders sees everything.
 
@@ -129,10 +177,10 @@ so every rule that reads it compares ages.
     limit no rating of the chosen system has (8 in the US) shows as an
     age;
   - **A birthday**: the month and year of birth (never the day). The limit
-    is the profile's age, going up on the first of that month in the
-    server's time zone, and ending at 21. The server checks hourly, so
-    everything reading the limit sees the right age without working it
-    out itself.
+    is the profile's age, going up on the first of that month, and
+    ending at 21. It's worked out each time limits are read, so it goes
+    up without anything having to run. The month is UTC's until the
+    server has a time zone of its own.
 - **Reading a work's rating**: by the country it was given in
   (`rating_country`; [catalog.md](catalog.md#works)), since some ratings
   mean different ages in different countries ("A" is for all ages in

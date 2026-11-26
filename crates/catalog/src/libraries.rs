@@ -103,6 +103,8 @@ impl Catalog {
             .fetch_all(&mut **tx)
             .await?;
             sqlx::query!("UPDATE catalog_defaults SET country = ?1 WHERE id = 1", country).execute(&mut **tx).await?;
+            // Ratings given without a country read the server's.
+            crate::labels::rate_countryless(tx).await?;
         }
         changed.language_followed.sort_unstable();
         changed.country_followed.sort_unstable();

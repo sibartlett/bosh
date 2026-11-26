@@ -69,6 +69,9 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
     let work = parse(id).ok_or(JfError::NotFound)?;
     let catalog = &jellyfin.inner.catalog;
     let profile = caller.token.profile;
+    if !catalog.sees(&caller.limits.access, work).await? {
+        return Err(JfError::NotFound);
+    }
     let marked = catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?;
     let data = match catalog.people_data(profile, &[work]).await {
         Ok(mut data) => data.remove(&work),

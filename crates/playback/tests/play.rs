@@ -168,6 +168,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             choose_subtitles: false,
             direct_only: false,
+            limits: playback::PlayLimits::default(),
         }
     }
 
@@ -430,10 +431,12 @@ async fn what_doesnt_play_says_why() {
         s.playback.play(sam_on(TV), PlayRequest { work: Uuid::from_u128(9), ..s.request(browser()) }).await,
         Err(PlayError::NotFound)
     ));
-    assert!(matches!(
-        s.playback.play(sam_on(TV), PlayRequest { copy: Some(Uuid::from_u128(9)), ..s.request(browser()) }).await,
-        Err(PlayError::NotFound)
-    ));
+    // A copy that isn't one (or is out of reach) leaves the choice to the
+    // server, which says so.
+    let other = PlayRequest { copy: Some(Uuid::from_u128(9)), ..s.request(plays_it_all()) };
+    let played = s.playback.play(sam_on(TV), other).await.unwrap();
+    assert_eq!(played.reasons.first(), Some(&Reason::CopyUnreachable));
+    s.report(sam_on(TV), &played, 0, PlayState::Stopped).await.unwrap();
     let mut no_hls = browser();
     no_hls.hls = None;
     let Err(PlayError::NotPlayable(reasons)) = s.play(sam_on(TV), no_hls).await else { panic!("it played") };

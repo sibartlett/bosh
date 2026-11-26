@@ -6,10 +6,12 @@ use context::Context;
 use db::Db;
 use uuid::Uuid;
 
+mod access;
 mod artwork;
 mod attention;
 mod browse;
 mod edits;
+mod labels;
 mod libraries;
 mod local;
 mod matched;
@@ -17,11 +19,13 @@ mod people;
 mod played;
 mod probed;
 mod profile_libraries;
+pub mod ratings;
 mod scanned;
 mod search;
 mod tracks;
 mod watched;
 
+pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
 pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
@@ -31,6 +35,7 @@ pub use attention::{
     WaitingList,
 };
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
+pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use matched::{MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts, Written};

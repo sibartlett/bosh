@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)\n         SELECT ?2, kind, value,\n                position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')\n         FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "414e8381fddacb5bc96d43b002f727e7c0183126858efa1621b311a314cde519"
+}

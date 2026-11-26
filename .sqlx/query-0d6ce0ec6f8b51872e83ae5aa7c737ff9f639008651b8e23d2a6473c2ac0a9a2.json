@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0d6ce0ec6f8b51872e83ae5aa7c737ff9f639008651b8e23d2a6473c2ac0a9a2"
+}
