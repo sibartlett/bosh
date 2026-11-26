@@ -284,13 +284,10 @@ impl Limits {
         Ok(())
     }
 
-    /// As [`Limits::check`], for limits an invitation carries: an age
-    /// limit by rating or age only, as a birthday is set once the person
-    /// has joined.
+    /// As [`Limits::check`], for limits an invitation carries: the same
+    /// checks, a birthday's included (the limit grows with them from the
+    /// start).
     pub fn check_for_invitation(&self, now: Month) -> Result<(), Invalid> {
-        if matches!(self.age, Some(AgeLimit::Birthday { .. })) {
-            return Err(invalid("age", "limits.invalid.birthdayInInvitation"));
-        }
         self.check(now)
     }
 

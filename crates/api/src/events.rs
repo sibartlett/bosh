@@ -38,6 +38,7 @@ use tokio::sync::watch;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::auth::Unchecked;
 use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, Auth, Viewer};
 
@@ -57,14 +58,20 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(30);
 pub(crate) struct SignIn {
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) headers: HeaderMap,
+    pub(crate) context: Context,
+    pub(crate) unchecked: Unchecked,
 }
 
 impl SignIn {
-    /// Whether it's still `viewer`'s; yes when it can't be told now.
-    async fn holds(&self, viewer: &Viewer) -> bool {
+    /// Whether it's still `viewer`'s; yes when it can't be told now,
+    /// until it's gone unchecked [`crate::auth::UNCHECKED_AT_MOST`].
+    async fn holds(&mut self, viewer: &Viewer) -> bool {
         match self.auth.check(&self.headers, false).await {
-            Err(()) => true,
-            Ok(now) => now.as_ref() == Some(viewer),
+            Err(()) => !self.unchecked.failed(self.context.clock().elapsed()),
+            Ok(now) => {
+                self.unchecked.checked();
+                now.as_ref() == Some(viewer)
+            }
         }
     }
 }
@@ -421,7 +428,12 @@ pub(crate) async fn stream(
         // taken as one the server hasn't reached, which sends `reset`.
         Some(header.to_str().ok().and_then(|v| v.trim().parse().ok()).unwrap_or(u64::MAX))
     });
-    let sign_in = SignIn { auth: state.auth.clone(), headers: headers.clone() };
+    let sign_in = SignIn {
+        auth: state.auth.clone(),
+        headers: headers.clone(),
+        context: state.context.clone(),
+        unchecked: Unchecked::default(),
+    };
     let events = events_within(
         state.hub.clone(),
         viewer,
@@ -523,7 +535,7 @@ fn events_within(
         loop {
             // Checked when due even while events keep coming, so a busy
             // stream ends as soon as an idle one.
-            if let Some(sign_in) = &r.sign_in
+            if let Some(sign_in) = &mut r.sign_in
                 && r.check.tick().now_or_never().is_some()
                 && !sign_in.holds(&r.viewer).await
             {
@@ -566,7 +578,7 @@ fn events_within(
                 changed = r.latest.changed() => if changed.is_err() { return None },
                 changed = r.stopping.changed() => if changed.is_err() { return None },
                 _ = r.check.tick(), if r.sign_in.is_some() => {
-                    if let Some(sign_in) = &r.sign_in && !sign_in.holds(&r.viewer).await {
+                    if let Some(sign_in) = &mut r.sign_in && !sign_in.holds(&r.viewer).await {
                         return None;
                     }
                 }
@@ -704,12 +716,52 @@ mod tests {
         }
     }
 
+    fn sign_in(auth: Arc<dyn Auth>, clock: Arc<ManualClock>) -> SignIn {
+        let context = Context::new(clock, Arc::new(SeededRandom::new(2)));
+        SignIn { auth, headers: HeaderMap::new(), context, unchecked: Unchecked::default() }
+    }
+
+    /// A sign-in that can't be checked.
+    struct Unsure;
+
+    impl Auth for Unsure {
+        fn viewer<'a>(
+            &'a self,
+            _: &'a HeaderMap,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Viewer>> + Send + 'a>> {
+            Box::pin(std::future::ready(None))
+        }
+
+        fn check<'a>(
+            &'a self,
+            _: &'a HeaderMap,
+            _: bool,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+            Box::pin(std::future::ready(Err(())))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_whose_sign_in_cant_be_checked_for_long_ends() {
+        let (clock, hub) = hub();
+        let (_stop, stopping) = stopping();
+        let sign_in = sign_in(Arc::new(Unsure), clock.clone());
+        let mut stream = Box::pin(events(hub.clone(), viewer(true), None, stopping, Some(sign_in)));
+        let first = hub.publish(event(Audience::Administrators));
+        assert!(next(&mut stream).await.unwrap_or_default().contains(&first.to_string()), "a hitch keeps it");
+
+        clock.advance(crate::auth::UNCHECKED_AT_MOST);
+        tokio::time::advance(CHECK_EVERY).await;
+        hub.publish(event(Audience::Everyone));
+        assert!(next(&mut stream).await.is_none(), "unchecked that long, it ends");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_stream_ends_once_its_sign_in_no_longer_holds() {
-        let (_clock, hub) = hub();
+        let (clock, hub) = hub();
         let (_stop, stopping) = stopping();
         let now = Arc::new(Mutex::new(Some(viewer(true))));
-        let sign_in = SignIn { auth: Arc::new(Ending(now.clone())), headers: HeaderMap::new() };
+        let sign_in = sign_in(Arc::new(Ending(now.clone())), clock);
         let mut stream = Box::pin(events(hub.clone(), viewer(true), None, stopping, Some(sign_in)));
         let first = hub.publish(event(Audience::Administrators));
         assert!(next(&mut stream).await.unwrap_or_default().contains(&first.to_string()));

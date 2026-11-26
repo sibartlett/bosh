@@ -2,7 +2,7 @@
 //! span, the security headers and `no-store`, the answer while the server
 //! stops, and the time limit ([api.md](../../../specs/api.md#headers)).
 
-use accounts::{AccountsError, Forbid};
+use accounts::{AccountsError, Ended, Forbid};
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -23,6 +23,7 @@ pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
 pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
     router
         .route_layer(middleware::from_fn_with_state(state.clone(), password_first))
+        .route_layer(middleware::from_fn_with_state(state.clone(), why_signed_out))
         .route_layer(middleware::from_fn(record_route))
         // On matched routes only: a path or method that isn't there says so.
         .route_layer(middleware::from_fn(only_from_this_site))
@@ -117,20 +118,53 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
 
 /// Refuses the API to a session whose account must change its password
 /// (accounts.md#passwords), but [`open_before_the_password`]: `forbidden`,
-/// with `details.reason` `password_change_needed`. Jellyfin tokens aren't
-/// sessions: the account's were ended when its password was set, and none
-/// is made until it's changed.
+/// with `details.reason` `password_change_needed`. For a request that only
+/// reads (`GET`, `HEAD`), the session found is the one the rest of the
+/// request takes, so it's read once; one with a body reads it again once
+/// the body is in, so a session ended while it came isn't acted on (a
+/// password set for it meanwhile ended its other sessions already). A
+/// request with an `Authorization` header takes no session; a token of such
+/// an account (a Jellyfin app's) opens nothing until it's changed, as the
+/// accounts find it.
 async fn password_first(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
     let checked = route.as_deref().is_some_and(|r| is_api(r) && !open_before_the_password(request.method(), r));
-    if let (true, Some(token)) = (checked, crate::auth::session_token(request.headers())) {
-        match state.accounts.password_change_needed(token).await {
-            Ok(false) => {}
-            Ok(true) => return crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded)),
-            Err(err) => return crate::auth::error(err),
+    let Some(token) = crate::auth::session_token(request.headers()).filter(|_| checked).map(str::to_owned) else {
+        return next.run(request).await;
+    };
+    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    match state.accounts.session(&token).await {
+        Ok(Some(viewer)) if viewer.password_change_needed => {
+            crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded))
+        }
+        Ok(found) if reads => crate::auth::with_found(&token, found, next.run(request)).await,
+        Ok(_) => next.run(request).await,
+        Err(err) => crate::auth::error(err),
+    }
+}
+
+/// Says why a request's session opens nothing, when it ended without its
+/// person signing out (accounts.md#sessions): the `unauthorized` that
+/// asks to sign in first gets `details.reason` `server_restored`, for the
+/// sign-in page to say. Asked only once a route answered so.
+async fn why_signed_out(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let token =
+        crate::auth::session_token(request.headers()).filter(|_| is_api(request.uri().path())).map(str::to_owned);
+    let response = next.run(request).await;
+    let sign_in_first = response.extensions().get::<ApiError>().is_some_and(|error| {
+        error.code == ErrorCode::Unauthorized && error.details.is_none() && error.message.key() == "errors.signInFirst"
+    });
+    let Some(token) = token.filter(|_| sign_in_first) else { return response };
+    match state.accounts.ended_why(&token).await {
+        Ok(Some(Ended::ServerRestored)) => {
+            ApiError::unauthorized().with_details(serde_json::json!({ "reason": "server_restored" })).into_response()
+        }
+        Ok(None) => response,
+        Err(err) => {
+            tracing::warn!("can't read why a session ended: {err}");
+            response
         }
     }
-    next.run(request).await
 }
 
 /// Puts the matched route's pattern on the request's span.

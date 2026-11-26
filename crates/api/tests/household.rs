@@ -239,6 +239,7 @@ async fn invitations_make_accounts_once() {
     let again = json!({ "code": code, "name": "priya2", "password": OTHER });
     let (status, body) = call(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(again)).await;
     assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("invitation_gone")));
+    assert_eq!(body["details"]["gone"], "used");
     let (_, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
     assert_eq!(list[0]["state"], "used");
     assert_eq!(list[0]["used_by"], "priya");
@@ -250,6 +251,22 @@ async fn invitations_make_accounts_once() {
         call(&s, Method::POST, "/api/v1/invitations", Some(&priya), Some(member)).await.0,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn an_invitations_age_limit_can_be_a_birthday() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let invite = |month: u8, year: u16| {
+        let limits = json!({ "age_limit": { "kind": "birthday", "month": month, "year": year } });
+        json!({ "role": "member", "limits": limits, "days": 7 })
+    };
+    let (status, refused) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(invite(1, 2030))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["details"]["fields"]["age_limit"], "A birthday needs a month and a year, not in the future.");
+    let (status, made) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(invite(3, 2016))).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["invitation"]["limits"]["age_limit"], json!({ "kind": "birthday", "month": 3, "year": 2016 }));
 }
 
 #[tokio::test]
@@ -270,13 +287,13 @@ async fn invitations_are_withdrawn_expire_and_resist_guessing() {
     let code = two["code"].as_str().unwrap();
     let (status, body) = call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await;
     assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("invitation_gone")));
+    assert_eq!(body["details"]["gone"], "withdrawn", "it says how");
+    assert_eq!(body["message"], "This invitation was withdrawn. Ask for another.");
 
     s.clock.advance(Duration::from_secs(25 * 3600));
     let code = one["code"].as_str().unwrap();
-    assert_eq!(
-        call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await.0,
-        StatusCode::CONFLICT
-    );
+    let (status, body) = call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await;
+    assert_eq!((status, body["details"]["gone"].as_str()), (StatusCode::CONFLICT, Some("expired")));
     let confirm = json!({ "password": PASSWORD });
     assert_eq!(
         call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(confirm)).await.0,
@@ -360,6 +377,7 @@ async fn ownership_is_handed_over_with_the_password() {
     assert_eq!(me["profile"]["role"], "administrator");
     let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&alex), None).await;
     assert_eq!(me["profile"]["role"], "owner");
+    assert_eq!(me["server"]["owner"], me["profile"]["name"], "the owner now");
     let (_, account) = call(&s, Method::GET, "/api/v1/account", Some(&alex), None).await;
     assert_eq!(account["home"], true, "the owner's account is always home");
     // Sam's account now holds an administrator: the new owner's to manage.
@@ -799,6 +817,12 @@ async fn a_picture_is_an_image_and_its_accounts() {
     assert_eq!(set.status(), StatusCode::OK);
     let profile = json(set).await;
     assert!(profile["picture"].as_str().unwrap().starts_with(&uri));
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(me["profile"]["picture"], profile["picture"], "who is signed in has it too");
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert!(me["profile"].get("picture").is_none(), "none without one: {me}");
+    assert_eq!(me["server"]["owner"], "Sam", "for the words that name who runs the server");
+    assert_eq!(me["server"]["country"], "US");
 
     let got = send(&s, Method::GET, &uri, Some(&sam), None).await;
     assert_eq!(got.status(), StatusCode::OK);
@@ -1202,6 +1226,9 @@ async fn the_owners_and_administrators_sessions_are_the_owners_alone() {
     let last_seen =
         |name: &str| listed.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap().get("last_seen").is_some();
     assert_eq!((last_seen("Sam"), last_seen("blake"), last_seen("jo"), last_seen("alex")), (false, false, true, true));
+    // How many watch now shows where last use does, once playing can be
+    // told: this server plays nothing.
+    assert!(listed.as_array().unwrap().iter().all(|a| a.get("watching").is_none()), "{listed}");
     let (_, listed_by_sam) = call(&s, Method::GET, &blakes, Some(&sam), None).await;
     assert!(listed_by_sam.get("last_seen").is_some(), "the owner sees it: {listed_by_sam}");
     let (status, _) = call(&s, Method::GET, &format!("{jos}/sessions"), Some(&alex), None).await;

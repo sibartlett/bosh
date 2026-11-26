@@ -54,6 +54,7 @@ use tokio::task::JoinSet;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::auth::Unchecked;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::{AppState, Viewer};
@@ -704,6 +705,8 @@ struct Remote {
     opened: Duration,
     /// What's said before what comes next: a switch of profile's messages.
     outbox: Vec<RemoteOut>,
+    /// Since when its sign-in couldn't be checked.
+    unchecked: Unchecked,
 }
 
 /// What a socket does next.
@@ -736,6 +739,7 @@ impl Remote {
             silent: 0,
             opened: now,
             outbox: Vec::new(),
+            unchecked: Unchecked::default(),
         }
     }
 
@@ -888,12 +892,20 @@ impl Remote {
 
     /// Whether the sign-in still holds, as the same account; switched to
     /// its profile where the session switched. A sign-in that can't be
-    /// checked now is taken as holding until the next check. `used`: for
-    /// what the client asked (`hello`, `command`), which counts as using
-    /// the session, as a request does; the timed check doesn't, so an idle
-    /// tab doesn't keep a session alive.
+    /// checked now is taken as holding until the next check, until it's
+    /// gone unchecked [`crate::auth::UNCHECKED_AT_MOST`]. `used`: for what
+    /// the client asked (`hello`, `command`), which counts as using the
+    /// session, as a request does; the timed check doesn't, so an idle tab
+    /// doesn't keep a session alive.
     async fn still_signed_in(&mut self, used: bool) -> Next {
-        match self.state.auth.check(&self.headers, used).await {
+        let found = self.state.auth.check(&self.headers, used).await;
+        if found.is_ok() {
+            self.unchecked.checked();
+        }
+        match found {
+            Err(()) if self.unchecked.failed(self.state.context.clock().elapsed()) => {
+                Next::Close(CLOSE_SIGNED_OUT, "The sign-in can't be checked.")
+            }
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account => {
                 if now.profile != self.viewer.profile {

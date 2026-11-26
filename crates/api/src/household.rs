@@ -7,6 +7,8 @@
 //! those are the limits' routes', for administrators and main profiles.
 
 use accounts::household::{Account, AccountChange, Profile, ProfileChange, Session, Subtitles};
+use std::collections::HashSet;
+
 use accounts::{Role, SessionViewer};
 use axum::Json;
 use axum::body::Bytes;
@@ -76,7 +78,7 @@ pub(crate) struct ProfileView {
     created: String,
 }
 
-fn picture_address(id: Uuid, updated: Option<i64>) -> Option<String> {
+pub(crate) fn picture_address(id: Uuid, updated: Option<i64>) -> Option<String> {
     updated.map(|v| format!("/api/v1/profiles/{id}/picture?v={v}"))
 }
 
@@ -135,14 +137,26 @@ pub(crate) struct AccountView {
     /// When a session or app of it was last used.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_seen: Option<String>,
+    /// How many of its profiles are playing something now: a count, never
+    /// what. Left out where its sessions' use is hidden (the owner's and
+    /// administrators' accounts, to any other administrator), and while
+    /// playing can't be told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    watching: Option<u32>,
     /// Its profiles, the main profile first.
     profiles: Vec<ProfileView>,
     /// The most profiles an account may have, for "4 of 50".
     profiles_at_most: i64,
 }
 
-impl From<Account> for AccountView {
-    fn from(a: Account) -> Self {
+impl AccountView {
+    /// `a`, with how many of its profiles are among `live`, those playing
+    /// now, when that's known.
+    fn new(a: Account, live: Option<&HashSet<Uuid>>) -> Self {
+        let watching = live.filter(|_| a.sessions_seen).map(|live| {
+            let watching = a.profiles.iter().filter(|p| live.contains(&p.id)).count();
+            u32::try_from(watching).unwrap_or(u32::MAX)
+        });
         Self {
             id: a.id,
             name: a.name,
@@ -152,6 +166,7 @@ impl From<Account> for AccountView {
             two_step: false,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
+            watching,
             profiles: a.profiles.into_iter().map(ProfileView::from).collect(),
             profiles_at_most: accounts::PROFILES_AT_MOST,
         }
@@ -213,6 +228,13 @@ macro_rules! with_session {
     };
 }
 
+/// Accounts as answers say them, with how many of each one's profiles are
+/// playing now.
+fn account_views(state: &AppState) -> impl Fn(Account) -> AccountView {
+    let live: Option<HashSet<Uuid>> = state.playback.get().map(|p| p.playing_profiles().into_iter().collect());
+    move |a| AccountView::new(a, live.as_ref())
+}
+
 fn answer<T, V: Serialize>(result: Result<T, accounts::AccountsError>, view: impl FnOnce(T) -> V) -> Response {
     match result {
         Ok(value) => Json(view(value)).into_response(),
@@ -244,7 +266,7 @@ fn done(result: Result<(), accounts::AccountsError>) -> Response {
 )]
 pub(crate) async fn own_account(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = with_session!(state, headers);
-    answer(state.accounts.account(&viewer, viewer.account).await, AccountView::from)
+    answer(state.accounts.account(&viewer, viewer.account).await, account_views(&state))
 }
 
 /// The account's profiles, for "Who's watching?": with whether switching
@@ -776,7 +798,7 @@ pub(crate) async fn hand_over(
 pub(crate) async fn list_accounts(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = with_session!(state, headers);
     answer(state.accounts.accounts(&viewer).await, |accounts| {
-        accounts.into_iter().map(AccountView::from).collect::<Vec<_>>()
+        accounts.into_iter().map(account_views(&state)).collect::<Vec<_>>()
     })
 }
 
@@ -817,7 +839,7 @@ pub(crate) async fn make_account(
     let viewer = with_session!(state, headers);
     match state.accounts.make_account(&viewer, &request.name, &request.password, request.profile_name.as_deref()).await
     {
-        Ok(account) => (StatusCode::CREATED, Json(AccountView::from(account))).into_response(),
+        Ok(account) => (StatusCode::CREATED, Json(account_views(&state)(account))).into_response(),
         Err(err) => error(err),
     }
 }
@@ -840,7 +862,7 @@ pub(crate) async fn make_account(
 )]
 pub(crate) async fn get_account(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
-    answer(state.accounts.account(&viewer, id).await, AccountView::from)
+    answer(state.accounts.account(&viewer, id).await, account_views(&state))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -881,7 +903,7 @@ pub(crate) async fn change_account(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let change = AccountChange { name: request.name, home: request.home, disabled: request.disabled };
-    answer(state.accounts.change_account(&viewer, id, change).await, AccountView::from)
+    answer(state.accounts.change_account(&viewer, id, change).await, account_views(&state))
 }
 
 /// Deletes an account, its profiles and their data: for administrators
@@ -1231,6 +1253,41 @@ pub(crate) async fn set_hidden_libraries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_says_how_many_of_its_profiles_watch_never_what() {
+        let profile = |id: u128| Profile {
+            id: Uuid::from_u128(id),
+            account: Uuid::from_u128(1),
+            name: format!("profile {id}"),
+            role: Role::Member,
+            main: id == 2,
+            has_pin: false,
+            picture: None,
+            language: None,
+            audio_language: None,
+            subtitles: Subtitles::Foreign,
+            subtitle_language: None,
+            created: 0,
+        };
+        let account = Account {
+            id: Uuid::from_u128(1),
+            name: "jo".into(),
+            home: false,
+            disabled: None,
+            password_change_needed: false,
+            created: 0,
+            last_seen: None,
+            sessions_seen: true,
+            profiles: vec![profile(2), profile(3), profile(4)],
+        };
+        let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();
+        let watching = |account: &Account, live| serde_json::to_value(AccountView::new(account.clone(), live)).unwrap();
+        assert_eq!(watching(&account, Some(&live))["watching"], 2);
+        assert!(watching(&account, None).get("watching").is_none(), "left out while playing can't be told");
+        let hidden = Account { sessions_seen: false, ..account };
+        assert!(watching(&hidden, Some(&live)).get("watching").is_none(), "nor where its use is hidden");
+    }
 
     #[test]
     fn a_session_from_a_local_address_is_on_the_home_network() {

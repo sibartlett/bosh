@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", name, role FROM profiles WHERE account_id = ?1 AND main = 1",
+  "query": "SELECT p.id AS \"id: Uuid\", p.name, p.role, pp.updated AS \"picture?: i64\"\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.account_id = ?1 AND p.main = 1",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "role"
           }
         }
+      },
+      {
+        "name": "picture?: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "f59f69978925762206a13b7cf5dc65c2e11e0273603eebb91900212c49d03945"
+  "hash": "3e183aac71e9cdc3c157298aad2d89aad379adbef17510aee01c424473b3ecd6"
 }

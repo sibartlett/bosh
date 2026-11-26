@@ -555,6 +555,19 @@ async fn a_sign_in_that_cant_be_checked_now_keeps_the_socket() {
 }
 
 #[tokio::test]
+async fn a_sign_in_that_cant_be_checked_for_long_closes_the_socket() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    server.auth.unsure(true);
+    quiet(&mut phone).await;
+    // Unchecked this long, it's taken as ended: a sign-in ended meanwhile
+    // isn't honoured for ever.
+    server.clock.advance(api::UNCHECKED_AT_MOST);
+    assert_eq!(next_of(&mut phone, "never").await, json!({ "closed": 4401 }));
+}
+
+#[tokio::test]
 async fn a_player_that_goes_with_a_command_unanswered_says_so() {
     let server = server().await;
     let mut phone = connect(&server, "sam").await;

@@ -146,6 +146,10 @@ questions](#open-questions)
   it stopped (`"playback": { "id", "position_ms" }`), and write it as a
   stop report would: after either, the player's own stop report is
   refused.
+- Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
+  answer) carries the profile's picture, and the server as they see it:
+  the owner's name, for the words that name who runs it, and its country,
+  where age ratings' countries start.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -198,7 +202,7 @@ Every answer that isn't a success carries:
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
 | `invalid` | 422 | Fields failed their checks; `details.fields` says which |
-| `unauthorized` | 401 | No token, or it ended |
+| `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session |
 | `two_step` | 401 | Two-step sign-in needs a code |
 | `forbidden` | 403 | Signed in, but not allowed; `details.reason` may say why (`owner_only`, `main_profile_only`, …) |
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
@@ -500,8 +504,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   with code 4401 when it ends, and 1001 when the server stops. The
   forwarded headers are honored from any peer for now: a page can't set
   them, and the list of trusted proxies they'll be tied to comes with
-  reaching the server from away ([remote.md](remote.md#setting-it-up)). A sign-in that can't be checked for the moment (the
-  database busy) keeps the socket. Each check also pings, and a client
+  reaching the server from away ([remote.md](remote.md#setting-it-up)).
+  A sign-in that can't be checked for the moment (the database busy)
+  keeps the socket, for 5 minutes at most: unchecked that long, it
+  closes with 4401 as if it had ended. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
   the list.
 

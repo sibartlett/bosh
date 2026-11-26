@@ -11,7 +11,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use crate::{
-    Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, InvitationLimits, NAME_AT_MOST, Refused, Role,
+    Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, Gone, InvitationLimits, NAME_AT_MOST, Refused, Role,
     SessionViewer, SignedIn, check_name, check_password, hash_token, ms, normalize_code,
 };
 
@@ -123,7 +123,8 @@ impl Accounts {
             return Err(AccountsError::Invalid { field: "days", why: Refused::Expiry });
         }
         let limits = if new.role == Role::Member {
-            new.limits.checked().map_err(|(field, why)| AccountsError::Invalid { field, why })?
+            let now = ::limits::Month::of_ms(self.now());
+            new.limits.checked(now).map_err(|(field, why)| AccountsError::Invalid { field, why })?
         } else {
             InvitationLimits::default()
         };
@@ -228,7 +229,7 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
         if row.used.is_some() {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+            return Err(AccountsError::Conflict(Clash::InvitationGone(Gone::Used)));
         }
         if row.withdrawn.is_none() {
             sqlx::query!("UPDATE invitations SET withdrawn = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
@@ -243,14 +244,13 @@ impl Accounts {
         let address: Option<IpAddr> = device.address;
         let at = self.elapsed();
         // Counted before it's looked up, so many at once can't all pass
-        // before the first is counted; taken back if it's an invitation's.
-        {
-            let mut attempts = self.attempts();
-            if let Some(retry_after) = attempts.invitations.wait(&address, at) {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            attempts.invitations.count(address, at);
-        }
+        // before the first is counted; taken back if it's an invitation's,
+        // can't be looked up, or the request was dropped meanwhile.
+        let counted = self.count_attempt(
+            |attempts| attempts.invitations.wait(&address, at),
+            |attempts| attempts.invitations.count(address, at),
+            move |attempts| attempts.invitations.uncount(&address, at),
+        )?;
         let plain = normalize_code(code);
         let hash = hash_token(&plain);
         let row = sqlx::query!(
@@ -260,20 +260,14 @@ impl Accounts {
             hash
         )
         .fetch_optional(self.inner.db.read())
-        .await;
-        let row = match row {
-            Ok(row) => row,
-            Err(err) => {
-                self.attempts().invitations.uncount(&address, at);
-                return Err(err.into());
-            }
-        };
+        .await?;
         let Some(row) = row.filter(|_| plain.len() == CODE_LEN) else {
+            counted.keep();
             return Err(AccountsError::NotFound);
         };
-        self.attempts().invitations.uncount(&address, at);
-        if row.used.is_some() || row.withdrawn.is_some() || row.expires <= self.now() {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+        drop(counted);
+        if let Some(gone) = gone(row.used, row.withdrawn, row.expires, self.now()) {
+            return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
         Ok(Waiting {
             id: row.id,
@@ -328,7 +322,13 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         if taken.rows_affected() != 1 {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+            // Gone since it was looked up: used at the same time, most
+            // likely, but it says how.
+            let row = sqlx::query!("SELECT used, withdrawn, expires FROM invitations WHERE id = ?1", waiting.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let gone = gone(row.used, row.withdrawn, row.expires, now).unwrap_or(Gone::Used);
+            return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
         let (account, profile) =
             self.insert_account(&mut tx, &name, &hash, &profile_name, waiting.role, waiting.home, false).await?;
@@ -349,8 +349,20 @@ impl Accounts {
             role: waiting.role,
             main: true,
             password_change_needed: false,
+            picture: None,
         };
         Ok(SignedIn { token, me })
+    }
+}
+
+/// How an invitation went, if it's no longer waiting at `now`. Used before
+/// it was withdrawn, if both; withdrawn before it expired.
+fn gone(used: Option<i64>, withdrawn: Option<i64>, expires: i64, now: i64) -> Option<Gone> {
+    match (used, withdrawn) {
+        (Some(_), _) => Some(Gone::Used),
+        (None, Some(_)) => Some(Gone::Withdrawn),
+        (None, None) if expires <= now => Some(Gone::Expired),
+        (None, None) => None,
     }
 }
 

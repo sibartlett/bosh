@@ -386,7 +386,9 @@
   },
   "invitations": {
     "notFound": "That invitation code is wrong. Check the link you were sent.",
-    "gone": "This invitation was used, withdrawn or has expired. Ask for another.",
+    "used": "This invitation has been used. Ask for another.",
+    "expired": "This invitation has expired. Ask for another.",
+    "withdrawn": "This invitation was withdrawn. Ask for another.",
     "unreadable": "This invitation can't be used: it was made by another version of Bosh. Ask for another.",
     "days": "An invitation lasts 1 to {{most}} days.",
     "note": "A note has at most {{most}} characters.",
@@ -400,7 +402,6 @@
       "noSuchRating": "That country's ratings don't have that rating.",
       "ageTooHigh": "An age limit goes up to 21.",
       "birthday": "A birthday needs a month and a year, not in the future.",
-      "birthdayInInvitation": "An invitation's age limit is a rating or an age: a birthday is set once they've joined.",
       "labels": "A label needs 1 to 50 characters, none of them unprintable.",
       "tooManyLabels": "A limit can hide, or show, at most 50 labels.",
       "streams": "Streams at once go from 1 to 20.",

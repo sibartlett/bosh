@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use accounts::{
-    Accounts, AccountsError, Clash, Device, Forbid, HashError, Me, Refused, Role, SessionViewer, SignedIn,
+    Accounts, AccountsError, Clash, Device, Forbid, Gone, HashError, Me, Refused, Role, SessionViewer, SignedIn,
     WeakPassword, passwords,
 };
 use axum::Json;
@@ -30,6 +30,39 @@ pub const SESSION_COOKIE: &str = "bosh_session";
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
 const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
+
+tokio::task_local! {
+    /// The session a request's cookie opened, found once as the request
+    /// came in ([`crate::layers`]'s password check) and taken from here by
+    /// the rest of the request, so it's read once.
+    static FOUND: Found;
+}
+
+/// A session found for a request: the token, and what it opened.
+struct Found {
+    token: String,
+    viewer: Option<SessionViewer>,
+}
+
+/// Runs `request` with `viewer` taken as the session `token` opens, for
+/// its handler not to read it again. Long-lived connections' checks never
+/// take it: they read it afresh.
+pub(crate) async fn with_found<F: std::future::Future>(
+    token: &str,
+    viewer: Option<SessionViewer>,
+    request: F,
+) -> F::Output {
+    FOUND.scope(Found { token: token.to_owned(), viewer }, request).await
+}
+
+/// The session `token` opens, as [`Accounts::session`], from what the
+/// request found as it came in when it can.
+async fn find(accounts: &Accounts, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+    if let Ok(Some(found)) = FOUND.try_with(|found| (found.token == token).then_some(found.viewer)) {
+        return Ok(found);
+    }
+    accounts.session(token).await
+}
 
 /// Finds who a request is from by its session cookie.
 pub struct SessionAuth(Accounts);
@@ -73,7 +106,7 @@ impl Auth for SessionAuth {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Viewer>> + Send + 'a>> {
         Box::pin(async move {
             let token = session_token(headers)?;
-            match self.0.session(token).await {
+            match find(&self.0, token).await {
                 Ok(Some(s)) => Some(Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() }),
                 Ok(None) => None,
                 Err(err) => {
@@ -90,10 +123,19 @@ impl Auth for SessionAuth {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             let Some(token) = session_token(headers) else { return false };
-            self.0.administration_by_token(token).await.unwrap_or_else(|err| {
-                tracing::error!("can't read a session's confirmation: {err}");
-                false
-            })
+            let confirmed = match find(&self.0, token).await {
+                Ok(Some(viewer)) => self.0.administration(&viewer).await,
+                Ok(None) => return false,
+                Err(err) => Err(err),
+            };
+            match confirmed {
+                Ok(()) => true,
+                Err(AccountsError::Forbidden(_) | AccountsError::ConfirmationRequired) => false,
+                Err(err) => {
+                    tracing::error!("can't read a session's confirmation: {err}");
+                    false
+                }
+            }
         })
     }
 
@@ -113,6 +155,32 @@ impl Auth for SessionAuth {
                 }
             }
         })
+    }
+}
+
+/// How long a long-lived connection (the events stream, the remote
+/// socket) goes on while its sign-in can't be checked (the database not
+/// answering) before it ends as signed out: a short hitch keeps it open,
+/// but a sign-in ended meanwhile isn't honoured forever
+/// (accounts.md#sessions).
+pub const UNCHECKED_AT_MOST: Duration = Duration::from_secs(5 * 60);
+
+/// Since when a long-lived connection's sign-in couldn't be checked.
+#[derive(Debug, Default)]
+pub(crate) struct Unchecked(Option<Duration>);
+
+impl Unchecked {
+    /// The sign-in was checked: whatever it said, it was told.
+    pub(crate) fn checked(&mut self) {
+        self.0 = None;
+    }
+
+    /// The sign-in couldn't be checked at `now` (the clock's elapsed
+    /// time): whether it's gone unchecked [`UNCHECKED_AT_MOST`] or more,
+    /// so the connection ends.
+    pub(crate) fn failed(&mut self, now: Duration) -> bool {
+        let since = *self.0.get_or_insert(now);
+        now.saturating_sub(since) >= UNCHECKED_AT_MOST
     }
 }
 
@@ -196,6 +264,23 @@ pub(crate) struct ProfileInfo {
     /// The account's main profile: it looks after the account and its
     /// other profiles.
     main: bool,
+    /// Its picture's address; none without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picture: Option<String>,
+}
+
+/// The server, as someone signed in to it sees it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MeServer {
+    /// The owner's name (their main profile's), for the words that name
+    /// who runs the server ("Ask Sam to add one"). Left out while it can't
+    /// be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
+    /// The server's ISO 3166 country (Settings → Server's), where age
+    /// ratings' countries start. Left out while it can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -203,18 +288,60 @@ pub(crate) struct ProfileInfo {
 pub(crate) struct MeInfo {
     account: AccountInfo,
     profile: ProfileInfo,
+    server: MeServer,
 }
 
-impl From<Me> for MeInfo {
-    fn from(me: Me) -> Self {
-        Self {
-            account: AccountInfo {
-                id: me.account,
-                name: me.account_name,
-                password_change_needed: me.password_change_needed,
-            },
-            profile: ProfileInfo { id: me.profile, name: me.profile_name, role: me.role.into(), main: me.main },
+/// How long who is signed in waits for the server's facts it carries
+/// (the owner's name, the country): a sign-in that's done answers as done,
+/// without them if need be.
+const SERVER_FACTS_WAIT: Duration = Duration::from_secs(2);
+
+/// Who is signed in, as an answer says it, with the server as they see
+/// it.
+pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
+    // Left out when they can't be read in time: who is signed in still
+    // answers, and a sign-in, switch or invitation already done says so.
+    let owner = async {
+        match tokio::time::timeout(SERVER_FACTS_WAIT, state.accounts.owner_name()).await {
+            Ok(Ok(owner)) => owner,
+            Ok(Err(err)) => {
+                tracing::error!("the owner's name can't be read: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("the owner's name took too long to read");
+                None
+            }
         }
+    };
+    let country = async {
+        match tokio::time::timeout(SERVER_FACTS_WAIT, state.catalog.defaults()).await {
+            Ok(Ok(defaults)) => Some(defaults.country),
+            Ok(Err(err)) => {
+                tracing::error!("the server's country can't be read: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("the server's country took too long to read");
+                None
+            }
+        }
+    };
+    let (owner, country) = tokio::join!(owner, country);
+    MeInfo {
+        account: AccountInfo {
+            id: me.account,
+            name: me.account_name,
+            password_change_needed: me.password_change_needed,
+        },
+        profile: ProfileInfo {
+            id: me.profile,
+            name: me.profile_name,
+            role: me.role.into(),
+            main: me.main,
+            picture: crate::household::picture_address(me.profile, me.picture),
+        },
+        server: MeServer { owner, country },
     }
 }
 
@@ -259,7 +386,16 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     "too_many_profiles",
                     Text::new("household.tooManyProfiles").with("most", accounts::PROFILES_AT_MOST),
                 ),
-                Clash::InvitationGone => ("invitation_gone", Text::new("invitations.gone")),
+                Clash::InvitationGone(gone) => {
+                    let (how, words) = match gone {
+                        Gone::Used => ("used", "invitations.used"),
+                        Gone::Expired => ("expired", "invitations.expired"),
+                        Gone::Withdrawn => ("withdrawn", "invitations.withdrawn"),
+                    };
+                    return ApiError::new(ErrorCode::Conflict, words)
+                        .with_details(serde_json::json!({ "reason": "invitation_gone", "gone": how }))
+                        .into_response();
+                }
                 Clash::InvitationUnreadable => ("invitation_unreadable", Text::new("invitations.unreadable")),
                 Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
                 Clash::Disabled => ("disabled", Text::new("household.disabled")),
@@ -298,7 +434,8 @@ fn refused(why: Refused) -> Text {
         Refused::Limits => Text::new("invitations.limits"),
         Refused::Age => Text::new("invitations.age").with("most", accounts::AGE_AT_MOST),
         Refused::Rating => Text::new("invitations.rating"),
-        // As a profile's limits say it: an invitation's become those.
+        // As a profile's limits say these: an invitation's become those.
+        Refused::Birthday => Text::new("limits.invalid.birthday"),
         Refused::Label => Text::new("limits.invalid.labels"),
         Refused::TooManyLabels => Text::new("limits.invalid.tooManyLabels"),
     }
@@ -346,7 +483,7 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
     let Some(token) = session_token(headers) else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
     };
-    match state.accounts.session(token).await {
+    match find(&state.accounts, token).await {
         Ok(Some(viewer)) => Ok(viewer),
         Ok(None) => Err(Box::new(ApiError::unauthorized().into_response())),
         Err(err) => Err(Box::new(error(err))),
@@ -354,9 +491,9 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
 }
 
 /// A sign-in's answer: who, with the session's cookie.
-pub(crate) fn signed_in(headers: &HeaderMap, signed_in: SignedIn) -> Response {
+pub(crate) async fn signed_in(state: &AppState, headers: &HeaderMap, signed_in: SignedIn) -> Response {
     let cookie = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
-    let mut response = Json(MeInfo::from(signed_in.me)).into_response();
+    let mut response = Json(me_info(state, signed_in.me).await).into_response();
     response.headers_mut().insert(header::SET_COOKIE, cookie);
     response
 }
@@ -431,7 +568,7 @@ pub(crate) async fn setup(
         .setup(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&headers, done),
+        Ok(done) => signed_in(&state, &headers, done).await,
         Err(err) => error(err),
     }
 }
@@ -465,7 +602,7 @@ pub(crate) async fn sign_in(
 ) -> Response {
     let device = device(&headers, address);
     match state.accounts.sign_in(&request.name, &request.password, &device).await {
-        Ok(done) => signed_in(&headers, done),
+        Ok(done) => signed_in(&state, &headers, done).await,
         Err(err) => error(err),
     }
 }
@@ -523,7 +660,7 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
         return ApiError::unauthorized().into_response();
     };
     match state.accounts.me(viewer.account, viewer.profile).await {
-        Ok(Some(me)) => Json(MeInfo::from(me)).into_response(),
+        Ok(Some(me)) => Json(me_info(&state, me).await).into_response(),
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => error(err),
     }
@@ -615,7 +752,7 @@ pub(crate) async fn switch(
     match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
         Ok(me) => {
             crate::play::stop_at(&state, viewer.profile, request.playback).await;
-            Json(MeInfo::from(me)).into_response()
+            Json(me_info(&state, me).await).into_response()
         }
         Err(err) => error(err),
     }
@@ -643,6 +780,43 @@ mod tests {
         assert!(!has_bearer(&headers), "Basic isn't a bearer token");
         headers.insert(header::AUTHORIZATION, HeaderValue::from_static("bearer xyz"));
         assert!(has_bearer(&headers));
+    }
+
+    #[tokio::test]
+    async fn a_requests_session_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let clock = std::sync::Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = context::Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(1)));
+        let accounts = Accounts::new(context, db);
+        let token = "ab".repeat(32);
+        let viewer = SessionViewer {
+            session: Uuid::from_u128(1),
+            account: Uuid::from_u128(2),
+            profile: Uuid::from_u128(3),
+            role: Role::Member,
+            main: true,
+            confirmed: false,
+            password_change_needed: false,
+        };
+        assert_eq!(find(&accounts, &token).await.unwrap(), None, "the database has no such session");
+        // Found as the request came in: the database isn't asked again.
+        let found = with_found(&token, Some(viewer), find(&accounts, &token)).await.unwrap();
+        assert_eq!(found, Some(viewer));
+        let other = with_found(&token, Some(viewer), find(&accounts, &"cd".repeat(32))).await.unwrap();
+        assert_eq!(other, None, "another token is read for itself");
+    }
+
+    #[test]
+    fn a_sign_in_unchecked_too_long_ends() {
+        let mut unchecked = Unchecked::default();
+        let t = Duration::from_secs(1000);
+        assert!(!unchecked.failed(t), "a hitch keeps it open");
+        assert!(!unchecked.failed(t + UNCHECKED_AT_MOST - Duration::from_secs(1)));
+        unchecked.checked();
+        assert!(!unchecked.failed(t + UNCHECKED_AT_MOST), "counted again from a check that worked");
+        assert!(unchecked.failed(t + UNCHECKED_AT_MOST * 2), "then it ends");
     }
 
     #[test]

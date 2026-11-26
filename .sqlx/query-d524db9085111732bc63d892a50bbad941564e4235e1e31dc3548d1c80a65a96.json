@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.last_used, p.role, a.disabled AS \"disabled: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.token_hash = ?1",
+  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.last_used, p.role, a.disabled AS \"disabled: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.id = ?1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "disabled"
           }
         }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "e4d781ac2f22e7b7540da79e964d8ae2d5e41639fa82786322d37c5e8b8f200e"
+  "hash": "d524db9085111732bc63d892a50bbad941564e4235e1e31dc3548d1c80a65a96"
 }

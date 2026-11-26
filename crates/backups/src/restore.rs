@@ -7,9 +7,10 @@
 //! 1. the backup is checked: whole, from this version or an older one, and
 //!    its passphrase right when it holds keys ([`check_passphrase`]);
 //! 2. it's copied into `restore.pending/` in the data folder, with its
-//!    uploads beside it, its own tables and every session taken out, and
-//!    the keys it holds written beside it when they were unlocked; nothing
-//!    of the running server's is touched;
+//!    uploads beside it, its own tables and every session taken out (the
+//!    running server's are noted in it as ended by the restore, so their
+//!    sign-in pages can say why), and the keys it holds written beside it
+//!    when they were unlocked; nothing of the running server's is touched;
 //! 3. on a running server, the present state is backed up (after the copy,
 //!    so the rotation that follows can't remove the backup being
 //!    restored);
@@ -233,6 +234,12 @@ impl Backups {
 
 async fn make_ready(data: &Path) -> Result<(), RestoreError> {
     let (pending, ready, aside) = (data.join(PENDING), data.join(READY), data.join(READY_BEFORE));
+    // Noted last, after the backup made first, so a session begun or used
+    // meanwhile is noted as it is. Signed out by the restore all the same;
+    // a sign-in page that can't say why is no reason to stop.
+    if let Err(err) = file::carry_ended_sessions(&data.join(DATABASE), &pending.join(DATABASE)).await {
+        tracing::warn!("the sessions the restore ends couldn't be noted: {err}");
+    }
     let fail = |err| RestoreError::Write(pending.clone(), err);
     // A restore prepared before (whose restart hasn't come) is put aside,
     // not removed, until this one is in place: should this one fail to

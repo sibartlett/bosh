@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.id AS \"id: Uuid\", s.account_id AS \"account: Uuid\", s.profile_id AS \"profile: Uuid\",\n                      s.created, s.last_used, s.confirmed_until, p.role, p.main AS \"main: bool\",\n                      a.disabled AS \"disabled: bool\"\n               FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id\n               WHERE s.token_hash = ?1",
+  "query": "SELECT s.id AS \"id: Uuid\", s.account_id AS \"account: Uuid\", s.profile_id AS \"profile: Uuid\",\n                      s.created, s.last_used, s.confirmed_until, p.role, p.main AS \"main: bool\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\"\n               FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id\n               WHERE s.token_hash = ?1",
   "describe": {
     "columns": [
       {
@@ -101,6 +101,17 @@
             "name": "disabled"
           }
         }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
       }
     ],
     "parameters": {
@@ -115,8 +126,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "7f9bd5be94318bdaea7cd100bfafbce6f901767e96dbd59f8af5bc70620739c0"
+  "hash": "79e73ad35ba1849b2b8800f5c6db3a538857681fce90a80f6429859545901904"
 }

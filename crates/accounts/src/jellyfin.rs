@@ -157,12 +157,15 @@ impl Accounts {
             main: true,
             // Refused above while it's needed.
             password_change_needed: false,
+            picture: profile.picture,
         };
         Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
     }
 
     /// Who the Jellyfin token `token` is for, if it's still good: not ended,
-    /// not idle 180 days, its account not disabled.
+    /// not idle 180 days, its account not disabled nor holding for a
+    /// password an administrator set (accounts.md#passwords: setting it
+    /// ends the account's tokens, and this holds any made since).
     pub async fn jellyfin_token(&self, token: &str) -> Result<Option<TokenViewer>, AccountsError> {
         if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
@@ -170,7 +173,8 @@ impl Accounts {
         let hash = hash_token(&token.to_ascii_lowercase());
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool"
+                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.token_hash = ?1"#,
             hash
@@ -185,7 +189,7 @@ impl Accounts {
             role: Role::from_number(row.role),
             device_id: row.device_id,
         };
-        self.still_good(viewer, row.last_used, row.disabled).await
+        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed).await
     }
 
     /// Who the Jellyfin token with id `id` is for, if it's still good: for
@@ -193,7 +197,8 @@ impl Accounts {
     pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool"
+                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.id = ?1"#,
             id
@@ -208,21 +213,23 @@ impl Accounts {
             role: Role::from_number(row.role),
             device_id: row.device_id,
         };
-        self.still_good(viewer, row.last_used, row.disabled).await
+        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed).await
     }
 
+    /// `viewer`'s token, if it's still good: `held` when its account is
+    /// disabled or holds for its password.
     async fn still_good(
         &self,
         viewer: TokenViewer,
         last_used: i64,
-        disabled: bool,
+        held: bool,
     ) -> Result<Option<TokenViewer>, AccountsError> {
         let now = self.now();
         let ended = now - last_used > ms(JELLYFIN_IDLE);
         if ended && let Err(err) = self.end_jellyfin_token(viewer.id).await {
             tracing::warn!("can't remove an ended Jellyfin token: {err}");
         }
-        if ended || disabled {
+        if ended || held {
             return Ok(None);
         }
         // Writing when it was last used keeps it from ending, and shows

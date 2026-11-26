@@ -227,8 +227,9 @@ so every rule that reads it compares ages.
   profile, for its other profiles). The profile itself, its apps and the
   Jellyfin-compatible API get only the effect, never the birthday or the
   limit.
-- **Invitations** carry a fixed limit (a rating or an age) and labels; a
-  birthday is set once the person has joined. A birthday limit going up
+- **Invitations** carry an age limit (a rating, an age or a birthday) and
+  labels, so a child's limit grows with them from the start. A birthday
+  limit going up
   on the first of the month, a few weeks early at most, is intended: the
   editor says so where the birthday is set.
 - **Moving in from Plex** turns Plex's managed-user restrictions into an age
@@ -256,7 +257,8 @@ so every rule that reads it compares ages.
 
 - An administrator makes an invitation: a link with a single-use code,
   lasting 7 days by default, with the new account's starting role and
-  limits: libraries, a fixed age limit, and labels hidden and shown, so
+  limits: libraries, an age limit (a rating, an age, or a birthday it
+  grows with), and labels hidden and shown, so
   they apply from the first sign-in however long the invitation waits.
   The role is Member, or Administrator only when the owner makes the
   invitation.
@@ -273,7 +275,9 @@ so every rule that reads it compares ages.
 - The list shows each invitation as waiting, used, expired or withdrawn,
   with who made it and who it made. Withdrawing one keeps it in the list.
 - Opening one is limited like setup codes: 5 wrong codes in 15 minutes per
-  address. A used, withdrawn or expired code says so, and makes nothing.
+  address. A used, withdrawn or expired code says which
+  (`invitation_gone`, with `details.gone` `used`, `expired` or
+  `withdrawn`), and makes nothing.
 - An invitation's limits are kept with it, and given to the new main
   profile in the same step that makes the account. An administrator's
   invitation carries none. Its labels are checked as a profile's limits
@@ -316,7 +320,9 @@ As Pley's:
   switching profile, the account and its profiles to pick from with their
   pictures, and what's public (`forbidden`, `details.reason`
   `password_change_needed`), and a Jellyfin app's sign-in with it fails;
-  the web client asks for the new one at sign-in.
+  the web client asks for the new one at sign-in. A token of such an
+  account (a Jellyfin app's, and app grants' once they come) opens nothing
+  until it's changed, however it was made.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
   break the tools that hold them. The password dialog lists the account's
@@ -451,12 +457,20 @@ The web client's sign-ins:
   administrators see and end members' accounts' sessions. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
   end: to any other administrator they answer as not there, and their
-  accounts show no last use (`last_seen`). An
+  accounts show no last use (`last_seen`), nor how many of their profiles
+  are watching now (`watching`, a count, never what). An
   administrator sees their own account's from its main profile, as anyone
   does.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
-  Its event stream and remote connection close within 30 seconds.
+  Its event stream and remote connection close within 30 seconds. While
+  the sign-in can't be checked (the database not answering) they stay
+  open, for 5 minutes at most; then they close as if it had ended.
+- A restore signs everyone out ([ops.md](ops.md#restoring)). The server
+  notes the sessions it ends (their tokens' hashes, as sessions keep
+  them, until they'd have ended anyway), so a request with one answers
+  `unauthorized` with `details.reason` `server_restored`, and the sign-in
+  page can say the server was restored.
 
 ## Switching profile
 

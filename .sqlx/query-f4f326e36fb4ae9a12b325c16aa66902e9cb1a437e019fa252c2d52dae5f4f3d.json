@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?1 AND a.id = ?2",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "password_change_needed"
           }
         }
+      },
+      {
+        "name": "picture?: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
       }
     ],
     "parameters": {
@@ -67,8 +78,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "e9cb704122fabeea55481b2dc82c782d49301ad2b8563173bd5d32ec62161ca6"
+  "hash": "f4f326e36fb4ae9a12b325c16aa66902e9cb1a437e019fa252c2d52dae5f4f3d"
 }

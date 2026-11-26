@@ -18,7 +18,8 @@ use crate::auth::{MeInfo, PeerAddress, RoleName, device, error, session, signed_
 use crate::error::ApiError;
 use crate::time::rfc3339;
 
-/// A fixed age limit: a rating in a country's system, or a plain age.
+/// An age limit: a rating in a country's system, a plain age, or a
+/// birthday the limit grows with.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum AgeLimitView {
@@ -27,6 +28,9 @@ pub(crate) enum AgeLimitView {
     Rating { country: String, rating: String },
     /// 0 to 21.
     Age { age: u8 },
+    /// The month (1 to 12) and year of birth, not in the future: the limit
+    /// is their age, going up on the first of that month, until 21.
+    Birthday { month: u8, year: u16 },
 }
 
 /// What shown labels do.
@@ -68,6 +72,7 @@ impl From<InvitationLimitsView> for InvitationLimits {
             age_limit: v.age_limit.map(|a| match a {
                 AgeLimitView::Rating { country, rating } => AgeLimit::Rating { country, rating },
                 AgeLimitView::Age { age } => AgeLimit::Age { age },
+                AgeLimitView::Birthday { month, year } => AgeLimit::Birthday { month, year },
             }),
             labels_hidden: v.labels_hidden,
             labels_shown: v.labels_shown,
@@ -86,6 +91,7 @@ impl From<InvitationLimits> for InvitationLimitsView {
             age_limit: l.age_limit.map(|a| match a {
                 AgeLimit::Rating { country, rating } => AgeLimitView::Rating { country, rating },
                 AgeLimit::Age { age } => AgeLimitView::Age { age },
+                AgeLimit::Birthday { month, year } => AgeLimitView::Birthday { month, year },
             }),
             labels_hidden: l.labels_hidden,
             labels_shown: l.labels_shown,
@@ -393,7 +399,7 @@ pub(crate) async fn accept(
         .accept_invitation(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&headers, done),
+        Ok(done) => signed_in(&state, &headers, done).await,
         Err(err) => invitation_error(err),
     }
 }

@@ -139,6 +139,8 @@ pub struct Me {
     /// An administrator set the account's password: the person chooses
     /// their own before anything else.
     pub password_change_needed: bool,
+    /// When the profile's picture was set; none without one.
+    pub picture: Option<i64>,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -146,6 +148,14 @@ pub struct Me {
 pub struct SignedIn {
     pub token: SessionToken,
     pub me: Me,
+}
+
+/// Why a session ended without its person signing out, for their sign-in
+/// page to say (accounts.md#sessions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The server was restored from a backup, which signs everyone out.
+    ServerRestored,
 }
 
 /// Who a session is for, as each request finds it: read afresh each
@@ -161,6 +171,9 @@ pub struct SessionViewer {
     pub main: bool,
     /// Administration was confirmed recently.
     pub confirmed: bool,
+    /// An administrator set the account's password: the person changes it
+    /// before anything else (accounts.md#passwords).
+    pub password_change_needed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -241,6 +254,8 @@ pub enum Refused {
     Age,
     #[error("a rating needs its country and its name")]
     Rating,
+    #[error("a birthday needs a month and a year, not in the future")]
+    Birthday,
     #[error("a label needs 1 to {} characters, none of them unprintable", ::limits::LABEL_AT_MOST)]
     Label,
     #[error("a list of labels has at most {}", ::limits::LABELS_AT_MOST)]
@@ -283,8 +298,8 @@ pub enum Forbid {
 pub enum Clash {
     /// An account has at most [`PROFILES_AT_MOST`] profiles.
     TooManyProfiles,
-    /// The invitation was used, withdrawn, or it expired.
-    InvitationGone,
+    /// The invitation was used, withdrawn, or it expired: which.
+    InvitationGone(Gone),
     /// The invitation's limits can't be read (kept by another version):
     /// it makes no account without them.
     InvitationUnreadable,
@@ -293,6 +308,14 @@ pub enum Clash {
     NotAnAdministrator,
     /// The account is disabled.
     Disabled,
+}
+
+/// How an invitation went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    Used,
+    Expired,
+    Withdrawn,
 }
 
 impl From<WeakPassword> for AccountsError {
@@ -313,6 +336,7 @@ struct CheckedProfile {
     id: Uuid,
     name: String,
     role: Role,
+    picture: Option<i64>,
 }
 
 struct Setup {
@@ -321,13 +345,41 @@ struct Setup {
     wrong_in_all: usize,
 }
 
-struct Attempts {
+pub(crate) struct Attempts {
     from_an_address: Window<(String, Option<IpAddr>)>,
     from_all: Window<String>,
     /// Wrong PINs for each profile (accounts.md#pins).
     pins: Window<Uuid>,
     /// Wrong invitation codes from each address.
     invitations: Window<Option<IpAddr>>,
+}
+
+/// An attempt counted before it's checked, taken back when it's dropped
+/// unless it's [kept](Counted::keep): one that was right, couldn't be
+/// checked, or whose request was dropped mid-check (the client gone, the
+/// time limit) uses up no attempt.
+#[must_use]
+pub(crate) struct Counted<'a> {
+    accounts: &'a Accounts,
+    take_back: Option<TakeBack<'a>>,
+}
+
+/// What takes a [`Counted`] attempt back.
+type TakeBack<'a> = Box<dyn FnOnce(&mut Attempts) + Send + 'a>;
+
+impl Counted<'_> {
+    /// It was wrong: it stays counted.
+    pub(crate) fn keep(mut self) {
+        self.take_back = None;
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        if let Some(take_back) = self.take_back.take() {
+            take_back(&mut self.accounts.attempts());
+        }
+    }
 }
 
 struct Inner {
@@ -430,6 +482,24 @@ impl Accounts {
 
     fn attempts(&self) -> MutexGuard<'_, Attempts> {
         self.inner.attempts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts an attempt with `count` before it's checked, so many at once
+    /// can't all pass before the first is found wrong; or how long to wait,
+    /// when `wait` says it can't be tried now. The answer takes it back
+    /// with `take_back` when it's dropped, unless it's kept.
+    pub(crate) fn count_attempt<'a>(
+        &'a self,
+        wait: impl FnOnce(&mut Attempts) -> Option<Duration>,
+        count: impl FnOnce(&mut Attempts),
+        take_back: impl FnOnce(&mut Attempts) + Send + 'a,
+    ) -> Result<Counted<'a>, AccountsError> {
+        let mut attempts = self.attempts();
+        if let Some(retry_after) = wait(&mut attempts) {
+            return Err(AccountsError::TooManyAttempts { retry_after });
+        }
+        count(&mut attempts);
+        Ok(Counted { accounts: self, take_back: Some(Box::new(take_back)) })
     }
 
     fn random<const N: usize>(&self) -> [u8; N] {
@@ -554,6 +624,7 @@ impl Accounts {
             role: Role::Owner,
             main: true,
             password_change_needed: false,
+            picture: None,
         };
         Ok(SignedIn { token, me })
     }
@@ -578,6 +649,7 @@ impl Accounts {
             role: profile.role,
             main: true,
             password_change_needed: account.password_change_needed,
+            picture: profile.picture,
         };
         Ok(SignedIn { token, me })
     }
@@ -593,24 +665,23 @@ impl Accounts {
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
-        // The attempt is counted before the password is checked, so many
-        // at once can't all pass before the first fails; it's taken back if
-        // it was right, or couldn't be checked.
+        // Counted before the password is checked; taken back if it was
+        // right, couldn't be checked, or the request was dropped meanwhile.
         let at = self.elapsed();
-        {
-            let mut attempts = self.attempts();
-            let wait = attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at));
-            if let Some(retry_after) = wait {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            attempts.from_an_address.count(by_address.clone(), at);
-            attempts.from_all.count(key.clone(), at);
-        }
-        let take_back = || {
-            let mut attempts = self.attempts();
-            attempts.from_an_address.uncount(&by_address, at);
-            attempts.from_all.uncount(&key, at);
-        };
+        let counted = self.count_attempt(
+            |attempts| attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at)),
+            |attempts| {
+                attempts.from_an_address.count(by_address.clone(), at);
+                attempts.from_all.count(key.clone(), at);
+            },
+            {
+                let (by_address, key) = (by_address.clone(), key.clone());
+                move |attempts| {
+                    attempts.from_an_address.uncount(&by_address, at);
+                    attempts.from_all.uncount(&key, at);
+                }
+            },
+        )?;
         let trimmed = name.trim();
         let row = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, password_hash, disabled AS "disabled: bool",
@@ -619,33 +690,25 @@ impl Accounts {
             trimmed
         )
         .fetch_optional(self.inner.db.read())
-        .await;
-        let row = match row {
-            Ok(row) => row,
-            Err(err) => {
-                take_back();
-                return Err(err.into());
-            }
-        };
+        .await?;
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.
-        let matches = match self.inner.passwords.verify(password, hash).await {
-            Ok(matches) => matches,
-            Err(err) => {
-                take_back();
-                return Err(err.into());
-            }
-        };
+        let matches = self.inner.passwords.verify(password, hash).await?;
         let account = match row {
             Some(row) if matches && !row.disabled => row,
-            _ => return Err(AccountsError::WrongNameOrPassword),
+            _ => {
+                counted.keep();
+                return Err(AccountsError::WrongNameOrPassword);
+            }
         };
         // Right: this address's failures for the name start again.
-        take_back();
+        drop(counted);
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, role FROM profiles WHERE account_id = ?1 AND main = 1"#,
+            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64"
+               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
+               WHERE p.account_id = ?1 AND p.main = 1"#,
             account.id
         )
         .fetch_optional(self.inner.db.read())
@@ -653,7 +716,12 @@ impl Accounts {
         .ok_or(AccountsError::WrongNameOrPassword)?;
         Ok((
             Checked { id: account.id, name: account.name, password_change_needed: account.password_change_needed },
-            CheckedProfile { id: profile.id, name: profile.name, role: Role::from_number(profile.role) },
+            CheckedProfile {
+                id: profile.id,
+                name: profile.name,
+                role: Role::from_number(profile.role),
+                picture: profile.picture,
+            },
         ))
     }
 
@@ -669,6 +737,12 @@ impl Accounts {
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         // Signing in with the password counts as confirming.
         let confirmed_until = now + ms(CONFIRMED_FOR);
+        // Why sessions ended is forgotten once they'd have ended anyway, at
+        // any sign-in.
+        let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
+        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut **tx)
+            .await?;
         let user_agent: String = device.user_agent.chars().take(256).collect();
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
         sqlx::query!(
@@ -709,7 +783,7 @@ impl Accounts {
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
                       s.created, s.last_used, s.confirmed_until, p.role, p.main AS "main: bool",
-                      a.disabled AS "disabled: bool"
+                      a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
             hash
@@ -740,6 +814,7 @@ impl Accounts {
             role: Role::from_number(row.role),
             main: row.main,
             confirmed: row.confirmed_until > now,
+            password_change_needed: row.password_change_needed,
         }))
     }
 
@@ -768,18 +843,6 @@ impl Accounts {
         .await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    /// [`Accounts::administration`] for the session with `token`: whether
-    /// it may use administration now, for routes that know only who's
-    /// asking. `false` for a token that opens no session.
-    pub async fn administration_by_token(&self, token: &str) -> Result<bool, AccountsError> {
-        let Some(viewer) = self.session(token).await? else { return Ok(false) };
-        match self.administration(&viewer).await {
-            Ok(()) => Ok(true),
-            Err(AccountsError::Forbidden(_) | AccountsError::ConfirmationRequired) => Ok(false),
-            Err(err) => Err(err),
-        }
     }
 
     /// Confirms administration in `viewer`'s session with the account's
@@ -838,27 +901,22 @@ impl Accounts {
         Ok(())
     }
 
-    /// Whether the session with `token`, still good, is of an account that
-    /// must change its password first (accounts.md#passwords): an
-    /// administrator set it. A session that ended isn't: the route says
-    /// so itself. Not counted as the session's use.
-    pub async fn password_change_needed(&self, token: &str) -> Result<bool, AccountsError> {
+    /// Why the session `token` opened ended, when it ended without its
+    /// person signing out and would still be good otherwise: for a request
+    /// whose session opens nothing.
+    pub async fn ended_why(&self, token: &str) -> Result<Option<Ended>, AccountsError> {
         if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(false);
+            return Ok(None);
         }
         let hash = hash_token(token);
-        let row = sqlx::query!(
-            r#"SELECT a.password_change_needed AS "needed: bool", a.disabled AS "disabled: bool", s.created,
-                      s.last_used
-               FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?1"#,
-            hash
-        )
-        .fetch_optional(self.inner.db.read())
-        .await?;
+        let row = sqlx::query!("SELECT reason, created, last_used FROM ended_sessions WHERE token_hash = ?1", hash)
+            .fetch_optional(self.inner.db.read())
+            .await?;
         let now = self.now();
-        Ok(row.is_some_and(|row| {
-            let ended = now - row.last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
-            row.needed && !ended && !row.disabled
+        let row = row.filter(|row| now - row.last_used <= ms(SESSION_IDLE) && now - row.created <= ms(SESSION_AT_MOST));
+        Ok(row.and_then(|row| match row.reason.as_str() {
+            "server_restored" => Some(Ended::ServerRestored),
+            _ => None,
         }))
     }
 
@@ -879,8 +937,10 @@ impl Accounts {
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
-                      a.password_change_needed AS "password_change_needed: bool"
-               FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?1 AND a.id = ?2"#,
+                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64"
+               FROM profiles p JOIN accounts a ON a.id = p.account_id
+                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
+               WHERE p.id = ?1 AND a.id = ?2"#,
             profile,
             account
         )
@@ -894,7 +954,16 @@ impl Accounts {
             role: Role::from_number(row.role),
             main: row.main,
             password_change_needed: row.password_change_needed,
+            picture: row.picture,
         }))
+    }
+
+    /// The owner's name, as their main profile has it: for the words that
+    /// name who runs the server to someone signed in. None before setup.
+    pub async fn owner_name(&self) -> Result<Option<String>, AccountsError> {
+        Ok(sqlx::query_scalar!("SELECT name FROM profiles WHERE role = 1 ORDER BY main DESC LIMIT 1")
+            .fetch_optional(self.inner.db.read())
+            .await?)
     }
 }
 

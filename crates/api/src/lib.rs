@@ -62,7 +62,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-pub use auth::{SESSION_COOKIE, SessionAuth};
+pub use auth::{SESSION_COOKIE, SessionAuth, UNCHECKED_AT_MOST};
 pub use error::{ApiError, ErrorCode};
 pub use events::{Audience, Event, EventType, Hub};
 

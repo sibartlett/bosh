@@ -40,6 +40,7 @@ fn from_invitation(invitation: &InvitationLimits) -> Limits {
             AgeLimit::Rating { country: country.clone(), rating: rating.clone() }
         }
         accounts::AgeLimit::Age { age } => AgeLimit::Age { age: *age },
+        accounts::AgeLimit::Birthday { month, year } => AgeLimit::Birthday { month: *month, year: *year },
     });
     Limits {
         libraries: invitation.libraries.clone(),
@@ -85,6 +86,11 @@ mod tests {
         );
         assert_eq!(limits.streams, Limits::default().streams);
         assert_eq!(from_invitation(&InvitationLimits::default()), Limits::default());
+        let born = InvitationLimits {
+            age_limit: Some(accounts::AgeLimit::Birthday { month: 3, year: 2016 }),
+            ..InvitationLimits::default()
+        };
+        assert_eq!(from_invitation(&born).age, Some(AgeLimit::Birthday { month: 3, year: 2016 }));
     }
 
     /// The accounts and the limits together, as the server runs them.
