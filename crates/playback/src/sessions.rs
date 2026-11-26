@@ -2182,6 +2182,17 @@ impl Playback {
         }
     }
 
+    /// The profiles with a session playing now (not ended): who's
+    /// watching, as the account list counts it.
+    pub fn playing_profiles(&self) -> Vec<Uuid> {
+        let state = self.state();
+        let mut profiles: Vec<Uuid> =
+            state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.profile).collect();
+        profiles.sort_unstable();
+        profiles.dedup();
+        profiles
+    }
+
     /// The profiles with a session that limits changed would end, or
     /// whose files being sent they'd stop: playing now, or ended but not
     /// yet forgotten nor cut off ([`Playback::end_unseen`]).

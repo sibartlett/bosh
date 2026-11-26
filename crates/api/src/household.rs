@@ -231,7 +231,7 @@ macro_rules! with_session {
 /// Accounts as answers say them, with how many of each one's profiles are
 /// playing now.
 fn account_views(state: &AppState) -> impl Fn(Account) -> AccountView {
-    let live: Option<HashSet<Uuid>> = state.playback.get().map(|p| p.live_profiles().into_iter().collect());
+    let live: Option<HashSet<Uuid>> = state.playback.get().map(|p| p.playing_profiles().into_iter().collect());
     move |a| AccountView::new(a, live.as_ref())
 }
 
