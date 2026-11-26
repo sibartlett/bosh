@@ -8,7 +8,7 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -158,19 +158,26 @@ function LibraryCard(props: {
   const { t } = useTranslation("settings");
   const { library, detail } = props;
   const say = useSay();
-  const scanning = useScans(library.id).running > 0;
+  const scans = useScans(library.id);
+  const scanning = scans.running > 0;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
     onSuccess: () => say(t("libraries.scanningSaid", { name: library.name })),
   });
   const folders = detail?.locations ?? [];
-  // With a folder's scan queued and none running, it's asked for again
-  // (soon, then less often): a scan's end comes a moment before its job's,
-  // and a scan waiting behind other work sends nothing until it starts.
-  const waiting = folders.some((f) => f.scan_queued && !f.scanning);
-  const [waitingSince, setWaitingSince] = useState<number | null>(null);
-  if (waiting !== (waitingSince !== null)) setWaitingSince(waiting ? Date.now() : null);
-  useQuery({ ...libraryQuery(library.id), refetchInterval: waitingSince !== null ? waitingEvery(waitingSince) : false });
+  // With a folder's scan queued and none running, it's asked for again:
+  // soon after the card is shown or a scan ends, as a scan's end comes a
+  // moment before its job's; then less often, as a scan waiting behind
+  // other work sends nothing until it starts.
+  const endedAt = useRef(0);
+  useEffect(() => {
+    endedAt.current = Date.now();
+  }, [scans.ended]);
+  useQuery({
+    ...libraryQuery(library.id),
+    refetchInterval: (query) =>
+      query.state.data?.locations?.some((f) => f.scan_queued && !f.scanning) ? waitingEvery(endedAt.current) : false,
+  });
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-wrap items-center gap-3">

@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
-import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanQuery, waitingEvery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
@@ -86,10 +86,18 @@ function Library({ id, me }: { id: string; me: Me }) {
   const [round, setRound] = useState({ scanning, n: 0 });
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
   const { reset: forgetScan, isSuccess: asked } = scan;
+  // When the library's last scan ended: the wait's backoff counts from it,
+  // or from the ask.
+  const { ended } = useScans(id);
+  const endedAt = useRef(0);
+  useEffect(() => {
+    endedAt.current = Date.now();
+  }, [ended]);
   const status = useQuery({
     ...scanQuery(id),
     enabled: asked,
-    refetchInterval: (query) => (query.state.data?.queued && !query.state.data.scanning ? waitingEvery(askedAt.current) : false),
+    refetchInterval: (query) =>
+      query.state.data?.queued && !query.state.data.scanning ? waitingEvery(Math.max(askedAt.current, endedAt.current)) : false,
   });
   const settled = asked && status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= askedAt.current;
   useEffect(() => {
