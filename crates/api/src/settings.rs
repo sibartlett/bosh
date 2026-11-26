@@ -165,6 +165,11 @@ pub(crate) async fn change_server(
     }
     // The words people read follow the server's language too.
     crate::language::forget_server_language(&state);
+    // Ratings given without a country read the server's: who may see
+    // those works, now playing too, may have changed.
+    if change.country.is_some() {
+        crate::profile_limits::end_what_isnt_seen(&state).await;
+    }
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
         if !libraries.is_empty() {

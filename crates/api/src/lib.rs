@@ -352,8 +352,6 @@ impl Api {
         self.state.server_language.clone()
     }
 
-    /// What each profile may see and play, for the server's other parts
-    /// (the Jellyfin-compatible API, playback's callers, casting).
     /// Ends the sessions playing what their profile's limits no longer let
     /// through: for changes to works' ratings made outside the API (a
     /// match, a refresh, a scan), as the API does for its own
@@ -362,6 +360,8 @@ impl Api {
         profile_limits::end_what_isnt_seen(&self.state).await;
     }
 
+    /// What each profile may see and play, for the server's other parts
+    /// (the Jellyfin-compatible API, playback's callers, casting).
     pub fn seer(&self) -> &limits::Seer {
         &self.state.seer
     }

@@ -686,9 +686,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   before `scanned_at` was kept count as scanned.
 - A scan counts every file it finds, whatever work each turns out to be,
   so a profile whose limits hide works (an age limit or labels) is told
-  only of the files of works it sees: those ready as grouped, nothing
-  found or read, still listing, and no time left. Identified and fetched
-  are always of the works it sees ([accounts.md](accounts.md#limits)).
+  only of the files of works it sees, as found and grouped (they're in
+  copies), none to read, and no time left. Identified and fetched are
+  always of the works it sees ([accounts.md](accounts.md#limits)).
 - Settings → Libraries lists each location's last scan (the last that
   read it to the end), how it finds
   changes (watched, or walked every 6 hours), its files, whether it's

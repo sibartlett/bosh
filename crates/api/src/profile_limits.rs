@@ -728,7 +728,8 @@ pub(crate) struct RatingInfo {
     rating: String,
     age: u8,
     /// What it means, in the request's language: "Suitable for all",
-    /// "Suitable for 12 and over". Always given.
+    /// "Suitable for 12 and over". Always given: optional in the schema
+    /// only so clients written before it still type-check.
     #[schema(required = false)]
     meaning: String,
 }

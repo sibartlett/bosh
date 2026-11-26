@@ -125,6 +125,14 @@ impl Catalog {
         Ok(Some(labels))
     }
 
+    /// The work `copy` is a copy of now, if it's there: a copy's work may
+    /// have been merged into another since it was read.
+    pub async fn work_of_copy(&self, copy: Uuid) -> Result<Option<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT work_id AS "work!: Uuid" FROM copies WHERE id = ?1"#, copy)
+            .fetch_optional(self.db.read())
+            .await?)
+    }
+
     /// Whether `access` sees `work`: one of its libraries, and every rule.
     /// A work it doesn't see answers as if there were no such work.
     pub async fn sees(&self, access: &Access, work: Uuid) -> Result<bool, CatalogError> {
@@ -292,7 +300,9 @@ async fn rate_where(
 }
 
 /// Works out again the ages of works rated without a country, which read
-/// the server's: when its country changes.
+/// the server's: when its country changes. An age changed takes the
+/// catalog's next change number, so what's built from works' ages (search's
+/// index of slips) is built again.
 pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<(), CatalogError> {
     let works = sqlx::query_scalar!(
         r#"SELECT id AS "id!: Uuid" FROM works
@@ -300,8 +310,12 @@ pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::S
     )
     .fetch_all(&mut **tx)
     .await?;
+    let mut changed = 0;
     for work in works {
-        rate(tx, work).await?;
+        changed += rate_where(tx, Some(work)).await?;
+    }
+    if changed > 0 {
+        next_seq(tx).await?;
     }
     Ok(())
 }

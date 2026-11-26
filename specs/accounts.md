@@ -142,11 +142,15 @@ there:
   token of the profile, and to what it plays: a session playing a work or
   copy its limits (or a label, or a rating) no longer let through ends, a
   cast's and a Jellyfin app's included, and a file response being sent
-  for it stops short. A rating changes by an edit, a match, a refresh or a
-  scan, and each is checked against what plays once it's written. A play
-  starting as limits change reads them again once its session runs: a
-  change before that is seen then, and one after finds the session to end,
-  so none starts once on the old limits.
+  for it stops short, as do those of its sessions ended already but not
+  yet forgotten. A rating changes by an edit, a match (a work merged into
+  another is read as that one), a refresh, a scan or the server's
+  country, and each is checked against what plays once it's written (a
+  scan's when the scan ends). A play
+  starting as limits change reads them again before it ends the device's
+  session and again once its own runs: a change before that is seen then,
+  and one after finds the session to end, so none starts once on the old
+  limits.
 - **Labels on works**: administrators add and remove a work's labels, and
   list the server's. A label is up to 50 characters, a work has 50 at most,
   and they're matched without regard to ASCII case. Merging two works

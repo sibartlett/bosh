@@ -12413,7 +12413,7 @@
           },
           "meaning": {
             "type": "string",
-            "description": "What it means, in the request's language: \"Suitable for all\",\n\"Suitable for 12 and over\". Always given."
+            "description": "What it means, in the request's language: \"Suitable for all\",\n\"Suitable for 12 and over\". Always given: optional in the schema\nonly so clients written before it still type-check."
           },
           "rating": {
             "type": "string"
@@ -13079,7 +13079,7 @@
           "found": {
             "type": "integer",
             "format": "int64",
-            "description": "The scans running: the files found, those new or changed to read\nand read, and those in their copies, ready to play (all found, once\ndone). For a profile whose limits hide works, only the files of\nworks it sees, as `grouped`: the rest are 0, `listed` false and\n`seconds_left` none, so nothing hints at what's hidden.",
+            "description": "The scans running: the files found, those new or changed to read\nand read, and those in their copies, ready to play (all found, once\ndone). For a profile whose limits hide works, only the files of\nworks it sees, found and grouped alike: none to read, and\n`seconds_left` none, so nothing hints at what's hidden.",
             "minimum": 0
           },
           "grouped": {

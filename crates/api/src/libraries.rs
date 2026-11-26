@@ -769,7 +769,7 @@ pub(crate) struct ScanStatus {
     /// The scans running: the files found, those new or changed to read
     /// and read, and those in their copies, ready to play (all found, once
     /// done). For a profile whose limits hide works, only the files of
-    /// works it sees, as `grouped`: the rest are 0, `listed` false and
+    /// works it sees, found and grouped alike: none to read, and
     /// `seconds_left` none, so nothing hints at what's hidden.
     found: u64,
     to_read: u64,
@@ -845,19 +845,14 @@ pub(crate) async fn scan_status(
     Json(status).into_response()
 }
 
-/// `status` as a profile whose limits hide works reads it: the files ready
-/// that it sees so far, nothing of the files found or read, and no time
-/// left, which would come from those.
+/// `status` as a profile whose limits hide works reads it: of the files
+/// found and ready, those of the works it sees, which are all ready
+/// (they're in copies); none to read, and no time left, which would come
+/// from the rest. Whether the scans have listed everything says nothing of
+/// what's hidden, and stays, so a client stops asking as it would.
 fn seen_only(status: ScanStatus) -> ScanStatus {
-    ScanStatus {
-        listed: false,
-        found: 0,
-        to_read: 0,
-        read: 0,
-        grouped: u64::try_from(status.files).unwrap_or(0),
-        seconds_left: None,
-        ..status
-    }
+    let files = u64::try_from(status.files).unwrap_or(0);
+    ScanStatus { found: files, to_read: 0, read: 0, grouped: files, seconds_left: None, ..status }
 }
 
 /// The status `running` scans make at `now`, with the library's `counts`.
@@ -1395,8 +1390,8 @@ mod tests {
     fn a_profile_whose_limits_hide_works_is_told_only_of_the_files_it_sees() {
         let counts = catalog::LibraryCounts { files: 120, identified: 100, fetched: 90 };
         let status = seen_only(status_of(&[progress(400, 100, Some(10_000))], 30_000, counts));
-        assert!(status.scanning && !status.listed);
-        assert_eq!((status.found, status.to_read, status.read, status.grouped), (0, 0, 0, 120));
+        assert!(status.scanning && status.listed);
+        assert_eq!((status.found, status.to_read, status.read, status.grouped), (120, 0, 0, 120));
         assert_eq!(status.seconds_left, None);
         assert_eq!((status.files, status.identified, status.fetched), (120, 100, 90));
     }

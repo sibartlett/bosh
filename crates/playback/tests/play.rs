@@ -1892,9 +1892,13 @@ async fn limits_changed_while_a_play_starts_end_it() {
     let refused = s.play(sam_on(PHONE), plays_it_all()).await;
     assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
     assert_eq!(s.playback.sessions(), 1, "the one that started before, on the TV");
-    // Limits that can't be read end it too.
+    // Limits that can't be read refuse it too.
     *now.0.lock().unwrap() = Err("unreadable".into());
-    assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::NotFound)));
+    assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::Catalog(_))));
+    // Refused, the device's own session plays on.
+    *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+    assert!(matches!(s.play(sam_on(TV), plays_it_all()).await, Err(PlayError::NotFound)));
+    assert_eq!(s.playback.sessions(), 1, "the TV's, left alone");
 }
 
 #[tokio::test]
@@ -1919,4 +1923,48 @@ async fn a_file_being_sent_stops_once_limits_end_its_session() {
     assert_eq!(s.playback.end_unseen(SAM, &none).await, 1);
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
     assert!(ended.is_err(), "cut off");
+}
+
+#[tokio::test]
+async fn a_file_of_a_session_ended_already_stops_too() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let StreamAnswer::File { cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap() else {
+        panic!("not the file")
+    };
+    // Ended some other way (the player went quiet), its file still being sent.
+    s.playback.discard(SAM, played.session).await;
+    let sending = tokio::spawn(cut.guard(futures_util::stream::pending()).try_collect::<Vec<bytes::Bytes>>());
+    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    assert_eq!(s.playback.end_unseen(SAM, &none).await, 0, "none to end");
+    let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
+    assert!(ended.is_err(), "cut off all the same");
+}
+
+#[tokio::test]
+async fn a_work_merged_into_one_out_of_reach_ends_its_sessions() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    // Merged into another, rated 18: the copy is that one's now.
+    let other = Uuid::from_u128(900);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "CREATE TEMP TABLE another AS SELECT * FROM works WHERE id = ?2",
+        "UPDATE another SET id = ?1, root_id = ?1, min_age = 18",
+        "INSERT INTO works SELECT * FROM another",
+        "DROP TABLE another",
+        "CREATE TEMP TABLE placed AS SELECT * FROM library_works WHERE work_id = ?2",
+        "UPDATE placed SET work_id = ?1, root_id = ?1",
+        "INSERT INTO library_works SELECT * FROM placed",
+        "DROP TABLE placed",
+        "UPDATE copies SET work_id = ?1 WHERE work_id = ?2",
+        "DELETE FROM library_works WHERE work_id = ?2",
+        "DELETE FROM works WHERE id = ?2",
+    ] {
+        sqlx::query(sql).bind(other).bind(s.work).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let twelve = catalog::Rule { age: Some(12), ..catalog::Rule::default() };
+    assert_eq!(s.playback.end_unseen(SAM, &catalog::Access::new(None, vec![twelve])).await, 1);
+    assert!(matches!(s.playback.stream(&played.key, "file.mkv").await, Err(StreamError::Gone)));
 }
