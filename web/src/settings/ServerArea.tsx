@@ -1,7 +1,7 @@
 // Settings → Server: of it, phase 1a has what setup's "Your server" step
-// lets you skip: the server's name, and the language and country titles,
-// summaries and ratings are fetched in. Changing the language or country
-// says what's looked up again in the background.
+// lets you skip: the server's name, the language and country titles,
+// summaries and ratings are fetched in, and its time zone. Changing the
+// language or country says what's looked up again in the background.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,7 @@ import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
-import { countryChoices, countryName, languageChoices, languageNameShown } from "./places";
+import { countryChoices, countryName, languageChoices, languageNameShown, timeZoneChoices, timeZoneName } from "./places";
 
 type Saved = components["schemas"]["ServerSettingsSaved"];
 type Change = components["schemas"]["ServerSettingsChange"];
@@ -30,15 +30,20 @@ export function ServerArea() {
       <AreaHead area="server" />
       {settings.error && <Problem error={settings.error} retry={() => void settings.refetch()} />}
       {settings.isPending && <Skeleton className="h-40 w-full max-w-[44rem]" />}
-      {settings.data && (
-        <ServerForm name={settings.data.name ?? ""} language={settings.data.language} country={settings.data.country} />
-      )}
+      {settings.data && <ServerForm {...settings.data} name={settings.data.name ?? ""} />}
       <LaterNote>{t("server.later")}</LaterNote>
     </div>
   );
 }
 
-function ServerForm(props: { name: string; language: string; country: string }) {
+function ServerForm(props: {
+  name: string;
+  language: string;
+  country: string;
+  time_zone: string;
+  time_zone_set: boolean;
+  host_time_zone: string;
+}) {
   const client = useQueryClient();
   const { t } = useTranslation("settings");
   const say = useSay();
@@ -46,7 +51,7 @@ function ServerForm(props: { name: string; language: string; country: string }) 
   const [sending, setSending] = useState<string | undefined>(undefined);
   const [name, setName] = useEdited(props.name, sending);
   const [empty, setEmpty] = useState(false);
-  const [saved, setSaved] = useState<{ name?: boolean; place?: boolean }>({});
+  const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; zone?: boolean }>({});
   const [refetch, setRefetch] = useState<string[]>([]);
 
   // The name, and the language and country, each with its own error and
@@ -76,6 +81,17 @@ function ServerForm(props: { name: string; language: string; country: string }) 
       // The notice only for what's looked up again; the rest is just said.
       setRefetch(answer.refetch.length > 0 ? lines : []);
       say([t("server.saidSaved"), ...lines].join(" "));
+    },
+  });
+
+  const saveZone = useMutation({
+    scope: { id: "server-settings" },
+    mutationFn: (change: Change) => call(api.PATCH("/api/v1/server/settings", { body: change })),
+    onMutate: () => setSaved((s) => ({ ...s, zone: false })),
+    onSuccess: (answer: Saved) => {
+      client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
+      setSaved((s) => ({ ...s, zone: true }));
+      say(t("server.saidSaved"));
     },
   });
 
@@ -137,9 +153,28 @@ function ServerForm(props: { name: string; language: string; country: string }) 
           </Notice>
         )}
       </Section>
+      <Section id="server-zone" title={t("server.zoneTitle")} saved={Boolean(saved.zone)}>
+        <p className="text-base text-ink-soft">{t("server.zoneLine")}</p>
+        <div>
+          <Choose
+            label={t("server.zone")}
+            value={props.time_zone_set ? props.time_zone : followsHost}
+            choices={[
+              { value: followsHost, label: t("server.zoneHost", { zone: timeZoneName(props.host_time_zone) }) },
+              ...timeZoneChoices(props.time_zone),
+            ]}
+            error={fieldError(saveZone.error, "time_zone")}
+            onChange={(zone) => saveZone.mutate({ time_zone: zone === followsHost ? null : zone })}
+          />
+        </div>
+        {saveZone.error && !aboutFields(saveZone.error) && <Problem error={asError(saveZone.error)} />}
+      </Section>
     </>
   );
 }
+
+/** The time zone choice that follows the host's, as against one set. */
+const followsHost = "";
 
 function libraryNames(items: { id: string; name: string }[] | undefined): Map<string, string> {
   return new Map((items ?? []).map((library) => [library.id, library.name]));

@@ -126,10 +126,15 @@ async fn open_read(path: &Path) -> Result<SqliteConnection, FileError> {
     options.connect().await.map_err(|err| FileError::Damaged(err.to_string()))
 }
 
-async fn open_write(path: &Path) -> Result<SqliteConnection, FileError> {
+/// Opens a database file to change it, with its rollback journal in
+/// `journal`: on disk beside it for a file that must survive a crash, in
+/// memory for a partial backup, which a crash leaves to be removed anyway
+/// (and whose journal would otherwise take the folder's permissions, not
+/// the partial's own, on Windows).
+async fn open_write(path: &Path, journal: SqliteJournalMode) -> Result<SqliteConnection, FileError> {
     SqliteConnectOptions::new()
         .filename(path)
-        .journal_mode(SqliteJournalMode::Delete)
+        .journal_mode(journal)
         .busy_timeout(BUSY_WAIT)
         .foreign_keys(false)
         .disable_statement_logging()
@@ -345,7 +350,7 @@ pub fn remove_stale_partials(dir: &Path, now: std::time::SystemTime) {
 async fn write_partial(source: &Source<'_>, partial: &Path, checking: impl FnOnce()) -> Result<Info, FileError> {
     source.db.snapshot_to(partial).await?;
     checking();
-    let mut conn = open_write(partial).await?;
+    let mut conn = open_write(partial, SqliteJournalMode::Memory).await?;
     let info = fill(&mut conn, source, partial).await;
     let checked = match info {
         Ok(info) => check_conn(&mut conn, partial, true).await.map(|_| info),
@@ -612,7 +617,7 @@ async fn read_bundle(conn: &mut SqliteConnection) -> Result<Option<Bundle>, sqlx
 /// tables taken out, and the sessions and tokens with them (a backup made
 /// before this version may hold them).
 pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
-    let mut conn = open_write(path).await?;
+    let mut conn = open_write(path, SqliteJournalMode::Delete).await?;
     let fail = sql(path);
     let result: Result<(), sqlx::Error> = async {
         sqlx::query("PRAGMA secure_delete = ON").execute(&mut conn).await?;

@@ -2,8 +2,8 @@
 // mockups/web/signin.html, setupScreens.libraries): a kind and its
 // folders, browsed on the server's computer with the one folder picker,
 // as Settings → Libraries adds one; those added listed with their
-// folders; more now, or later in Settings. Where the owner said Bosh runs
-// in Docker, a plain note that it sees only what's mounted.
+// folders; more now, or later in Settings. Where the server runs in
+// Docker, a plain note that it sees only what's mounted.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ import { libraryQuery, NewLibrary } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
-import { keptWay } from "./FirstAccount";
+import { setupProgressQuery } from "./progress";
 import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function LibrariesStep(props: StepProps) {
@@ -28,7 +28,7 @@ export function LibrariesStep(props: StepProps) {
   const [added, setAdded] = useState<string | null>(null);
   const some = items.length > 0;
   const adding = !some || another;
-  const docker = keptWay() === "docker";
+  const docker = useQuery(setupProgressQuery).data?.docker === true;
   return (
     <Panel width="wider">
       <Title>{some ? t("libraries.titleSome") : t("libraries.titleNone")}</Title>

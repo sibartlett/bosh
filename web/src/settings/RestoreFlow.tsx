@@ -77,7 +77,7 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
       if ("upload" in target && error instanceof Failure && error.status === 404) onUploadGone();
     },
   });
-  if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)} backedUpFirst={restore.data?.backed_up_first ?? null} />;
+  if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)} backedUpFirst={restore.data?.backed_up_first ?? null} byHand={restore.data?.restarts === false} />;
   return (
     <Ask
       target={target}
@@ -275,7 +275,7 @@ const stages = ["checking", "unlocking", "copying", "backing_up", "ready"];
  * was restored. Without `facts`, it follows a restore already under way
  * when the page was opened.
  */
-export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean | null; restored: boolean; backedUpFirst: string | null }) {
+export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean | null; restored: boolean; backedUpFirst: string | null; byHand?: boolean }) {
   const { t } = useTranslation("backups");
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -291,6 +291,8 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
   // Not once it's ready: the restored server has no session to answer it.
   const page = useQuery({ ...backupsQuery, refetchInterval: restored ? false : askEvery, retry: false });
   const stage = page.data?.restoring ?? null;
+  // The server can't restart itself: someone restarts it to finish.
+  const byHand = props.byHand ?? page.data?.restart_by_hand ?? false;
   useEffect(() => {
     const at = stage ? stages.indexOf(stage) : -1;
     if (at < 0) return;
@@ -333,7 +335,8 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
     { title: keys === null ? t("steps.unlockingIfAny") : keys ? t("steps.unlocking") : t("steps.keeping") },
     { title: t("steps.placing") },
     { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
-    { title: t("steps.restarting"), detail: t("steps.underAMinute") },
+    // Restarted by hand: no telling how long that takes.
+    { title: t("steps.restarting"), detail: byHand ? undefined : t("steps.underAMinute") },
   ];
   const name = server.data?.name;
   return (
@@ -357,8 +360,13 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
         </h1>
         <p className="text-lg text-ink-soft">{props.facts ? t("screen.lede", { when: madeAt(props.facts.made) }) : t("screen.ledeUnknown")}</p>
         <RestoreSteps steps={steps} at={restored ? ready : reached.at} />
-        {restored && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
-        {longer && (
+        {restored && byHand && (
+          <Notice tone="trouble" icon="restart" title={t("screen.byHand")} className="mt-2 w-full">
+            {t("screen.byHandMore")}
+          </Notice>
+        )}
+        {restored && !byHand && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
+        {longer && !byHand && (
           <Notice tone="trouble" title={t("screen.longer")} className="mt-2 w-full">
             {t("screen.longerMore")}
           </Notice>

@@ -197,8 +197,8 @@ so every rule that reads it compares ages.
   - **A birthday**: the month and year of birth (never the day). The limit
     is the profile's age, going up on the first of that month, and
     ending at 21. It's worked out each time limits are read, so it goes
-    up without anything having to run. The month is UTC's until the
-    server has a time zone of its own.
+    up without anything having to run. The month is the
+    [server's time zone](ops.md#the-servers-time-zone)'s.
 - **Reading a work's rating**: by the country it was given in
   (`rating_country`; [catalog.md](catalog.md#works)), since some ratings
   mean different ages in different countries ("A" is for all ages in
@@ -247,7 +247,9 @@ so every rule that reads it compares ages.
   bar.
 - 5 wrong codes in 15 minutes per address, 1,000 overall; a restart makes a
   new code. The code is 12 characters with no 0, O, 1 or I, written
-  `XXXX-XXXX-XXXX`, and read in any case, with or without dashes.
+  `XXXX-XXXX-XXXX`, and read in any case, with or without dashes. Setup
+  checks the code on its own first (`POST /auth/setup/code`), which uses
+  nothing up and counts a wrong code as setting up does.
 - That account's main profile is the owner.
 
 ## Invitations

@@ -81,11 +81,10 @@ it doesn't yet.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`), and the server saying why a session ended (the page
-says it ended, and names the reason once the server gives one); setup's
-progress kept by the server (it's kept in the browser, so it resumes in
-the same browser only), a Docker server with nothing mounted told apart
-(the Libraries step's note follows the way of running chosen on the
-code step), and the transcoder's address in its error; the event stream's
+says it ended, and names the reason once the server gives one); a
+Docker server with nothing mounted told apart (the Libraries step's note
+shows whenever the server runs in Docker), and the transcoder's address
+in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
 scan among them: they show on the next refresh); My List, ratings,
 a show's and a season's marks, seasons and episodes, collections, playlists; "Starring" and the best
@@ -229,20 +228,23 @@ Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
 Built as below, but for How to start (phase 1c), passkeys, Playback's
-question about casting (it comes with casting), and resuming in another
-browser: how far setup got is kept in the browser that ran it, for the
-owner's account, as the server keeps no record of it yet.
+question about casting (it comes with casting), and the first scan's
+time left on the end's status.
 
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Above the field, where to
    find it: one way of running at a time, chosen from Docker
    (`docker logs bosh`), a service (`logs/bosh.log` in the data folder)
-   and a start by hand (the terminal); then the line to look for, shown
+   and a start by hand (the terminal), Docker first when the server says
+   it runs in a container and the service otherwise, until one is chosen
+   (kept in the browser); then the line to look for, shown
    as the log prints it with the code marked; and that a restart makes a
    new code. The field shows the code as the log prints it, whatever was
    typed or pasted, a whole log line included. The log also prints a link
    with the code in it, which opens straight at step 2; a link with an
-   old code opens step 1 with it filled in.
+   old code opens step 1 with it filled in. The code is checked on its
+   own before the account is asked for (`POST /auth/setup/code`, which
+   uses nothing up), and sent again with the account.
 2. **The owner's account**: name, password and an optional profile name
    that defaults to the sign-in name; the password's rules listed under
    it and checked as it's typed, errors beside their fields; if passkeys
@@ -250,7 +252,13 @@ owner's account, as the server keeps no record of it yet.
    owner afterwards. An invitation's page is laid out the same way.
 3. **Your server**: its name, the language for titles and summaries, and
    its country (for ratings and providers' regions), found from the
-   browser and confirmed. A build
+   browser and confirmed; beside them its time zone
+   ([ops.md](ops.md#the-servers-time-zone)), filled in with the host's
+   and confirmed: kept as it is, the server goes on following the host's;
+   another is set. A host that says UTC (Docker without `TZ`) most likely
+   knows no better, so until a zone is set the browser's is suggested
+   instead, and set once confirmed; Settings → Server shows the zone in
+   effect. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
@@ -259,7 +267,7 @@ owner's account, as the server keeps no record of it yet.
    fresh is the only way until then.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer, with a plain note when the server runs in Docker
-   with nothing mounted. More can be added later.
+   (it sees only what's mounted). More can be added later.
 6. **Playback**: what the transcoder found (hardware encoder or not, its
    cores) and the conversion limits that follow
    ([playback.md](playback.md#the-transcoder)), to confirm or change;
@@ -273,7 +281,16 @@ owner's account, as the server keeps no record of it yet.
 - **Progress**: the steps are listed in the sidebar under the logo, each
   marked done, skipped or current; on phones, "Step 3 of 5" with the
   step's name. Once the owner's account exists, the later steps can be
-  visited in any order, and "Finish setup later" goes Home.
+  visited in any order, and "Finish setup later" goes Home for the rest
+  of the visit (the tab).
+- How far setup got (the step last open, those done and skipped, and
+  whether it finished) is kept on the server (`/server/setup`), so the
+  owner resumes it from any browser; another administrator isn't sent
+  into it. Once finished it stays finished, whatever a page left open
+  elsewhere sends. A server set up before it was kept counts as finished.
+  Whether the server runs in a container (Docker, Podman, Kubernetes, LXC,
+  systemd-nspawn; not a toolbox or distrobox, which shares the host's
+  folders) comes from the server.
 - Every step but the first two can be skipped ("Skip for now"), saying
   where it's found later in Settings; the last has only Finish setup,
   which keeps its defaults. Leaving and coming back resumes
@@ -700,7 +717,7 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 
 | Area | Holds |
 |---|---|
-| Server | Name, language, country, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
+| Server | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
 | Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list, moving in from Plex |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |
@@ -724,7 +741,8 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   with November 24's backup"); then the window shows the restore's steps
   until the sign-in page returns.
 - Phase 1a has Libraries and Playback whole, and of Server and Connections
-  what setup lets you skip: the server's name, language and country, and
+  what setup lets you skip: the server's name, language and country, its
+  time zone (any IANA zone, or the computer's, named, to follow it), and
   TMDB's key (whether one is built in, yours with its last four
   characters, or none, with what's missing without it). Changing the
   language or country says what's fetched again in the background. The

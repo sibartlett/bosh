@@ -66,7 +66,6 @@
   "when": {
     "title": "When",
     "label": "Each day at",
-    "inUtc": "In UTC, until the server has a time zone of its own.",
     "inZone": "In the server's time zone ({{zone}}).",
     "also": "If the server was off then, the backup is made once it's back. Bosh also backs up before an upgrade that changes the database.",
     "manual": "Back up now makes a backup kept apart until the next one. It never takes the place of the day's backup.",
@@ -199,6 +198,8 @@
     "lede": "Back to {{when}}. It carries on if you close this page.",
     "ledeUnknown": "It carries on if you close this page.",
     "wait": "The server can't be reached while it restarts. This page waits for it and goes on by itself.",
+    "byHand": "Bosh can't restart itself here. Restart it to finish the restore.",
+    "byHandMore": "This page waits for it and goes on by itself. If it doesn't come back, its log says why.",
     "longer": "It's taking longer than usual.",
     "longerMore": "The restore carries on at the server. If it doesn't come back, its log says why.",
     "stopped": "The restore stopped part-way. Nothing was changed."

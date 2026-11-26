@@ -1,5 +1,6 @@
-//! What every part is given by what starts it: the clock, the source of
-//! random numbers, and ids made from both
+//! What every part is given by what starts it: the clock, the server's
+//! time zone ([`zone`]), the source of random numbers, and ids made from
+//! both
 //! ([practices.md](../../../specs/practices.md#rust)).
 //!
 //! No part reads the system's time or randomness itself; a lint forbids it
@@ -15,6 +16,11 @@ use std::{
 };
 
 use uuid::Uuid;
+
+pub mod zone;
+
+pub use jiff;
+pub use zone::Zone;
 
 /// Where time comes from.
 pub trait Clock: Send + Sync + 'static {
@@ -176,6 +182,8 @@ struct LastId {
 pub struct Context {
     clock: Arc<dyn Clock>,
     random: Arc<dyn Random>,
+    /// UTC until the server's is set, as it starts.
+    zone: zone::Shared,
     /// None until the first id.
     last_id: Arc<Mutex<Option<LastId>>>,
 }
@@ -187,7 +195,7 @@ impl Context {
     }
 
     pub fn new(clock: Arc<dyn Clock>, random: Arc<dyn Random>) -> Self {
-        Self { clock, random, last_id: Arc::default() }
+        Self { clock, random, zone: zone::Shared::default(), last_id: Arc::default() }
     }
 
     pub fn clock(&self) -> &dyn Clock {
@@ -196,6 +204,17 @@ impl Context {
 
     pub fn random(&self) -> &dyn Random {
         &*self.random
+    }
+
+    /// The server's time zone: UTC until it's set.
+    pub fn zone(&self) -> Zone {
+        self.zone.get()
+    }
+
+    /// Sets the server's time zone, for every part given this context (or
+    /// a clone of it), at once.
+    pub fn set_zone(&self, zone: Zone) {
+        self.zone.set(zone);
     }
 
     /// A new id: a UUIDv7 from the clock's time and random numbers, so ids

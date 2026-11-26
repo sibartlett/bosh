@@ -172,8 +172,8 @@ pub struct Month {
 }
 
 impl Month {
-    /// The month `ms` milliseconds since 1970 falls in, in UTC: the server
-    /// has no time zone of its own yet.
+    /// The month `ms` milliseconds since 1970 falls in, in UTC (limits read
+    /// this month in the server's time zone: `ProfileLimits::now`).
     pub fn of_ms(ms: i64) -> Self {
         let days = ms.div_euclid(86_400_000);
         let (year, month) = civil(days);

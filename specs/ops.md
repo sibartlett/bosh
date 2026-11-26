@@ -179,8 +179,10 @@ Two places, each for its own kind of setting:
 
 ## Backups
 
-- **Daily**, at a time set in Settings → Backups (03:00 by default; in UTC
-  until the server has a time zone of its own): a job looks every hour, the
+- **Daily**, at a time set in Settings → Backups (03:00 by default), in
+  the [server's time zone](#the-servers-time-zone) (a time the clocks skip
+  is taken as they go forward; one they repeat, the first time; the
+  rotation's days are UTC's): a job looks every hour, the
   first a minute after start, and backs up when that time has passed since
   the last good daily backup, so one missed while the server was off is
   made then. An asked-for backup never stands in for it. The database is copied with SQLite's `VACUUM INTO`
@@ -190,7 +192,8 @@ Two places, each for its own kind of setting:
   file, then the copy is checked (`PRAGMA integrity_check`) and opened by
   the current schema. It's written as `….backup.partial` and renamed once
   checked, so a file under a backup's name is always whole, and never
-  replaces another backup (each run's partial file is its own, made 0600
+  replaces another backup (each run's partial file is its own, its
+  rollback journal kept in memory rather than beside it, made 0600
   before anything is copied into it, and removed if the backup fails or
   stops part-way; the run holds a lock beside it while it works, and the
   next backup removes a partial whose lock no one holds, which a crash
@@ -214,7 +217,11 @@ Two places, each for its own kind of setting:
   file's size and time until the server stops, so only the first rotation
   after a start checks every backup; it checks before it takes the
   backups' lock, which it holds only to remove files, so a restore or Back
-  up now isn't refused while a big folder on a slow share is checked. Settings → Backups lists them
+  up now isn't refused while a big folder on a slow share is checked. On
+  Windows, a backup another backup's check has open can't be removed: the
+  rotation runs again (with the lock, planned again) for a few seconds in
+  the background, then leaves it to the next rotation. Back up now answers with the backup it made, or, when a newer
+  one's rotation took it meanwhile, the newer one. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork
   (an owner's choice with no address to fetch it from again); the other
@@ -278,6 +285,21 @@ Two places, each for its own kind of setting:
   administrators get `backups_changed` on the event stream; health and
   notifications take them up when they're built.
 
+## The server's time zone
+
+- An IANA name (`Europe/London`), set in setup's Your server step or
+  Settings → Server (setup suggests the browser's when the host says UTC,
+  [web.md](web.md#first-run-setup)). Until one is set, the host's: `TZ`
+  (as Docker is given it), else the system's (`/etc/localtime`, Windows' own zone), else UTC;
+  a `TZ` that isn't an IANA name is UTC. The time zone database is bundled
+  with the server, so a name is known whatever the host has.
+- The daily backup's time ([Backups](#backups)) and birthdays' months for
+  age limits ([accounts.md](accounts.md#limits)) are read in it. A change
+  applies at once, without a restart. The log says the zone at start.
+- Times the API gives stay UTC ([api.md](api.md#conventions)); the
+  server's settings name the zone (`time_zone`, `time_zone_set`,
+  `host_time_zone`), and Settings → Backups says it beside the daily time.
+
 ## Restoring
 
 - **From the web client**: Settings → Backups → Restore, choosing a backup
@@ -291,7 +313,10 @@ Two places, each for its own kind of setting:
   its keys, copying it into place, backing up first, then ready as the
   server restarts (`backups_changed` events, and the list's `restoring`);
   one that stops part-way says so, with nothing changed (a restore ready
-  before it still happens, and says `ready` again).
+  before it still happens, and says `ready` again). A server that can't
+  restart itself (one run another way than `bosh run`) answers
+  `restarts: false`, its list says `restart_by_hand`, and the screen says
+  to restart it to finish.
 - **On a new server's first start**, with the setup code from its log, as
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.
@@ -301,7 +326,12 @@ Two places, each for its own kind of setting:
   and every session taken out, and the unlocked keys written beside it;
   nothing the running server uses is touched. The present state is backed
   up after the copy, so that backup's rotation can't remove the one being
-  restored. The folder is then renamed `restore.ready/`; from there the
+  restored. The folder is then renamed `restore.ready/`, a restore ready
+  before it put aside first (`restore.ready.before/`) and removed only
+  once the new one is in place, so a rename that fails leaves the earlier
+  one standing (a start that finds both keeps the newer, and the earlier
+  is removed, or moved into `restore.dropped/` to remove later, never taken
+  up); from there the
   restore is certain, and the next start moves the database (dropping the
   old `-wal` and `-shm`), the uploads (into `blobs/` and `subtitles/`) and
   the keys into place before anything opens them. A `restore.pending/`

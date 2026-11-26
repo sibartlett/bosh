@@ -368,6 +368,9 @@ pub(crate) struct SetupState {
     /// The server started from a backup copied into place, and waits for
     /// its keys' passphrase before anything else (`/auth/setup/keys`).
     pub(crate) keys_needed: bool,
+    /// While setup is needed, whether the server runs in a container
+    /// (Docker), where its log and so the setup code are found.
+    pub(crate) docker: bool,
 }
 
 /// Whether the server still needs its first account, made with the setup
@@ -382,7 +385,8 @@ pub(crate) struct SetupState {
 )]
 pub(crate) async fn setup_state(State(state): State<AppState>) -> Response {
     match state.accounts.setup_needed().await {
-        Ok(needed) => Json(SetupState { needed, keys_needed: false }).into_response(),
+        Ok(needed) => Json(SetupState { needed, keys_needed: false, docker: needed && crate::setup::in_container() })
+            .into_response(),
         Err(err) => error(err),
     }
 }

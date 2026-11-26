@@ -79,10 +79,12 @@ impl ProfileLimits {
         Self { context, db }
     }
 
-    /// This month, as limits read it.
+    /// This month, as limits read it: in the server's time zone, so a
+    /// birthday's limit goes up as its month begins at home.
     pub fn now(&self) -> Month {
         let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        Month::of_ms(i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        let today = self.context.zone().date_at(i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+        Month { year: i64::from(today.year()), month: u8::try_from(today.month()).unwrap_or(1) }
     }
 
     /// `profile`'s limits as set, if any were.
@@ -309,4 +311,26 @@ impl Seer {
 /// Limits that let nothing through: no library.
 fn nothing() -> Limits {
     Limits { libraries: Some(Vec::new()), streams: 1, conversion: false, ..Limits::default() }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use std::sync::Arc;
+
+    use context::{ManualClock, SeededRandom, Zone};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn this_month_is_read_in_the_servers_time_zone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        // 2026-11-30T20:00:00Z: still November in London, December in Tokyo.
+        let clock = ManualClock::at_unix_secs(1_796_068_800);
+        let context = Context::new(Arc::new(clock), Arc::new(SeededRandom::new(1)));
+        let limits = ProfileLimits::new(context.clone(), db);
+        assert_eq!(limits.now(), Month { year: 2026, month: 11 });
+        context.set_zone(Zone::named("Asia/Tokyo").unwrap());
+        assert_eq!(limits.now(), Month { year: 2026, month: 12 });
+    }
 }
