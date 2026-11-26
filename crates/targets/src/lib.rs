@@ -463,10 +463,13 @@ impl Targets {
 
     fn listed(id: Uuid, target: &dyn Target, who: &Who) -> Option<Listed> {
         let reach = target.reach(who);
+        // What another profile plays is that profile's to see: its limits
+        // may hide the work from this one (accounts.md#limits).
+        let state = if reach == Reach::Yes { target.state() } else { TargetState::default() };
         (reach != Reach::Never).then(|| Listed {
             id,
             description: target.describe(),
-            state: target.state(),
+            state,
             reachable: reach == Reach::Yes,
         })
     }
@@ -557,7 +560,7 @@ mod tests {
             }
         }
         fn state(&self) -> TargetState {
-            TargetState::default()
+            TargetState { playing: Playing::Playing, work: Some(Uuid::from_u128(7)), ..TargetState::default() }
         }
         fn reach(&self, who: &Who) -> Reach {
             player_reach(self.owner, who)
@@ -588,6 +591,8 @@ mod tests {
         let sams: Vec<_> = targets.list(&SAM).into_iter().map(|l| (l.description.name, l.reachable)).collect();
         assert_eq!(sams, vec![("Chrome on Android".to_owned(), false), ("Firefox on Linux".to_owned(), true)]);
         assert!(targets.list(&ALEX).is_empty(), "another account's players are never listed");
+        let states: Vec<_> = targets.list(&SAM).into_iter().map(|l| l.state.playing).collect();
+        assert_eq!(states, vec![Playing::Idle, Playing::Playing], "what another profile plays isn't shown");
         assert!(targets.find(&ALEX, Uuid::from_u128(10)).is_none());
 
         assert_eq!(targets.send(&SAM, Uuid::from_u128(10), Command::Pause).await, Ok(()));

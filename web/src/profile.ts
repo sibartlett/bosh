@@ -86,6 +86,19 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
   };
 }
 
+/**
+ * A random UUID (v4). `crypto.randomUUID` is only in secure contexts, and a
+ * server on the local network is often reached over plain HTTP.
+ */
+function newUuid(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** A device for this page alone, where storage is refused (a private window). */
 let unkept: string | undefined;
 
@@ -95,11 +108,11 @@ export function deviceId(): string {
   try {
     const kept = localStorage.getItem(key);
     if (kept) return kept;
-    const made = crypto.randomUUID();
+    const made = newUuid();
     localStorage.setItem(key, made);
     return made;
   } catch {
-    unkept ??= crypto.randomUUID();
+    unkept ??= newUuid();
     return unkept;
   }
 }

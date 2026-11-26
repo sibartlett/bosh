@@ -389,23 +389,33 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   its profile sees, then `target` and `target_gone` as they change. It may
   send `hello` (its device, name and what it can be told) to be listed as
   a player until it disconnects, then `state` whenever its state changes;
-  it's sent `announced` with its id, and `command`s for it. A remote sends
-  `command` with its own `id` and a target, answered `done` or `error`
-  (the API's codes). An account has at most 32 players open; a client may
-  send 20 messages a second (bursts of 40), and up to 64 KiB each.
+  it's sent `announced` with its id, and `command`s for it, each with an
+  `id` it answers with `answer` (`ok`, and a `message` when not); a player
+  that doesn't answer within 5 seconds is reported as not answering. A
+  remote sends `command` with its own `id` and a target, answered `done`
+  once the player answered, or `error` (the API's codes; a refusal
+  carries the command's `id` when it could be read). An account has at
+  most 32 players open; a client may send 20 messages a second (bursts of
+  40), up to 64 KiB each, and is closed (1008) after 100 refusals in a
+  row.
 - **Profiles until phase 1b**: a command reaches a player on the sender's
   own profile only. Another profile's player of the same account is
-  listed (`reachable: false`) and its commands answer `other_profile`
-  (403), until switching profile ([accounts.md](accounts.md#switching-profile))
+  listed (`reachable: false`, its name only: its state is shown idle) and
+  its commands answer `other_profile` (403), until switching profile ([accounts.md](accounts.md#switching-profile))
   lands with profiles, which then decides it.
 - **Progress** is never the socket's: a player told to play asks to play
   with its own session, whose reports keep the place
   ([playback.md](playback.md#sessions)).
 - **Sign-in**: the web client's session, from this server's own pages
-  only (a browser's `Origin` must match the address it asked); the socket
-  checks the sign-in every 30 seconds and before each `hello` and
-  `command`, and closes with code 4401 when it ends or the profile
-  changes, and 1001 when the server stops.
+  only (a browser's `Origin` must match the address it asked: `Host`, or
+  behind a proxy the first `X-Forwarded-Host` or `Forwarded` host); the
+  socket checks the sign-in every 30 seconds (without counting as the
+  session being used) and before each `hello` and `command`, and closes
+  with code 4401 when it ends or the profile changes, and 1001 when the
+  server stops. A sign-in that can't be checked for the moment (the
+  database busy) keeps the socket. Each check also pings, and a client
+  silent for three checks is closed (4408), so a vanished player leaves
+  the list.
 
 ## Languages
 

@@ -7,7 +7,7 @@
 import { useRef, useState } from "react";
 import { clock } from "../format";
 import { deviceId } from "../profile";
-import { chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
+import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
 
 const kinds: Record<string, string> = { player: "Bosh player", google_cast: "Google Cast", airplay: "AirPlay" };
@@ -45,6 +45,7 @@ export function DeviceMenu() {
   const [note, setNote] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const on = playsOn(remote);
+  const missing = away(remote);
   const playing = remote.targets.filter((t) => t.reachable && playingLine(t)).length;
   const label = `Casting and remote control${on ? `, Play goes to ${on.name}` : ""}`;
   const choose = (target: Target | null) => {
@@ -54,7 +55,7 @@ export function DeviceMenu() {
     }
     setNote("");
     // The chosen one again goes back to here.
-    chooseTarget(target && target.id !== on?.id ? target.id : null);
+    chooseTarget(target && target.id !== on?.id ? target : null);
   };
   return (
     <div className="relative">
@@ -86,17 +87,22 @@ export function DeviceMenu() {
       >
         <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">Casting</h2>
         <div id="remote" aria-live="polite">
-          {on && <NowPlaying target={on} />}
+          {on && <NowPlaying key={on.id} target={on} />}
+          {missing && (
+            <p className="px-2.5 pt-1 pb-2 text-sm text-muted">
+              {missing} isn't open right now, so Play and Resume wait for it. Choose This browser to play here.
+            </p>
+          )}
         </div>
         <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">Play and Resume go to</p>
         <div id="device-list" className="flex flex-col gap-0.5">
-          <button type="button" aria-pressed={!on} className={row} onClick={() => choose(null)}>
+          <button type="button" aria-pressed={!remote.chosen} className={row} onClick={() => choose(null)}>
             <Icon name="computer" className={rowIcon} />
             <span className="flex min-w-0 flex-1 flex-col">
               This browser
               <small className="text-xs text-muted">Plays here</small>
             </span>
-            {!on && <Icon name="check" className="size-5 text-accent" />}
+            {!remote.chosen && <Icon name="check" className="size-5 text-accent" />}
           </button>
           {remote.targets.map((target) => {
             const line = playingLine(target);

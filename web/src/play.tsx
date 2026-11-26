@@ -14,7 +14,7 @@ import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
-import { playsOn, sendCommand, useRemote } from "./remote/socket";
+import { away, playsOn, sendCommand, useRemote } from "./remote/socket";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -49,9 +49,16 @@ export function PlayButton(props: {
   const play = usePlay(props.work);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const on = playsOn(useRemote());
-  // What became of Play sent to another player.
-  const [said, setSaid] = useState("");
+  const remote = useRemote();
+  const on = playsOn(remote);
+  // The player chosen, while it isn't open: Play waits for it, not here.
+  const missing = away(remote);
+  const where = on?.name ?? missing;
+  // What became of Play sent to another player, said while it's still
+  // where Play goes.
+  const [said, say] = useState({ to: "", text: "" });
+  const to = on?.id ?? missing ?? "";
+  const setSaid = (text: string) => say({ to, text });
   const resume = props.resume;
   const place = share(resume);
   const verb = resume ? "Resume" : "Play";
@@ -59,6 +66,10 @@ export function PlayButton(props: {
   const start = (start_ms?: number, here = false) => {
     if (!props.available) return;
     const choice = props.choice ?? {};
+    if (missing && !here) {
+      setSaid(`${missing} isn't open right now. Open Bosh there, or choose This browser in the casting menu.`);
+      return;
+    }
     if (on && !here) {
       const target = on;
       setSaid(`Starting ${props.title} on ${target.name}…`);
@@ -92,7 +103,7 @@ export function PlayButton(props: {
         >
           <PlayMark />
           {verb}
-          {on ? ` on ${on.name}` : ""}
+          {where ? ` on ${where}` : ""}
         </button>
         <button
           ref={more}
@@ -119,10 +130,10 @@ export function PlayButton(props: {
           <Icon name="restart" />
           <span>
             From the start
-            <small>{on ? `On ${on.name}` : "Here, in this browser"}</small>
+            <small>{where ? `On ${where}` : "Here, in this browser"}</small>
           </span>
         </button>
-        {(resume || on) && (
+        {(resume || where) && (
           <button
             type="button"
             onClick={() => {
@@ -145,7 +156,7 @@ export function PlayButton(props: {
         </p>
       ) : null}
       <p role="status" className="mt-2 text-sm text-muted empty:hidden">
-        {said}
+        {said.to === to ? said.text : ""}
       </p>
       {!props.available && <Unavailable work={props.work} />}
     </div>

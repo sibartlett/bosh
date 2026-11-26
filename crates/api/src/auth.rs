@@ -77,6 +77,22 @@ impl Auth for SessionAuth {
             }
         })
     }
+
+    fn check<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        Box::pin(async move {
+            let Some(token) = session_token(headers) else { return Ok(None) };
+            match self.0.session_untouched(token).await {
+                Ok(s) => Ok(s.map(|s| Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() })),
+                Err(err) => {
+                    tracing::warn!("can't check a session: {err}");
+                    Err(())
+                }
+            }
+        })
+    }
 }
 
 /// The address a request came from, when it's known: the peer's. Proxies

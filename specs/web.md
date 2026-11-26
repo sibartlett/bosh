@@ -632,6 +632,10 @@ the device name and playback protocol.
   remote's Play opens the player at the work as this browser's own Play
   would, with this browser's session, so the place is kept as for any
   play ([playback.md](playback.md#sessions)).
+- **The one chosen** is kept for the tab, by its device as well as its
+  id, so a player that reconnects is still it. While it isn't open, Play
+  and Resume say so and wait for it rather than playing here; This
+  browser, or "Play here" under ▾, plays here.
 
 ## Account
 

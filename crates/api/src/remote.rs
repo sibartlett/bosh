@@ -6,19 +6,23 @@
 //! sees ([`targets::Targets::list`]) and every change to them, and may send
 //! commands. Once it says `hello` it's a player too: it's registered as a
 //! target of its account until the socket closes, reports its state with
-//! `state`, and is sent the commands meant for it. Which commands reach
-//! which target is [`targets`]' rule: the same account's players only,
-//! and of those only the same profile's until switching profile lands.
+//! `state`, and is sent the commands meant for it, each answered with
+//! `answer` so the remote learns whether it was carried out. Which commands
+//! reach which target is [`targets`]' rule: the same account's players
+//! only, and of those only the same profile's until switching profile
+//! lands.
 //!
 //! The socket closes when its sign-in ends (checked every
-//! [`SESSION_CHECKED_EVERY`] and before each command) or its profile
-//! changes, with [`CLOSE_SIGNED_OUT`], and when the server stops. The
-//! messages are listed in the OpenAPI document under `x-websockets`.
+//! [`SESSION_CHECKED_EVERY`] and before each `hello` and command) or its
+//! profile changes, with [`CLOSE_SIGNED_OUT`]; when the client stops
+//! answering pings, with [`CLOSE_NO_ANSWER`]; and when the server stops.
+//! The messages are listed in the OpenAPI document under `x-websockets`.
 //!
 //! Watching together's messages join here (playback.md#watching-together),
 //! and Jellyfin apps' sessions join as targets of their own with phase 1c.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -28,10 +32,11 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgr
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use targets::{
     Capability, Command, Description, Reach, Registration, Sent, Target, TargetError, TargetKind, TargetState, Who,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -39,25 +44,21 @@ use uuid::Uuid;
 use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, Viewer};
 
-/// How often a socket checks its sign-in still holds.
+/// How often a socket checks its sign-in still holds, and pings its client.
 pub const SESSION_CHECKED_EVERY: Duration = Duration::from_secs(30);
 /// The close code for a sign-in that ended, or a profile that changed: the
 /// client signs in, or connects again as the new profile.
 pub const CLOSE_SIGNED_OUT: u16 = 4401;
-/// The socket's messages and close codes, for the OpenAPI document's
-/// `x-websockets`, by the socket's path.
-pub(crate) fn described() -> serde_json::Value {
-    serde_json::json!({
-        "/api/v1/remote": {
-            "client": { "$ref": "#/components/schemas/RemoteIn" },
-            "server": { "$ref": "#/components/schemas/RemoteOut" },
-            "close_codes": { "1001": "The server is stopping", "4401": "The sign-in ended, or the profile changed" },
-        }
-    })
-}
-
+/// The close code for a client that stopped answering: it connects again
+/// when it's back.
+pub const CLOSE_NO_ANSWER: u16 = 4408;
 /// The close code when the server stops.
 const CLOSE_GOING_AWAY: u16 = 1001;
+/// The close code for a client that keeps sending past its pace.
+const CLOSE_POLICY: u16 = 1008;
+/// How many checks may pass with nothing from the client, pongs included,
+/// before it's taken as gone.
+const SILENT_CHECKS: u32 = 3;
 /// The biggest message a client may send.
 const MESSAGE_AT_MOST: usize = 64 * 1024;
 /// The most players an account may have announced at once.
@@ -66,9 +67,30 @@ pub const PLAYERS_AT_MOST: usize = 32;
 const COMMANDS_QUEUED: usize = 16;
 /// Commands a remote has sent that haven't answered yet: more are refused.
 const COMMANDS_IN_FLIGHT: usize = 8;
+/// How long a player has to answer a command.
+const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 /// Messages a client may send in a burst, and a second after.
 const BURST: f64 = 40.0;
 const PER_SECOND: f64 = 20.0;
+/// Messages refused in a row for the pace before the socket is closed.
+const REFUSED_AT_MOST: u32 = 100;
+
+/// The socket's messages and close codes, for the OpenAPI document's
+/// `x-websockets`, by the socket's path.
+pub(crate) fn described() -> Value {
+    serde_json::json!({
+        "/api/v1/remote": {
+            "client": { "$ref": "#/components/schemas/RemoteIn" },
+            "server": { "$ref": "#/components/schemas/RemoteOut" },
+            "close_codes": {
+                "1001": "The server is stopping",
+                "1008": "Too many messages",
+                "4401": "The sign-in ended, or the profile changed",
+                "4408": "The client stopped answering pings",
+            },
+        }
+    })
+}
 
 /// A message from a client.
 #[derive(Deserialize, ToSchema, Debug)]
@@ -97,6 +119,15 @@ pub(crate) enum RemoteIn {
         target: Uuid,
         command: Command,
     },
+    /// The player's answer to a `command` it was sent, by that command's
+    /// `id`, within 5 seconds: carried out, or why not.
+    Answer {
+        id: u64,
+        ok: bool,
+        /// Why not, for people.
+        #[serde(default)]
+        message: Option<String>,
+    },
 }
 
 /// A target as a remote sees it.
@@ -108,12 +139,12 @@ pub(crate) struct TargetInfo {
     /// What it can be told to do.
     can: Vec<Capability>,
     /// For a player, its own id for its device: a client knows its other
-    /// tabs by it.
+    /// tabs by it, and a remote knows the player again after it reconnects.
     #[serde(skip_serializing_if = "Option::is_none")]
     device: Option<Uuid>,
     /// Whether this profile's commands reach it. A player on another
-    /// profile of the account is listed but can't be controlled until
-    /// switching profile lands (phase 1b).
+    /// profile of the account is listed, without what it plays, but can't
+    /// be controlled until switching profile lands (phase 1b).
     reachable: bool,
     state: TargetState,
 }
@@ -145,9 +176,10 @@ pub(crate) enum RemoteOut {
     TargetGone { id: Uuid },
     /// This client is listed as the player `id`: its `hello` was taken.
     Announced { id: Uuid },
-    /// A command for this client, as a player.
-    Command { command: Command },
-    /// The command `id` reached its target.
+    /// A command for this client, as a player: it sends `answer` with this
+    /// `id`.
+    Command { id: u64, command: Command },
+    /// The command `id` was carried out.
     Done {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
@@ -182,12 +214,31 @@ impl RemoteOut {
     }
 }
 
+type Waiting = HashMap<u64, oneshot::Sender<Result<(), TargetError>>>;
+
 /// The server's own player on the other end of a socket, as a target.
 struct SocketPlayer {
     owner: Who,
     description: Description,
     state: Mutex<TargetState>,
-    commands: mpsc::Sender<Command>,
+    /// Commands for the socket to pass on, by their number.
+    commands: mpsc::Sender<(u64, Command)>,
+    /// The commands passed on and not answered yet, by their number.
+    waiting: Mutex<Waiting>,
+    next: AtomicU64,
+}
+
+impl SocketPlayer {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The player answered command `id`.
+    fn answered(&self, id: u64, answer: Result<(), TargetError>) {
+        if let Some(waiting) = self.waiting().remove(&id) {
+            let _ = waiting.send(answer);
+        }
+    }
 }
 
 impl Target for SocketPlayer {
@@ -206,30 +257,70 @@ impl Target for SocketPlayer {
     fn send(&self, command: Command, _from: Who) -> Sent<'_> {
         // The player plays as its own session's profile, which is the
         // sender's (targets::player_reach): its reports keep the progress.
-        let sent = match self.commands.try_send(command) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (answer, answered) = oneshot::channel();
+        self.waiting().insert(id, answer);
+        let queued = match self.commands.try_send((id, command)) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => {
                 Err(TargetError::Failed("That player is busy. Try again in a moment.".into()))
             }
             Err(mpsc::error::TrySendError::Closed(_)) => Err(TargetError::Gone),
         };
-        Box::pin(std::future::ready(sent))
+        Box::pin(async move {
+            if let Err(err) = queued {
+                self.waiting().remove(&id);
+                return Err(err);
+            }
+            match tokio::time::timeout(ANSWER_WITHIN, answered).await {
+                Ok(Ok(answer)) => answer,
+                // The socket closed with the command unanswered.
+                Ok(Err(_)) => Err(TargetError::Gone),
+                Err(_) => {
+                    self.waiting().remove(&id);
+                    Err(TargetError::Failed("That player didn't answer. Try again.".into()))
+                }
+            }
+        })
     }
+}
+
+/// `host` without the port its scheme has by default.
+fn without_default_port<'a>(scheme: &str, host: &'a str) -> &'a str {
+    let default = if scheme.eq_ignore_ascii_case("https") { ":443" } else { ":80" };
+    host.strip_suffix(default).unwrap_or(host)
+}
+
+/// The host a `Forwarded` header names first, if it names one.
+fn forwarded_host(value: &str) -> Option<&str> {
+    let first = value.split(',').next()?;
+    first.split(';').find_map(|pair| {
+        let (name, value) = pair.trim().split_once('=')?;
+        name.eq_ignore_ascii_case("host").then(|| value.trim_matches('"'))
+    })
 }
 
 /// Whether a browser's request comes from the page this server serves: a
 /// WebSocket isn't held to the same origin, so another site's page could
 /// otherwise open one with the session's cookie. A request without
-/// `Origin` isn't a browser's page.
+/// `Origin` isn't a browser's page. Behind a proxy that rewrites `Host`,
+/// the address asked for is the first in `X-Forwarded-Host` or
+/// `Forwarded`, which a page can't set.
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
         return true;
     };
-    let Some(origin) = origin.to_str().ok().and_then(|o| o.split_once("://")).map(|(_, rest)| rest) else {
+    let Some((scheme, origin)) = origin.to_str().ok().and_then(|o| o.split_once("://")) else {
         return false;
     };
-    let hosts = [header::HOST.as_str(), "x-forwarded-host"];
-    hosts.iter().filter_map(|name| headers.get(*name)?.to_str().ok()).any(|host| host.eq_ignore_ascii_case(origin))
+    let origin = without_default_port(scheme, origin);
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let asked = [
+        text(header::HOST.as_str()),
+        text("x-forwarded-host").and_then(|v| v.split(',').next()).map(str::trim),
+        text(header::FORWARDED.as_str()).and_then(forwarded_host),
+    ];
+    asked.into_iter().flatten().any(|host| without_default_port(scheme, host).eq_ignore_ascii_case(origin))
 }
 
 /// The remote control socket (upgraded from `GET`): players announce
@@ -240,7 +331,8 @@ fn same_origin(headers: &HeaderMap) -> bool {
 /// Only the account's own players are listed and reached; of those, a
 /// player on another profile is listed but refused (`other_profile`)
 /// until switching profile lands. The socket closes with code 4401 when the
-/// sign-in ends or the profile changes, and 1001 when the server stops.
+/// sign-in ends or the profile changes, 4408 when the client stops
+/// answering pings, and 1001 when the server stops.
 #[utoipa::path(
     get,
     path = "/remote",
@@ -304,12 +396,24 @@ struct Remote {
     /// The targets this client was told of, so it's told when one goes.
     shown: HashSet<Uuid>,
     pace: Pace,
+    /// Messages refused in a row for the pace.
+    refused: u32,
+    /// Checks since anything came from the client.
+    silent: u32,
 }
 
 /// What a socket does next.
 enum Next {
     Carry,
+    /// Says this, then carries on.
+    Say(Box<RemoteOut>),
     Close(u16, &'static str),
+}
+
+impl Next {
+    fn say(out: RemoteOut) -> Self {
+        Self::Say(Box::new(out))
+    }
 }
 
 impl Remote {
@@ -323,6 +427,8 @@ impl Remote {
             player: None,
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
+            refused: 0,
+            silent: 0,
         }
     }
 
@@ -336,23 +442,29 @@ impl Remote {
         check.reset();
 
         let first = self.everything();
-        let mut next = if send(&mut socket, &first).await { Next::Carry } else { return };
-        while let Next::Carry = next {
-            next = tokio::select! {
+        if !send(&mut socket, &first).await {
+            return;
+        }
+        loop {
+            let next = tokio::select! {
                 message = socket.recv() => match message {
-                    Some(Ok(Message::Text(text))) => self.message(&text, &commands, &mut answers, &mut socket).await,
-                    Some(Ok(Message::Binary(_))) => {
-                        let refused = RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON text.");
-                        if send(&mut socket, &refused).await { Next::Carry } else { return }
+                    Some(Ok(message)) => {
+                        self.silent = 0;
+                        match message {
+                            Message::Text(text) => self.message(&text, &commands, &mut answers).await,
+                            Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
+                                Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON text."))
+                            }),
+                            Message::Close(_) => return,
+                            // Pings are answered by the socket itself.
+                            Message::Ping(_) | Message::Pong(_) => Next::Carry,
+                        }
                     }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
-                    Some(Ok(_)) => Next::Carry,
+                    None | Some(Err(_)) => return,
                 },
-                Some(command) = for_me.recv() => {
-                    if send(&mut socket, &RemoteOut::Command { command }).await { Next::Carry } else { return }
-                }
+                Some((id, command)) = for_me.recv() => Next::say(RemoteOut::Command { id, command }),
                 Some(answer) = answers.join_next() => match answer {
-                    Ok(answer) => if send(&mut socket, &answer).await { Next::Carry } else { return },
+                    Ok(answer) => Next::say(answer),
                     Err(_) => Next::Carry,
                 },
                 change = changes.recv() => {
@@ -363,20 +475,27 @@ impl Remote {
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => Some(self.everything()),
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                     };
-                    match out {
-                        Some(out) if !send(&mut socket, &out).await => return,
-                        _ => Next::Carry,
-                    }
+                    out.map_or(Next::Carry, Next::say)
                 }
-                _ = check.tick() => self.still_signed_in().await,
+                _ = check.tick() => self.checked(&mut socket).await,
                 () = async { let _ = stopping.wait_for(|&stop| stop).await; } => Next::Close(CLOSE_GOING_AWAY, "The server is stopping."),
             };
+            match next {
+                Next::Carry => {}
+                Next::Say(out) => {
+                    let out = *out;
+                    if !send(&mut socket, &out).await {
+                        return;
+                    }
+                }
+                Next::Close(code, reason) => {
+                    let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
+                    let _ = socket.send(Message::Close(Some(frame))).await;
+                    // Dropping the registration takes the player off the list.
+                    return;
+                }
+            }
         }
-        if let Next::Close(code, reason) = next {
-            let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-            let _ = socket.send(Message::Close(Some(frame))).await;
-        }
-        // Dropping the registration takes the player off the list.
     }
 
     /// Every target this client sees, noted as shown.
@@ -398,63 +517,114 @@ impl Remote {
         }
     }
 
-    /// Whether the sign-in still holds, as the same account and profile.
-    async fn still_signed_in(&self) -> Next {
-        match self.state.auth.viewer(&self.headers).await {
-            Some(now) if now.account == self.viewer.account && now.profile == self.viewer.profile => Next::Carry,
-            _ => Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed."),
+    /// The check every [`SESSION_CHECKED_EVERY`]: the sign-in still holds,
+    /// and the client still answers.
+    async fn checked(&mut self, socket: &mut WebSocket) -> Next {
+        if let close @ Next::Close(..) = self.still_signed_in().await {
+            return close;
         }
+        self.silent += 1;
+        if self.silent >= SILENT_CHECKS || socket.send(Message::Ping(Default::default())).await.is_err() {
+            return Next::Close(CLOSE_NO_ANSWER, "No answer.");
+        }
+        Next::Carry
+    }
+
+    /// Whether the sign-in still holds, as the same account and profile. A
+    /// sign-in that can't be checked now is taken as holding until the next
+    /// check.
+    async fn still_signed_in(&self) -> Next {
+        match self.state.auth.check(&self.headers).await {
+            Err(()) => Next::Carry,
+            Ok(Some(now)) if now.account == self.viewer.account && now.profile == self.viewer.profile => Next::Carry,
+            Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed."),
+        }
+    }
+
+    /// `None` when a message may come now; else what's said, or the close
+    /// for a client that keeps on.
+    fn paced(&mut self, id: Option<u64>) -> Option<Next> {
+        if self.pace.allows(self.state.context.clock().elapsed()) {
+            self.refused = 0;
+            return None;
+        }
+        self.refused += 1;
+        if self.refused > REFUSED_AT_MOST {
+            return Some(Next::Close(CLOSE_POLICY, "Too many messages."));
+        }
+        // A command's refusal is always said, for the remote waiting on
+        // it; other refusals only the first in a row, so they don't make
+        // as many messages as they refuse.
+        Some(if self.refused == 1 || id.is_some() {
+            Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down."))
+        } else {
+            Next::Carry
+        })
     }
 
     async fn message(
         &mut self,
         text: &str,
-        commands: &mpsc::Sender<Command>,
+        commands: &mpsc::Sender<(u64, Command)>,
         answers: &mut JoinSet<RemoteOut>,
-        socket: &mut WebSocket,
     ) -> Next {
-        if !self.pace.allows(self.state.context.clock().elapsed()) {
-            let refused = RemoteOut::error(None, ErrorCode::TooManyRequests, "Too many messages. Slow down.");
-            return if send(socket, &refused).await { Next::Carry } else { Next::Close(1000, "") };
+        // A command's own number, read leniently, so a refusal names it.
+        let value = serde_json::from_str::<Value>(text).ok();
+        let id = value.as_ref().filter(|v| v["type"] == "command").and_then(|v| v.get("id")).and_then(Value::as_u64);
+        if let Some(refused) = self.paced(id) {
+            return refused;
         }
-        let message = match serde_json::from_str::<RemoteIn>(text) {
-            Ok(message) => message,
-            Err(err) => {
-                let refused =
-                    RemoteOut::error(None, ErrorCode::BadRequest, format!("That message can't be read: {err}"));
-                return if send(socket, &refused).await { Next::Carry } else { Next::Close(1000, "") };
+        let message = match value.map(serde_json::from_value::<RemoteIn>) {
+            Some(Ok(message)) => message,
+            Some(Err(err)) => {
+                return Next::say(RemoteOut::error(
+                    id,
+                    ErrorCode::BadRequest,
+                    format!("That message can't be read: {err}"),
+                ));
             }
+            None => return Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON.")),
         };
-        let answer = match message {
-            RemoteIn::Hello { device, name, can } => {
-                if let Next::Close(code, reason) = self.still_signed_in().await {
-                    return Next::Close(code, reason);
-                }
-                self.hello(device, name, can, commands)
-            }
+        match message {
+            RemoteIn::Hello { device, name, can } => match self.still_signed_in().await {
+                Next::Carry => self.hello(device, name, can, commands),
+                close => close,
+            },
             RemoteIn::State { state } => self.report(state),
+            RemoteIn::Answer { id, ok, message } => {
+                if let Some((_, player)) = &self.player {
+                    let answer = if ok {
+                        Ok(())
+                    } else {
+                        let why = message.map(|m| targets::cut(m.trim().to_owned())).filter(|m| !m.is_empty());
+                        Err(TargetError::Failed(why.unwrap_or_else(|| "That player can't do that now.".to_owned())))
+                    };
+                    player.answered(id, answer);
+                }
+                Next::Carry
+            }
             RemoteIn::Command { id, target, command } => {
-                if let Next::Close(code, reason) = self.still_signed_in().await {
-                    return Next::Close(code, reason);
+                if let close @ Next::Close(..) = self.still_signed_in().await {
+                    return close;
                 }
                 if answers.len() >= COMMANDS_IN_FLIGHT {
-                    Some(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many commands at once. Wait for them."))
-                } else {
-                    // A device may take its time: the socket carries on meanwhile.
-                    let (targets, who) = (self.state.targets.clone(), self.who);
-                    answers.spawn(async move {
-                        match targets.send(&who, target, command).await {
-                            Ok(()) => RemoteOut::Done { id },
-                            Err(err) => RemoteOut::refused(id, &err),
-                        }
-                    });
-                    None
+                    return Next::say(RemoteOut::error(
+                        id,
+                        ErrorCode::TooManyRequests,
+                        "Too many commands at once. Wait for them.",
+                    ));
                 }
+                // A player answers, a device may take its time: the socket
+                // carries on meanwhile.
+                let (targets, who) = (self.state.targets.clone(), self.who);
+                answers.spawn(async move {
+                    match targets.send(&who, target, command).await {
+                        Ok(()) => RemoteOut::Done { id },
+                        Err(err) => RemoteOut::refused(id, &err),
+                    }
+                });
+                Next::Carry
             }
-        };
-        match answer {
-            Some(answer) if !send(socket, &answer).await => Next::Close(1000, ""),
-            _ => Next::Carry,
         }
     }
 
@@ -463,15 +633,19 @@ impl Remote {
         device: Uuid,
         name: String,
         can: Vec<Capability>,
-        commands: &mpsc::Sender<Command>,
-    ) -> Option<RemoteOut> {
+        commands: &mpsc::Sender<(u64, Command)>,
+    ) -> Next {
         if self.player.is_some() {
-            return Some(RemoteOut::error(None, ErrorCode::Conflict, "This connection already announced its player."));
+            return Next::say(RemoteOut::error(
+                None,
+                ErrorCode::Conflict,
+                "This connection already announced its player.",
+            ));
         }
         let players =
             self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
         if players >= PLAYERS_AT_MOST {
-            return Some(RemoteOut::error(
+            return Next::say(RemoteOut::error(
                 None,
                 ErrorCode::Conflict,
                 format!("The account has {PLAYERS_AT_MOST} players open already. Close one first."),
@@ -493,16 +667,18 @@ impl Remote {
             },
             state: Mutex::new(TargetState::default()),
             commands: commands.clone(),
+            waiting: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(1),
         });
         let id = self.state.context.new_id();
         let registration = self.state.targets.add(id, player.clone());
         self.player = Some((registration, player));
-        Some(RemoteOut::Announced { id })
+        Next::say(RemoteOut::Announced { id })
     }
 
-    fn report(&mut self, state: TargetState) -> Option<RemoteOut> {
+    fn report(&mut self, state: TargetState) -> Next {
         let Some((registration, player)) = &self.player else {
-            return Some(RemoteOut::error(None, ErrorCode::BadRequest, "Say hello as a player before its state."));
+            return Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Say hello as a player before its state."));
         };
         let state = state.bounded();
         let mut held = player.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -511,7 +687,16 @@ impl Remote {
             drop(held);
             registration.changed();
         }
-        None
+        Next::Carry
+    }
+}
+
+impl Drop for Remote {
+    fn drop(&mut self) {
+        // Commands still waiting on this player's answer never get one.
+        if let Some((_, player)) = &self.player {
+            player.waiting().clear();
+        }
     }
 }
 
@@ -545,14 +730,24 @@ mod tests {
         assert!(same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:8096")])));
         assert!(same_origin(&headers(&[("host", "Bosh.Local"), ("origin", "https://bosh.local")])));
         assert!(same_origin(&headers(&[("host", "bosh.local:8096")])), "not a browser's page");
-        assert!(same_origin(&headers(&[
-            ("host", "127.0.0.1:8096"),
-            ("x-forwarded-host", "media.example.org"),
-            ("origin", "https://media.example.org"),
-        ])));
         assert!(!same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://evil.example")])));
         assert!(!same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:9000")])));
         assert!(!same_origin(&headers(&[("host", "bosh.local"), ("origin", "null")])));
+    }
+
+    #[test]
+    fn behind_a_proxy_the_address_asked_for_counts() {
+        // nginx's default rewrites Host; the address asked for comes beside.
+        let proxied = |name, value| {
+            headers(&[("host", "127.0.0.1:2674"), (name, value), ("origin", "https://media.example.org")])
+        };
+        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org")));
+        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org:443")), "the default port");
+        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org, 10.0.0.2")), "the first of a chain");
+        assert!(same_origin(&proxied("forwarded", "for=192.0.2.60;proto=https;host=media.example.org")));
+        assert!(same_origin(&proxied("forwarded", "host=\"media.example.org\", host=inner")));
+        assert!(!same_origin(&proxied("x-forwarded-host", "10.0.0.2, media.example.org")), "only the first");
+        assert!(!same_origin(&headers(&[("host", "127.0.0.1:2674"), ("origin", "https://media.example.org")])));
     }
 
     #[test]

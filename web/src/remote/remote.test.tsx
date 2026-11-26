@@ -117,6 +117,7 @@ async function connected(sockets: FakeSocket[], targets: unknown[] = []): Promis
   return socket;
 }
 
+const answers = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "answer");
 const commands = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "command");
 const states = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "state").map((m) => m.state as Record<string, unknown>);
 
@@ -155,7 +156,8 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
   start("/");
   const socket = await connected(sockets);
 
-  socket.say({ type: "command", command: { type: "play", work: "w1", title: "Heat", start_ms: 0, audio: 1 } });
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0, audio: 1 } });
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 1, ok: true });
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
   await vi.waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: 0, audio: 1 }));
   await screen.findByLabelText("Video");
@@ -163,19 +165,66 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1", title: "Heat", duration_ms: 6_000_000, audio: 1 }));
   expect(states(socket).at(-1)!.audio_tracks).toEqual([{ id: 1, label: expect.any(String) }]);
 
-  socket.say({ type: "command", command: { type: "pause" } });
+  socket.say({ type: "command", id: 2, command: { type: "pause" } });
   expect(pause).toHaveBeenCalled();
-  socket.say({ type: "command", command: { type: "resume" } });
+  // Each command is answered, so the remote knows it was carried out.
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 2, ok: true });
+  socket.say({ type: "command", id: 3, command: { type: "resume" } });
   expect(play).toHaveBeenCalled();
-  socket.say({ type: "command", command: { type: "seek", position_ms: 600_000 } });
+  socket.say({ type: "command", id: 4, command: { type: "seek", position_ms: 600_000 } });
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ position_ms: 600_000 }));
-  socket.say({ type: "command", command: { type: "volume", level: 30 } });
+  socket.say({ type: "command", id: 5, command: { type: "volume", level: 30 } });
   expect(JSON.parse(localStorage.getItem("bosh.player.volume") ?? "{}")).toMatchObject({ level: 30, muted: false });
 
   // Stopped from the remote: the player closes, and says nothing plays.
-  socket.say({ type: "command", command: { type: "stop" } });
+  socket.say({ type: "command", id: 6, command: { type: "stop" } });
   await vi.waitFor(() => expect(screen.queryByLabelText("Video")).toBeNull());
   await vi.waitFor(() => expect(states(socket).at(-1)).toEqual({ playing: "idle" }));
+
+  // Nothing plays now: what needs a player is answered as not done.
+  socket.say({ type: "command", id: 7, command: { type: "pause" } });
+  expect(answers(socket).at(-1)).toMatchObject({ id: 7, ok: false, message: expect.any(String) });
+});
+
+test("a player that reached the end says nothing plays, and changes both tracks at once", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  const video = await screen.findByLabelText("Video");
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1" }));
+
+  const asked = sent.filter((s) => s.route === "POST /api/v1/play").length;
+  socket.say({ type: "command", id: 2, command: { type: "tracks", audio: 1, subtitles: null } });
+  expect(answers(socket).at(-1)).toMatchObject({ id: 2, ok: true });
+  // One change, so one new decision, with both.
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play").length).toBe(asked + 1));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").at(-1)?.body).toMatchObject({ audio: 1, subtitles: null });
+
+  act(() => {
+    video.dispatchEvent(new Event("ended"));
+  });
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "idle" }));
+  expect(states(socket).at(-1)!.work).toBeUndefined();
+});
+
+test("a burst of changes is reported as its last, not each one", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  await screen.findByLabelText("Video");
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1" }));
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "paused" }));
+  const before = states(socket).length;
+  for (let i = 1; i <= 10; i++) socket.say({ type: "command", id: 1 + i, command: { type: "seek", position_ms: i * 60_000 } });
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ position_ms: 600_000 }));
+  expect(states(socket).length - before).toBeLessThanOrEqual(2);
 });
 
 test("the menu lists the account's players, and Play goes to the one chosen", async () => {
@@ -225,10 +274,26 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
   expect(await screen.findByText("Playing Heat on Firefox on Linux.")).toBeTruthy();
 
-  // Gone: Play comes back here.
+  // Gone (closed, or reconnecting): Play doesn't quietly play here instead.
   socket.say({ type: "target_gone", id: "t-laptop" });
-  expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy());
+  const sent = commands(socket).length;
+  await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
+  expect(await screen.findByText(/Firefox on Linux isn't open right now/)).toBeTruthy();
+  expect(commands(socket).length).toBe(sent);
+  expect(at.current).toBe("/works/w1");
+
+  // Back on the same device, with a new id: it's the one chosen again.
+  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2" } });
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" })).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-2", command: { type: "play", work: "w1" } });
+
+  // Choosing This browser plays here again.
+  await user.click(trigger);
+  await user.click(within(screen.getByRole("dialog", { name: "Casting and remote control" })).getByRole("button", { name: /This browser/ }));
   expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
 });
 
 test("without the server, the menu has this browser alone", async () => {

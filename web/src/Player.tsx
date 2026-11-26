@@ -744,10 +744,16 @@ export function PlayerPage(props: {
         setVolume({ level, muted: command.muted ?? (typeof command.level === "number" ? false : volume.muted) });
         return true;
       }
-      case "tracks":
-        if (command.subtitles !== undefined) return changeSubtitles(command.subtitles ?? null);
-        if (typeof command.audio === "number") return change({ audio: command.audio });
-        return false;
+      case "tracks": {
+        const audio = typeof command.audio === "number" ? { audio: command.audio } : {};
+        const subtitles = command.subtitles !== undefined ? { subtitles: command.subtitles ?? null } : {};
+        if (!("audio" in audio) && !("subtitles" in subtitles)) return false;
+        // Both at once, in one new stream.
+        const was = decision?.subtitles?.track ?? null;
+        if (!change({ ...audio, ...subtitles })) return false;
+        if ("subtitles" in subtitles && subtitles.subtitles === null && was !== null) lastSubtitles.current = was;
+        return true;
+      }
       case "stop":
         props.onClose();
         return true;
@@ -756,7 +762,11 @@ export function PlayerPage(props: {
     }
   };
   useEffect(() => obey((command) => told.current(command)), []);
-  const remoteState: TargetState = decision
+  // Ended, failed or asking where to start, nothing plays; the stream
+  // that played to its end stays behind its card.
+  const remoteState: TargetState = ended || error || prompt
+    ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
+    : decision
     ? {
         playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
         work,
@@ -769,8 +779,6 @@ export function PlayerPage(props: {
         audio_tracks: audioTracks,
         subtitle_tracks: subtitleTracks,
       }
-    : ended || error || prompt
-      ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
       : { playing: "starting", work, title: title ?? null, volume: { level: volume.level, muted: volume.muted } };
   useEffect(() => reportState(remoteState));
   // Closed: nothing plays here.

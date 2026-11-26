@@ -83,6 +83,17 @@ pub struct Viewer {
 /// uses [`SessionAuth`]; tests may stand in their own.
 pub trait Auth: Send + Sync + 'static {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
+
+    /// Who the request's sign-in is for now, without counting as its use:
+    /// for a connection that checks it still holds (the remote socket).
+    /// `Err` when it can't be told now (the database didn't answer), which
+    /// isn't a sign-in that ended.
+    fn check<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        Box::pin(async move { Ok(self.viewer(headers).await) })
+    }
 }
 
 /// No one is ever signed in.

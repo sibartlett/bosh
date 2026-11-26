@@ -7,7 +7,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    proxy: { "/api": "http://127.0.0.1:2674" },
+    // `ws`: the remote control socket goes through too.
+    proxy: { "/api": { target: "http://127.0.0.1:2674", ws: true } },
   },
   build: {
     // No inline script for the preload polyfill: the server's

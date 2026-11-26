@@ -33,6 +33,8 @@ export const reconnectAtMost = 30_000;
 export const answerWithin = 10_000;
 /** How often a playing player reports its place when nothing else changed. */
 export const placeEvery = 5000;
+/** How often a player reports at most: changes in between are sent together after. */
+export const reportEvery = 250;
 /** Where the tab keeps where Play goes. */
 const CHOSEN_KEY = "bosh.playsOn";
 
@@ -43,13 +45,25 @@ export interface Remote {
   self: string | null;
   /** The account's players and devices the profile sees, by name, but this browser. */
   targets: Target[];
-  /** Where Play and Resume go: a target's id, or null for this browser. */
-  chosen: string | null;
+  /** Where Play and Resume go: a target, or null for this browser. */
+  chosen: Chosen | null;
 }
 
-function loadChosen(): string | null {
+/**
+ * The target Play and Resume go to, as chosen: by its id, and by its
+ * device, so a player that reconnects (with a new id) is the same choice.
+ */
+export interface Chosen {
+  id: string;
+  device: string | null;
+  name: string;
+}
+
+function loadChosen(): Chosen | null {
   try {
-    return sessionStorage.getItem(CHOSEN_KEY);
+    const kept = JSON.parse(sessionStorage.getItem(CHOSEN_KEY) ?? "null") as Partial<Chosen> | null;
+    if (!kept || typeof kept.id !== "string" || typeof kept.name !== "string") return null;
+    return { id: kept.id, device: typeof kept.device === "string" ? kept.device : null, name: kept.name };
   } catch {
     return null;
   }
@@ -92,6 +106,8 @@ let obeyer: Obeyer | null = null;
 let state: TargetState = { playing: "idle" };
 let sentKey = "";
 let sentAt = 0;
+/** A report held back until `reportEvery` has passed since the last. */
+let held: ReturnType<typeof setTimeout> | undefined;
 
 function send(message: ClientMessage): boolean {
   if (!socket || socket.readyState !== 1) return false;
@@ -152,8 +168,8 @@ function receive(message: ServerMessage) {
       relist([...listed.filter((t) => t.id !== message.target.id), message.target]);
       break;
     case "target_gone":
+      // The choice stays: a player that comes back on its device is it again.
       relist(listed.filter((t) => t.id !== message.id));
-      if (remote.chosen === message.id) chooseTarget(null);
       break;
     case "announced":
       update({ self: message.id });
@@ -162,10 +178,20 @@ function receive(message: ServerMessage) {
       sentKey = "";
       reportState(state);
       break;
-    case "command":
-      if (message.command.type === "play") handlers?.onPlay(message.command);
-      else obeyer?.(message.command);
+    case "command": {
+      // Answered, so the remote learns whether it was carried out.
+      let ok = false;
+      let why = "Nothing plays there now.";
+      if (message.command.type === "play") {
+        ok = !!handlers;
+        handlers?.onPlay(message.command);
+      } else if (obeyer) {
+        ok = obeyer(message.command);
+        why = "That player can't do that right now.";
+      }
+      send({ type: "answer", id: message.id, ok, ...(ok ? {} : { message: why }) });
       break;
+    }
     case "done":
       if (typeof message.id === "number") settle(message.id);
       break;
@@ -202,6 +228,7 @@ function open() {
     listed = [];
     update({ online: false, self: null, targets: [] });
     dropPending("Lost the connection to the server. Try again.");
+    clearTimeout(held);
     if (!wanted) return;
     // A sign-in that ended goes to sign-in; a profile that changed
     // connects again as the new one.
@@ -256,11 +283,22 @@ export function reportState(next: TargetState) {
   state = next;
   if (!remote.self) return;
   // While it plays the place moves by itself: it's sent every few seconds.
-  // Paused, a place that moved is a seek, sent at once.
+  // Paused, a place that moved is a seek, sent soon.
   const playing = next.playing === "playing" || next.playing === "buffering";
   const key = JSON.stringify({ ...next, position_ms: playing ? undefined : next.position_ms });
   const now = Date.now();
   if (key === sentKey && !(playing && now - sentAt >= placeEvery)) return;
+  // Not more often than every `reportEvery`: a burst (a held arrow key)
+  // is sent as its last state once it's due.
+  if (held !== undefined) return;
+  const wait = sentAt + reportEvery - now;
+  if (wait > 0) {
+    held = setTimeout(() => {
+      held = undefined;
+      reportState(state);
+    }, wait);
+    return;
+  }
   if (send({ type: "state", state: next })) {
     sentKey = key;
     sentAt = now;
@@ -275,21 +313,35 @@ export function obey(run: Obeyer): () => void {
   };
 }
 
-/** Where Play and Resume go from now on: a target's id, or null for this browser. */
-export function chooseTarget(id: string | null) {
+/** Where Play and Resume go from now on: a target, or null for this browser. */
+export function chooseTarget(target: Target | null) {
+  const chosen = target ? { id: target.id, device: target.device ?? null, name: target.name } : null;
   try {
-    if (id) sessionStorage.setItem(CHOSEN_KEY, id);
+    if (chosen) sessionStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen));
     else sessionStorage.removeItem(CHOSEN_KEY);
   } catch {
     // Kept for this page only.
   }
-  update({ chosen: id });
+  update({ chosen });
 }
 
-/** The target Play and Resume go to now, while it's listed and reachable; else null (this browser). */
+/**
+ * The target Play and Resume go to now, while it's listed and reachable:
+ * the one chosen, or the player on its device since it reconnected. Null
+ * for this browser, or while the one chosen isn't there (`away`).
+ */
 export function playsOn(of: Remote = remote): Target | null {
-  const target = of.targets.find((t) => t.id === of.chosen);
+  const chosen = of.chosen;
+  if (!chosen) return null;
+  const target =
+    of.targets.find((t) => t.id === chosen.id) ??
+    (chosen.device ? of.targets.find((t) => t.kind === "player" && t.device === chosen.device) : undefined);
   return target?.reachable ? target : null;
+}
+
+/** The name of the target chosen while it isn't there (closed, or reconnecting); else null. */
+export function away(of: Remote = remote): string | null {
+  return of.chosen && !playsOn(of) ? of.chosen.name : null;
 }
 
 function subscribe(listener: () => void) {
@@ -316,6 +368,8 @@ export function forgetRemote() {
   state = { playing: "idle" };
   sentKey = "";
   sentAt = 0;
+  clearTimeout(held);
+  held = undefined;
   dropPending("Forgotten.");
   try {
     sessionStorage.removeItem(CHOSEN_KEY);

@@ -2468,7 +2468,7 @@
           "remote"
         ],
         "summary": "The remote control socket (upgraded from `GET`): players announce\nthemselves and report their state; remotes list the account's players\nand send them commands. Messages are JSON, each with a `type`: the\nclient's are `RemoteIn`, the server's `RemoteOut` (`x-websockets`).",
-        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. The socket closes with code 4401 when the\nsign-in ends or the profile changes, and 1001 when the server stops.",
+        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. The socket closes with code 4401 when the\nsign-in ends or the profile changes, 4408 when the client stops\nanswering pings, and 1001 when the server stops.",
         "operationId": "remote",
         "responses": {
           "101": {
@@ -6250,6 +6250,38 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The player's answer to a `command` it was sent, by that command's\n`id`, within 5 seconds: carried out, or why not.",
+            "required": [
+              "id",
+              "ok",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why not, for people."
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "answer"
+                ]
+              }
+            }
           }
         ],
         "description": "A message from a client."
@@ -6339,14 +6371,20 @@
           },
           {
             "type": "object",
-            "description": "A command for this client, as a player.",
+            "description": "A command for this client, as a player: it sends `answer` with this\n`id`.",
             "required": [
+              "id",
               "command",
               "type"
             ],
             "properties": {
               "command": {
                 "$ref": "#/components/schemas/Command"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
               },
               "type": {
                 "type": "string",
@@ -6358,7 +6396,7 @@
           },
           {
             "type": "object",
-            "description": "The command `id` reached its target.",
+            "description": "The command `id` was carried out.",
             "required": [
               "type"
             ],
@@ -7001,7 +7039,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "For a player, its own id for its device: a client knows its other\ntabs by it."
+            "description": "For a player, its own id for its device: a client knows its other\ntabs by it, and a remote knows the player again after it reconnects."
           },
           "id": {
             "type": "string",
@@ -7015,7 +7053,7 @@
           },
           "reachable": {
             "type": "boolean",
-            "description": "Whether this profile's commands reach it. A player on another\nprofile of the account is listed but can't be controlled until\nswitching profile lands (phase 1b)."
+            "description": "Whether this profile's commands reach it. A player on another\nprofile of the account is listed, without what it plays, but can't\nbe controlled until switching profile lands (phase 1b)."
           },
           "state": {
             "$ref": "#/components/schemas/TargetState"
@@ -7868,7 +7906,9 @@
       },
       "close_codes": {
         "1001": "The server is stopping",
-        "4401": "The sign-in ended, or the profile changed"
+        "1008": "Too many messages",
+        "4401": "The sign-in ended, or the profile changed",
+        "4408": "The client stopped answering pings"
       },
       "server": {
         "$ref": "#/components/schemas/RemoteOut"
