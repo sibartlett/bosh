@@ -183,6 +183,19 @@ impl Catalog {
             .collect())
     }
 
+    /// The pictures people uploaded: an owner's choice with no address to
+    /// fetch it from again. Backups keep them (ops.md#backups); the rest
+    /// are fetched or read again after a restore.
+    pub async fn uploaded_pictures(&self) -> Result<Vec<String>, CatalogError> {
+        let blobs = sqlx::query_scalar!(
+            r#"SELECT DISTINCT blob AS "blob!" FROM artwork
+               WHERE source = 'owner' AND url IS NULL AND blob IS NOT NULL"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(blobs.iter().filter_map(|blob| hash_of(blob).map(str::to_owned)).collect())
+    }
+
     /// `work`'s chosen picture of `kind`, if it's been fetched.
     pub async fn chosen_picture(&self, work: Uuid, kind: &str) -> Result<Option<Picture>, CatalogError> {
         Ok(self.chosen_pictures(&[work], kind).await?.remove(&work))

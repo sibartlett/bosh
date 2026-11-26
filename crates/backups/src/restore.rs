@@ -1,0 +1,327 @@
+//! Restoring ([ops.md](../../../specs/ops.md#restoring)).
+//!
+//! A restore is prepared while the server runs (or by `bosh restore`, with
+//! it stopped) and put in place at the next start, before the database
+//! opens:
+//!
+//! 1. the backup is checked: whole, from this version or an older one, and
+//!    its passphrase right when it holds keys ([`check_passphrase`]);
+//! 2. on a running server, the present state is backed up first;
+//! 3. it's copied into `restore.pending/` in the data folder, its uploads
+//!    put in `blobs/` and `subtitles/`, its own tables and every session
+//!    taken out, and the keys it holds written beside it when they were
+//!    unlocked;
+//! 4. `restore.pending/` is renamed `restore.ready/`: from here it's
+//!    certain to happen, and a crash only delays it;
+//! 5. at the next start, [`finish_pending`] moves the database (dropping
+//!    the old one's `-wal` and `-shm`) and the keys into place.
+//!
+//! A backup copied to `bosh.db` by hand is taken up at start by [`adopt`]:
+//! its uploads are put in place, and when the key files are missing and
+//! the backup holds keys, the server waits for the passphrase (or the
+//! choice to go on without) in the web client, with a setup code from its
+//! log, before anything else.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use context::Random;
+
+use crate::file::{self, Checked, FileError};
+use crate::keys::{self, Bundle, KeyPair, Passphrase, WrongPassphrase};
+use crate::{BackupError, Backups, Kind};
+
+/// The database's file in the data folder.
+pub const DATABASE: &str = "bosh.db";
+pub const IDENTITY_KEY: &str = "identity.key";
+pub const SECRET_KEY: &str = "secret.key";
+/// A restore being prepared: removed at start if it's found unfinished.
+pub const PENDING: &str = "restore.pending";
+/// A restore prepared: put in place at the next start.
+pub const READY: &str = "restore.ready";
+/// Backups uploaded to restore from, until the restore or the next start.
+pub const UPLOADS: &str = "restore-uploads";
+
+#[derive(Debug, thiserror::Error)]
+pub enum RestoreError {
+    #[error(transparent)]
+    File(#[from] FileError),
+    #[error("this backup holds the server's keys: give its passphrase, or choose to restore without them")]
+    PassphraseNeeded,
+    #[error(transparent)]
+    WrongPassphrase(#[from] WrongPassphrase),
+    #[error("the server couldn't back itself up first, so nothing was changed: {0}")]
+    BackupFirst(#[source] BackupError),
+    #[error(transparent)]
+    Backup(#[from] BackupError),
+    #[error("can't prepare the restore in {0}: {1}")]
+    Write(PathBuf, #[source] io::Error),
+}
+
+/// What happens to the keys.
+#[derive(Debug)]
+pub enum KeysChoice {
+    /// The backup's, unlocked: written in place of the server's.
+    Unlock(KeyPair),
+    /// The server's own stay (or, on a new server, new ones are made).
+    Keep,
+}
+
+/// Opens a checked backup's keys with `passphrase`, or says the server's
+/// own stay when it holds none or `without_keys` was chosen. Slow when it
+/// opens them (Argon2id), off the async threads.
+pub async fn check_passphrase(
+    checked: &Checked,
+    passphrase: Option<Passphrase>,
+    without_keys: bool,
+) -> Result<KeysChoice, RestoreError> {
+    let Some(bundle) = checked.bundle.clone() else { return Ok(KeysChoice::Keep) };
+    match passphrase {
+        Some(passphrase) => Ok(KeysChoice::Unlock(open_bundle(bundle, passphrase).await?)),
+        None if without_keys => Ok(KeysChoice::Keep),
+        None => Err(RestoreError::PassphraseNeeded),
+    }
+}
+
+async fn open_bundle(bundle: Bundle, passphrase: Passphrase) -> Result<KeyPair, WrongPassphrase> {
+    tokio::task::spawn_blocking(move || keys::open(&bundle, &passphrase)).await.unwrap_or(Err(WrongPassphrase))
+}
+
+impl Backups {
+    /// Prepares a restore from the backup at `from`, already checked, for
+    /// the next start: backing up the present state first when `back_up_first`
+    /// (a running server's). No backup runs meanwhile.
+    pub async fn prepare_restore(
+        &self,
+        from: &Path,
+        checked: &Checked,
+        keys: KeysChoice,
+        back_up_first: bool,
+    ) -> Result<Option<PathBuf>, RestoreError> {
+        let _running = self.try_lock()?;
+        let before = if back_up_first {
+            Some(self.back_up_locked(Kind::BeforeRestore).await.map_err(RestoreError::BackupFirst)?)
+        } else {
+            None
+        };
+        stage(self.data(), from, keys).await?;
+        tracing::info!(
+            made = checked.info.made,
+            version = checked.info.version.as_deref().unwrap_or("unknown"),
+            "a restore is ready, for the next start"
+        );
+        Ok(before)
+    }
+}
+
+/// Copies the backup at `from` into `restore.pending/`, puts its uploads in
+/// place and writes the unlocked keys beside it, then renames it
+/// `restore.ready/`.
+pub async fn stage(data: &Path, from: &Path, keys: KeysChoice) -> Result<(), RestoreError> {
+    let pending = data.join(PENDING);
+    let fail = |err| RestoreError::Write(pending.clone(), err);
+    let _ = tokio::fs::remove_dir_all(&pending).await;
+    crate::fs::create_private_dir(&pending).map_err(fail)?;
+    let db = pending.join(DATABASE);
+    tokio::fs::copy(from, &db).await.map_err(fail)?;
+    crate::fs::make_private(&db).map_err(fail)?;
+    file::extract(&db, data).await?;
+    file::strip(&db).await?;
+    if let KeysChoice::Unlock(keys) = &keys {
+        crate::fs::write_private(&pending.join(IDENTITY_KEY), keys.identity.as_ref()).map_err(fail)?;
+        crate::fs::write_private(&pending.join(SECRET_KEY), keys.secret.as_ref()).map_err(fail)?;
+    }
+    let ready = data.join(READY);
+    let _ = tokio::fs::remove_dir_all(&ready).await;
+    tokio::fs::rename(&pending, &ready).await.map_err(fail)?;
+    crate::fs::sync_dir(&ready).map_err(fail)?;
+    Ok(())
+}
+
+/// Puts a prepared restore in place, at start, before the database opens
+/// and the keys are read. Answers whether there was one. A restore found
+/// half-prepared is dropped; one prepared is finished, however far a
+/// crash let it get.
+pub fn finish_pending(data: &Path) -> io::Result<bool> {
+    let pending = data.join(PENDING);
+    if pending.exists() {
+        tracing::warn!("a restore was being prepared when the server stopped, so it's dropped");
+        std::fs::remove_dir_all(&pending)?;
+    }
+    let ready = data.join(READY);
+    if !ready.is_dir() {
+        return Ok(false);
+    }
+    let db = ready.join(DATABASE);
+    if db.exists() {
+        for log in ["-wal", "-shm", "-journal"] {
+            match std::fs::remove_file(data.join(format!("{DATABASE}{log}"))) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+                _ => {}
+            }
+        }
+        std::fs::rename(&db, data.join(DATABASE))?;
+    }
+    for key in [IDENTITY_KEY, SECRET_KEY] {
+        let from = ready.join(key);
+        if from.exists() {
+            std::fs::rename(&from, data.join(key))?;
+        }
+    }
+    crate::fs::sync_dir(&data.join(DATABASE))?;
+    std::fs::remove_dir_all(&ready)?;
+    tracing::info!("Restored from a backup: everyone signs in again");
+    Ok(true)
+}
+
+/// Uploaded backups are kept until the next start.
+pub fn clear_uploads(data: &Path) {
+    let _ = std::fs::remove_dir_all(data.join(UPLOADS));
+}
+
+/// What [`adopt`] found.
+#[derive(Debug)]
+pub enum Adopted {
+    /// `bosh.db` isn't a backup put in place by hand (or there's none).
+    No,
+    /// It was, and it's taken up: its uploads in place, its own tables out.
+    Done,
+    /// It was, it holds keys and the key files are missing: waiting for the
+    /// passphrase, or the choice to go on without.
+    NeedsKeys(Box<Checked>),
+}
+
+/// Takes up a backup copied to `bosh.db` by hand, at start, before the key
+/// files are read or made.
+pub async fn adopt(data: &Path) -> Result<Adopted, RestoreError> {
+    let db = data.join(DATABASE);
+    if !db.exists() || !file::is_backup(&db).await? {
+        return Ok(Adopted::No);
+    }
+    tracing::info!("bosh.db is a backup copied into place: taking it up");
+    let checked = file::check(&db, false).await?;
+    file::extract(&db, data).await?;
+    let keys_missing = !data.join(IDENTITY_KEY).exists() || !data.join(SECRET_KEY).exists();
+    if keys_missing && checked.bundle.is_some() {
+        return Ok(Adopted::NeedsKeys(Box::new(checked)));
+    }
+    file::strip(&db).await?;
+    Ok(Adopted::Done)
+}
+
+/// Ends the wait [`adopt`] began: with the passphrase, the backup's keys
+/// are written in place; without (`None`), new ones are made at start.
+pub async fn unlock(data: &Path, checked: &Checked, passphrase: Option<Passphrase>) -> Result<(), RestoreError> {
+    if let (Some(passphrase), Some(bundle)) = (passphrase, checked.bundle.clone()) {
+        let keys = open_bundle(bundle, passphrase).await?;
+        let fail = |err| RestoreError::Write(data.to_owned(), err);
+        crate::fs::write_private(&data.join(IDENTITY_KEY), keys.identity.as_ref()).map_err(fail)?;
+        crate::fs::write_private(&data.join(SECRET_KEY), keys.secret.as_ref()).map_err(fail)?;
+    }
+    file::strip(&data.join(DATABASE)).await?;
+    Ok(())
+}
+
+/// The setup code that opens a new server's restore, or the keys of a
+/// backup copied by hand: printed in the log, as at first start. Ten wrong
+/// ones lock it until a restart.
+pub struct Gate {
+    code: String,
+    wrong: Mutex<u32>,
+}
+
+/// Wrong codes before the gate locks.
+const WRONG_AT_MOST: u32 = 10;
+/// Codes are 12 of these: no 0, 1, I or O, which are read wrongly.
+const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum GateError {
+    #[error("the setup code is wrong: it's in the server's log")]
+    Wrong,
+    #[error("too many wrong setup codes: restart the server for a new one")]
+    Locked,
+}
+
+impl Gate {
+    pub fn new(random: &dyn Random) -> Self {
+        let mut bytes = [0_u8; 12];
+        random.fill(&mut bytes);
+        let code = bytes.iter().map(|b| char::from(CODE_ALPHABET[usize::from(b % 32)])).collect();
+        Self { code, wrong: Mutex::new(0) }
+    }
+
+    /// The code as the log shows it: `ABCD-EFGH-JKLM`.
+    pub fn code(&self) -> String {
+        format!("{}-{}-{}", &self.code[..4], &self.code[4..8], &self.code[8..])
+    }
+
+    /// Checks a code as typed: any case, with or without dashes and spaces.
+    pub fn check(&self, code: &str) -> Result<(), GateError> {
+        let mut wrong = self.wrong.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *wrong >= WRONG_AT_MOST {
+            return Err(GateError::Locked);
+        }
+        let typed: String = code.chars().filter(|c| !matches!(c, '-' | ' ')).flat_map(char::to_uppercase).collect();
+        let (a, b) = (typed.as_bytes(), self.code.as_bytes());
+        // The same time whatever matches.
+        let same = a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0;
+        if same {
+            Ok(())
+        } else {
+            *wrong += 1;
+            Err(GateError::Wrong)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use context::SeededRandom;
+
+    use super::*;
+
+    #[test]
+    fn the_gate_takes_its_code_and_locks_after_ten_wrong() {
+        let gate = Gate::new(&SeededRandom::new(3));
+        let code = gate.code();
+        assert_eq!(code.len(), 14);
+        assert_eq!(gate.check(&code.to_lowercase().replace('-', " ")), Ok(()));
+        for _ in 0..10 {
+            assert_eq!(gate.check("AAAA-AAAA-AAAA"), Err(GateError::Wrong));
+        }
+        assert_eq!(gate.check(&code), Err(GateError::Locked));
+    }
+
+    #[test]
+    fn a_half_prepared_restore_is_dropped_and_a_prepared_one_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        std::fs::write(data.join(DATABASE), "old").unwrap();
+        std::fs::write(data.join("bosh.db-wal"), "old's log").unwrap();
+        std::fs::create_dir(data.join(PENDING)).unwrap();
+        std::fs::write(data.join(PENDING).join(DATABASE), "half").unwrap();
+        assert!(!finish_pending(data).unwrap());
+        assert!(!data.join(PENDING).exists());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "old");
+
+        std::fs::create_dir(data.join(READY)).unwrap();
+        std::fs::write(data.join(READY).join(DATABASE), "restored").unwrap();
+        std::fs::write(data.join(READY).join(SECRET_KEY), [9; 32]).unwrap();
+        assert!(finish_pending(data).unwrap());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "restored");
+        assert_eq!(std::fs::read(data.join(SECRET_KEY)).unwrap(), [9; 32]);
+        assert!(!data.join("bosh.db-wal").exists(), "the old database's log goes with it");
+        assert!(!data.join(READY).exists());
+
+        // A crash after the database moved: the rest still happens, and the
+        // restored database's own files stay.
+        std::fs::create_dir(data.join(READY)).unwrap();
+        std::fs::write(data.join(READY).join(IDENTITY_KEY), [7; 32]).unwrap();
+        std::fs::write(data.join("bosh.db-wal"), "restored's log").unwrap();
+        assert!(finish_pending(data).unwrap());
+        assert_eq!(std::fs::read(data.join(IDENTITY_KEY)).unwrap(), [7; 32]);
+        assert!(data.join("bosh.db-wal").exists());
+    }
+}

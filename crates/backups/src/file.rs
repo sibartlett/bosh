@@ -1,0 +1,601 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// From Pley's apps/server/src/backup.rs
+// (https://github.com/pley-media-server/pley, commit 63a0e7d90), Copyright (c)
+// 2026 the Pley authors: its checked copy of the database (`VACUUM INTO` a
+// partial file, checked, then renamed), with the uploads, the keys' bundle
+// and what the backup is added into the same file.
+//! One backup file ([ops.md](../../../specs/ops.md#backups)): a SQLite
+//! database itself, so restoring is copying a file. It's the server's
+//! database as `VACUUM INTO` copied it while the server ran, with
+//!
+//! - `bosh_backup`, one row: the file's format, the version that made it,
+//!   when and why, whether it holds the keys, and what it holds;
+//! - `bosh_backup_files`: the pictures and subtitles people uploaded, by
+//!   their place in the data folder, with their bytes;
+//! - `backup_keys`, the server's keys sealed with the backup passphrase, as
+//!   the database holds them, kept only when they're the keys the server
+//!   has now;
+//!
+//! and without the web client's sessions and apps' tokens: a restored
+//! server signs everyone in again. It's checked (`PRAGMA integrity_check`,
+//! and a schema this version opens) before it gets its name.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use db::Db;
+use sha2::{Digest, Sha256};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+use sqlx::{ConnectOptions, Connection, Row, SqliteConnection};
+
+use crate::fs::{make_private, sync_dir};
+use crate::keys::{Bundle, KeyPair};
+use crate::{Kind, names};
+
+/// The file's format. A newer one is refused.
+pub const FORMAT: i64 = 1;
+/// The most the uploads in one backup may add up to; past it, the backup
+/// says how many were left out (ops.md#limits).
+pub const UPLOADS_AT_MOST: u64 = 2 * 1024 * 1024 * 1024;
+/// Who's signed in: never in a backup, nor in a restored server.
+const SIGNED_IN: [(&str, &str); 2] =
+    [("sessions", "DELETE FROM sessions"), ("jellyfin_tokens", "DELETE FROM jellyfin_tokens")];
+/// How long opening a backup waits on a lock: no one else should hold one.
+const BUSY_WAIT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, thiserror::Error)]
+pub enum FileError {
+    #[error("this file isn't a Bosh backup, or it's damaged: {0}")]
+    Damaged(String),
+    #[error("this backup is from a newer version of Bosh{}: update this server first", version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default())]
+    Newer { version: Option<String> },
+    #[error("can't write the backup at {0}: {1}")]
+    Write(PathBuf, #[source] io::Error),
+    #[error(transparent)]
+    Db(#[from] db::DbError),
+    #[error("the backup at {0} couldn't be read or written: {1}")]
+    Sql(PathBuf, #[source] sqlx::Error),
+}
+
+/// What a backup holds and says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Info {
+    /// The version of Bosh that made it; `None` for a plain copy of a
+    /// database.
+    pub version: Option<String>,
+    /// When it was made, in milliseconds since 1970.
+    pub made: i64,
+    /// Why; `None` for a plain copy of a database.
+    pub kind: Option<Kind>,
+    /// Whether it holds the server's keys, sealed with a passphrase.
+    pub keys: bool,
+    /// The uploads it holds, and those left out past the limit.
+    pub uploads: u64,
+    pub uploads_left_out: u64,
+    /// The server's name then.
+    pub server_name: Option<String>,
+    pub accounts: i64,
+    pub libraries: i64,
+}
+
+/// How this version opens a backup's schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    /// As it is.
+    Current,
+    /// Migrated as it's restored, as an upgrade is.
+    Older,
+}
+
+/// A backup, checked: whole, from this version or an older one.
+#[derive(Debug, Clone)]
+pub struct Checked {
+    pub info: Info,
+    pub opens: Opens,
+    /// The keys, sealed, when it holds them.
+    pub bundle: Option<Bundle>,
+}
+
+/// An uploaded file to put in a backup: where it is in the data folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upload {
+    /// Relative to the data folder, with `/`: `blobs/ab/<sha256>`.
+    pub path: String,
+}
+
+impl Upload {
+    pub fn blob(hash: &str) -> Option<Self> {
+        is_hash(hash).then(|| Self { path: format!("blobs/{}/{hash}", &hash[..2]) })
+    }
+}
+
+fn sql(path: &Path) -> impl Fn(sqlx::Error) -> FileError + '_ {
+    move |err| FileError::Sql(path.to_owned(), err)
+}
+
+/// Opens a backup file to read it: never made, never changed, no journal
+/// or WAL files beside it.
+async fn open_read(path: &Path) -> Result<SqliteConnection, FileError> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .immutable(true)
+        .busy_timeout(BUSY_WAIT)
+        .disable_statement_logging();
+    options.connect().await.map_err(|err| FileError::Damaged(err.to_string()))
+}
+
+async fn open_write(path: &Path) -> Result<SqliteConnection, FileError> {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .journal_mode(SqliteJournalMode::Delete)
+        .busy_timeout(BUSY_WAIT)
+        .foreign_keys(false)
+        .disable_statement_logging()
+        .connect()
+        .await
+        .map_err(sql(path))
+}
+
+async fn has_table(conn: &mut SqliteConnection, table: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)")
+        .bind(table)
+        .fetch_one(conn)
+        .await
+}
+
+/// What to write a backup from.
+pub struct Source<'a> {
+    pub db: &'a Db,
+    /// The data folder, which uploads are relative to.
+    pub data: &'a Path,
+    pub kind: Kind,
+    pub made: i64,
+    /// The keys the server has now, to tell whether the database's bundle
+    /// holds them; `None` when they can't be read (no bundle goes in).
+    pub keys: Option<&'a KeyPair>,
+    pub uploads: &'a [Upload],
+}
+
+/// Writes a backup to `dir/name` (or `name` with `-2`… when it's taken) and
+/// answers where it went and what it holds. Written to a partial file
+/// first, renamed once checked, so a backup under its name is whole.
+pub async fn write(source: Source<'_>, dir: &Path, name: &str) -> Result<(PathBuf, Info), FileError> {
+    write_staged(source, dir, name, || {}).await
+}
+
+/// [`write`], calling `checking` once the database is copied.
+pub async fn write_staged(
+    source: Source<'_>,
+    dir: &Path,
+    name: &str,
+    checking: impl FnOnce() + Send,
+) -> Result<(PathBuf, Info), FileError> {
+    let partial = dir.join(format!("{name}{}", names::PARTIAL));
+    // Left by a server stopped while it wrote.
+    let _ = tokio::fs::remove_file(&partial).await;
+    let result = write_partial(&source, &partial, checking).await;
+    let info = match result {
+        Ok(info) => info,
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&partial).await;
+            return Err(err);
+        }
+    };
+    let keep = |err| FileError::Write(partial.clone(), err);
+    let to = names::unique(dir, name);
+    let (from, into) = (partial.clone(), to.clone());
+    tokio::task::spawn_blocking(move || -> io::Result<()> {
+        std::fs::File::open(&from)?.sync_all()?;
+        make_private(&from)?;
+        std::fs::rename(&from, &into)?;
+        sync_dir(&into)
+    })
+    .await
+    .map_err(io::Error::other)
+    .and_then(|r| r)
+    .map_err(keep)?;
+    Ok((to, info))
+}
+
+async fn write_partial(source: &Source<'_>, partial: &Path, checking: impl FnOnce()) -> Result<Info, FileError> {
+    source.db.snapshot_to(partial).await?;
+    checking();
+    let mut conn = open_write(partial).await?;
+    let info = fill(&mut conn, source, partial).await;
+    let checked = match info {
+        Ok(info) => check_conn(&mut conn, partial, true).await.map(|_| info),
+        Err(err) => Err(err),
+    };
+    // Closed before the rename: Windows can't rename a file still open.
+    conn.close().await.map_err(sql(partial))?;
+    checked
+}
+
+/// Adds what the backup is to the copy, and takes out what it mustn't hold.
+async fn fill(conn: &mut SqliteConnection, source: &Source<'_>, path: &Path) -> Result<Info, FileError> {
+    let fail = sql(path);
+    // What's taken out is overwritten in the file, not only unlinked.
+    sqlx::query("PRAGMA secure_delete = ON").execute(&mut *conn).await.map_err(&fail)?;
+    let mut tx = conn.begin().await.map_err(&fail)?;
+    for (table, delete) in SIGNED_IN {
+        if has_table(&mut tx, table).await.map_err(&fail)? {
+            sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
+        }
+    }
+    let mut keys = false;
+    if has_table(&mut tx, "backup_keys").await.map_err(&fail)? {
+        let fingerprint: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT fingerprint FROM backup_keys").fetch_optional(&mut *tx).await.map_err(&fail)?;
+        let current = source.keys.map(KeyPair::fingerprint);
+        keys = fingerprint.is_some() && fingerprint == current;
+        if fingerprint.is_some() && !keys {
+            // Sealed from keys the server no longer has: restoring them
+            // would bring back the wrong ones.
+            tracing::warn!(
+                "the backup passphrase's bundle holds keys this server no longer has, so the backup leaves the keys \
+                 out: set the passphrase again"
+            );
+            sqlx::query("DELETE FROM backup_keys").execute(&mut *tx).await.map_err(&fail)?;
+        }
+    }
+    sqlx::query(
+        "CREATE TABLE bosh_backup (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             format INTEGER NOT NULL,
+             version TEXT NOT NULL,
+             made INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             keys INTEGER NOT NULL,
+             uploads INTEGER NOT NULL,
+             uploads_left_out INTEGER NOT NULL
+         )",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(&fail)?;
+    sqlx::query(
+        "CREATE TABLE bosh_backup_files (path TEXT PRIMARY KEY NOT NULL, sha256 TEXT NOT NULL, data BLOB NOT NULL)",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(&fail)?;
+    let (mut uploads, mut left_out, mut total) = (0_u64, 0_u64, 0_u64);
+    for upload in source.uploads {
+        let Some(relative) = safe_relative(&upload.path) else { continue };
+        let file = source.data.join(&relative);
+        let bytes = match tokio::fs::read(&file).await {
+            Ok(bytes) => bytes,
+            // Gone since it was listed, or never fetched: nothing to keep.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(FileError::Write(file, err)),
+        };
+        let hash = hex(&Sha256::digest(&bytes));
+        // A blob whose bytes aren't its name is damaged: it isn't kept.
+        if upload.path.starts_with("blobs/") && !upload.path.ends_with(&hash) {
+            continue;
+        }
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if total.saturating_add(size) > UPLOADS_AT_MOST {
+            left_out += 1;
+            continue;
+        }
+        total += size;
+        uploads += 1;
+        sqlx::query("INSERT OR IGNORE INTO bosh_backup_files (path, sha256, data) VALUES (?1, ?2, ?3)")
+            .bind(&upload.path)
+            .bind(&hash)
+            .bind(bytes)
+            .execute(&mut *tx)
+            .await
+            .map_err(&fail)?;
+    }
+    if left_out > 0 {
+        tracing::warn!(left_out, "the uploads are over 2 GB in all, so the backup leaves some out");
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    sqlx::query(
+        "INSERT INTO bosh_backup (id, format, version, made, kind, keys, uploads, uploads_left_out)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )
+    .bind(FORMAT)
+    .bind(version)
+    .bind(source.made)
+    .bind(source.kind.as_str())
+    .bind(keys)
+    .bind(i64::try_from(uploads).unwrap_or(i64::MAX))
+    .bind(i64::try_from(left_out).unwrap_or(i64::MAX))
+    .execute(&mut *tx)
+    .await
+    .map_err(&fail)?;
+    tx.commit().await.map_err(&fail)?;
+    let mut info = read_info(conn, path).await?;
+    info.keys = keys;
+    Ok(info)
+}
+
+/// Checks a backup file: whole (a full `integrity_check`, or a quick one),
+/// a format and a schema this version opens. Answers what it holds.
+pub async fn check(path: &Path, thorough: bool) -> Result<Checked, FileError> {
+    let mut conn = open_read(path).await?;
+    let checked = check_conn(&mut conn, path, thorough).await;
+    let _ = conn.close().await;
+    checked
+}
+
+async fn check_conn(conn: &mut SqliteConnection, path: &Path, thorough: bool) -> Result<Checked, FileError> {
+    let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+    let pragma = if thorough { "PRAGMA integrity_check" } else { "PRAGMA quick_check" };
+    let check: Vec<String> = sqlx::query_scalar(pragma).fetch_all(&mut *conn).await.map_err(damaged)?;
+    if check != ["ok"] {
+        return Err(FileError::Damaged(check.into_iter().take(5).collect::<Vec<_>>().join("; ")));
+    }
+    if !has_table(conn, "_sqlx_migrations").await.map_err(damaged)? {
+        return Err(FileError::Damaged("it isn't a Bosh database".into()));
+    }
+    let backup = has_table(conn, "bosh_backup").await.map_err(damaged)?;
+    let (format, version): (i64, Option<String>) = if backup {
+        let row = sqlx::query("SELECT format, version FROM bosh_backup WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(damaged)?
+            .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+        (row.try_get(0).map_err(damaged)?, row.try_get(1).map_err(damaged)?)
+    } else {
+        (FORMAT, None)
+    };
+    if format > FORMAT {
+        return Err(FileError::Newer { version });
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(damaged)?;
+    let known = db::known_migrations();
+    if applied.iter().any(|version| !known.contains(version)) {
+        return Err(FileError::Newer { version });
+    }
+    let opens = if known.iter().all(|k| applied.contains(k)) { Opens::Current } else { Opens::Older };
+    let mut info = read_info(conn, path).await?;
+    let bundle = if info.keys { read_bundle(conn).await.map_err(damaged)? } else { None };
+    info.keys = bundle.is_some();
+    Ok(Checked { info, opens, bundle })
+}
+
+/// What a backup says of itself, and what it holds.
+async fn read_info(conn: &mut SqliteConnection, path: &Path) -> Result<Info, FileError> {
+    let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+    let mut info = Info {
+        version: None,
+        made: 0,
+        kind: None,
+        keys: false,
+        uploads: 0,
+        uploads_left_out: 0,
+        server_name: None,
+        accounts: 0,
+        libraries: 0,
+    };
+    if has_table(conn, "bosh_backup").await.map_err(damaged)? {
+        let row =
+            sqlx::query("SELECT version, made, kind, keys, uploads, uploads_left_out FROM bosh_backup WHERE id = 1")
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(damaged)?
+                .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+        info.version = Some(row.try_get(0).map_err(damaged)?);
+        info.made = row.try_get(1).map_err(damaged)?;
+        info.kind = Kind::parse(row.try_get::<&str, _>(2).map_err(damaged)?);
+        info.keys = row.try_get(3).map_err(damaged)?;
+        info.uploads = u64::try_from(row.try_get::<i64, _>(4).map_err(damaged)?).unwrap_or(0);
+        info.uploads_left_out = u64::try_from(row.try_get::<i64, _>(5).map_err(damaged)?).unwrap_or(0);
+    } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        info.made = names::made_from_name(name).unwrap_or(0);
+        if names::is_before_upgrade(name) {
+            info.kind = Some(Kind::BeforeUpgrade);
+        }
+    }
+    if has_table(conn, "server_name").await.map_err(damaged)? {
+        info.server_name = sqlx::query_scalar("SELECT name FROM server_name WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(damaged)?
+            .flatten();
+    }
+    for (table, query, count) in [
+        ("accounts", "SELECT COUNT(*) FROM accounts", &mut info.accounts),
+        ("libraries", "SELECT COUNT(*) FROM libraries", &mut info.libraries),
+    ] {
+        if has_table(conn, table).await.map_err(damaged)? {
+            *count = sqlx::query_scalar(query).fetch_one(&mut *conn).await.map_err(damaged)?;
+        }
+    }
+    Ok(info)
+}
+
+async fn read_bundle(conn: &mut SqliteConnection) -> Result<Option<Bundle>, sqlx::Error> {
+    if !has_table(conn, "backup_keys").await? {
+        return Ok(None);
+    }
+    let row =
+        sqlx::query("SELECT salt, memory_kib, passes, lanes, nonce, sealed, fingerprint FROM backup_keys WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(row) = row else { return Ok(None) };
+    let number = |i: usize| -> Result<u32, sqlx::Error> {
+        u32::try_from(row.try_get::<i64, _>(i)?).map_err(|err| sqlx::Error::Decode(Box::new(err)))
+    };
+    Ok(Some(Bundle {
+        salt: row.try_get(0)?,
+        memory_kib: number(1)?,
+        passes: number(2)?,
+        lanes: number(3)?,
+        nonce: row.try_get(4)?,
+        sealed: row.try_get(5)?,
+        fingerprint: row.try_get(6)?,
+    }))
+}
+
+/// What a backup's database holds once it's in place: the backup's own
+/// tables taken out, and the sessions and tokens with them (a backup made
+/// before this version may hold them).
+pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
+    let mut conn = open_write(path).await?;
+    let fail = sql(path);
+    let result: Result<(), sqlx::Error> = async {
+        sqlx::query("PRAGMA secure_delete = ON").execute(&mut conn).await?;
+        let mut tx = conn.begin().await?;
+        for (table, delete) in SIGNED_IN {
+            if has_table(&mut tx, table).await? {
+                sqlx::query(delete).execute(&mut *tx).await?;
+            }
+        }
+        sqlx::query("DROP TABLE IF EXISTS bosh_backup_files").execute(&mut *tx).await?;
+        sqlx::query("DROP TABLE IF EXISTS bosh_backup").execute(&mut *tx).await?;
+        tx.commit().await?;
+        // The uploads' space goes back.
+        sqlx::query("VACUUM").execute(&mut conn).await?;
+        Ok(())
+    }
+    .await;
+    let closed = conn.close().await;
+    result.map_err(&fail)?;
+    closed.map_err(&fail)
+}
+
+/// Whether the database at `path` is a backup put in place (by hand, or by
+/// a restore): it still has the backup's own table.
+pub(crate) async fn is_backup(path: &Path) -> Result<bool, FileError> {
+    let mut conn = open_read(path).await?;
+    let found = has_table(&mut conn, "bosh_backup").await.map_err(sql(path));
+    let _ = conn.close().await;
+    found
+}
+
+/// Puts a backup's uploads in the data folder: each blob checked against
+/// its name, each path checked to stay inside its folder. Answers how many
+/// were written.
+pub(crate) async fn extract(path: &Path, data: &Path) -> Result<u64, FileError> {
+    let mut conn = open_read(path).await?;
+    let result = extract_conn(&mut conn, path, data).await;
+    let _ = conn.close().await;
+    result
+}
+
+async fn extract_conn(conn: &mut SqliteConnection, path: &Path, data: &Path) -> Result<u64, FileError> {
+    if !has_table(conn, "bosh_backup_files").await.map_err(sql(path))? {
+        return Ok(0);
+    }
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM bosh_backup_files ORDER BY path")
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(sql(path))?;
+    let mut written = 0;
+    for relative in paths {
+        let Some(safe) = safe_relative(&relative) else {
+            tracing::warn!("a backup's upload with a path that isn't one ({relative:?}) is left out");
+            continue;
+        };
+        let row = sqlx::query("SELECT sha256, data FROM bosh_backup_files WHERE path = ?1")
+            .bind(&relative)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(sql(path))?;
+        let bytes: Vec<u8> = row.try_get(1).map_err(sql(path))?;
+        let hash = hex(&Sha256::digest(&bytes));
+        let said: String = row.try_get(0).map_err(sql(path))?;
+        if hash != said || (relative.starts_with("blobs/") && !relative.ends_with(&hash)) {
+            tracing::warn!("a backup's upload ({relative}) isn't whole, and is left out");
+            continue;
+        }
+        let to = data.join(&safe);
+        tokio::task::spawn_blocking(move || write_whole(&to, &bytes))
+            .await
+            .map_err(io::Error::other)
+            .and_then(|r| r)
+            .map_err(|err| FileError::Write(data.join(&safe), err))?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// `path`, relative to the data folder, when it's one a backup may hold:
+/// `blobs/ab/<sha256>` (the hash beginning with `ab`), or
+/// `subtitles/<file id>/<name>` with a plain name. Nothing else, so a
+/// backup can't write outside those folders.
+pub fn safe_relative(path: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["blobs", folder, hash] if is_hash(hash) && hash.get(..2) == Some(*folder) => {
+            Some(Path::new("blobs").join(folder).join(hash))
+        }
+        ["subtitles", file, name] if is_uuid(file) && is_plain_name(name) => {
+            Some(Path::new("subtitles").join(file).join(name))
+        }
+        _ => None,
+    }
+}
+
+fn is_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36 && uuid::Uuid::try_parse(id).is_ok()
+}
+
+/// A file name of letters, digits, `.`, `_` and `-`, not starting with a
+/// dot, 1 to 128 characters.
+fn is_plain_name(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && !name.starts_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Written to a new file beside it, then renamed, so it's never half there.
+fn write_whole(to: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let folder = to.parent().ok_or_else(|| io::Error::other("a path with no folder"))?;
+    crate::fs::create_private_dir(folder)?;
+    let mut partial = to.as_os_str().to_owned();
+    partial.push(names::PARTIAL);
+    let partial = PathBuf::from(partial);
+    let mut file = crate::fs::private_file(&partial)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&partial, to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_uploads_paths_are_written() {
+        let hash = "ab".to_owned() + &"0".repeat(62);
+        assert_eq!(safe_relative(&format!("blobs/ab/{hash}")), Some(Path::new("blobs").join("ab").join(&hash)));
+        let id = "0193b2d4-7c1e-7a51-9f0e-3c2a1b4d5e6f";
+        assert!(safe_relative(&format!("subtitles/{id}/film.en.srt")).is_some());
+        for bad in [
+            format!("blobs/cd/{hash}"),
+            format!("blobs/ab/../{hash}"),
+            format!("blobs/ab/{hash}/x"),
+            format!("/blobs/ab/{hash}"),
+            format!("subtitles/{id}/../../bosh.db"),
+            format!("subtitles/{id}/.hidden"),
+            format!("subtitles/{id}/a\\b"),
+            "subtitles/not-an-id/film.srt".into(),
+            "identity.key".into(),
+            "../identity.key".into(),
+            "blobs/../../etc/passwd".into(),
+        ] {
+            assert_eq!(safe_relative(&bad), None, "{bad}");
+        }
+    }
+}

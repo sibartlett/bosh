@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT at, kind, ok AS \"ok: bool\", file, error FROM backup_runs ORDER BY at DESC LIMIT ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "ok: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "ok"
+          }
+        }
+      },
+      {
+        "name": "file",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "file"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "9902ee53d6b90f4de40b3e4d33b9c1be4c222ce7e4227e42f7016fe61e08369d"
+}

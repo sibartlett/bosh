@@ -82,6 +82,19 @@ impl DataFolder {
         &self.path
     }
 
+    /// The server's keys if both are there, never making them: for a
+    /// command beside the server.
+    pub fn existing_keys(path: &Path) -> Result<Option<Keys>, DataError> {
+        let (identity, secret) = (path.join(IDENTITY_KEY), path.join(SECRET_KEY));
+        if !identity.exists() || !secret.exists() {
+            return Ok(None);
+        }
+        let read = |path: &Path| {
+            File::open(path).map_err(|err| DataError::Open(path.to_owned(), err)).and_then(|f| read_key(path, f))
+        };
+        Ok(Some(Keys { identity: read(&identity)?, secret: read(&secret)? }))
+    }
+
     /// The server's keys, made at the first start.
     pub fn keys(&self, random: &dyn Random) -> Result<Keys, DataError> {
         Ok(Keys {
@@ -95,9 +108,15 @@ impl DataFolder {
 /// secrets.
 #[derive(Debug)]
 pub struct Keys {
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by pairing, which comes later"))]
     pub identity: Key,
     pub secret: Key,
+}
+
+impl Keys {
+    /// Both, for backups to seal with the passphrase.
+    pub fn pair(&self) -> backups::KeyPair {
+        backups::KeyPair::new(self.identity.0, self.secret.0)
+    }
 }
 
 /// 32 secret bytes. Never printed: `Debug` shows only that it's a key.
@@ -210,19 +229,6 @@ fn make_dir_private(path: &Path) -> io::Result<()> {
 
 #[cfg(not(unix))]
 fn make_dir_private(_path: &Path) -> io::Result<()> {
-    Ok(())
-}
-
-/// Let only this account read and write `path` (0600 on Unix; on Windows
-/// the folder's inherited permissions keep it private).
-#[cfg(unix)]
-pub fn make_private(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-pub fn make_private(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 

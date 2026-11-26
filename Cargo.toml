@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 accounts = { path = "crates/accounts" }
 api = { path = "crates/api" }
+backups = { path = "crates/backups" }
 catalog = { path = "crates/catalog" }
 context = { path = "crates/context" }
 db = { path = "crates/db" }

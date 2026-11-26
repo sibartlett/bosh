@@ -75,6 +75,10 @@ pub enum EventType {
     /// (catalog.md#changes). Home's Continue Watching may have changed
     /// with it.
     WorkChanged,
+    /// Backups changed (administrators only): a backup reached a `stage`,
+    /// made its `file`, or failed with an `error`; or their settings
+    /// changed, with none of those.
+    BackupsChanged,
 }
 
 impl EventType {
@@ -87,6 +91,7 @@ impl EventType {
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
             Self::WorkChanged => "work_changed",
+            Self::BackupsChanged => "backups_changed",
         }
     }
 }

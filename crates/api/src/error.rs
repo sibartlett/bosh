@@ -50,6 +50,16 @@ pub enum ErrorCode {
     /// A stream or conversion limit; `details.limit` names it
     /// (playback.md#sessions).
     LimitReached,
+    /// The file isn't a Bosh backup, or it's damaged; `details.problem`
+    /// says what was found (ops.md#restoring).
+    BackupDamaged,
+    /// The backup is from a newer version; `details.version` says which.
+    BackupNewer,
+    /// The backup holds the server's keys: its passphrase, or restoring
+    /// without them, is needed.
+    PassphraseNeeded,
+    /// The passphrase doesn't open the backup's keys.
+    WrongPassphrase,
     /// Starting, stopping, or a part it needs is down.
     Unavailable,
     /// A player on another profile of the account: commands to it wait for
@@ -63,7 +73,13 @@ impl ErrorCode {
     pub fn status(self) -> StatusCode {
         match self {
             Self::BadRequest => StatusCode::BAD_REQUEST,
-            Self::Invalid | Self::NotPlayable | Self::NotSupported => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid
+            | Self::NotPlayable
+            | Self::NotSupported
+            | Self::BackupDamaged
+            | Self::BackupNewer
+            | Self::PassphraseNeeded
+            | Self::WrongPassphrase => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired | Self::OtherProfile => {
                 StatusCode::FORBIDDEN

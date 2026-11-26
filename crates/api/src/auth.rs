@@ -110,7 +110,7 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     }
 }
 
-fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
+pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
     Device { user_agent, address: address.0 }
 }
@@ -179,7 +179,7 @@ impl From<Me> for MeInfo {
     }
 }
 
-fn error(err: AccountsError) -> Response {
+pub(crate) fn error(err: AccountsError) -> Response {
     let retry = |error: ApiError, after: Duration| {
         let mut response = error.into_response();
         let secs = after.as_secs().max(1).to_string();
@@ -236,7 +236,10 @@ fn signed_in(headers: &HeaderMap, signed_in: SignedIn) -> Response {
 /// Whether the server still needs its first account.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SetupState {
-    needed: bool,
+    pub(crate) needed: bool,
+    /// The server started from a backup copied into place, and waits for
+    /// its keys' passphrase before anything else (`/auth/setup/keys`).
+    pub(crate) keys_needed: bool,
 }
 
 /// Whether the server still needs its first account, made with the setup
@@ -251,7 +254,7 @@ pub(crate) struct SetupState {
 )]
 pub(crate) async fn setup_state(State(state): State<AppState>) -> Response {
     match state.accounts.setup_needed().await {
-        Ok(needed) => Json(SetupState { needed }).into_response(),
+        Ok(needed) => Json(SetupState { needed, keys_needed: false }).into_response(),
         Err(err) => error(err),
     }
 }
