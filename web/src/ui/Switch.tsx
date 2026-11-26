@@ -7,6 +7,10 @@ export function Switch(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   hint?: ReactNode;
+  /** Its name for screen readers, where the label alone says too little ("Show Movies" for "Show"). */
+  name?: string;
+  /** Its label's look, where the default would outweigh what's beside it. */
+  labelClass?: string;
   disabled?: boolean;
   className?: string;
 }) {
@@ -14,7 +18,7 @@ export function Switch(props: {
   return (
     <div className={cx("flex items-center justify-between gap-4", props.className)}>
       <span className="flex flex-col gap-0.5">
-        <span id={`${id}-label`} className="text-md text-ink">
+        <span id={`${id}-label`} className={cx("text-md text-ink", props.labelClass)}>
           {props.label}
         </span>
         {props.hint && (
@@ -27,7 +31,8 @@ export function Switch(props: {
         type="button"
         role="switch"
         aria-checked={props.checked}
-        aria-labelledby={`${id}-label`}
+        aria-labelledby={props.name ? undefined : `${id}-label`}
+        aria-label={props.name}
         aria-describedby={props.hint ? `${id}-hint` : undefined}
         disabled={props.disabled}
         onClick={() => props.onChange(!props.checked)}

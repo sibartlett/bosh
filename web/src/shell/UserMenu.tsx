@@ -18,7 +18,8 @@ const avatar = "grid shrink-0 place-items-center rounded-full bg-tint-soft font-
 
 /**
  * The user menu (DESIGN.md#menus-and-dialogs), always last in the top bar:
- * who you are; Settings (on phones) and Appearance; then Sign out.
+ * who you are, opening Account; Settings (on phones) and Appearance;
+ * then Sign out.
  * Switching profiles comes with profiles (phase 1b).
  */
 export function UserMenu({ me }: { me: Me }) {
@@ -51,15 +52,20 @@ export function UserMenu({ me }: { me: Me }) {
         {initial(name)}
       </button>
       <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
-        <div className="flex items-center gap-3 px-2 py-2">
+        {/* Who you are: the whole row opens Account. */}
+        <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-md px-2 py-2 text-ink no-underline hover:bg-well">
           <span className={cx(avatar, "size-11 text-xl")} aria-hidden="true">
             {initial(name)}
           </span>
-          <span className="flex min-w-0 flex-col">
-            <strong className="truncate font-semibold">{name}</strong>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <strong className="truncate font-semibold">
+              <span className="sr-only">{t("accountOf")}</span>
+              {name}
+            </strong>
             <span className="text-sm text-muted">{i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role}</span>
           </span>
-        </div>
+          <Icon name="right" className="size-5 shrink-0 text-muted" />
+        </Link>
         <hr className="my-1 border-line" />
         <Link className={cx(menuItemClass, "wide:hidden")} to="/settings" onClick={() => setOpen(false)}>
           <Icon name="settings" className="size-5" />

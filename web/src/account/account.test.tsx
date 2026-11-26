@@ -1,0 +1,447 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { at, serve, start, type Handler } from "../testing";
+import { browserOf } from "./data";
+
+const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+const KIDS = "p0000000-0000-4000-8000-000000000002";
+const PRIYA = "p0000000-0000-4000-8000-000000000003";
+
+const profile = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  account: ACCOUNT,
+  name,
+  role: "member",
+  main: false,
+  has_pin: false,
+  subtitles: "foreign",
+  language: null,
+  audio_language: null,
+  subtitle_language: null,
+  picture: null,
+  created: "2026-10-02T09:12:00Z",
+  ...more,
+});
+
+const simon = profile(SIMON, "Simon", { role: "owner", main: true });
+const kids = profile(KIDS, "Kids", { has_pin: true });
+
+const mainMe = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
+const kidsMe = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: KIDS, name: "Kids", role: "member", main: false } };
+
+const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
+const shows = { id: "l2", name: "Shows", kind: "shows", hidden: false };
+
+const now = new Date();
+const sessions = [
+  {
+    id: "s1",
+    profile: { id: SIMON, name: "Simon" },
+    user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    address: "192.168.1.34",
+    created: "2026-10-02T09:12:00Z",
+    last_used: now.toISOString(),
+    current: true,
+  },
+  {
+    id: "s2",
+    profile: { id: KIDS, name: "Kids" },
+    user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    address: "203.0.113.42",
+    created: "2026-10-04T18:30:00Z",
+    last_used: "2026-11-02T07:55:00Z",
+    current: false,
+  },
+];
+
+/** Signed in as `who`, with the shell's routes and Account's, and `more`. */
+function signedIn(more: Record<string, Handler> = {}, who: unknown = mainMe) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/account": () => ({
+      status: 200,
+      body: { id: ACCOUNT, name: "simon", home: true, password_change_needed: false, two_step: false, created: "2026-10-02T09:12:00Z", profiles: [simon, kids] },
+    }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [
+        { id: SIMON, name: "Simon", role: "owner", main: true, current: who === mainMe, pin_needed: false },
+        { id: KIDS, name: "Kids", role: "member", main: false, current: who === kidsMe, pin_needed: true },
+      ],
+    }),
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: simon }),
+    [`GET /api/v1/profiles/${KIDS}`]: () => ({ status: 200, body: kids }),
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: sessions }),
+    ...more,
+  });
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("the user menu's top row opens Account, which opens on Profile", async () => {
+  signedIn();
+  start("/");
+  await userEvent.click(await screen.findByRole("button", { name: "User menu for Simon" }));
+  await userEvent.click(screen.getByRole("link", { name: /^Account:\s?Simon/ }));
+  await waitFor(() => expect(at.current).toBe("/account/profile"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
+});
+
+test("the main profile has every area; later ones say so", async () => {
+  signedIn();
+  start("/account/profile");
+  const nav = await screen.findByRole("navigation", { name: "Account" });
+  for (const name of ["Profile", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
+    expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
+  expect(within(nav).getByRole("link", { name: "Quick Connect, a later phase" })).toBeTruthy();
+  await userEvent.click(within(nav).getByRole("link", { name: "Apps and devices, a later phase" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Apps and devices" })).toBeTruthy();
+  expect(screen.getByText(/They come in phase 1c/)).toBeTruthy();
+});
+
+test("a profile that isn't the main one sees only its own pages, and who looks after the rest", async () => {
+  const sent = signedIn({}, kidsMe);
+  start("/account/profile");
+  const nav = await screen.findByRole("navigation", { name: "Account" });
+  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase"]);
+  expect(await within(nav).findByText("Simon's profile looks after the account's sign-in, sessions and apps.")).toBeTruthy();
+  // Its PIN says the main profile is never asked.
+  expect(await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./)).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/account" || s.route === "GET /api/v1/account/sessions")).toBe(false);
+});
+
+test("an Account page a profile can't open answers Nothing here, with the way to its Profile", async () => {
+  const sent = signedIn({}, kidsMe);
+  start("/account/sessions");
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/account/sessions")).toBe(false);
+  await userEvent.click(screen.getByRole("link", { name: "Go to your Profile" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
+  // Another profile's page, by its address: the same.
+  cleanup();
+  forgetShellShown();
+  start(`/account/profiles/${SIMON}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
+});
+
+test("a child's profile never sees limits, labels or birthdays on its pages", async () => {
+  signedIn({}, kidsMe);
+  start("/account/profile");
+  await screen.findByRole("heading", { level: 2, name: "Your libraries" });
+  await within(screen.getByRole("main")).findByText("Movies");
+  const main = screen.getByRole("main");
+  expect(main.textContent).not.toMatch(/limit|label|birthday|age limit/i);
+});
+
+test("the name saves as it changes; emptied, the old one stays", async () => {
+  let name = "Simon";
+  const sent = signedIn({
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: { ...simon, name } }),
+    [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
+      name = (body as { name: string }).name;
+      return { status: 200, body: { ...simon, name } };
+    },
+  });
+  start("/account/profile");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.clear(field);
+  await userEvent.type(field, "Si");
+  await userEvent.tab();
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1));
+  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ name: "Si" });
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(await screen.findByText("Name saved.")).toBeTruthy();
+
+  await userEvent.clear(field);
+  await userEvent.tab();
+  expect((field as HTMLInputElement).value).toBe("Si");
+  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
+});
+
+test("a name the server refuses says why beside the field", async () => {
+  signedIn({
+    [`PATCH /api/v1/profiles/${SIMON}`]: () => ({
+      status: 422,
+      body: { code: "invalid", message: "Use 1 to 64 characters.", details: { fields: { name: "Use 1 to 64 characters." } } },
+    }),
+  });
+  start("/account/profile");
+  const field = await screen.findByLabelText("Name");
+  await userEvent.type(field, "!");
+  await userEvent.tab();
+  expect(await screen.findByText("Use 1 to 64 characters.")).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+});
+
+test("languages and subtitles save as they change", async () => {
+  let now: Record<string, unknown> = simon;
+  const sent = signedIn({
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: now }),
+    [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
+      now = { ...now, ...(body as object) };
+      return { status: 200, body: now };
+    },
+  });
+  start("/account/profile");
+  await userEvent.selectOptions(await screen.findByLabelText("Audio"), "fr");
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ audio_language: "fr" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ subtitles: "off" }));
+  // With subtitles off, there's no language to choose for them.
+  await waitFor(() => expect(screen.queryByLabelText("Subtitle language")).toBeNull());
+  await userEvent.selectOptions(screen.getByLabelText("Titles and summaries"), "");
+  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(2);
+});
+
+test("the libraries move and hide for this profile, and the sidebar follows", async () => {
+  let items = [movies, shows];
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items } }),
+    [`PUT /api/v1/profiles/${SIMON}/libraries`]: (body) => {
+      const { order, hidden } = body as { order: string[]; hidden: string[] };
+      items = order.map((id) => ({ ...[movies, shows].find((l) => l.id === id)!, hidden: hidden.includes(id) }));
+      return { status: 204 };
+    },
+  });
+  start("/account/profile");
+  const down = await screen.findByRole("button", { name: "Move Movies down" });
+  expect(screen.getByRole("button", { name: "Move Movies up" }).hasAttribute("disabled")).toBe(true);
+  await userEvent.click(down);
+  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[0]?.body).toEqual({ order: ["l2", "l1"], hidden: [] }));
+  // Focus stays with Movies, on the button that can still move it.
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Move Movies up"));
+
+  await userEvent.click(screen.getByRole("switch", { name: "Show Shows" }));
+  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[1]?.body).toEqual({ order: ["l2", "l1"], hidden: ["l2"] }));
+  const sidebar = screen.getByRole("navigation", { name: "Main navigation" });
+  await waitFor(() => expect(within(sidebar).queryByRole("link", { name: "Shows" })).toBeNull());
+  expect(within(sidebar).getByRole("link", { name: "Movies" })).toBeTruthy();
+});
+
+test("a PIN is set in a dialog that checks it first", async () => {
+  let pin = false;
+  const sent = signedIn({
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: { ...simon, has_pin: pin } }),
+    [`PUT /api/v1/profiles/${SIMON}/pin`]: () => {
+      pin = true;
+      return { status: 204 };
+    },
+  });
+  start("/account/profile");
+  await userEvent.click(await screen.findByRole("button", { name: "Set a PIN…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Set Simon's PIN" });
+  await userEvent.type(within(dialog).getByLabelText("New PIN"), "12a");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save the PIN" }));
+  expect(await within(dialog).findByText("Use 4 to 6 digits.")).toBeTruthy();
+  await userEvent.type(within(dialog).getByLabelText("New PIN"), "34");
+  await userEvent.type(within(dialog).getByLabelText("Again"), "1243");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save the PIN" }));
+  expect(await within(dialog).findByText("The two don't match.")).toBeTruthy();
+  await userEvent.clear(within(dialog).getByLabelText("Again"));
+  await userEvent.type(within(dialog).getByLabelText("Again"), "1234");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save the PIN" }));
+  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/pin`)[0]?.body).toEqual({ pin: "1234" }));
+  expect(await screen.findByRole("button", { name: "Change the PIN…" })).toBeTruthy();
+});
+
+test("the account's profiles: a new one starts at the main profile's limits, and opens its page", async () => {
+  const priya = profile(PRIYA, "Priya");
+  const sent = signedIn({
+    "POST /api/v1/account/profiles": () => ({ status: 201, body: priya }),
+    [`GET /api/v1/profiles/${PRIYA}`]: () => ({ status: 200, body: priya }),
+  });
+  start("/account/profiles");
+  expect(await screen.findByText("You · the main profile")).toBeTruthy();
+  expect(screen.getByText("Member · PIN")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Add a profile" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a profile" });
+  expect(within(dialog).getByText(/Its limits start as yours: every library and rating/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
+  expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
+  await userEvent.type(within(dialog).getByLabelText("Name"), "Priya");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
+  await waitFor(() => expect(at.current).toBe(`/account/profiles/${PRIYA}`));
+  expect(sentTo(sent, "POST /api/v1/account/profiles")[0]?.body).toEqual({ name: "Priya" });
+  expect(await screen.findByText("Added Priya.")).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: "Limits" })).toBeTruthy();
+});
+
+test("a profile the account can't add says why", async () => {
+  signedIn({
+    "POST /api/v1/account/profiles": () => ({
+      status: 409,
+      body: { code: "conflict", message: "An account has at most 50 profiles.", details: { reason: "too_many_profiles" } },
+    }),
+  });
+  start("/account/profiles");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a profile" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a profile" });
+  await userEvent.type(within(dialog).getByLabelText("Name"), "Fifty-one");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
+  expect(await within(dialog).findByText("An account has at most 50 profiles.")).toBeTruthy();
+});
+
+test("the main profile sets another's PIN without being asked for it, and removes the profile", async () => {
+  const sent = signedIn({
+    [`DELETE /api/v1/profiles/${KIDS}/pin`]: () => ({ status: 204 }),
+    [`DELETE /api/v1/profiles/${KIDS}`]: () => ({ status: 204 }),
+  });
+  start(`/account/profiles/${KIDS}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Kids" })).toBeTruthy();
+  expect(screen.getByText(/You're never asked for it\./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Change the PIN…" }));
+  expect(await screen.findByText("4 to 6 digits. Tell Kids; you won't be asked for it.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(screen.getByRole("button", { name: "Remove it" }));
+  await waitFor(() => expect(sentTo(sent, `DELETE /api/v1/profiles/${KIDS}/pin`)).toHaveLength(1));
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove Kids…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove Kids?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove Kids" }));
+  await waitFor(() => expect(at.current).toBe("/account/profiles"));
+  expect(sentTo(sent, `DELETE /api/v1/profiles/${KIDS}`)).toHaveLength(1);
+  expect(await screen.findByText("Removed Kids.")).toBeTruthy();
+});
+
+test("a profile that isn't on the account isn't anybody's here", async () => {
+  signedIn({ [`GET /api/v1/profiles/${PRIYA}`]: () => ({ status: 404, body: { code: "not_found", message: "Not there." } }) });
+  start(`/account/profiles/${PRIYA}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Nobody by that name" })).toBeTruthy();
+});
+
+test("changing the password signs out everywhere else unless unticked", async () => {
+  const sent = signedIn({ "POST /api/v1/account/password": () => ({ status: 204 }) });
+  start("/account/sign-in");
+  const current = await screen.findByLabelText("Current password");
+  const next = screen.getByLabelText("New password");
+  const out = screen.getByRole("checkbox", { name: /^Sign out everywhere else/ }) as HTMLInputElement;
+  expect(out.checked).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("Enter your current password.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(current));
+  await userEvent.type(current, "old password");
+  await userEvent.type(next, "simon");
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("Use at least 8 characters.")).toBeTruthy();
+  await userEvent.clear(next);
+  await userEvent.type(next, "a much longer one");
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("Password changed. Everything else is signed out; this browser stays.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/password")[0]?.body).toEqual({ current: "old password", new: "a much longer one", sign_out_elsewhere: true });
+  expect((current as HTMLInputElement).value).toBe("");
+
+  await userEvent.type(current, "a much longer one");
+  await userEvent.type(next, "another long one");
+  await userEvent.click(out);
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("Password changed. Everything stays signed in.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/password")[1]?.body).toMatchObject({ sign_out_elsewhere: false });
+});
+
+test("a wrong current password, or a common new one, is said beside its field", async () => {
+  let answer: { status: number; body: unknown } = {
+    status: 422,
+    body: { code: "wrong_password", message: "That isn't your password." },
+  };
+  signedIn({ "POST /api/v1/account/password": () => answer });
+  start("/account/sign-in");
+  const current = await screen.findByLabelText("Current password");
+  await userEvent.type(current, "wrong");
+  await userEvent.type(screen.getByLabelText("New password"), "password1");
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("That isn't your password.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(current));
+
+  answer = { status: 422, body: { code: "invalid", message: "That password is too common.", details: { fields: { password: "That password is too common." } } } };
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect(await screen.findByText("That password is too common.")).toBeTruthy();
+  expect(screen.getByLabelText("New password").getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByText("Not a common password").closest("li")?.className).toContain("text-danger");
+});
+
+test("the later phases keep their places on Sign-in", async () => {
+  signedIn();
+  start("/account/sign-in");
+  for (const name of ["Two-step sign-in", "Passkeys", "Single sign-on"]) expect(await screen.findByRole("heading", { level: 2, name })).toBeTruthy();
+  expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
+});
+
+test("sessions: where and when; one signed out, then everywhere else", async () => {
+  let list = sessions;
+  const sent = signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/account/sessions/s2": () => {
+      list = list.filter((s) => s.id !== "s2");
+      return { status: 204 };
+    },
+    "POST /api/v1/account/sign-out-everywhere": () => {
+      list = list.filter((s) => s.current);
+      return { status: 204 };
+    },
+  });
+  start("/account/sessions");
+  expect(await screen.findByText("Chrome on a Mac")).toBeTruthy();
+  expect(screen.getByText("This browser")).toBeTruthy();
+  expect(screen.getByText("Safari on an iPhone")).toBeTruthy();
+  expect(screen.getByText("From 203.0.113.42 · As Kids")).toBeTruthy();
+  expect(screen.getByText(/in use now/)).toBeTruthy();
+  // This browser has no Sign out of its own.
+  expect(screen.getAllByRole("button", { name: /^Sign out Safari on an iPhone, last used/ })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /^Sign out Chrome/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^Sign out Safari on an iPhone/ }));
+  await waitFor(() => expect(sentTo(sent, "DELETE /api/v1/account/sessions/s2")).toHaveLength(1));
+  expect(await screen.findByText("No other browser is signed in.")).toBeTruthy();
+});
+
+test("signing out everywhere else asks first, then leaves only this browser", async () => {
+  let list = sessions;
+  const sent = signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "POST /api/v1/account/sign-out-everywhere": () => {
+      list = list.filter((s) => s.current);
+      return { status: 204 };
+    },
+  });
+  start("/account/sessions");
+  await userEvent.click(await screen.findByRole("button", { name: "Sign out everywhere else…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign out everywhere else?" });
+  expect(within(dialog).getByText(/1 other browser, and every Jellyfin app, stop at once/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Sign out everywhere else" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/sign-out-everywhere")).toHaveLength(1));
+  expect(await screen.findByText("Signed out everywhere else.")).toBeTruthy();
+  expect(screen.queryByText("Safari on an iPhone")).toBeNull();
+  expect(screen.getByText("No other browser is signed in.")).toBeTruthy();
+});
+
+test("a session that couldn't be signed out says why", async () => {
+  signedIn({
+    "DELETE /api/v1/account/sessions/s2": () => ({ status: 404, body: { code: "not_found", message: "That session has ended already." } }),
+  });
+  start("/account/sessions");
+  await userEvent.click(await screen.findByRole("button", { name: /^Sign out Safari on an iPhone/ }));
+  expect(await screen.findByText("That session has ended already.")).toBeTruthy();
+});
+
+test("browsers are named as people know them", () => {
+  expect(browserOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0")).toEqual({ name: "Firefox on Windows", icon: "computer" });
+  expect(browserOf("Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.0 TV Safari/537.36")).toEqual({
+    name: "Samsung Internet on a TV",
+    icon: "tv",
+  });
+  expect(browserOf("curl/8.0").name).toBe("A browser");
+});

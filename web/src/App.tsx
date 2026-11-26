@@ -24,6 +24,9 @@ import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
 const SettingsPage = lazy(() => import("./settings/SettingsPage"));
 
+// Account loads on demand, as Settings do.
+const AccountPage = lazy(() => import("./account/AccountPage"));
+
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => import("./setup/SetupPage"));
 
@@ -77,6 +80,10 @@ function Pages() {
           element={<WithMe>{(me) => <SearchPage me={me} />}</WithMe>}
         />
         <Route
+          path="/account/*"
+          element={<WithMe>{(me) => <Account me={me} />}</WithMe>}
+        />
+        <Route
           path="/settings/*"
           element={
             <WithMe>{(me) => <Settings me={me} />}</WithMe>
@@ -98,6 +105,18 @@ function Settings({ me }: { me: Me }) {
     <LoadBoundary key={pathname} what={t("loads.settings")}>
       <Suspense fallback={<Spinner />}>
         <SettingsPage me={me} />
+      </Suspense>
+    </LoadBoundary>
+  );
+}
+/** Account, loaded on demand; like Settings, each address starts the boundary afresh. */
+function Account({ me }: { me: Me }) {
+  const { pathname } = useLocation();
+  const { t } = useTranslation("shell");
+  return (
+    <LoadBoundary key={pathname} what={t("loads.account")}>
+      <Suspense fallback={<Spinner />}>
+        <AccountPage me={me} />
       </Suspense>
     </LoadBoundary>
   );
