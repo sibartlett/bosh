@@ -510,7 +510,7 @@ impl Casting {
         let seen = self.inner.look.look(&own).await;
         let own: Vec<IpAddr> = own.into_iter().map(IpAddr::V4).collect();
         let now = self.now();
-        let moved: Vec<store::Moved> = {
+        let moved: Vec<(store::Moved, String, SocketAddr)> = {
             let mut state = self.state();
             // Turned off while it looked: nothing is kept.
             if state.casting != Some(true) {
@@ -518,19 +518,37 @@ impl Casting {
             }
             let moved = state.kept.saw(seen, &own, now);
             let row = |key: &String| state.added.get(key).copied();
-            moved.into_iter().filter_map(|(key, to)| Some(store::Moved { id: row(&key)?, to })).collect()
+            moved
+                .into_iter()
+                .filter_map(|(key, from, to)| Some((store::Moved { id: row(&key)?, to }, key, from)))
+                .collect()
         };
         // A device added by address that moved is kept at its new one, as
         // Settings → Network shows it and after a restart.
         if moved.is_empty() {
             return;
         }
-        match store::move_added(&self.inner.db, &moved).await {
-            Ok(stayed) if !stayed.is_empty() => {
-                tracing::warn!("{} devices' new addresses are kept by other devices added by address", stayed.len());
+        let moves: Vec<store::Moved> = moved.iter().map(|(m, _, _)| *m).collect();
+        let stayed = match store::move_added(&self.inner.db, &moves).await {
+            Ok(stayed) => {
+                if !stayed.is_empty() {
+                    tracing::warn!(
+                        "{} devices' new addresses are kept by other devices added by address",
+                        stayed.len()
+                    );
+                }
+                stayed
             }
-            Ok(_) => {}
-            Err(err) => tracing::warn!("devices' new addresses couldn't be kept: {err}"),
+            Err(err) => {
+                tracing::warn!("devices' new addresses couldn't be kept: {err}");
+                moves.iter().map(|m| m.id).collect()
+            }
+        };
+        // What wasn't kept is put back, so the next look tries again and
+        // the server agrees with Settings → Network meanwhile.
+        let mut state = self.state();
+        for (m, key, from) in moved.iter().filter(|(m, _, _)| stayed.contains(&m.id)) {
+            state.kept.put_back(key, m.to, *from);
         }
     }
 
@@ -774,12 +792,14 @@ impl Casting {
                 let unlisted = state
                     .wrong
                     .iter()
-                    .filter(|(k, _)| !listed.contains(*k))
+                    // A device at its limit keeps its count, listed or not:
+                    // it may be listed again before the count expires.
+                    .filter(|(k, times)| !listed.contains(*k) && times.len() < WRONG_PINS)
                     .min_by_key(|(_, times)| times.back().copied())
                     .map(|(k, _)| k.clone());
                 // Never a try uncounted: with every count a listed
-                // device's (only more devices than are kept get here),
-                // refused until counts expire.
+                // device's or one at its limit, refused until counts
+                // expire.
                 let Some(unlisted) = unlisted else { return Err(CastError::TooMany(WRONG_PINS_FOR)) };
                 state.wrong.remove(&unlisted);
             }

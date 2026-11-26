@@ -140,6 +140,8 @@ interface Handlers {
  */
 let aheads: { ahead: number; at: number }[] = [];
 const aheadKept = 2 * 60_000;
+/** How far behind the quickest a `clock` may come before the clocks start afresh. */
+const clockJump = 10_000;
 
 /** Notes a message `ahead` of this page's clock, and gives the quickest recent one's. */
 function quickest(ahead: number, at: number): number {
@@ -243,9 +245,15 @@ function receive(message: ServerMessage) {
       // The choice stays: a player that comes back on its device is it again.
       relist(listed.filter((t) => t.id !== message.id));
       break;
-    case "clock":
-      if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
+    case "clock": {
+      if (!Number.isFinite(message.at_ms)) break;
+      const ahead = message.at_ms - performance.now();
+      // Far behind the quickest (the server slept, its clock with it): the
+      // clocks start afresh rather than every command coming late.
+      if (aheads.length && Math.max(...aheads.map((a) => a.ahead)) - ahead > clockJump) aheads = [];
+      quickest(ahead, performance.now());
       break;
+    }
     case "profile":
       // The new profile's targets follow; what plays here is said again.
       sentKey = "";

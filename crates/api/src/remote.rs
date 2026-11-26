@@ -227,7 +227,7 @@ pub(crate) struct TargetInfo {
 /// A target's name: the one it was given, or else its browser and system
 /// worded in `language`.
 fn name(language: Lang, description: &Description) -> String {
-    if !description.name.is_empty() {
+    if !description.name.is_empty() || description.kind != TargetKind::Player {
         return description.name.clone();
     }
     let browser = Text::new(match description.browser {
@@ -256,7 +256,7 @@ impl TargetInfo {
     fn new(language: Lang, mut listed: targets::Listed) -> Self {
         let problem = listed.state.problem.take().map(|why| why.render(language.0));
         let description = listed.description;
-        let worded = description.name.is_empty();
+        let worded = description.name.is_empty() && description.kind == TargetKind::Player;
         Self {
             id: listed.id,
             name: name(language, &description),
@@ -405,7 +405,7 @@ struct SocketPlayer {
     replaced: tokio::sync::Notify,
     /// Asks the socket to ping its client, to learn it's still there.
     probe: tokio::sync::Notify,
-    /// Told whenever anything comes from the client, pongs included.
+    /// Told whenever a pong comes from the client.
     heard: tokio::sync::Notify,
     /// Its socket's loop ended: told once it has, and set.
     gone: tokio::sync::Notify,
@@ -443,7 +443,10 @@ impl SocketPlayer {
             owned.owner = who;
             owned.description.profile = Some(who.profile);
         }
-        self.waiting().clear();
+        // Commands waiting are answered: the player is another profile's now.
+        for (_, (waiting, _)) in self.waiting().drain() {
+            let _ = waiting.send(Err(TargetError::OtherProfile));
+        }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
 
@@ -761,8 +764,10 @@ impl Remote {
                 message = socket.recv() => match message {
                     Some(Ok(message)) => {
                         self.silent = 0;
-                        // A socket that's closing isn't one still there.
-                        if let Some(player) = me.as_ref().filter(|_| !matches!(message, Message::Close(_))) {
+                        // Only a pong answers the ping that asks whether it's
+                        // still there: a message the page sent before it went
+                        // doesn't.
+                        if let Some(player) = me.as_ref().filter(|_| matches!(message, Message::Pong(_))) {
                             player.heard.notify_waiters();
                         }
                         match message {

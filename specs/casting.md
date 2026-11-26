@@ -194,8 +194,9 @@ them by model, as Pley does. Each model is a device profile for playback:
   seconds. The server keeps the counts of 256 devices at most: with every
   one recent, a device no longer listed loses its count first (the one
   tried longest ago), since it can't be paired with until it's found
-  again; only when all 256 are listed devices' is pairing refused until
-  counts expire.
+  again; a device at its limit keeps its count, listed or not. Only when
+  every count is a listed device's or one at its limit is pairing refused
+  until counts expire.
 - A device open to everyone on its network needs no PIN.
 
 ## DLNA TVs
