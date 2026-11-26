@@ -56,6 +56,9 @@ struct Server {
     work: Uuid,
     library: Uuid,
     poster: Vec<u8>,
+    db: db::Db,
+    /// Profiles' limits, as the server's API sets them.
+    limits: limits::ProfileLimits,
 }
 
 /// A PNG's start, `width` by `height`, and a byte to tell it apart.
@@ -168,7 +171,7 @@ async fn server() -> Server {
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
-        db,
+        db.clone(),
         accounts.clone(),
         catalog.clone(),
         connections,
@@ -182,7 +185,7 @@ async fn server() -> Server {
         catalog,
         playback,
         Some(blobs),
-        limits::Seer::new(profile_limits, Arc::new(accounts.clone())),
+        limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
         api.server_language(),
     )
@@ -203,6 +206,8 @@ async fn server() -> Server {
         work,
         library: library.library.id,
         poster,
+        db,
+        limits: profile_limits,
     };
     server.join("alex").await;
     server
@@ -344,6 +349,34 @@ async fn say(socket: &mut Socket, message: Value) {
     socket.send(Message::Text(message.to_string().into())).await.unwrap();
 }
 
+/// Sam's web client, as a player, playing the movie: its socket and its
+/// id as a session.
+async fn playing(s: &Server) -> (Socket, String) {
+    let mut player = web_socket(s, &s.sam).await;
+    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
+    say(&mut player, json!({ "type": "hello", "device": Uuid::from_u128(9), "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
+        .await;
+    let announced = until(&mut player, |m| m["type"] == "announced").await;
+    let web = announced["id"].as_str().unwrap().replace('-', "");
+    let state = json!({ "playing": "playing", "work": s.work, "title": "Heat", "position_ms": 61_000, "duration_ms": 6_000_000, "volume": { "level": 80, "muted": false } });
+    say(&mut player, json!({ "type": "state", "state": state })).await;
+    (player, web)
+}
+
+/// `GET /Sessions` once the session `web` is listed playing (5 s at
+/// most).
+async fn sessions_playing(s: &Server, token: &str, web: &str) -> Value {
+    let mut sessions = Value::Null;
+    for _ in 0..250 {
+        sessions = s.get(token, "/Sessions").await;
+        if sessions.as_array().unwrap().iter().any(|s| s["Id"] == web && s.get("NowPlayingItem").is_some()) {
+            return sessions;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the web player never listed playing: {sessions}");
+}
+
 /// Asserts `value[key]` is there and of the type the integration reads.
 fn typed(value: &Value, key: &str, is: fn(&Value) -> bool) {
     assert!(value.get(key).is_some_and(is), "{key} in {value}");
@@ -362,25 +395,10 @@ async fn home_assistant_signs_in_follows_and_controls_a_session_and_browses() {
     let settings = s.get(&token, &settings).await;
     assert!(settings["Id"].as_str().is_some_and(|id| !id.is_empty()), "{settings}");
 
-    // The web client, as a player, plays the movie.
-    let mut player = web_socket(&s, &s.sam).await;
-    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
-    say(&mut player, json!({ "type": "hello", "device": Uuid::from_u128(9), "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
-        .await;
-    let announced = until(&mut player, |m| m["type"] == "announced").await;
-    let web = announced["id"].as_str().unwrap().replace('-', "");
-    let state = json!({ "playing": "playing", "work": s.work, "title": "Heat", "position_ms": 61_000, "duration_ms": 6_000_000, "volume": { "level": 80, "muted": false } });
-    say(&mut player, json!({ "type": "state", "state": state })).await;
-
-    // The coordinator polls `/Sessions`, with no query.
-    let mut sessions = Value::Null;
-    for _ in 0..100 {
-        sessions = s.get(&token, "/Sessions").await;
-        if sessions.as_array().unwrap().iter().any(|s| s["Id"] == web && s.get("NowPlayingItem").is_some()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    // The web client, as a player, plays the movie; the coordinator polls
+    // `/Sessions`, with no query.
+    let (mut player, web) = playing(&s).await;
+    let sessions = sessions_playing(&s, &token, &web).await;
     for session in sessions.as_array().unwrap() {
         // The coordinator's and the entities' reads.
         for key in ["Id", "DeviceId", "Client", "DeviceName", "ApplicationVersion", "LastPlaybackCheckIn"] {
@@ -551,14 +569,9 @@ async fn home_assistant_signs_in_follows_and_controls_a_session_and_browses() {
 #[tokio::test]
 async fn another_account_in_home_assistant_sees_none_of_the_first() {
     let s = server().await;
-    let (_, _, _) = s.sign_in("sam").await;
-    let mut player = web_socket(&s, &s.sam).await;
-    say(&mut player, json!({ "type": "hello", "device": Uuid::from_u128(9), "tab": Uuid::from_u128(10), "can": ["play", "pause"], "browser": "firefox", "system": "mac" }))
-        .await;
-    let announced = until(&mut player, |m| m["type"] == "announced").await;
-    let web = announced["id"].as_str().unwrap().replace('-', "");
-    say(&mut player, json!({ "type": "state", "state": { "playing": "playing", "work": s.work, "title": "Heat" } }))
-        .await;
+    let (sams, _, _) = s.sign_in("sam").await;
+    let (_player, web) = playing(&s).await;
+    sessions_playing(&s, &sams, &web).await;
 
     let (theirs, alex, _) = s.sign_in("alex").await;
     let settings = s.get(&theirs, &format!("/DisplayPreferences/usersettings?userId={alex}&client=emby")).await;
@@ -567,4 +580,30 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
     assert!(sessions.as_array().unwrap().iter().all(|s| s["Id"] != web.as_str()), "{sessions}");
     let paused = s.call(Some(&theirs), Method::POST, &format!("/Sessions/{web}/Playing/Pause"), None).await;
     assert_eq!(paused.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_title_its_profile_doesnt_see_is_listed_playing_by_name_alone() {
+    let s = server().await;
+    let (token, user, _) = s.sign_in("sam").await;
+    // Sam's a member here, under an age limit of 12: the movie, unrated,
+    // is hidden, though Sam's own player plays it.
+    let profile = Uuid::parse_str(&user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+
+    let (_player, web) = playing(&s).await;
+    let sessions = sessions_playing(&s, &token, &web).await;
+    let session = sessions.as_array().unwrap().iter().find(|s| s["Id"] == web.as_str()).unwrap();
+    let playing = &session["NowPlayingItem"];
+    assert_eq!(playing["Name"], "Heat");
+    assert_eq!(playing["ImageTags"], json!({}), "there, empty: {playing}");
+    assert_eq!(playing["BackdropImageTags"], json!([]));
+    assert!(playing.get("ProductionYear").is_none());
+    assert_eq!(artwork_url(&token, playing), None, "no picture");
+    let image = format!("/Items/{}/Images/Primary?MaxWidth=500&format=jpg&ApiKey={token}", s.work.simple());
+    assert_eq!(s.send(Method::GET, &image, None, &[]).await.status(), StatusCode::NOT_FOUND);
 }

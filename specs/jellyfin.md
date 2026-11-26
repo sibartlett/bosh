@@ -471,7 +471,8 @@ so people get it without installing anything:
 - **Signing in**: its form asks for the server's address, a name and a
   password. The account's own password works for an account without
   two-step sign-in; otherwise, or by choice, an app password made for
-  Home Assistant, which can be ended on its own.
+  Home Assistant, which can be ended on its own (app passwords come in
+  phase 1d).
 - **Whose sessions**: those of the account it signed in as, as for any
   Jellyfin app ([Sessions](#sessions-and-remote-control)), so it should
   sign in as the household's account to see the household's TVs.
@@ -511,6 +512,10 @@ so people get it without installing anything:
   `PlayNext`, `PlayLast` and `PlayShuffle` are refused, there being none;
   and app passwords (phase 1d), until which an account with two-step
   sign-in can't sign it in.
+- **Pictures without a token**: as Jellyfin's apps load them, a work's
+  pictures open by its id alone, and a session lists the id of what
+  plays, so a profile in the account can load the poster of a title
+  its limits hide by asking without its token.
 
 ## Seerr
 
@@ -639,8 +644,8 @@ them.
   a full and a recent sync finding a movie and a show's seasons by their
   TMDB and TheTVDB ids, and a person signing in;
 - Home Assistant's Jellyfin integration, in Home Assistant run in Docker,
-  configured against a test server: signing in with a password and an app
-  password, its media players following and controlling a session, its
+  configured against a test server: signing in with a password and (from
+  phase 1d) an app password, its media players following and controlling a session, its
   sensor, browsing, and a title played from its media browser.
 
 **Reported by people who use them**, not checked before a release:

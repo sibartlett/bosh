@@ -23,7 +23,7 @@
 //! through [`targets::Targets::send`], by the same rules as the server's
 //! own remote control.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -1003,6 +1003,9 @@ struct PlayState {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "PascalCase")]
 struct NowPlayingItem {
+    /// The work, for what's shown of it ([`NowPlayingItem::show`]).
+    #[serde(skip)]
+    work: Uuid,
     name: String,
     server_id: String,
     id: String,
@@ -1018,6 +1021,18 @@ struct NowPlayingItem {
     backdrop_image_tags: Vec<String>,
 }
 
+impl NowPlayingItem {
+    /// With what's shown of its work, when the caller's profile sees it.
+    fn show(&mut self, shown: &HashMap<Uuid, Shown>) {
+        let Some(shown) = shown.get(&self.work) else { return };
+        self.production_year = shown.year;
+        if let Some(poster) = &shown.poster {
+            self.image_tags.insert("Primary", poster.clone());
+        }
+        self.backdrop_image_tags = shown.backdrop.iter().cloned().collect();
+    }
+}
+
 /// What a session list shows of a work that plays, beside its title.
 #[derive(Debug, Default)]
 struct Shown {
@@ -1026,37 +1041,48 @@ struct Shown {
     backdrop: Option<String>,
 }
 
-/// What the session list shows of the works that play: only of those the
-/// caller's profile sees, as their items would; another's are listed by
-/// title alone.
-async fn shown_of(
+/// What the session list shows of `works`, which play: only of those
+/// `access` sees, as their items would; another's are listed by title
+/// alone, as they are when what's shown can't be read.
+async fn shown_of(jellyfin: &Jellyfin, access: &catalog::Access, works: Vec<Uuid>) -> HashMap<Uuid, Shown> {
+    match try_shown_of(jellyfin, access, works).await {
+        Ok(shown) => shown,
+        Err(err) => {
+            tracing::warn!("the sessions' pictures can't be read, so they're listed by title alone: {err}");
+            HashMap::new()
+        }
+    }
+}
+
+async fn try_shown_of(
     jellyfin: &Jellyfin,
-    token: &accounts::TokenViewer,
-    works: HashSet<Uuid>,
-) -> JfResult<HashMap<Uuid, Shown>> {
-    let mut shown = HashMap::new();
-    if works.is_empty() {
-        return Ok(shown);
-    }
+    access: &catalog::Access,
+    works: Vec<Uuid>,
+) -> Result<HashMap<Uuid, Shown>, catalog::CatalogError> {
     let catalog = &jellyfin.inner.catalog;
-    let limits = jellyfin.limits_of(token).await?;
+    let mut seen = Vec::with_capacity(works.len());
     for work in works {
-        if let Some(found) = catalog.work_to_play(&limits.access, work).await? {
-            shown.insert(work, Shown { year: found.year, ..Shown::default() });
+        if !seen.contains(&work) && catalog.sees(access, work).await? {
+            seen.push(work);
         }
     }
-    let seen: Vec<Uuid> = shown.keys().copied().collect();
-    for (work, poster) in catalog.chosen_pictures(&seen, "poster").await? {
-        if let Some(shown) = shown.get_mut(&work) {
-            shown.poster = Some(tag(&poster.hash));
-        }
+    if seen.is_empty() {
+        return Ok(HashMap::new());
     }
-    for (work, backdrop) in catalog.chosen_pictures(&seen, "backdrop").await? {
-        if let Some(shown) = shown.get_mut(&work) {
-            shown.backdrop = Some(tag(&backdrop.hash));
-        }
-    }
-    Ok(shown)
+    let years = catalog.years(&seen).await?;
+    let mut posters = catalog.chosen_pictures(&seen, "poster").await?;
+    let mut backdrops = catalog.chosen_pictures(&seen, "backdrop").await?;
+    Ok(seen
+        .into_iter()
+        .map(|work| {
+            let shown = Shown {
+                year: years.get(&work).copied(),
+                poster: posters.remove(&work).map(|p| tag(&p.hash)),
+                backdrop: backdrops.remove(&work).map(|p| tag(&p.hash)),
+            };
+            (work, shown)
+        })
+        .collect())
 }
 
 /// The `GeneralCommandType`s a target takes, by what it can do: for an
@@ -1108,7 +1134,7 @@ async fn sessions(
     // Known by its name from now, if it wasn't, to be listed to itself.
     jellyfin.app_seen(&caller.token, &Client::of(&headers));
     let listing = Listing { controllable, device_id: q.get("DeviceId") };
-    Ok(Json(session_list(&jellyfin, &caller.token, language, listing).await?))
+    Ok(Json(session_list(&jellyfin, &caller.token, &caller.limits.access, language, listing).await?))
 }
 
 /// Which sessions a list keeps.
@@ -1127,14 +1153,13 @@ pub(crate) struct Listing<'a> {
 pub(crate) async fn session_list(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
+    access: &catalog::Access,
     language: &'static str,
     listing: Listing<'_>,
 ) -> JfResult<Vec<SessionInfo>> {
     let who = Who { account: token.account, profile: token.profile };
     let listed = jellyfin.targets().list(&who);
     let now = crate::users::iso(crate::users::now_ms(jellyfin));
-    let playing = listed.iter().filter_map(|l| l.state.work.filter(|_| l.state.playing != Playing::Idle)).collect();
-    let shown = shown_of(jellyfin, token, playing).await?;
     let mut names: HashMap<Uuid, Option<String>> = HashMap::new();
     let mut sessions = Vec::with_capacity(listed.len());
     for listed in listed {
@@ -1163,7 +1188,7 @@ pub(crate) async fn session_list(
             },
             None => None,
         };
-        let seen = Seen { who, device_id: session_device, user_name, language, now: &now, shown: &shown };
+        let seen = Seen { who, device_id: session_device, user_name, language, now: &now };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
     }
     // The caller's own, as Jellyfin always lists it, though it's no
@@ -1185,8 +1210,13 @@ pub(crate) async fn session_list(
             reachable: false,
         };
         let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
-        let seen = Seen { who, device_id, user_name, language, now: &now, shown: &shown };
+        let seen = Seen { who, device_id, user_name, language, now: &now };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
+    }
+    let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
+    let shown = shown_of(jellyfin, access, playing).await;
+    for item in sessions.iter_mut().filter_map(|s| s.now_playing_item.as_mut()) {
+        item.show(&shown);
     }
     Ok(sessions)
 }
@@ -1199,8 +1229,6 @@ struct Seen<'a> {
     user_name: Option<String>,
     language: &'static str,
     now: &'a str,
-    /// What's shown of the works that play.
-    shown: &'a HashMap<Uuid, Shown>,
 }
 
 fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTarget>, seen: Seen<'_>) -> SessionInfo {
@@ -1254,23 +1282,18 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
         device_name: description.worded(seen.language),
         device_id: seen.device_id,
         application_version: version,
-        now_playing_item: playing.map(|work| {
-            let shown = seen.shown.get(&work);
-            NowPlayingItem {
-                name: state.title.clone().unwrap_or_default(),
-                server_id: jellyfin.server_id(),
-                id: hex(work),
-                run_time_ticks: state.duration_ms.map(|ms| ms.saturating_mul(TICKS_PER_MS)),
-                production_year: shown.and_then(|s| s.year),
-                is_folder: false,
-                kind: "Movie",
-                media_type: "Video",
-                image_tags: shown
-                    .and_then(|s| s.poster.clone())
-                    .map(|tag| BTreeMap::from([("Primary", tag)]))
-                    .unwrap_or_default(),
-                backdrop_image_tags: shown.and_then(|s| s.backdrop.clone()).into_iter().collect(),
-            }
+        now_playing_item: playing.map(|work| NowPlayingItem {
+            work,
+            name: state.title.clone().unwrap_or_default(),
+            server_id: jellyfin.server_id(),
+            id: hex(work),
+            run_time_ticks: state.duration_ms.map(|ms| ms.saturating_mul(TICKS_PER_MS)),
+            production_year: None,
+            is_folder: false,
+            kind: "Movie",
+            media_type: "Video",
+            image_tags: BTreeMap::new(),
+            backdrop_image_tags: Vec::new(),
         }),
         is_active: true,
         supports_media_control: control,

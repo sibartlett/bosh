@@ -329,10 +329,13 @@ impl Socket {
     /// The sessions, for the feed, when they changed since it was last
     /// sent them.
     async fn sessions(&mut self) -> Next {
-        let list = match session_list(&self.jellyfin, &self.token, self.language, Listing::default()).await {
-            Ok(list) => list,
-            Err(_) => return Next::Carry,
-        };
+        let list =
+            match session_list(&self.jellyfin, &self.token, &self.limits.access, self.language, Listing::default())
+                .await
+            {
+                Ok(list) => list,
+                Err(_) => return Next::Carry,
+            };
         let Ok(data) = serde_json::to_value(list) else { return Next::Carry };
         // Times change with every list: only the rest tells a change.
         let mut compared = data.clone();
