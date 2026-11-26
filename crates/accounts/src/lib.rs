@@ -305,6 +305,11 @@ impl Accounts {
     /// other than make the first account (restoring a backup,
     /// ops.md#restoring).
     pub async fn check_setup_code(&self, code: &str, device: &Device) -> Result<(), AccountsError> {
+        // Asked of the database, not only of the code's being there: a
+        // server with an account restores only from Settings.
+        if !self.setup_needed().await? {
+            return Err(AccountsError::SetupDone);
+        }
         // The code is made when first asked for; with no account yet, a
         // guess before then is wrong like any other.
         if self.setup_state().code.is_none() {

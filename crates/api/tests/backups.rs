@@ -452,3 +452,22 @@ async fn members_tokens_and_strangers_are_refused() {
     assert!(matches!(answer.status(), StatusCode::FORBIDDEN | StatusCode::CONFLICT), "{}", answer.status());
     s.db.close().await;
 }
+
+#[tokio::test]
+async fn a_setup_code_still_held_once_an_account_exists_restores_nothing() {
+    let fake = FakeTmdb::start(TMDB_KEY, Vec::new()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let keys = KeyPair::new([1; 32], [2; 32]);
+    let s = node(dir.path(), &keys, &fake, None).await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    // An account made some other way than setting up, the code still held.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO accounts (id, name, password_hash, created) VALUES (X'01', 'sam', 'hash', 1)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let answer = s.upload("/api/v1/auth/setup/backups", &[("x-setup-code", &code)], b"anything".to_vec()).await;
+    assert_eq!(answer.status(), StatusCode::CONFLICT);
+    s.db.close().await;
+}
