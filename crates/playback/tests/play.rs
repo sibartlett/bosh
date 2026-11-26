@@ -638,12 +638,17 @@ fn waited() -> Measures {
     }
 }
 
-const HOME: &str = "203.0.113.9";
+/// A network away from home (a public address), where Automatic starts
+/// at what the network carried last time.
+const AWAY: &str = "203.0.113.9";
+/// The home network (a local address), where Automatic starts at the
+/// Original.
+const HOME: &str = "192.168.1.20";
 
 impl Setup {
-    /// A request at `quality`, from home.
+    /// A request at `quality`, from away.
     fn at(&self, profile: DeviceProfile, quality: Option<Quality>) -> PlayRequest {
-        PlayRequest { quality, choose_quality: true, address: Some(HOME.parse().unwrap()), ..self.request(profile) }
+        PlayRequest { quality, choose_quality: true, address: Some(AWAY.parse().unwrap()), ..self.request(profile) }
     }
 
     async fn measured(&self, who: Who, played: &Played, position_ms: i64, measures: Measures) -> Reported {
@@ -747,8 +752,11 @@ async fn automatic_steps_down_and_the_player_moves_over_on_the_old_streams_last_
     // The next title on this network starts where the network was found
     // to be: 4 × 1 × 0.75 = 3 Mbps, so 2 Mbps 480p.
     s.later(5);
-    let next = s.playback.play(who, s.request(one_size()).with_address(HOME)).await.unwrap();
+    let next = s.playback.play(who, s.request(one_size()).with_address(AWAY)).await.unwrap();
     assert_eq!((next.quality.chosen, next.quality.playing), (Quality::Auto, Some(QualityId::M2)));
+    // Said as where it started, not a step during this title.
+    assert_eq!(next.reasons.last(), Some(&Reason::StartedNetwork));
+    assert!(!next.reasons.contains(&Reason::LoweredNetwork));
     // Elsewhere, it doesn't.
     let away = s.playback.play(who, s.request(one_size()).with_address("198.51.100.7")).await.unwrap();
     assert_eq!(away.quality.playing, None);
@@ -756,8 +764,47 @@ async fn automatic_steps_down_and_the_player_moves_over_on_the_old_streams_last_
     let original = s.playback.play(who, s.at(one_size(), Some(Quality::Original))).await.unwrap();
     let picked = PlayRequest { replaces: Some(original.session), ..s.at(one_size(), Some(Quality::Auto)) };
     assert_eq!(s.playback.play(who, picked).await.unwrap().quality.playing, None);
-    let fresh = s.playback.play(who, s.request(one_size()).with_address(HOME)).await.unwrap();
+    let fresh = s.playback.play(who, s.request(one_size()).with_address(AWAY)).await.unwrap();
     assert_eq!(fresh.quality.playing, None, "forgotten");
+}
+
+#[tokio::test]
+async fn at_home_automatic_starts_the_next_title_at_the_original() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let who = sam_on(PHONE);
+    let home = |quality| PlayRequest { address: Some(HOME.parse().unwrap()), ..s.at(one_size(), quality) };
+    let first = s.playback.play(who, home(Some(Quality::Auto))).await.unwrap();
+    s.later(30);
+    let change = s.measured(who, &first, 0, waited()).await.change.unwrap();
+    assert_eq!(change.quality, Some(QualityId::M4), "it still steps down on play issues");
+    let request = PlayRequest { replaces: Some(first.session), start_ms: Some(2_000), ..home(Some(Quality::Auto)) };
+    let second = s.playback.play(who, request).await.unwrap();
+    assert_eq!(second.quality.playing, Some(QualityId::M4));
+    assert_eq!(second.reasons.last(), Some(&Reason::LoweredNetwork), "lowered during this title");
+    // The next title at home: the Original, whatever the step was.
+    s.later(5);
+    let next = s.playback.play(who, home(None)).await.unwrap();
+    assert_eq!((next.quality.chosen, next.quality.playing), (Quality::Auto, None));
+    assert!(!next.reasons.contains(&Reason::StartedNetwork));
+}
+
+#[tokio::test]
+async fn a_stream_says_what_it_sends() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    // Converted for a browser: H.264 at the server's own 12 Mbps 1080p.
+    let played = s.playback.play(sam_on(PHONE), s.at(one_size(), Some(Quality::Original))).await.unwrap();
+    assert_eq!(played.method, Method::Transcode);
+    let output = played.output.unwrap();
+    let video = output.video.unwrap();
+    assert_eq!((video.copied, video.codec.as_str(), video.kbps), (false, "h264", Some(11_808)));
+    assert_eq!((video.width, video.height), (Some(1920), Some(1080)));
+    assert!(!video.tone_mapped);
+    assert_eq!(output.segments, transcoder_api::SegmentFormat::Ts);
+    // Played as it is, nothing is sent but the file.
+    let direct = s.playback.play(sam_on(TV), s.at(plays_it_all(), Some(Quality::Original))).await.unwrap();
+    assert_eq!((direct.method, direct.output), (Method::Direct, None));
 }
 
 #[tokio::test]

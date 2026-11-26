@@ -313,6 +313,9 @@ pub(crate) struct Decision {
     /// `asked_direct`, `asked_stream`, `quality` (a quality below the copy
     /// was chosen), `lowered_network` and `lowered_device` (Automatic
     /// lowered it for the connection, or for the device),
+    /// `started_network` (Automatic started below the Original at what
+    /// this network carried last time, away from home, and hasn't stepped
+    /// since; in place of `lowered_network`),
     /// `subtitle_pictures` (the subtitles are pictures, drawn into the
     /// video), `subtitle_format` (the device shows neither the subtitles'
     /// format nor WebVTT: drawn in), `subtitles_left_out` (they can't
@@ -323,6 +326,88 @@ pub(crate) struct Decision {
     subtitles: Option<SubtitlesAnswer>,
     /// The copy's subtitle tracks, for the player's menu.
     subtitle_tracks: Vec<SubtitleTrackInfo>,
+    /// What the stream sends, as the transcoder was asked for it and made
+    /// it; null for `direct`, which sends the file as it is.
+    output: Option<OutputAnswer>,
+}
+
+/// What a stream sends.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OutputAnswer {
+    /// Null when the stream has no video.
+    video: Option<VideoOutput>,
+    /// Null when the stream has no sound.
+    audio: Option<AudioOutput>,
+    /// How its HLS segments are packaged.
+    segments: SegmentsOutput,
+}
+
+/// A stream's video.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct VideoOutput {
+    /// Copied as it is, not converted.
+    copied: bool,
+    /// FFmpeg's name: what it's converted to (`h264`, `hevc`), or the
+    /// file's own when copied; empty when not known.
+    codec: String,
+    /// Its size as it comes out, turned upright; null when not known.
+    width: Option<i64>,
+    height: Option<i64>,
+    /// Converted, the bitrate it aims for and keeps under, kbps: the
+    /// largest size's in a stream of several (`adaptive`). Null copied.
+    kbps: Option<u32>,
+    /// Converted, what it comes out as: `sdr`, `hdr10` or `hlg`. Null
+    /// copied.
+    dynamic_range: Option<String>,
+    /// HDR made SDR (tone mapped).
+    tone_mapped: bool,
+}
+
+/// A stream's sound.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AudioOutput {
+    /// Copied as it is, not converted.
+    copied: bool,
+    /// FFmpeg's name: what it's converted to (`aac`, `ac3`, `eac3`), or
+    /// the file's own when copied; empty when not known.
+    codec: String,
+    /// Null when not known.
+    channels: Option<i64>,
+}
+
+/// How a stream's HLS segments are packaged.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SegmentsOutput {
+    /// MPEG-TS.
+    Ts,
+    /// Fragmented MP4.
+    Fmp4,
+}
+
+impl From<&playback::StreamOut> for OutputAnswer {
+    fn from(out: &playback::StreamOut) -> Self {
+        Self {
+            video: out.video.as_ref().map(|v| VideoOutput {
+                copied: v.copied,
+                codec: v.codec.clone(),
+                width: v.width,
+                height: v.height,
+                kbps: v.kbps,
+                dynamic_range: v.dynamic_range.map(|r| r.as_str().to_owned()),
+                tone_mapped: v.tone_mapped,
+            }),
+            audio: out.audio.as_ref().map(|a| AudioOutput {
+                copied: a.copied,
+                codec: a.codec.clone(),
+                channels: a.channels,
+            }),
+            segments: match out.segments {
+                playback::output::SegmentFormat::Ts => SegmentsOutput::Ts,
+                playback::output::SegmentFormat::Fmp4 => SegmentsOutput::Fmp4,
+            },
+        }
+    }
 }
 
 /// A part of the copy that plays.
@@ -478,6 +563,7 @@ impl Decision {
                 url: s.file.map(|file| format!("{STREAMS}/{}/{file}", played.key)),
             }),
             subtitle_tracks: played.subtitle_tracks.iter().map(SubtitleTrackInfo::from).collect(),
+            output: played.output.as_ref().map(OutputAnswer::from),
         }
     }
 }
@@ -966,6 +1052,32 @@ fn play_error(err: PlayError) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_says_what_it_sends_as_it_is_named() {
+        let out = playback::StreamOut {
+            video: Some(playback::VideoOut {
+                copied: false,
+                codec: "h264".into(),
+                width: Some(1920),
+                height: Some(800),
+                kbps: Some(11_808),
+                dynamic_range: Some(transcoder_api::DynamicRange::Sdr),
+                tone_mapped: true,
+            }),
+            audio: Some(playback::AudioOut { copied: false, codec: "eac3".into(), channels: Some(6) }),
+            segments: playback::output::SegmentFormat::Fmp4,
+        };
+        let answer = serde_json::to_value(OutputAnswer::from(&out)).unwrap();
+        assert_eq!(
+            answer,
+            serde_json::json!({
+                "video": { "copied": false, "codec": "h264", "width": 1920, "height": 800, "kbps": 11808, "dynamic_range": "sdr", "tone_mapped": true },
+                "audio": { "copied": false, "codec": "eac3", "channels": 6 },
+                "segments": "fmp4",
+            })
+        );
+    }
 
     #[test]
     fn ranges_of_one_part_are_taken() {

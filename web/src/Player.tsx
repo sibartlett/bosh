@@ -25,7 +25,7 @@ import { audioLabel, clock } from "./format";
 import { i18n, t } from "./i18n";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
-import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
+import { Details, modeWords, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
@@ -33,7 +33,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
-import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
+import { loadStyle, loadVolume, pipCueSize, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { notePlaying, notePosition, type Opened } from "./player/store";
@@ -321,6 +321,9 @@ export function PlayerPage(props: {
       const label = qualityLabel(step.quality, decision.quality.offered);
       setNotice(t("player:ui.lowered", { label }));
       setLastStep(t("player:ui.downTo", { label, at: clock(position.current()), why: loweredFor(step.reason) }));
+    } else {
+      const label = step.quality ? qualityLabel(step.quality, decision.quality.offered) : t("quality.original");
+      setLastStep(t("player:ui.upTo", { label, at: clock(position.current()) }));
     }
   };
 
@@ -401,9 +404,13 @@ export function PlayerPage(props: {
     setDetails(false);
     setPanel(panel?.name === name ? null : { name, view: "main" });
   };
+  // How it plays opens from Settings or from the badge, and gives focus
+  // back to the one it opened from.
+  const modeButton = useRef<HTMLButtonElement>(null);
+  const detailsFrom = useRef(settingsButton);
   const closeDetails = () => {
     setDetails(false);
-    settingsButton.current?.focus({ preventScroll: true });
+    (detailsFrom.current.current ?? settingsButton.current)?.focus({ preventScroll: true });
   };
 
   // ---- The work's timeline: none of it from the server yet ----
@@ -557,17 +564,34 @@ export function PlayerPage(props: {
     else (handle?.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined)?.webkitEnterFullscreen?.();
   };
   const [pip, setPip] = useState(false);
+  // The picture-in-picture window's height: subtitles are sized from it
+  // there, not from this window, which would fill a small one with them.
+  const [pipHeight, setPipHeight] = useState<number | null>(null);
   const pipOffered = typeof document !== "undefined" && document.pictureInPictureEnabled === true;
   useEffect(() => {
     const video = handle?.video;
     if (!video) return;
-    const enter = () => setPip(true);
-    const leave = () => setPip(false);
+    let window: PictureInPictureWindow | null = null;
+    const resized = () => setPipHeight(window?.height || null);
+    const enter = (event: Event) => {
+      setPip(true);
+      window?.removeEventListener("resize", resized);
+      window = (event as PictureInPictureEvent).pictureInPictureWindow ?? null;
+      window?.addEventListener("resize", resized);
+      resized();
+    };
+    const leave = () => {
+      setPip(false);
+      window?.removeEventListener("resize", resized);
+      window = null;
+      setPipHeight(null);
+    };
     video.addEventListener("enterpictureinpicture", enter);
     video.addEventListener("leavepictureinpicture", leave);
     return () => {
       video.removeEventListener("enterpictureinpicture", enter);
       video.removeEventListener("leavepictureinpicture", leave);
+      window?.removeEventListener("resize", resized);
     };
   }, [handle]);
   const togglePip = () => {
@@ -807,9 +831,11 @@ export function PlayerPage(props: {
         paused && "is-paused",
         blocked && "is-blocked",
         idle && !mini && "p-idle",
+        pipHeight !== null && "p-in-pip",
       ]
         .filter(Boolean)
         .join(" ")}
+      style={pipHeight === null ? undefined : ({ "--p-cue-size": `${pipCueSize(style.size, pipHeight)}px` } as CSSProperties)}
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -1016,6 +1042,27 @@ export function PlayerPage(props: {
                 </p>
               </div>
               <div className="p-group">
+                {decision && (
+                  <button
+                    ref={modeButton}
+                    type="button"
+                    className="p-mode"
+                    aria-label={t("player:mode.label", { mode: modeWords(decision) })}
+                    title={t("player:panels.howItPlays")}
+                    aria-expanded={details}
+                    aria-controls="p-details"
+                    onClick={() => {
+                      setPanel(null);
+                      if (details) closeDetails();
+                      else {
+                        detailsFrom.current = modeButton;
+                        setDetails(true);
+                      }
+                    }}
+                  >
+                    <span>{modeWords(decision)}</span>
+                  </button>
+                )}
                 <button
                   ref={tracksButton}
                   type="button"
@@ -1124,6 +1171,7 @@ export function PlayerPage(props: {
               }}
               onDetails={() => {
                 setPanel(null);
+                detailsFrom.current = settingsButton;
                 setDetails(true);
               }}
             />

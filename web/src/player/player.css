@@ -44,7 +44,7 @@
 .player[data-sub-back="Box"] video::cue{background-color:color-mix(in srgb,var(--color-night) 85%,transparent)}
 .p-cue-look{font:600 var(--p-cue-size)/1.3 var(--font-sans);color:var(--p-cue-color)}
 .p-cue-look[data-back="Box"]{padding:2px 12px;border-radius:var(--radius-xs);background:color-mix(in srgb,var(--color-night) 85%,transparent)}
-.player.mini video::cue{font-size:var(--text-sm)}
+.player.mini:not(.p-in-pip) video::cue{font-size:var(--text-sm)}
 .p-swatch{background:var(--p-cue-color)}
 
 /* Top: leave, the title, shortcuts, close */
@@ -99,6 +99,14 @@
 .p-preview small{margin-top:2px;font-size:var(--text-xs);color:var(--color-on-night-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .p-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
 .p-group{display:flex;align-items:center;gap:4px;min-width:0}
+/* How it plays, in a few words: opens How it plays. The button is the
+   44px target; the pill inside it is what shows. */
+.p-mode{display:flex;align-items:center;flex:0 1 auto;min-width:0;height:44px;margin-right:4px;padding:0;border:0;background:transparent;color:var(--color-on-night-soft);font:600 var(--text-xs)/1 var(--font-sans);cursor:pointer}
+.p-mode>span{display:block;min-width:0;max-width:min(42vw,260px);padding:8px 12px;border:1px solid color-mix(in srgb,var(--color-on-night) 38%,transparent);border-radius:var(--radius-full);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-mode:hover{color:var(--color-on-night)}
+.p-mode:hover>span{background:color-mix(in srgb,var(--color-on-night) 14%,transparent)}
+.p-mode[aria-expanded="true"]{color:var(--color-spring)}
+.p-mode[aria-expanded="true"]>span{border-color:currentColor}
 .p-volume{display:flex;align-items:center}
 .p-volume input{width:0;opacity:0;margin:0;accent-color:var(--color-spring);transition:width .2s,opacity .2s,margin .2s}
 .p-volume:hover input,.p-volume:focus-within input{width:88px;opacity:1;margin:0 8px 0 4px}

@@ -243,6 +243,7 @@ function build() {
         <p class="p-time-inline"><span class="p-elapsed">0:00</span> / <span>${fmt(it.duration)}</span></p>
       </div>
       <div class="p-group">
+        <button class="p-mode" data-p="mode" aria-label="How it plays" title="How it plays" aria-expanded="false" aria-controls="p-details"><span></span></button>
         <button class="p-button" data-p="panel-tracks" aria-label="Audio and subtitles" title="Audio and subtitles" aria-expanded="false" aria-controls="p-tracks">${pIcon('subtitles')}</button>
         <button class="p-button" data-p="panel-settings" aria-label="Settings: quality, speed, chapters and details" title="Settings" aria-expanded="false" aria-controls="p-settings">${pIcon('gear')}</button>
         <button class="p-button p-pip" data-p="pip" aria-label="Picture in picture" aria-pressed="false" title="Picture in picture">${pIcon('pip')}</button>
@@ -307,7 +308,7 @@ function build() {
     </div>
   </div>
 
-  <aside class="p-details" aria-labelledby="p-details-title" hidden>
+  <aside class="p-details" id="p-details" aria-labelledby="p-details-title" hidden>
     <div class="p-view-head"><h3 id="p-details-title">How it plays</h3><button class="p-button" data-p="details-close" aria-label="Close details">${pIcon('close')}</button></div>
     <div class="p-details-body"></div>
   </aside>
@@ -408,6 +409,7 @@ function sync() {
     $('.p-ring').style.setProperty('--left', String((P.upNext ?? 10) / 10));
   }
   if (!$('.p-details').hidden) details();
+  modeBadge();
   const bar2 = $('.p-bar');
   if (document.activeElement === bar2 && !bar2.classList.contains('dragging')) { const r = bar2.getBoundingClientRect(); if (r.width) previewAt(r.left + r.width * P.time / it.duration); }
 }
@@ -446,15 +448,14 @@ function details() {
   const reduced = q !== 'original';
   const convertsVideo = c.convertsVideo || reduced;
   const outLines = reduced ? Math.min(qInfo[3], c.lines) : c.lines;
-  const outRes = { 2160: '3840×2160', 1080: '1920×1080', 720: '1280×720', 480: '854×480' }[outLines];
   const why = [];
   if (c.convertsVideo) why.push(`Converting video: HEVC with ${c.range} isn’t played by this browser.`);
   else if (reduced) why.push(`Converting video: ${qLabel(q)} was ${P.quality === 'auto' ? 'chosen by Automatic' : 'chosen'}, smaller than the file.`);
   if (c.convertsAudio) why.push(`Converting audio: ${c.audioCodec} isn’t played by this browser.`);
   if (!why.length) why.push('Direct play: this browser plays the file as it is.');
   const rows = [
-    ['Video', c.video + ` · ${c.mbps} Mbps`, convertsVideo ? `H.264 High · ${outRes} · SDR${c.range !== 'SDR' ? ', tone mapped' : ''} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps` : 'As it is'],
-    ['Audio', audioTracks(it)[P.audio], c.convertsAudio ? 'AAC · 5.1 · 640 kbps' : 'As it is'],
+    ['Video', c.video + ` · ${c.mbps} Mbps`, convertsVideo ? `H.264 · ${outLines === 2160 ? '4K' : outLines + 'p'} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps${c.range !== 'SDR' ? ' · HDR to SDR' : ''}` : c.convertsAudio ? 'Copied' : 'As it is'],
+    ['Audio', audioTracks(it)[P.audio], c.convertsAudio ? 'AAC · 5.1' : convertsVideo ? 'Copied' : 'As it is'],
     ['Subtitles', SUB_TRACKS[P.sub] === 'Off' ? 'Off' : `${SUB_TRACKS[P.sub]} · SubRip`, SUB_TRACKS[P.sub] === 'Off' ? '' : 'WebVTT, beside the stream, drawn by the player'],
     ['Container', 'Matroska (MKV)', convertsVideo || c.convertsAudio ? 'HLS, fMP4 segments' : 'As it is, by byte ranges'],
   ];
@@ -472,7 +473,7 @@ function details() {
     <section><h4>Quality</h4><dl class="p-facts">
       <div><dt>Chosen</dt><dd>${P.quality === 'auto' ? 'Automatic' : qLabel(P.quality)}</dd></div>
       <div><dt>Playing</dt><dd>${qLabel(q)}</dd></div>
-      ${P.quality === 'auto' ? `<div><dt>Last step</dt><dd>${step ? `Down to ${qLabel(step.to)} at ${fmt(step.at)}: ${step.reason}` : 'None yet. Automatic plays the original while it plays well.'}</dd></div>` : ''}</dl></section>
+      ${P.quality === 'auto' ? `<div><dt>Last step</dt><dd>${step ? `Down to ${qLabel(step.to)} at ${fmt(step.at)}: ${step.reason}` : P.remembered ? `Started at ${qLabel(q)}, what this network carried last time.` : 'None yet. Automatic plays the original while it plays well.'}</dd></div>` : ''}</dl></section>
     <section><h4>Right now</h4><dl class="p-facts">
       <div><dt>Buffered</dt><dd>${P.state === 'buffering' ? 'Under 1 s, waiting for data' : `${Math.min(40, Math.round(it.duration - P.time))} s ahead`}</dd></div>
       <div><dt>Download speed</dt><dd>${step ? '6.1' : '38.4'} Mbps</dd></div>
@@ -710,15 +711,23 @@ function closePanels(returnFocus = true) {
   P.panel = null;
   if (had && returnFocus) panelTrigger?.focus();
 }
+// The play-mode badge: how it plays in a few words, opening How it plays.
+function modeBadge() {
+  const b = $('.p-mode'); if (!b || !P.item) return;
+  const c = P.item.copy, video = c.convertsVideo || playingQuality() !== 'original';
+  const words = video ? (c.convertsAudio ? 'Video and audio converted' : 'Video converted') : c.convertsAudio ? 'Streamed · Audio converted' : 'As it is';
+  if (b.firstElementChild.textContent !== words) { b.firstElementChild.textContent = words; b.setAttribute('aria-label', `How it plays: ${words}`); }
+  b.setAttribute('aria-expanded', String(!$('.p-details').hidden));
+}
 let detailsTrigger = null;
-function openDetails() {
-  detailsTrigger = $('[data-p="panel-settings"]');
+function openDetails(from) {
+  detailsTrigger = from || $('[data-p="panel-settings"]');
   closePanels(false);
   $('.p-details').hidden = false;
   details();
   setTimeout(() => $('[data-p="details-close"]').focus(), 0);
 }
-function closeDetails(returnFocus) { const d = $('.p-details'); if (!d || d.hidden) return; d.hidden = true; if (returnFocus) detailsTrigger?.focus(); }
+function closeDetails(returnFocus) { const d = $('.p-details'); if (!d || d.hidden) return; d.hidden = true; modeBadge(); if (returnFocus) detailsTrigger?.focus(); }
 let helpTrigger = null;
 function openHelp() {
   helpTrigger = document.activeElement;
@@ -793,7 +802,7 @@ root.addEventListener('click', e => {
     'panel-close': () => closePanels(),
     'panel-tracks': () => P.panel === 'tracks' ? closePanels() : openPanel('tracks'),
     'panel-settings': () => P.panel === 'settings' ? closePanels() : openPanel('settings'),
-    details: openDetails, 'details-close': () => closeDetails(true),
+    details: () => openDetails(), mode: () => ($('.p-details').hidden ? openDetails(b) : closeDetails(true)), 'details-close': () => closeDetails(true),
     help: openHelp, 'help-close': closeHelp,
     'sub-earlier': () => { P.subOffset = Math.max(-600, +(P.subOffset - 0.5).toFixed(1)); sync(); },
     'sub-later': () => { P.subOffset = Math.min(600, +(P.subOffset + 0.5).toFixed(1)); sync(); },

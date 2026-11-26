@@ -205,7 +205,7 @@ test("the player says why a work plays as it does, or doesn't", async () => {
   start("/play/w1");
   await vi.waitFor(() => expect(hlsLoaded).toEqual([`${location.origin}/api/v1/streams/k3y/file.mp4`]));
   await user.click(settings());
-  await user.click(screen.getByRole("button", { name: /How it plays/ }));
+  await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }));
   const details = screen.getByRole("complementary", { name: "How it plays" });
   expect(within(details).getByText("Streams the file's video and audio as they are.")).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
@@ -346,11 +346,118 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
   await takeOver();
   expect((screen.getByRole("radio", { name: /^4 Mbps 720p/ }) as HTMLInputElement).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Back to settings" }));
-  await user.click(screen.getByRole("button", { name: /How it plays/ }));
+  await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }));
   expect(screen.getByText("A lower quality was chosen.")).toBeTruthy();
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+});
+
+test("the badge says how it plays, opens How it plays, and follows a new stream", async () => {
+  const converted = {
+    ...decision,
+    session: "s2",
+    url: "/api/v1/streams/n3w/master.m3u8",
+    method: "transcode",
+    quality: { ...decision.quality, chosen: "4m", playing: "4m" },
+    reasons: ["quality"],
+    output: {
+      video: { copied: false, codec: "h264", width: 1280, height: 720, kbps: 3_808, dynamic_range: "sdr", tone_mapped: true },
+      audio: { copied: false, codec: "aac", channels: 6 },
+      segments: "fmp4",
+    },
+  };
+  let n = 0;
+  signedIn({
+    "POST /api/v1/play": () => {
+      n += 1;
+      return { status: 200, body: n === 1 ? direct : converted };
+    },
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await streaming();
+  const badge = () => screen.getByRole("button", { name: /^How it plays: / });
+  expect(badge().textContent).toBe("As it is");
+  await user.click(badge());
+  const details = screen.getByRole("complementary", { name: "How it plays" });
+  expect(badge().getAttribute("aria-expanded")).toBe("true");
+  const out = () => [...within(screen.getByRole("complementary", { name: "How it plays" })).getAllByRole("row")].slice(1).map((r) => r.lastElementChild?.textContent);
+  expect(out()).toEqual(["As it is", "As it is", "—", "As it is, by byte ranges"]);
+  await user.click(within(details).getByRole("button", { name: "Close details" }));
+  expect(document.activeElement).toBe(badge());
+
+  await pickQuality(user, /^4 Mbps 720p/);
+  await takeOver();
+  await vi.waitFor(() => expect(badge().textContent).toBe("Video and audio converted"));
+  await user.click(badge());
+  expect(out()).toEqual(["H.264 · 720p · 3.8 Mbps · HDR to SDR", "AAC · 5.1", "—", "HLS, fMP4 segments"]);
+});
+
+test("each way of playing has its own words on the badge", async () => {
+  const { modeWords } = await import("./panels");
+  const copied = { copied: true, codec: "hevc", width: 1920, height: 1080, kbps: null, dynamic_range: null, tone_mapped: false };
+  const audio = (converted: boolean) => ({ copied: !converted, codec: converted ? "aac" : "ac3", channels: 6 });
+  const output = (videoCopied: boolean, audioConverted: boolean) => ({
+    video: videoCopied ? copied : { ...copied, copied: false, codec: "h264", kbps: 11_808, dynamic_range: "sdr" },
+    audio: audio(audioConverted),
+    segments: "ts" as const,
+  });
+  const as = (method: string, out: ReturnType<typeof output> | null) => modeWords({ ...decision, method, output: out } as never);
+  expect(as("direct", null)).toBe("As it is");
+  expect(as("remux", output(true, false))).toBe("Streamed");
+  expect(as("audio", output(true, true))).toBe("Streamed · Audio converted");
+  expect(as("transcode", output(false, false))).toBe("Video converted");
+  expect(as("transcode", output(false, true))).toBe("Video and audio converted");
+  // An older server, which doesn't say what it sends.
+  expect(as("transcode", null)).toBe("Video converted");
+});
+
+test("a start below the Original from the network's memory says so, not that it was lowered", async () => {
+  signedIn({
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, method: "transcode", quality: { ...decision.quality, playing: "4m" }, reasons: ["started_network"] },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await user.click(await screen.findByRole("button", { name: /^How it plays: / }));
+  const details = screen.getByRole("complementary", { name: "How it plays" });
+  expect(within(details).getByText("Started lower, at what this network carried last time.")).toBeTruthy();
+  expect(within(details).getByText("Started at 4 Mbps 720p, what this network carried last time.")).toBeTruthy();
+  expect(within(details).queryByText(/None yet/)).toBeNull();
+  expect(within(details).queryByText("Lowered for your connection.")).toBeNull();
+});
+
+test("subtitles in picture in picture are sized from its window, and back after", async () => {
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
+  start("/play/w1");
+  await streaming();
+  const player = document.querySelector(".player") as HTMLElement;
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
+  const window = Object.assign(new EventTarget(), { width: 480, height: 270 });
+  const enter = Object.assign(new Event("enterpictureinpicture"), { pictureInPictureWindow: window });
+  act(() => {
+    video().dispatchEvent(enter);
+  });
+  // Medium: 5.5 % of 270 px.
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("15px");
+  act(() => {
+    window.height = 540;
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("30px");
+  act(() => {
+    window.height = 120;
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("12px");
+  act(() => {
+    video().dispatchEvent(new Event("leavepictureinpicture"));
+  });
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
+  expect(player.classList.contains("p-in-pip")).toBe(false);
 });
 
 test("a step of Automatic in a report's answer plays again at Automatic, and says it went down", async () => {
