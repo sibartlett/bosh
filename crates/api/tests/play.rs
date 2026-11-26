@@ -225,7 +225,7 @@ async fn a_sign_out_keeps_where_the_player_stopped() {
     let decision = json(s.play(browser()).await).await;
     let session = decision["session"].as_str().unwrap();
     let not_one = s.send(Method::POST, "/api/v1/auth/sign-out", Some(json!({ "position": 1 })), &[]).await;
-    assert_eq!(not_one.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(not_one.status(), StatusCode::NO_CONTENT, "a body that isn't one still signs out");
     let last = json!({ "playback": { "id": session, "position_ms": 90_000 } });
     let signed_out = s.send(Method::POST, "/api/v1/auth/sign-out", Some(last), &[]).await;
     assert_eq!(signed_out.status(), StatusCode::NO_CONTENT);

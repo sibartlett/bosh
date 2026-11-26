@@ -94,11 +94,6 @@ pub struct Viewer {
 pub trait Auth: Send + Sync + 'static {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
 
-    /// Who the request's sign-in is for now, for a connection that checks
-    /// it still holds (the remote socket): counting as its use when `used`
-    /// (the client asked for something), else not, so an idle connection
-    /// doesn't keep it alive. `Err` when it can't be told now (the database
-    /// didn't answer), which isn't a sign-in that ended.
     /// Whether the request's sign-in may use administration now: an
     /// administrator's session with administration confirmed recently
     /// (accounts.md#confirming-for-administration), which this use keeps
@@ -109,6 +104,11 @@ pub trait Auth: Send + Sync + 'static {
         Box::pin(std::future::ready(true))
     }
 
+    /// Who the request's sign-in is for now, for a connection that checks
+    /// it still holds (the remote socket): counting as its use when `used`
+    /// (the client asked for something), else not, so an idle connection
+    /// doesn't keep it alive. `Err` when it can't be told now (the database
+    /// didn't answer), which isn't a sign-in that ended.
     fn check<'a>(
         &'a self,
         headers: &'a HeaderMap,

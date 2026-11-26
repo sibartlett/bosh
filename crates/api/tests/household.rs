@@ -326,7 +326,7 @@ async fn only_the_owner_makes_administrators() {
     let (_, sam_me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
     let owner_role = format!("/api/v1/profiles/{}/role", id(&sam_me["profile"]));
     let (status, body) = call(&s, Method::PUT, &owner_role, Some(&sam), Some(json!({ "role": "member" }))).await;
-    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("the_owner")));
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("owners_role")));
 }
 
 #[tokio::test]
@@ -705,24 +705,46 @@ async fn an_administrator_sees_and_ends_a_members_sessions() {
 }
 
 #[tokio::test]
-async fn a_deleted_profiles_sessions_go_back_to_the_main_profile() {
+async fn a_deleted_profiles_sessions_end_with_it() {
     let s = server().await;
     let (sam, _) = owner(&s).await;
-    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
     let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
     let tv = sign_in(&s, "jo", PASSWORD).await;
     assert_eq!(
         call(&s, Method::POST, "/api/v1/auth/switch", Some(&tv), Some(json!({ "profile": id(&kid) }))).await.0,
         StatusCode::OK
     );
-    // An administrator deletes it.
+    // An administrator deletes it: the TV isn't left on Jo's profile.
     assert_eq!(
         call(&s, Method::DELETE, &format!("/api/v1/profiles/{}", id(&kid)), Some(&sam), None).await.0,
         StatusCode::NO_CONTENT
     );
-    let (status, me) = call(&s, Method::GET, "/api/v1/me", Some(&tv), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(me["profile"]["id"], jo_me["profile"]["id"]);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&tv), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_administrator_reaches_the_owners_household_no_more_than_its_account() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&sam), Some(json!({ "name": "Kid" }))).await;
+    let (alex, _) = join(&s, &sam, "alex", "administrator").await;
+    let (_, sam_me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    let kids = format!("/api/v1/profiles/{}", id(&kid));
+    for (method, uri, body) in [
+        (Method::DELETE, kids.clone(), None),
+        (Method::PATCH, kids.clone(), Some(json!({ "name": "Renamed" }))),
+        (Method::DELETE, format!("{kids}/pin"), None),
+        (Method::POST, format!("/api/v1/accounts/{}/profiles", id(&sam_me["account"])), Some(json!({ "name": "X" }))),
+    ] {
+        let (status, answer) = call(&s, method.clone(), &uri, Some(&alex), body).await;
+        assert_eq!(
+            (status, answer["details"]["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("owner_only")),
+            "{method} {uri}"
+        );
+    }
 }
 
 #[tokio::test]

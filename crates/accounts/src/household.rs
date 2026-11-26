@@ -272,7 +272,8 @@ impl Accounts {
     }
 
     /// How `viewer` reaches `profile`: as itself, as its account's main
-    /// profile, or as an administrator (which checks administration).
+    /// profile, or as an administrator who may manage its account (which
+    /// checks administration, and the owner's rule).
     /// Another account's profile is not there for anyone else.
     async fn reach(&self, viewer: &SessionViewer, profile: &Profile) -> Result<Reach, AccountsError> {
         if viewer.profile == profile.id {
@@ -282,7 +283,8 @@ impl Accounts {
             return Ok(Reach::Main);
         }
         if viewer.role.is_admin() {
-            self.administration(viewer).await?;
+            let account = self.account_row(profile.account).await?;
+            self.manage(viewer, &account).await?;
             return Ok(Reach::Administrator);
         }
         if viewer.account == profile.account {
@@ -401,7 +403,7 @@ impl Accounts {
         id: Uuid,
         change: AccountChange,
     ) -> Result<Account, AccountsError> {
-        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        let account = self.account_row(id).await?;
         self.manage(viewer, &account).await?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
         if account.has_owner() && (change.home == Some(false) || change.disabled == Some(true)) {
@@ -450,7 +452,7 @@ impl Accounts {
     /// (accounts.md#disabling-and-deleting). Never the owner's, nor the
     /// asker's own.
     pub async fn delete_account(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
-        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        let account = self.account_row(id).await?;
         self.manage(viewer, &account).await?;
         if account.has_owner() {
             return Err(AccountsError::Forbidden(Forbid::TheOwner));
@@ -471,7 +473,7 @@ impl Accounts {
     /// it signs the account out everywhere, and the person chooses their
     /// own at their next sign-in.
     pub async fn set_password(&self, viewer: &SessionViewer, id: Uuid, password: &str) -> Result<(), AccountsError> {
-        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        let account = self.account_row(id).await?;
         self.manage(viewer, &account).await?;
         if id == viewer.account {
             return Err(AccountsError::Forbidden(Forbid::Yourself));
@@ -562,7 +564,8 @@ impl Accounts {
             if !viewer.role.is_admin() {
                 return Err(AccountsError::NotFound);
             }
-            self.administration(viewer).await?;
+            let target = self.account_row(account).await?;
+            self.manage(viewer, &target).await?;
         }
         let name = check_name("name", name)?;
         let (id, now, member) = (self.inner.context.new_id(), self.now(), Role::Member.number());
@@ -647,7 +650,7 @@ impl Accounts {
             return Err(AccountsError::Invalid { field: "role", why: Refused::Role });
         }
         if profile.role == Role::Owner {
-            return Err(AccountsError::Forbidden(Forbid::TheOwner));
+            return Err(AccountsError::Forbidden(Forbid::OwnersRole));
         }
         let mut tx = self.inner.db.write().await?;
         if role == Role::Administrator && !profile.main {
@@ -694,16 +697,10 @@ impl Accounts {
             }
             _ => {}
         }
+        // Its sessions end with it: moved to another profile, a child's
+        // device would be its parent's without the PIN.
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!(
-            "UPDATE sessions SET confirmed_until = 0,
-                 profile_id = (SELECT id FROM profiles WHERE account_id = ?2 AND main = 1)
-             WHERE profile_id = ?1",
-            id,
-            profile.account
-        )
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query!("DELETE FROM sessions WHERE profile_id = ?1", id).execute(&mut *tx).await?;
         sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
@@ -835,7 +832,7 @@ impl Accounts {
         if viewer.account == account {
             return self.own_or_administered(viewer, account).await;
         }
-        let target = self.account_row(account).await.map_err(|_| AccountsError::NotFound)?;
+        let target = self.account_row(account).await?;
         if !viewer.role.is_admin() {
             return Err(AccountsError::NotFound);
         }

@@ -518,8 +518,9 @@ there.
   ratings, lists, history, playlists, tokens. Requests it made stay, without
   its name.
 - **Deleting a profile** deletes its data; the main profile can't be deleted
-  without the account. Sessions on it move to the main profile, with
-  administration unconfirmed; a profile doesn't delete itself.
+  without the account. Its sessions end with it (moved to another
+  profile, a child's device would be its parent's without the PIN); a
+  profile doesn't delete itself.
 - The person can download their profiles' data (history, ratings, lists) as
   JSON before deleting.
 

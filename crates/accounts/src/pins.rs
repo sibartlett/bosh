@@ -82,6 +82,10 @@ impl Accounts {
     ) -> Result<Me, AccountsError> {
         let target =
             self.profile_row(to).await?.filter(|p| p.account == viewer.account).ok_or(AccountsError::NotFound)?;
+        if to == viewer.profile {
+            // Already on it: nothing switches, nor ends.
+            return self.me(viewer.account, to).await?.ok_or(AccountsError::NotFound);
+        }
         if self.asks_pin(viewer, &target).await? {
             self.right_pin(to, pin).await?;
         }

@@ -146,7 +146,7 @@ async fn a_session_ends_when_idle_a_month_or_a_year_old() {
 
     s.clock.advance(Duration::from_secs(29 * 24 * 3600));
     let viewer = s.accounts.session(&token).await.unwrap().unwrap();
-    assert!(!viewer.confirmed, "confirming lasts 30 minutes");
+    assert!(!viewer.confirmed, "confirming lasts 4 hours");
     for _ in 0..12 {
         s.clock.advance(Duration::from_secs(29 * 24 * 3600));
         if s.accounts.session(&token).await.unwrap().is_none() {

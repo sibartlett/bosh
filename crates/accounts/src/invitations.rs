@@ -170,8 +170,7 @@ impl Accounts {
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 let state = match (row.used, row.withdrawn) {
                     (Some(_), _) => InvitationState::Used,
@@ -179,13 +178,12 @@ impl Accounts {
                     (None, None) if row.expires <= now => InvitationState::Expired,
                     (None, None) => InvitationState::Waiting,
                 };
-                Invitation {
+                Ok(Invitation {
                     id: row.id,
                     note: row.note,
                     role: Role::from_number(row.role),
                     home: row.home,
-                    // Written by this crate from the same type: never unreadable.
-                    limits: serde_json::from_str(&row.limits).unwrap_or_default(),
+                    limits: read_limits(&row.limits)?,
                     made_by: row.made_by,
                     created: row.created,
                     expires: row.expires,
@@ -194,9 +192,9 @@ impl Accounts {
                     used_by: row.used_by,
                     account: row.account,
                     withdrawn: row.withdrawn,
-                }
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Withdraws a waiting invitation, for administrators: its link stops
@@ -224,8 +222,14 @@ impl Accounts {
     async fn waiting_invitation(&self, code: &str, device: &Device) -> Result<Waiting, AccountsError> {
         let address: Option<IpAddr> = device.address;
         let at = self.elapsed();
-        if let Some(retry_after) = self.attempts().invitations.wait(&address, at) {
-            return Err(AccountsError::TooManyAttempts { retry_after });
+        // Counted before it's looked up, so many at once can't all pass
+        // before the first is counted; taken back if it's an invitation's.
+        {
+            let mut attempts = self.attempts();
+            if let Some(retry_after) = attempts.invitations.wait(&address, at) {
+                return Err(AccountsError::TooManyAttempts { retry_after });
+            }
+            attempts.invitations.count(address, at);
         }
         let plain = normalize_code(code);
         let hash = hash_token(&plain);
@@ -236,11 +240,18 @@ impl Accounts {
             hash
         )
         .fetch_optional(self.inner.db.read())
-        .await?;
+        .await;
+        let row = match row {
+            Ok(row) => row,
+            Err(err) => {
+                self.attempts().invitations.uncount(&address, at);
+                return Err(err.into());
+            }
+        };
         let Some(row) = row.filter(|_| plain.len() == CODE_LEN) else {
-            self.attempts().invitations.count(address, at);
             return Err(AccountsError::NotFound);
         };
+        self.attempts().invitations.uncount(&address, at);
         if row.used.is_some() || row.withdrawn.is_some() || row.expires <= self.now() {
             return Err(AccountsError::Conflict(Clash::InvitationGone));
         }
@@ -248,7 +259,7 @@ impl Accounts {
             id: row.id,
             role: Role::from_number(row.role),
             home: row.home,
-            limits: serde_json::from_str(&row.limits).unwrap_or_default(),
+            limits: read_limits(&row.limits)?,
             made_by: row.made_by,
             expires: row.expires,
         })
@@ -323,4 +334,10 @@ struct Waiting {
     limits: InvitationLimits,
     made_by: Option<String>,
     expires: i64,
+}
+
+/// An invitation's limits as kept. Unreadable ones (from another version)
+/// refuse it rather than make an account without them.
+fn read_limits(json: &str) -> Result<InvitationLimits, AccountsError> {
+    serde_json::from_str(json).map_err(|err| AccountsError::from(sqlx::Error::Decode(Box::new(err))))
 }

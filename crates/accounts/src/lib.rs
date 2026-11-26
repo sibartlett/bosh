@@ -253,10 +253,12 @@ pub enum Forbid {
     MainProfileOnly,
     /// Another profile of the account: its main profile looks after it.
     NotYours,
-    /// The owner's account can't be disabled or deleted, nor its owner
-    /// changed but by handing over.
+    /// The owner's account can't be disabled or deleted.
     TheOwner,
-    /// Done to one's own account from Settings: Account is the place.
+    /// The owner's role changes only by handing over.
+    OwnersRole,
+    /// Not done to one's own account: another administrator disables or
+    /// deletes it, and Account changes its password.
     Yourself,
     /// The main profile goes only with its account.
     MainProfile,

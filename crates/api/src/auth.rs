@@ -311,6 +311,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::MainProfileOnly => "household.mainProfileOnly",
         Forbid::NotYours => "household.notYours",
         Forbid::TheOwner => "household.theOwner",
+        Forbid::OwnersRole => "household.ownersRole",
         Forbid::Yourself => "household.yourself",
         Forbid::MainProfile => "household.mainProfile",
         Forbid::AdminUnderMember => "household.adminUnderMember",
@@ -327,6 +328,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::MainProfileOnly => "main_profile_only",
         Forbid::NotYours => "not_yours",
         Forbid::TheOwner => "the_owner",
+        Forbid::OwnersRole => "owners_role",
         Forbid::Yourself => "yourself",
         Forbid::MainProfile => "main_profile",
         Forbid::AdminUnderMember => "admin_under_member",
@@ -478,21 +480,12 @@ pub(crate) struct SignOutRequest {
     operation_id = "sign_out",
     tag = "auth",
     request_body(content = Option<SignOutRequest>, description = "Optional: what was playing, and where it stopped"),
-    responses(
-        (status = 204, description = "Signed out"),
-        (status = 400, description = "The body isn't a sign-out", body = ApiError),
-    ),
+    responses((status = 204, description = "Signed out")),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let request = if body.iter().all(u8::is_ascii_whitespace) {
-        SignOutRequest::default()
-    } else {
-        match serde_json::from_slice::<SignOutRequest>(&body) {
-            Ok(request) => request,
-            Err(_) => return ApiError::new(ErrorCode::BadRequest, "auth.notASignOut").into_response(),
-        }
-    };
+    // A body that isn't one never keeps the session from ending.
+    let request: SignOutRequest = serde_json::from_slice(&body).unwrap_or_default();
     if let Some(viewer) = state.auth.viewer(&headers).await {
         crate::play::stop_at(&state, viewer.profile, request.playback).await;
     }

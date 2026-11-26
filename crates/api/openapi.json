@@ -1684,16 +1684,6 @@
         "responses": {
           "204": {
             "description": "Signed out"
-          },
-          "400": {
-            "description": "The body isn't a sign-out",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         },
         "x-access": "session"
