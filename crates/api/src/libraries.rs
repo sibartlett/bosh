@@ -227,7 +227,7 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
-            let works = work_counts(&state, &effective.access, &ids).await;
+            let works = work_counts(state, &effective.access, &ids).await;
             let items = seen.into_iter().map(|l| LibraryInfo::of(l, works.as_ref())).collect();
             Json(LibraryList { items }).into_response()
         }
