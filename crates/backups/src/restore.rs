@@ -43,6 +43,8 @@ pub const SECRET_KEY: &str = "secret.key";
 pub const PENDING: &str = "restore.pending";
 /// A restore prepared: put in place at the next start.
 pub const READY: &str = "restore.ready";
+/// A restore prepared before, put aside while the next takes its place.
+const READY_BEFORE: &str = "restore.ready.before";
 /// Backups uploaded to restore from, until the restore or the next start.
 pub const UPLOADS: &str = "restore-uploads";
 /// The backup's uploads, in a prepared restore, as the data folder holds
@@ -225,10 +227,26 @@ impl Backups {
 }
 
 async fn make_ready(data: &Path) -> Result<(), RestoreError> {
-    let (pending, ready) = (data.join(PENDING), data.join(READY));
+    let (pending, ready, aside) = (data.join(PENDING), data.join(READY), data.join(READY_BEFORE));
     let fail = |err| RestoreError::Write(pending.clone(), err);
-    let _ = tokio::fs::remove_dir_all(&ready).await;
-    tokio::fs::rename(&pending, &ready).await.map_err(fail)?;
+    // A restore prepared before (whose restart hasn't come) is put aside,
+    // not removed, until this one is in place: should this one fail to
+    // take its place, the earlier one stands.
+    let _ = tokio::fs::remove_dir_all(&aside).await;
+    let earlier = match tokio::fs::rename(&ready, &aside).await {
+        Ok(()) => true,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+        Err(err) => return Err(RestoreError::Write(ready.clone(), err)),
+    };
+    if let Err(err) = tokio::fs::rename(&pending, &ready).await {
+        if earlier && let Err(back) = tokio::fs::rename(&aside, &ready).await {
+            tracing::error!("the restore prepared before couldn't be put back: {back}");
+        }
+        return Err(fail(err));
+    }
+    if earlier && let Err(err) = tokio::fs::remove_dir_all(&aside).await {
+        tracing::warn!("the restore prepared before couldn't be removed; the next start removes it: {err}");
+    }
     // Renamed, the restore is certain: the folder not saved yet only puts
     // that at risk in a power cut, so it's no failure.
     if let Err(err) = crate::fs::sync_dir(&ready) {
@@ -277,6 +295,16 @@ pub fn finish_pending(data: &Path) -> io::Result<bool> {
         std::fs::remove_dir_all(&pending)?;
     }
     let ready = data.join(READY);
+    // Put aside while another took its place: the newer one stands when
+    // it got there, the earlier one when the server stopped before.
+    let aside = data.join(READY_BEFORE);
+    if aside.is_dir() {
+        if ready.is_dir() {
+            std::fs::remove_dir_all(&aside)?;
+        } else {
+            std::fs::rename(&aside, &ready)?;
+        }
+    }
     if !ready.is_dir() {
         return Ok(false);
     }
@@ -451,5 +479,43 @@ mod tests {
         assert!(finish_pending(data).unwrap());
         assert_eq!(std::fs::read(data.join(IDENTITY_KEY)).unwrap(), [7; 32]);
         assert!(data.join("bosh.db-wal").exists());
+    }
+    #[tokio::test]
+    async fn a_restore_prepared_before_stands_until_the_next_takes_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let prepare = |what: &str| {
+            std::fs::create_dir(data.join(PENDING)).unwrap();
+            std::fs::write(data.join(PENDING).join(DATABASE), what).unwrap();
+        };
+        prepare("first");
+        make_ready(data).await.unwrap();
+        prepare("second");
+        make_ready(data).await.unwrap();
+        assert_eq!(std::fs::read_to_string(data.join(READY).join(DATABASE)).unwrap(), "second");
+        assert!(!data.join(READY_BEFORE).exists(), "the earlier one goes once the next is in place");
+
+        // Nothing to put in place: the earlier one stays.
+        assert!(make_ready(data).await.is_err());
+        assert_eq!(std::fs::read_to_string(data.join(READY).join(DATABASE)).unwrap(), "second");
+    }
+
+    #[test]
+    fn a_start_finds_the_restore_that_stands() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        // Stopped with the earlier one put aside, the next not yet in place.
+        std::fs::create_dir(data.join(READY_BEFORE)).unwrap();
+        std::fs::write(data.join(READY_BEFORE).join(DATABASE), "earlier").unwrap();
+        assert!(finish_pending(data).unwrap());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "earlier");
+        // Stopped with the next in place, the earlier not yet removed.
+        for (folder, what) in [(READY_BEFORE, "earlier"), (READY, "next")] {
+            std::fs::create_dir(data.join(folder)).unwrap();
+            std::fs::write(data.join(folder).join(DATABASE), what).unwrap();
+        }
+        assert!(finish_pending(data).unwrap());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "next");
+        assert!(!data.join(READY_BEFORE).exists());
     }
 }

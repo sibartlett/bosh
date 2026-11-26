@@ -166,7 +166,7 @@ async fn gate_server(State(gate): State<Arc<KeysGate>>) -> Json<GateServer> {
 }
 
 async fn gate_setup() -> Json<crate::auth::SetupState> {
-    Json(crate::auth::SetupState { needed: false, keys_needed: true })
+    Json(crate::auth::SetupState { needed: false, keys_needed: true, docker: crate::setup::in_container() })
 }
 
 async fn waiting(request: Request) -> Response {

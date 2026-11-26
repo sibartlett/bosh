@@ -220,3 +220,53 @@ async fn the_libraries_need_a_session() {
     let anyone = send(&api, Method::GET, "/api/v1/libraries", None, None).await;
     assert_eq!(anyone.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn the_setup_code_is_checked_on_its_own() {
+    let (_dir, api, accounts) = api().await;
+    let check = |code: &str| send(&api, Method::POST, "/api/v1/auth/setup/code", None, Some(json!({ "code": code })));
+    assert_eq!(check("AAAA-AAAA-AAAA").await.status(), StatusCode::FORBIDDEN);
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    assert_eq!(check(&code.to_lowercase()).await.status(), StatusCode::NO_CONTENT);
+    // Not used up: it still sets up, and nothing was made.
+    assert_eq!(json(send(&api, Method::GET, "/api/v1/auth/setup", None, None).await).await["needed"], true);
+    let bad = send(&api, Method::POST, "/api/v1/auth/setup/code", None, Some(json!({ "nope": 1 }))).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    set_up(&api, &accounts).await;
+    assert_eq!(check(&code).await.status(), StatusCode::CONFLICT);
+    // Wrong codes count as setting up's do.
+    let (_dir, api, _) = crate::api().await;
+    for _ in 0..5 {
+        let wrong =
+            send(&api, Method::POST, "/api/v1/auth/setup/code", None, Some(json!({ "code": "AAAA-AAAA-AAAA" })));
+        assert_eq!(wrong.await.status(), StatusCode::FORBIDDEN);
+    }
+    let held = send(&api, Method::POST, "/api/v1/auth/setup/code", None, Some(json!({ "code": "AAAA-AAAA-AAAA" })));
+    assert_eq!(held.await.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn setups_progress_is_kept_on_the_server() {
+    let (_dir, api, accounts) = api().await;
+    assert_eq!(send(&api, Method::GET, "/api/v1/server/setup", None, None).await.status(), StatusCode::UNAUTHORIZED);
+    let cookie = set_up(&api, &accounts).await;
+    let fresh = json(send(&api, Method::GET, "/api/v1/server/setup", Some(&cookie), None).await).await;
+    assert_eq!(fresh["at"], "server");
+    assert_eq!(fresh["done"], json!([]));
+    assert_eq!(fresh["finished"], false);
+    assert!(fresh["docker"].is_boolean());
+
+    let sent = json!({ "at": "playback", "done": ["libraries", "server"], "skipped": ["server", "playback"], "finished": false });
+    let kept = send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(sent)).await;
+    assert_eq!(kept.status(), StatusCode::OK);
+    let kept = json(kept).await;
+    assert_eq!(kept["done"], json!(["server", "libraries"]), "in order");
+    assert_eq!(kept["skipped"], json!(["playback"]), "done wins");
+    let read = json(send(&api, Method::GET, "/api/v1/server/setup", Some(&cookie), None).await).await;
+    assert_eq!(read, kept);
+
+    let wrong = json!({ "at": "playback", "done": ["nowhere"], "skipped": [], "finished": true });
+    let wrong = send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(wrong)).await;
+    assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(json(wrong).await["details"]["fields"]["done"].is_string());
+}

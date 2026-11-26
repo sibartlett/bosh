@@ -36,6 +36,7 @@ struct Server {
     api: Api,
     jobs: jobs::Jobs,
     scanner: Arc<scan::Scanner>,
+    context: Context,
 }
 
 impl Drop for Server {
@@ -73,7 +74,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
         .with_scans(scanner.clone(), watcher);
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
@@ -85,7 +86,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, db, api, jobs, scanner }
+    Server { _dir: dir, media, db, api, jobs, scanner, context }
 }
 
 impl Server {
@@ -491,7 +492,7 @@ async fn the_libraries_are_put_in_order() {
 async fn libraries_follow_the_servers_language_and_country() {
     let s = server(Some(OWNER)).await;
     let settings = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
-    assert_eq!(settings, json!({ "name": null, "language": "en", "country": "US" }));
+    assert_eq!(named(&settings), json!({ "name": null, "language": "en", "country": "US" }));
     let following =
         json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
             .await;
@@ -507,7 +508,7 @@ async fn libraries_follow_the_servers_language_and_country() {
         s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "name": "  Home  ", "language": "fr" }))).await;
     assert_eq!(changed.status(), StatusCode::OK);
     let changed = json(changed).await;
-    assert_eq!(changed["settings"], json!({ "name": "Home", "language": "fr", "country": "US" }));
+    assert_eq!(named(&changed["settings"]), json!({ "name": "Home", "language": "fr", "country": "US" }));
     assert_eq!(changed["refetch"], json!([{ "what": "titles", "libraries": [following["id"]] }]));
     let movies =
         json(s.send(Method::GET, &format!("/api/v1/libraries/{}", following["id"].as_str().unwrap()), None).await)
@@ -547,7 +548,49 @@ async fn libraries_follow_the_servers_language_and_country() {
         assert!(json(bad).await["details"]["fields"][field].is_string(), "{body}");
     }
     let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
-    assert_eq!(kept, json!({ "name": "Home", "language": "fr", "country": "GB" }), "nothing wrong is saved");
+    assert_eq!(named(&kept), json!({ "name": "Home", "language": "fr", "country": "GB" }), "nothing wrong is saved");
+}
+
+/// The server's name, language and country, of its settings.
+fn named(settings: &Value) -> Value {
+    json!({ "name": settings["name"], "language": settings["language"], "country": settings["country"] })
+}
+
+#[tokio::test]
+async fn the_servers_time_zone_follows_the_hosts_until_its_set() {
+    let s = server(Some(OWNER)).await;
+    let host = context::Zone::host().name().to_owned();
+    let settings = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!(
+        (&settings["time_zone"], &settings["time_zone_set"], &settings["host_time_zone"]),
+        (&json!(host), &json!(false), &json!(host))
+    );
+    let set = s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "time_zone": "asia/tokyo" }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let set = json(set).await;
+    assert_eq!(
+        (&set["settings"]["time_zone"], &set["settings"]["time_zone_set"]),
+        (&json!("Asia/Tokyo"), &json!(true))
+    );
+    assert_eq!(set["refetch"], json!([]));
+    assert_eq!(s.context.zone().name(), "Asia/Tokyo", "at once");
+
+    for zone in ["Asia/Nowhere", "", "EST5EDT,M3.2.0,M11.1.0", "../etc/passwd"] {
+        let bad =
+            s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "time_zone": zone, "name": "Never" }))).await;
+        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{zone}");
+        assert!(json(bad).await["details"]["fields"]["time_zone"].is_string());
+    }
+    let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!((&kept["time_zone"], &kept["name"]), (&json!("Asia/Tokyo"), &json!(null)), "nothing wrong is saved");
+
+    let host_again =
+        json(s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "time_zone": null }))).await).await;
+    assert_eq!(
+        (&host_again["settings"]["time_zone"], &host_again["settings"]["time_zone_set"]),
+        (&json!(host), &json!(false))
+    );
+    assert_eq!(s.context.zone().name(), host);
 }
 
 #[tokio::test]
@@ -616,11 +659,13 @@ async fn the_servers_settings_save_whole_or_not_at_all() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let failed =
-        s.send(Method::PATCH, "/api/v1/server/settings", Some(json!({ "name": "Home", "language": "fr" }))).await;
+    let change = json!({ "name": "Home", "language": "fr", "time_zone": "Asia/Tokyo" });
+    let failed = s.send(Method::PATCH, "/api/v1/server/settings", Some(change)).await;
     assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
     let kept = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
-    assert_eq!(kept, json!({ "name": null, "language": "en", "country": "US" }), "the name isn't saved alone");
+    assert_eq!(named(&kept), json!({ "name": null, "language": "en", "country": "US" }), "the name isn't saved alone");
+    assert_eq!(kept["time_zone_set"], false, "nor the time zone");
+    assert_eq!(s.context.zone().name(), "UTC");
 }
 
 #[tokio::test]

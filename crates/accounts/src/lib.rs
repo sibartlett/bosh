@@ -18,6 +18,8 @@ pub mod passwords;
 pub mod pins;
 mod profile_limits;
 mod server_name;
+mod server_zone;
+mod setup_progress;
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -35,6 +37,7 @@ pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
     ShowMode,
 };
+pub use setup_progress::{SetupProgress, SetupStep};
 
 /// A session ends this long after it was last used...
 pub const SESSION_IDLE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -537,6 +540,8 @@ impl Accounts {
         )
         .execute(&mut *tx)
         .await?;
+        // Setup's later steps begin.
+        Self::write_setup_progress(&mut tx, &SetupProgress::fresh()).await?;
         let token = self.insert_session(&mut tx, account, profile, device).await?;
         tx.commit().await?;
         self.setup_state().code = None;

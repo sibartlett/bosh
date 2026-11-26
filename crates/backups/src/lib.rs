@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use context::Context;
+use context::{Context, Zone};
 use db::{Db, DbError};
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -305,7 +305,8 @@ pub type UploadsFn = Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<Upload>, Stri
 /// The settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// Minutes after midnight, UTC, the daily backup runs at.
+    /// Minutes after midnight, in the server's time zone, the daily
+    /// backup runs at.
     pub daily_at: u32,
     /// The folder backups go to; `None` for `backups/` in the data folder.
     pub folder: Option<PathBuf>,
@@ -403,6 +404,9 @@ struct Inner {
     /// Backups made since start: a rotation that finds another made since
     /// its own leaves the folder to that one's.
     made: AtomicU64,
+    /// The newest backup made, which answers for an older one made
+    /// meanwhile that its rotation took.
+    newest: Mutex<Option<PathBuf>>,
 }
 
 /// A file's size and time when it was read, and what it said.
@@ -432,6 +436,7 @@ impl Backups {
                 changes: broadcast::channel(64).0,
                 seen: Mutex::new(HashMap::new()),
                 made: AtomicU64::new(0),
+                newest: Mutex::new(None),
             }),
         }
     }
@@ -625,7 +630,8 @@ impl Backups {
     }
 
     /// Makes a backup of `kind` now, waiting for one already running.
-    /// Answers the file it made. The rotation that follows quick-checks the
+    /// Answers the file it made, or, where a newer one's rotation took it
+    /// meanwhile, the newer one. The rotation that follows quick-checks the
     /// backups it keeps without the lock (slow after a start, on a big
     /// folder), so a restore isn't refused meanwhile; it takes the lock
     /// again only to remove the ones it doesn't keep.
@@ -640,8 +646,13 @@ impl Backups {
         let newest = self.inner.made.load(Ordering::SeqCst) == made.number;
         if !newest {
             // A newer one was made meanwhile: its rotation and its
-            // announcement are the last word (and may have taken this one).
-            return Ok(made.path);
+            // announcement are the last word. Where it took this one, the
+            // newer one, made after this was asked for, answers for it.
+            if tokio::fs::metadata(&made.path).await.is_ok() {
+                return Ok(made.path);
+            }
+            let newer = self.inner.newest.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            return Ok(newer.unwrap_or(made.path));
         }
         self.rotate_locked(&made).await;
         drop(running);
@@ -676,6 +687,7 @@ impl Backups {
                 tracing::info!(backup = %path.display(), kb = size / 1024, "Backed up and checked");
                 self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None, reason: None }).await;
                 let number = self.inner.made.fetch_add(1, Ordering::SeqCst) + 1;
+                *self.inner.newest.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.clone());
                 Ok(Made { folder, path, file, number })
             }
             Err(err) => {
@@ -809,7 +821,7 @@ impl Backups {
             sqlx::query_scalar!(r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1 AND kind = 'daily'"#)
                 .fetch_one(self.inner.db.read())
                 .await?;
-        Ok(daily_due(self.now(), settings.daily_at, last))
+        Ok(daily_due(self.now(), settings.daily_at, last, &self.inner.context.zone()))
     }
 
     /// The backups in the folder, newest first, each with why it's kept.
@@ -878,7 +890,7 @@ impl Backups {
         let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
         for name in gone {
             let path = folder.join(&name);
-            match tokio::fs::remove_file(&path).await {
+            match remove_backup(&path).await {
                 Ok(()) => tracing::info!(backup = %path.display(), "an older backup was removed"),
                 Err(err) => tracing::warn!("can't remove the older backup {}: {err}", path.display()),
             }
@@ -893,6 +905,29 @@ impl Backups {
         }
         let path = self.folder().await?.join(name);
         Ok(tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()).then_some(path))
+    }
+}
+
+/// Removes a backup the rotation doesn't keep. On Windows, a backup
+/// another backup's quick check has open (that check runs without the
+/// lock) can't be removed until it's closed: it's tried again for a few
+/// seconds, then left to the next rotation.
+async fn remove_backup(path: &Path) -> io::Result<()> {
+    /// Windows' `ERROR_SHARING_VIOLATION`.
+    const SHARING_VIOLATION: i32 = 32;
+    let mut wait = Duration::from_millis(200);
+    loop {
+        match tokio::fs::remove_file(path).await {
+            Err(err)
+                if cfg!(windows)
+                    && err.raw_os_error() == Some(SHARING_VIOLATION)
+                    && wait <= Duration::from_millis(1600) =>
+            {
+                tokio::time::sleep(wait).await;
+                wait *= 2;
+            }
+            done => return done,
+        }
     }
 }
 
@@ -911,13 +946,26 @@ async fn check_folder(folder: &Path, probe: Uuid) -> Result<(), BackupError> {
     written.map_err(|err| BackupError::Folder(folder.to_owned(), err))
 }
 
-/// Whether the daily backup at `daily_at` (minutes after midnight, UTC) is
-/// due at `now`, the last good one made at `last`.
-pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
-    let at = i64::from(daily_at) * 60_000;
-    let today = now.div_euclid(DAY_MS) * DAY_MS + at;
-    let slot = if today > now { today - DAY_MS } else { today };
+/// Whether the daily backup at `daily_at` (minutes after midnight in the
+/// server's time zone, `zone`) is due at `now`, the last good one made at
+/// `last`.
+pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>, zone: &Zone) -> bool {
+    let today = zone.date_at(now);
+    let slot = match zone.at(today, daily_at) {
+        today_at if today_at > now => today.yesterday().map_or(today_at - DAY_MS, |day| zone.at(day, daily_at)),
+        today_at => today_at,
+    };
     last.is_none_or(|last| last < slot)
+}
+
+/// The next time after `now` the daily backup at `daily_at` (minutes after
+/// midnight in `zone`) runs.
+pub fn next_daily(now: i64, daily_at: u32, zone: &Zone) -> i64 {
+    let today = zone.date_at(now);
+    match zone.at(today, daily_at) {
+        today_at if today_at > now => today_at,
+        today_at => today.tomorrow().map_or(today_at + DAY_MS, |day| zone.at(day, daily_at)),
+    }
 }
 
 /// Marks each backup with why it's kept, and answers those that aren't.
@@ -1076,12 +1124,33 @@ mod tests {
     #[test]
     fn the_daily_backup_is_due_once_its_time_passes() {
         let day = 20_000 * DAY_MS;
+        let utc = Zone::utc();
         // 03:00 UTC.
-        assert!(daily_due(day + 4 * HOUR, 180, None), "never made: due");
-        assert!(daily_due(day + 4 * HOUR, 180, Some(day + 2 * HOUR)), "made before today's time");
-        assert!(!daily_due(day + 4 * HOUR, 180, Some(day + 3 * HOUR + 1)), "made after it");
-        assert!(!daily_due(day + 2 * HOUR, 180, Some(day - 20 * HOUR)), "before today's time, made after yesterday's");
-        assert!(daily_due(day + 2 * HOUR, 180, Some(day - 22 * HOUR)), "yesterday's missed");
+        assert!(daily_due(day + 4 * HOUR, 180, None, &utc), "never made: due");
+        assert!(daily_due(day + 4 * HOUR, 180, Some(day + 2 * HOUR), &utc), "made before today's time");
+        assert!(!daily_due(day + 4 * HOUR, 180, Some(day + 3 * HOUR + 1), &utc), "made after it");
+        assert!(
+            !daily_due(day + 2 * HOUR, 180, Some(day - 20 * HOUR), &utc),
+            "before today's time, made after yesterday's"
+        );
+        assert!(daily_due(day + 2 * HOUR, 180, Some(day - 22 * HOUR), &utc), "yesterday's missed");
+        assert_eq!(next_daily(day + HOUR, 180, &utc), day + 3 * HOUR);
+        assert_eq!(next_daily(day + 4 * HOUR, 180, &utc), day + DAY_MS + 3 * HOUR);
+    }
+
+    #[test]
+    fn the_daily_time_is_the_servers_time_zone() {
+        // 2024-10-04 (day 20,000), in Tokyo (UTC+9): 03:00 there is 18:00 UTC
+        // the day before.
+        let (day, tokyo) = (20_000 * DAY_MS, Zone::named("Asia/Tokyo").unwrap());
+        assert_eq!(next_daily(day, 180, &tokyo), day + 18 * HOUR);
+        assert!(!daily_due(day + 17 * HOUR, 180, Some(day - 5 * HOUR), &tokyo), "made after the last 03:00 there");
+        assert!(daily_due(day + 19 * HOUR, 180, Some(day - 5 * HOUR), &tokyo), "03:00 there has passed again");
+        // New York's clocks went back on 2024-11-03: 03:00 there is 07:00
+        // UTC before, 08:00 after.
+        let (sunday, new_york) = (20_030 * DAY_MS, Zone::named("America/New_York").unwrap());
+        assert_eq!(next_daily(sunday - DAY_MS, 180, &new_york), sunday - DAY_MS + 7 * HOUR);
+        assert_eq!(next_daily(sunday, 180, &new_york), sunday + 8 * HOUR);
     }
 
     #[test]

@@ -117,10 +117,11 @@ pub(crate) struct BackupsPage {
     folder: String,
     /// Whether it's `backups/` in the data folder.
     folder_is_default: bool,
-    /// When the daily backup runs, `HH:MM`.
+    /// When the daily backup runs, `HH:MM`, in the server's time zone.
     daily_at: String,
-    /// The time zone `daily_at` is in: `UTC` until the server has one.
-    time_zone: &'static str,
+    /// The server's time zone, an IANA name, which `daily_at` is in (Settings
+    /// → Server).
+    time_zone: String,
     keep_daily: u32,
     keep_weekly: u32,
     /// The passphrase that seals the keys in backups; left out while
@@ -140,6 +141,10 @@ pub(crate) struct BackupsPage {
     /// More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     restoring: Option<&'static str>,
+    /// With `restoring` at `ready`: the server can't restart itself, so the
+    /// restore waits for it to be restarted by hand. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    restart_by_hand: bool,
     /// When the last good backup was made.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_good: Option<String>,
@@ -246,6 +251,9 @@ pub(crate) struct Restoring {
     /// server.
     #[serde(skip_serializing_if = "Option::is_none")]
     backed_up_first: Option<String>,
+    /// Whether the server restarts itself on the backup; when it can't,
+    /// the restore waits for it to be restarted by hand.
+    restarts: bool,
 }
 
 fn backups(state: &AppState) -> Result<&Backups, Box<Response>> {
@@ -329,13 +337,6 @@ fn parse_hh_mm(text: &str) -> Option<u32> {
     (h < 24 && m < 60 && text.len() == 5).then_some(h * 60 + m)
 }
 
-/// The next time the daily backup runs after `now`.
-fn next_daily(now: i64, daily_at: u32) -> i64 {
-    const DAY: i64 = 86_400_000;
-    let today = now.div_euclid(DAY) * DAY + i64::from(daily_at) * 60_000;
-    if today > now { today } else { today + DAY }
-}
-
 fn now_ms(state: &AppState) -> i64 {
     let since = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
@@ -343,6 +344,7 @@ fn now_ms(state: &AppState) -> i64 {
 
 async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, BackupError> {
     let settings = backups.settings().await?;
+    let zone = state.context.zone();
     let folder = backups.folder().await?;
     let listed = backups.list().await?;
     let runs = backups.runs(50).await?;
@@ -398,14 +400,15 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         folder_is_default: settings.folder.is_none(),
         folder: folder.to_string_lossy().into_owned(),
         daily_at: hh_mm(settings.daily_at),
-        time_zone: "UTC",
+        time_zone: zone.name().to_owned(),
         keep_daily: settings.keep_daily,
         keep_weekly: settings.keep_weekly,
         passphrase: backups.passphrase().await?.map(|p| PassphraseInfo { set: rfc3339(p.set_at), current: p.current }),
         running: backups.stage().map(backups::Stage::as_str),
         restoring: backups.restore_stage().map(backups::RestoreStage::as_str),
+        restart_by_hand: backups.restore_stage() == Some(backups::RestoreStage::Ready) && state.restart.get().is_none(),
         last_good: backups.last_good().await?.map(rfc3339),
-        next: rfc3339(next_daily(now_ms(state), settings.daily_at)),
+        next: rfc3339(backups::next_daily(now_ms(state), settings.daily_at, &zone)),
         backups: entries,
         failures,
         watching: state.playback.get().map_or(0, |p| u32::try_from(p.watching()).unwrap_or(u32::MAX)),
@@ -826,8 +829,8 @@ async fn run_restore(
                     let _ = tokio::fs::remove_file(&path).await;
                 }
                 let backed_up_first = before.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-                restart_soon(&state);
-                (StatusCode::ACCEPTED, Json(Restoring { backed_up_first })).into_response()
+                let restarts = restart_soon(&state);
+                (StatusCode::ACCEPTED, Json(Restoring { backed_up_first, restarts })).into_response()
             }
             Err(err) => restore_failed(err),
         }
@@ -838,16 +841,18 @@ async fn run_restore(
     })
 }
 
-/// Restarts the server once the answer's had time to go.
-fn restart_soon(state: &AppState) {
+/// Restarts the server once the answer's had time to go; answers whether
+/// it can.
+fn restart_soon(state: &AppState) -> bool {
     let Some(restart) = state.restart.get().cloned() else {
         tracing::warn!("a restore is ready, but this server can't restart itself: restart it to finish");
-        return;
+        return false;
     };
     tokio::spawn(async move {
         tokio::time::sleep(RESTART_AFTER).await;
         restart.send_replace(true);
     });
+    true
 }
 
 /// Uploads a backup to a new server to restore it, with the setup code in
@@ -982,9 +987,6 @@ mod tests {
             assert_eq!(parse_hh_mm(bad), None, "{bad}");
         }
         assert_eq!(hh_mm(185), "03:05");
-        let day = 86_400_000;
-        assert_eq!(next_daily(10 * day + 60_000, 180), 10 * day + 180 * 60_000);
-        assert_eq!(next_daily(10 * day + 200 * 60_000, 180), 11 * day + 180 * 60_000);
     }
 
     #[test]
