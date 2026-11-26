@@ -246,7 +246,8 @@ impl LiveManager {
         };
         let plan = plan(&self.ff, &live.request, &probed)?;
         let slot = match plan.encoder {
-            Some(enc) => Some(self.slots.take(enc.hardware).ok_or_else(|| {
+            // An init made ahead gives its slot up (#141).
+            Some(enc) => Some(self.slots.take_yielding(enc.hardware, enc.hardware).await.ok_or_else(|| {
                 ApiError::Busy("every transcode slot is taken: no transcode is free for this channel".into())
             })?),
             None => None,
