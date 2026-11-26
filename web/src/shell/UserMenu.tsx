@@ -6,7 +6,7 @@ import { api, call, type Me } from "../api";
 import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
-import { PinPad, pinRefusal, restingFor, usePinSwitch } from "../signin/pin";
+import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
 import { applyTheme, storedTheme, themes, type Theme } from "./theme";
 
@@ -156,7 +156,7 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
   }
   const more = others.length > ROOM ? others.length - (ROOM - 1) : 0;
   const shown = more ? others.slice(0, ROOM - 1) : others;
-  const failed = refusal && refusal.kind !== "needed" ? (refusal.kind === "gone" ? t("pin.gone") : refusal.kind === "other" ? refusal.message : null) : null;
+  const failed = refusal && refusedWords(refusal, props.picks.find((p) => p.id === switching.variables?.profile)?.name ?? "");
   return (
     <div className="px-1 pb-1">
       <ul ref={list} className="flex flex-wrap gap-1" aria-label={t("switcher.label")} aria-busy={switching.isPending || undefined}>
@@ -189,7 +189,14 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
           </li>
         )}
       </ul>
-      <div role="alert">{failed && <p className="px-2 pt-1 text-sm text-danger">{failed}</p>}</div>
+      <div role="alert">
+        {failed && (
+          <p className="px-2 pt-1 text-sm text-ink-soft">
+            <strong className="block font-semibold text-danger">{failed.title}</strong>
+            {failed.more}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

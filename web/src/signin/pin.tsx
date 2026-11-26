@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure, tryAgainIn, type Me } from "../api";
+import { t } from "../i18n";
 import { cx, Icon } from "../ui";
 import { useSwitchProfile } from "./session";
 
@@ -30,6 +31,25 @@ export function pinRefusal(error: Error): PinRefusal {
   if (error.code === "pin_needed") return { kind: "needed" };
   if (error.status === 404) return { kind: "gone" };
   return { kind: "other", message: error.message };
+}
+
+/**
+ * What a switch refused without its PIN being typed says, where no PIN
+ * screen shows it: the household changed since the faces were shown.
+ */
+export function refusedWords(refusal: PinRefusal, name: string): { title: string; more?: string } | null {
+  switch (refusal.kind) {
+    case "stopped":
+      return { title: t("profiles:pin.stoppedTitle", { name }), more: t("profiles:pin.stopped") };
+    case "resting":
+      return { title: t("profiles:pin.restingTitle", { name }), more: `${t("profiles:pin.resting")} ${restingFor(refusal.until)}` };
+    case "gone":
+      return { title: t("profiles:pin.gone") };
+    case "other":
+      return { title: refusal.message };
+    default:
+      return null;
+  }
 }
 
 /** How long a resting PIN still rests, said: "Try again in 14 minutes." */
@@ -133,7 +153,8 @@ export function PinPad(props: {
   const press = (key: (typeof keys)[number]) => {
     if (props.readOnly) return;
     props.onChange(key === "erase" ? props.value.slice(0, -1) : digits(props.value + key));
-    props.inputRef.current?.focus();
+    // Back to the field for typing on; a touch screen keeps its keyboard away.
+    if (globalThis.matchMedia?.("(pointer: fine)").matches ?? true) props.inputRef.current?.focus();
   };
   return (
     <div className={cx("pin-pad", props.size === "menu" ? "pin-menu" : "pin-page")}>

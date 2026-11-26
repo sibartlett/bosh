@@ -9,12 +9,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, call } from "../api";
 import { Button, Icon, Notice, Problem, Spinner } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
-import { PinPad, pinRefusal, restingFor, usePinSwitch } from "./pin";
+import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
 import { picksQuery, serverQuery, useSwitchProfile, type Pick } from "./session";
 
 export function WhoIsWatchingPage() {
@@ -26,9 +26,12 @@ export function WhoIsWatchingPage() {
   const switching = useSwitchProfile(() => navigate("/", { replace: true }));
   const refusal = switching.error ? pinRefusal(switching.error) : null;
   const chosen = switching.variables?.profile;
-  // It asked for a PIN after all (the household changed meanwhile).
+  // It asked for a PIN after all (the household changed meanwhile): its
+  // lock shows once the faces are asked for again.
   useEffect(() => {
-    if (refusal?.kind === "needed" && chosen) navigate(`/profiles/${chosen}`);
+    if (refusal?.kind !== "needed" || !chosen) return;
+    void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
@@ -44,7 +47,7 @@ export function WhoIsWatchingPage() {
     switching.mutate({ profile: pick.id });
   };
   const name = server.data?.name;
-  const said = refusal && refusal.kind !== "needed" ? (refusal.kind === "other" ? refusal.message : refusal.kind === "gone" ? t("pin.gone") : null) : null;
+  const said = refusal && refusedWords(refusal, picks.data?.find((p) => p.id === chosen)?.name ?? "");
   return (
     <Door screen="who">
       <title>{t("who.pageTitle", { server: name || "Bosh" })}</title>
@@ -52,7 +55,11 @@ export function WhoIsWatchingPage() {
         <Title className="text-title">{t("who.title")}</Title>
         {name && <p className="mt-2 text-muted">{t("who.on", { server: name })}</p>}
         <div role="alert" className={said || signOut.error ? "mx-auto mt-6 max-w-[28rem] text-left" : undefined}>
-          {said && <Notice tone="problem" title={said} live={false} />}
+          {said && (
+            <Notice tone="problem" title={said.title} live={false}>
+              {said.more}
+            </Notice>
+          )}
           {signOut.error && <Problem error={signOut.error} />}
         </div>
         {picks.error && !picks.data ? (
@@ -92,6 +99,8 @@ export function ProfilePinPage() {
   const { id = "" } = useParams();
   const picks = useQuery(picksQuery);
   const pick = picks.data?.find((p) => p.id === id);
+  // The server asked for its PIN, though the faces said it wouldn't.
+  const asks = (useLocation().state as { asks?: boolean } | null)?.asks === true;
   if (picks.error && !picks.data) {
     return (
       <Door screen="pin">
@@ -111,7 +120,7 @@ export function ProfilePinPage() {
     );
   }
   // Not the account's, or asks nothing: chosen from the faces.
-  if (!pick || !pick.pin_needed) return <Navigate to="/profiles" replace />;
+  if (!pick || (!pick.pin_needed && !asks)) return <Navigate to="/profiles" replace />;
   return <PinScreen key={pick.id} pick={pick} main={picks.data.find((p) => p.main)} />;
 }
 

@@ -320,3 +320,29 @@ test("on a TV, Who's watching? starts on the first face, and the remote's arrows
     vi.restoreAllMocks();
   }
 });
+
+test("a profile that asks for its PIN after all, since the faces were shown, asks for it", async () => {
+  let pinSet = false;
+  household(kids, ({ pin }) => {
+    if (!pin) {
+      pinSet = true;
+      return { status: 403, body: { code: "pin_needed", message: "Enter the profile's PIN." } };
+    }
+    return switched();
+  }, {
+    // The faces were shown before Robin's PIN was set.
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: picksFrom(kids).map((p) => ({ ...p, pin_needed: p.name === "Robin" ? pinSet : p.pin_needed })) }),
+  });
+  const user = userEvent.setup();
+  start("/profiles");
+  await user.click(await screen.findByRole("button", { name: "Robin" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Enter Robin's PIN" })).toBeTruthy();
+});
+
+test("a switch refused for a stopped PIN, where none was asked, says so", async () => {
+  household(kids, () => ({ status: 403, body: { code: "pin_locked", message: "Locked." } }));
+  const user = userEvent.setup();
+  start("/profiles");
+  await user.click(await screen.findByRole("button", { name: "Robin" }));
+  expect(await screen.findByText("Robin's PIN has stopped working")).toBeTruthy();
+});

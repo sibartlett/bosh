@@ -159,6 +159,7 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
   const { t } = useTranslation("shell");
   return (
     <aside
+      data-tv="rail"
       aria-label={t("destinations")}
       className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
     >

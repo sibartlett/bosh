@@ -32,7 +32,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
-import { askToPlay, problemOf } from "./player/problems";
+import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { notePlaying, notePosition, type Opened } from "./player/store";
 import { obey, reportState, type PlayerCommand, type TargetState } from "./remote/socket";
@@ -457,7 +457,7 @@ export function PlayerPage(props: {
   } else if (error) {
     card = (
       <ErrorCard
-        problem={problemOf(error)}
+        problem={visible(problemOf(error), !!info.data, error)}
         title={title}
         admin={admin}
         onRetry={() => {
@@ -1513,7 +1513,7 @@ function Playing(props: {
     if (native) video.addEventListener("error", failed);
     globalThis.addEventListener("pagehide", leaving);
     // Where it is, for switching profile, which takes its stop report.
-    notePosition(() => (gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) }));
+    const forgetPosition = notePosition(() => (gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) }));
     let pausedFor = 0;
     const every = setInterval(() => {
       // Ended: the stop was reported, and the session is over.
@@ -1559,7 +1559,7 @@ function Playing(props: {
       video.removeEventListener("timeupdate", timeupdate);
       video.removeEventListener("error", failed);
       globalThis.removeEventListener("pagehide", leaving);
-      notePosition(null);
+      forgetPosition();
       leaving();
       gone = true;
       destroy();
@@ -1615,4 +1615,13 @@ function Playing(props: {
       aria-hidden={!active}
     />
   );
+}
+
+/**
+ * A play request the server answered as for nothing there: Nothing here,
+ * unless the work is there to see, when it was the copy asked for that's
+ * gone, said in the server's words.
+ */
+function visible(problem: Problem, workShown: boolean, error: Error): Problem {
+  return problem.kind === "nothing-here" && workShown ? { kind: "other", message: error.message } : problem;
 }

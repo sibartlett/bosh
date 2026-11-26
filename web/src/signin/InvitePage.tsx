@@ -4,7 +4,7 @@
 // and a password, and in to the new account's main profile. A used or
 // expired invitation says so, and makes nothing; so does a wrong code,
 // which counts against the address's tries like a setup code.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -14,7 +14,7 @@ import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
 import { Button, Field, Icon, Notice, Problem, Spinner } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
-import { serverQuery, useSignIn } from "./session";
+import { nowWatching, serverQuery, useSignIn } from "./session";
 import "./profiles.css";
 
 /** 16 letters and digits. */
@@ -106,19 +106,13 @@ function BackToSignIn() {
   );
 }
 
-/** Why an invitation can't be used, as its screen: wrong, used, expired or withdrawn. */
+/**
+ * Why an invitation can't be used, as its screen: a wrong code, or one
+ * used, withdrawn or expired (the server doesn't say which).
+ */
 function Unusable({ error }: { error: Failure }) {
   const { t } = useTranslation("signin");
-  const [title, body] =
-    error.status === 404
-      ? [t("invite.wrongTitle"), t("invite.wrong")]
-      : error.reason === "used"
-        ? [t("invite.usedTitle"), `${t("invite.used")} ${t("invite.askNew")}`]
-        : error.reason === "expired"
-          ? [t("invite.expiredTitle"), `${t("invite.expired")} ${t("invite.askNew")}`]
-          : error.reason === "withdrawn"
-            ? [t("invite.withdrawnTitle"), `${t("invite.withdrawn")} ${t("invite.askNew")}`]
-            : [t("invite.goneTitle"), `${t("invite.gone")} ${t("invite.askNew")}`];
+  const [title, body] = error.status === 404 ? [t("invite.wrongTitle"), t("invite.wrong")] : [t("invite.goneTitle"), `${t("invite.gone")} ${t("invite.askNew")}`];
   return (
     <Door screen="invite-unusable">
       <PageTitle />
@@ -198,6 +192,7 @@ type Preview = components["schemas"]["InvitationPreviewView"];
 function Accept({ code, preview }: { code: string; preview: Preview }) {
   const { t } = useTranslation(["signin", "setup"]);
   const navigate = useNavigate();
+  const client = useQueryClient();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [problems, setProblems] = useState<{ name?: string; password?: string }>({});
@@ -206,8 +201,12 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
   const form = useRef<HTMLFormElement>(null);
   const accept = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
-    // In to the new account's main profile: its only one.
-    () => navigate("/", { replace: true }),
+    // In to the new account's main profile, its only one; whoever was
+    // signed in on this browser before leaves nothing behind.
+    (me) => {
+      nowWatching(client, me);
+      navigate("/", { replace: true });
+    },
   );
   const failure = accept.error instanceof Failure ? accept.error : null;
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
@@ -258,7 +257,7 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
     accept.mutate({ name: n, password });
   };
   const until = date(new Date(preview.expires), { month: "long", day: "numeric" });
-  const other = accept.error && !(failure && (Object.keys(failure.fields).length > 0 || failure.status === 429));
+  const other = accept.error && !(failure && (Object.keys(failure.fields).length > 0 || (failure.status === 429 && failure.retryAfter !== undefined)));
   const said: ReactNode =
     waitUntil !== null && failure?.retryAfter ? t("setup:account.tooMany", { wait: tryAgainIn(failure.retryAfter) }) : other ? accept.error?.message : undefined;
   return (

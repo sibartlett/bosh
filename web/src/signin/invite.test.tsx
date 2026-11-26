@@ -77,31 +77,23 @@ test("a password the server turns down is said beside its field, and crossed in 
 });
 
 test("a used, expired or withdrawn invitation says so, and offers sign-in", async () => {
-  const gone = (reason?: string) => () => ({ status: 409, body: { code: "invitation_gone", message: "This invitation can't be used.", ...(reason ? { details: { reason } } : {}) } });
-  for (const [reason, title] of [
-    ["used", "This invitation has been used"],
-    ["expired", "This invitation has expired"],
-    ["withdrawn", "This invitation was withdrawn"],
-    [undefined, "This invitation can't be used anymore"],
-  ] as const) {
-    invitations(gone(reason));
-    start(`/invite/${CODE}`);
-    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
-    expect(screen.getByText(/Ask whoever sent it for a new one\./)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to sign in" }).getAttribute("href")).toBe("/sign-in");
-    expect(screen.queryByLabelText("Password")).toBeNull();
-    cleanup();
-  }
+  // As the server answers: it doesn't say which.
+  invitations(() => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } } }));
+  start(`/invite/${CODE}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "This invitation can't be used anymore" })).toBeTruthy();
+  expect(screen.getByText(/used, withdrawn or it has expired.*Ask whoever sent it for a new one\./)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to sign in" }).getAttribute("href")).toBe("/sign-in");
+  expect(screen.queryByLabelText("Password")).toBeNull();
 });
 
 test("an invitation used up while its form was open says so on accepting", async () => {
-  invitations(waiting, () => ({ status: 409, body: { code: "invitation_gone", message: "This invitation can't be used.", details: { reason: "used" } } }));
+  invitations(waiting, () => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } } }));
   const user = userEvent.setup();
   start(`/invite/${CODE}`);
   await user.type(await screen.findByLabelText("Sign-in name"), "robin");
   await user.type(screen.getByLabelText("Password"), "a good long password");
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "This invitation has been used" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "This invitation can't be used anymore" })).toBeTruthy();
 });
 
 test("a wrong code says so, and is asked for once only", async () => {

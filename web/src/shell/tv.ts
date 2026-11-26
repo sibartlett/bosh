@@ -52,7 +52,7 @@ type Part = "rail" | "bar" | "page";
  * with Left, the top bar with Up from the top of the page.
  */
 function part(el: Element): Part {
-  return el.closest("aside") ? "rail" : el.closest("header") ? "bar" : "page";
+  return el.closest("[data-tv=rail]") ? "rail" : el.closest("[data-tv=bar]") ? "bar" : "page";
 }
 
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
@@ -73,7 +73,7 @@ function nearest(from: Element, key: string): HTMLElement | null {
   for (const set of reachable(from, key, candidates(from))) {
     const found = closest(from, key, set);
     if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
-      const here = document.querySelector<HTMLElement>("aside [aria-current]");
+      const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
       return here && shown(here) ? here : found;
     }
     if (found) return found;
@@ -183,7 +183,7 @@ const backKeys = new Set(["GoBack", "BrowserBack"]);
 const arrows = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function onKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const here = document.activeElement;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
@@ -211,8 +211,13 @@ function onKey(e: KeyboardEvent) {
   }
   if (back) {
     e.preventDefault();
-    // A menu or dialog closes as Escape closes it; else back a page.
-    if (document.querySelector("dialog[open], [role=dialog]")) escape();
+    // A dialog closes as Escape closes it (a script's Escape doesn't
+    // cancel a modal dialog: its cancel is sent itself); a menu, too; else
+    // back a page.
+    const dialog = [...document.querySelectorAll("dialog[open]")].pop();
+    if (dialog) {
+      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) (dialog as HTMLDialogElement).close();
+    } else if (document.querySelector("[role=dialog]")) escape();
     else history.back();
     return;
   }
@@ -232,14 +237,15 @@ export function startTv() {
   document.documentElement.classList.toggle("tv", on);
   if (!on || started) return;
   started = true;
-  // First of the page's own listeners (it runs before the page draws), so
-  // the player's keys are kept from it where the arrows move between its buttons.
-  document.addEventListener("keydown", onKey);
+  // Before the page's own listeners, React's among them, so the player's
+  // keys (the seek bar's Up and Down) are kept from it where the arrows
+  // move between its buttons. What a control keeps, it gets (`owns`).
+  document.addEventListener("keydown", onKey, true);
 }
 
 /** Stops TV mode: for tests. */
 export function stopTv() {
-  document.removeEventListener("keydown", onKey);
+  document.removeEventListener("keydown", onKey, true);
   document.documentElement.classList.remove("tv");
   started = false;
 }
