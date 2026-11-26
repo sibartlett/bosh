@@ -29,7 +29,7 @@ use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use context::Context;
-use futures_util::Stream;
+use futures_util::{FutureExt, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
@@ -37,7 +37,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::{AppState, Viewer};
+use crate::{AppState, Auth, Viewer};
 
 /// How long events are kept for clients that reconnect.
 pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
@@ -46,6 +46,26 @@ pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 pub const KEPT_AT_MOST: usize = 65_536;
 /// How often a comment line keeps proxies from closing a quiet stream.
 pub const KEEP_ALIVE: Duration = Duration::from_secs(30);
+/// How often a stream checks its sign-in still holds, as it was: one
+/// signed out, disabled, switched or no longer an administrator's ends
+/// within this (accounts.md#sessions).
+pub const CHECK_EVERY: Duration = Duration::from_secs(30);
+
+/// A stream's sign-in, to check it still holds.
+pub(crate) struct SignIn {
+    pub(crate) auth: Arc<dyn Auth>,
+    pub(crate) headers: HeaderMap,
+}
+
+impl SignIn {
+    /// Whether it's still `viewer`'s; yes when it can't be told now.
+    async fn holds(&self, viewer: &Viewer) -> bool {
+        match self.auth.check(&self.headers, false).await {
+            Err(()) => true,
+            Ok(now) => now.as_ref() == Some(viewer),
+        }
+    }
+}
 
 /// The event types the server sends. More will come: a client ignores a
 /// type it doesn't know.
@@ -311,7 +331,9 @@ pub struct EventsQuery {
 /// one as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`
 /// when that's more than the server keeps (at least an hour). A comment
 /// line comes every 30 seconds. The stream ends when the server stops,
-/// after `server_stopping`.
+/// after `server_stopping`; and, with no event, within 30 seconds of its
+/// sign-in ending or changing (signed out, the profile switched or
+/// deleted, the role changed): the client asks who is signed in again.
 #[utoipa::path(
     get,
     path = "/events",
@@ -345,7 +367,8 @@ pub(crate) async fn stream(
         // taken as one the server hasn't reached, which sends `reset`.
         Some(header.to_str().ok().and_then(|v| v.trim().parse().ok()).unwrap_or(u64::MAX))
     });
-    let events = events(state.hub.clone(), viewer, after, state.stopping.subscribe());
+    let sign_in = SignIn { auth: state.auth.clone(), headers: headers.clone() };
+    let events = events(state.hub.clone(), viewer, after, state.stopping.subscribe(), Some(sign_in));
     let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)).into_response();
     // nginx buffers answers unless told not to, which holds events back.
     response.headers_mut().insert("x-accel-buffering", axum::http::HeaderValue::from_static("no"));
@@ -361,6 +384,9 @@ struct Reader {
     stopping: watch::Receiver<bool>,
     /// Whether this stream has sent `server_stopping`.
     told_stopping: bool,
+    /// Checked every [`CHECK_EVERY`]; none in tests that don't.
+    sign_in: Option<SignIn>,
+    check: tokio::time::Interval,
 }
 
 /// The events for `viewer` after `after` (or from now), until the server
@@ -370,6 +396,7 @@ fn events(
     viewer: Viewer,
     after: Option<u64>,
     stopping: watch::Receiver<bool>,
+    sign_in: Option<SignIn>,
 ) -> impl Stream<Item = Result<SseEvent, Infallible>> + Send + 'static {
     // Subscribed before the first read, so nothing published between the
     // two is missed.
@@ -388,9 +415,20 @@ fn events(
             last
         }
     };
-    let reader = Reader { hub, viewer, last, pending, latest, stopping, told_stopping: false };
+    // Its first tick is at once: a check as the stream starts waiting.
+    let mut check = tokio::time::interval(CHECK_EVERY);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let reader = Reader { hub, viewer, last, pending, latest, stopping, told_stopping: false, sign_in, check };
     futures_util::stream::unfold(reader, |mut r| async move {
         loop {
+            // Checked when due even while events keep coming, so a busy
+            // stream ends as soon as an idle one.
+            if let Some(sign_in) = &r.sign_in
+                && r.check.tick().now_or_never().is_some()
+                && !sign_in.holds(&r.viewer).await
+            {
+                return None;
+            }
             if let Some(event) = r.pending.pop_front() {
                 return Some((Ok(event), r));
             }
@@ -431,6 +469,11 @@ fn events(
             tokio::select! {
                 changed = r.latest.changed() => if changed.is_err() { return None },
                 changed = r.stopping.changed() => if changed.is_err() { return None },
+                _ = r.check.tick(), if r.sign_in.is_some() => {
+                    if let Some(sign_in) = &r.sign_in && !sign_in.holds(&r.viewer).await {
+                        return None;
+                    }
+                }
             }
         }
     })
@@ -531,7 +574,7 @@ mod tests {
     async fn a_stream_sends_what_its_viewer_may_see_then_ends_when_the_server_stops() {
         let (_clock, hub) = hub();
         let (stop, stopping) = stopping();
-        let mut stream = Box::pin(events(hub.clone(), viewer(false), None, stopping));
+        let mut stream = Box::pin(events(hub.clone(), viewer(false), None, stopping, None));
         hub.publish(event(Audience::Administrators));
         let mine = hub.publish(event(Audience::Profile(viewer(false).profile)));
         let sent = next(&mut stream).await.unwrap_or_default();
@@ -544,13 +587,47 @@ mod tests {
         assert!(next(&mut stream).await.is_none(), "then the stream ends");
     }
 
+    /// A sign-in that holds until it's ended.
+    struct Ending(Arc<Mutex<Option<Viewer>>>);
+
+    impl Auth for Ending {
+        fn viewer<'a>(
+            &'a self,
+            _: &'a HeaderMap,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Viewer>> + Send + 'a>> {
+            Box::pin(std::future::ready(*self.0.lock().unwrap_or_else(PoisonError::into_inner)))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_ends_once_its_sign_in_no_longer_holds() {
+        let (_clock, hub) = hub();
+        let (_stop, stopping) = stopping();
+        let now = Arc::new(Mutex::new(Some(viewer(true))));
+        let sign_in = SignIn { auth: Arc::new(Ending(now.clone())), headers: HeaderMap::new() };
+        let mut stream = Box::pin(events(hub.clone(), viewer(true), None, stopping, Some(sign_in)));
+        let first = hub.publish(event(Audience::Administrators));
+        assert!(next(&mut stream).await.unwrap_or_default().contains(&first.to_string()));
+
+        // Still an administrator's after a check: it carries on.
+        tokio::time::advance(CHECK_EVERY + Duration::from_secs(1)).await;
+        let second = hub.publish(event(Audience::Administrators));
+        assert!(next(&mut stream).await.unwrap_or_default().contains(&second.to_string()));
+
+        // Made a member: the next check ends it, even with events waiting.
+        *now.lock().unwrap_or_else(PoisonError::into_inner) = Some(viewer(false));
+        tokio::time::advance(CHECK_EVERY).await;
+        hub.publish(event(Audience::Everyone));
+        assert!(next(&mut stream).await.is_none(), "it ends within a check");
+    }
+
     #[tokio::test]
     async fn a_stream_that_starts_after_the_stop_is_still_told() {
         let (_clock, hub) = hub();
         let (stop, stopping) = stopping();
         hub.publish(event(Audience::Everyone));
         stop.send_replace(true);
-        let mut late = Box::pin(events(hub.clone(), viewer(false), None, stopping));
+        let mut late = Box::pin(events(hub.clone(), viewer(false), None, stopping, None));
         let sent = next(&mut late).await.unwrap_or_default();
         assert!(sent.contains("server_stopping"), "{sent}");
         assert!(next(&mut late).await.is_none());
@@ -568,7 +645,7 @@ mod tests {
         hub.publish(scan(1, false));
         let latest = hub.latest();
         let (_stop, stopping) = stopping();
-        let mut fresh = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone()));
+        let mut fresh = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone(), None));
         let sent = next(&mut fresh).await.unwrap_or_default();
         assert!(sent.contains("event: scan_started") && sent.contains(&format!("id: {latest}")), "{sent}");
         assert!(
@@ -582,13 +659,13 @@ mod tests {
 
         // A client that reconnects in time gets what it missed instead.
         hub.publish(scan(3, true));
-        let mut back = Box::pin(events(hub.clone(), viewer(false), Some(after), stopping.clone()));
+        let mut back = Box::pin(events(hub.clone(), viewer(false), Some(after), stopping.clone(), None));
         let sent = next(&mut back).await.unwrap_or_default();
         assert!(sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
         assert!(tokio::time::timeout(Duration::from_millis(50), back.next()).await.is_err(), "nothing more");
 
         // One that missed too much gets `reset`, then the scans running.
-        let mut reset = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping));
+        let mut reset = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping, None));
         assert!(next(&mut reset).await.unwrap_or_default().contains("event: reset"));
         let sent = next(&mut reset).await.unwrap_or_default();
         assert!(sent.contains("event: scan_started") && sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
@@ -601,11 +678,11 @@ mod tests {
         let b = hub.publish(event(Audience::Everyone));
 
         let (_stop, stopping) = stopping();
-        let mut caught_up = Box::pin(events(hub.clone(), viewer(false), Some(a), stopping.clone()));
+        let mut caught_up = Box::pin(events(hub.clone(), viewer(false), Some(a), stopping.clone(), None));
         let sent = next(&mut caught_up).await.unwrap_or_default();
         assert!(sent.contains(&format!("id: {b}")), "{sent}");
 
-        let mut from_elsewhere = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping));
+        let mut from_elsewhere = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping, None));
         let sent = next(&mut from_elsewhere).await.unwrap_or_default();
         assert!(sent.contains("event: reset") && sent.contains(&format!("id: {b}")), "{sent}");
     }

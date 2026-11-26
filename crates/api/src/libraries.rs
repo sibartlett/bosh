@@ -31,6 +31,10 @@ pub(crate) struct LibraryInfo {
     name: String,
     /// `movies`, `shows`, `music`, `audiobooks`, `podcasts` or `videos`.
     kind: String,
+    /// The profile hides it from its Home and navigation; it's still open
+    /// to search and links.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
 }
 
 /// The libraries, in the profile's order.
@@ -136,8 +140,8 @@ impl LibraryDetailInfo {
     }
 }
 
-/// The libraries the profile sees, in its order. Until profiles' limits
-/// (phase 1b), every profile sees every library, in the shared order.
+/// The libraries the profile sees, in its own order (or the shared one),
+/// each saying whether the profile hides it from Home and navigation.
 #[utoipa::path(
     get,
     path = "/libraries",
@@ -150,14 +154,14 @@ impl LibraryDetailInfo {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if state.auth.viewer(&headers).await.is_none() {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
-    }
-    match state.catalog.libraries().await {
+    };
+    match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
             let items = libraries
                 .into_iter()
-                .map(|library| LibraryInfo { id: library.id, name: library.name, kind: library.kind })
+                .map(|l| LibraryInfo { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden })
                 .collect();
             Json(LibraryList { items }).into_response()
         }
@@ -1180,7 +1184,22 @@ pub(crate) async fn folders(
     }
 }
 
+/// An administrator, with administration confirmed
+/// (accounts.md#confirming-for-administration): for Settings' routes.
 pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
+    let viewer = manager(state, headers).await?;
+    if !state.auth.confirmed(headers).await {
+        return Err(Box::new(
+            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
+        ));
+    }
+    Ok(viewer)
+}
+
+/// An administrator's profile, for what an administrator does outside
+/// Settings (a work's metadata, Needs a match, problems), which never asks
+/// the password again.
+pub(crate) async fn manager(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
     match state.auth.viewer(headers).await {
         None => Err(Box::new(ApiError::unauthorized().into_response())),
         Some(viewer) if !viewer.admin => {

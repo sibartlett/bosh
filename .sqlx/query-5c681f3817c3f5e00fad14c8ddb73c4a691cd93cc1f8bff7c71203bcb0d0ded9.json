@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", name, password_hash, disabled AS \"disabled: bool\" FROM accounts WHERE name = ?1",
+  "query": "SELECT id AS \"id: Uuid\", name, password_hash, disabled AS \"disabled: bool\",\n                      password_change_needed AS \"password_change_needed: bool\"\n               FROM accounts WHERE name = ?1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "disabled"
           }
         }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       false,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "eea608baba68b4995ab73bfa00f1f5201332f8b605d94db6d59521b24133dfd4"
+  "hash": "5c681f3817c3f5e00fad14c8ddb73c4a691cd93cc1f8bff7c71203bcb0d0ded9"
 }

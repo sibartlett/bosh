@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pin_hash, pin_wrong FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "pin_hash",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "pin_hash"
+          }
+        }
+      },
+      {
+        "name": "pin_wrong",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "pin_wrong"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "13faefe4a65e4a05c4fc1093704f019e76b5be4f26d35f32bb8e9766d13de9b9"
+}

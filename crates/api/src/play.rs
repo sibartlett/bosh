@@ -710,6 +710,29 @@ pub(crate) async fn report(
     }
 }
 
+/// A player's last position, sent with a request that ends what it plays
+/// for (signing out, switching profile): its stop report, which after the
+/// request would be refused.
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LastPosition {
+    /// The playback session.
+    id: Uuid,
+    /// Where it stopped.
+    position_ms: i64,
+}
+
+/// Stops `last`'s session at its position, as a stop report would. A
+/// session gone, or not the profile's, is let be: the request it came with
+/// goes on.
+pub(crate) async fn stop_at(state: &AppState, profile: Uuid, last: Option<LastPosition>) {
+    let (Some(last), Some(playback)) = (last, state.playback.get()) else { return };
+    let report = Report { measures: Measures::default(), position_ms: last.position_ms, state: PlayState::Stopped };
+    if let Err(err) = playback.report(profile, last.id, report).await {
+        tracing::debug!("a last position wasn't taken: {err}");
+    }
+}
+
 /// A session's stream (playback.md#streams): its file, with ranges, or its
 /// HLS playlists and segments. The key is the session's own; it takes no
 /// cookie or token, and answers any origin.

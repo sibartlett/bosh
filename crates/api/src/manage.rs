@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::{IMMUTABLE, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid, publish};
+use crate::libraries::{invalid, manager, publish};
 
 /// The kinds of picture a work's page offers to choose.
 const CHOOSABLE: &[&str] = &["poster", "backdrop"];
@@ -200,7 +200,7 @@ pub(crate) async fn candidates(
     headers: HeaderMap,
     query: Result<Query<CandidatesQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Query(query)) = query else {
@@ -283,7 +283,7 @@ pub(crate) async fn candidate_poster(
     headers: HeaderMap,
     path: Result<Path<(String, String)>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path((provider_name, file))) = path else {
@@ -420,7 +420,7 @@ pub(crate) async fn match_work(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<MatchRequest>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(work)) = id else {
@@ -568,7 +568,7 @@ pub(crate) async fn get_fields(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(work)) = id else {
@@ -623,7 +623,7 @@ pub(crate) async fn change_fields(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<FieldsChange>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(work)) = id else {
@@ -709,7 +709,7 @@ pub(crate) async fn artwork(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(work)) = id else {
@@ -779,7 +779,7 @@ pub(crate) async fn artwork_option(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     query: Result<Query<crate::artwork::PictureQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path((work, option))) = path else {
@@ -847,7 +847,7 @@ pub(crate) async fn choose_artwork(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     request: Result<Json<ArtworkChoice>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path((work, kind))) = path else {
@@ -894,7 +894,7 @@ pub(crate) async fn scan(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(work)) = id else {

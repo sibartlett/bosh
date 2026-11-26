@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE profiles SET subtitle_language = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d21a2d3c8cfa8874d906cbbf8d1d0407a77bd7f94958500c5a2ce39598fe0b27"
+}

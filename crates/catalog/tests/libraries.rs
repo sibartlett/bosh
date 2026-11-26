@@ -110,3 +110,34 @@ async fn what_cant_make_a_library_is_refused() {
     }
     assert!(catalog.libraries().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_profile_orders_and_hides_libraries_for_itself() {
+    let (_dir, catalog) = catalog().await;
+    let mut ids = Vec::new();
+    for (name, root) in [("Movies", "/media/movies"), ("Shows", "/media/shows"), ("Kids", "/media/kids")] {
+        let mut library = movies(&[root]);
+        library.name = name.into();
+        ids.push(catalog.add_library(library).await.unwrap().library.id);
+    }
+    let (sam, kid) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let names = |listed: Vec<catalog::ProfileLibrary>| {
+        listed
+            .into_iter()
+            .map(|l| format!("{}{}", l.library.name, if l.hidden { " (hidden)" } else { "" }))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(catalog.profile_libraries(kid).await.unwrap()), ["Movies", "Shows", "Kids"]);
+
+    catalog.set_profile_libraries(kid, Some(&[ids[2]]), &[ids[1]]).await.unwrap();
+    assert_eq!(names(catalog.profile_libraries(kid).await.unwrap()), ["Kids", "Movies", "Shows (hidden)"]);
+    assert_eq!(names(catalog.profile_libraries(sam).await.unwrap()), ["Movies", "Shows", "Kids"], "only its own");
+    // Back to the shared order, keeping what it hides.
+    catalog.set_profile_libraries(kid, None, &[ids[1]]).await.unwrap();
+    assert_eq!(names(catalog.profile_libraries(kid).await.unwrap()), ["Movies", "Shows (hidden)", "Kids"]);
+
+    let twice = catalog.set_profile_libraries(kid, Some(&[ids[0], ids[0]]), &[]).await;
+    assert!(matches!(twice, Err(CatalogError::Invalid { field: "libraries", .. })), "{twice:?}");
+    let unknown = catalog.set_profile_libraries(kid, None, &[Uuid::from_u128(77)]).await;
+    assert!(matches!(unknown, Err(CatalogError::Invalid { field: "libraries", .. })), "{unknown:?}");
+}

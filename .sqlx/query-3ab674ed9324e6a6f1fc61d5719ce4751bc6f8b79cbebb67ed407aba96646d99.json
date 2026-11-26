@@ -1,0 +1,105 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "home: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "home"
+          }
+        }
+      },
+      {
+        "name": "disabled: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "disabled"
+          }
+        }
+      },
+      {
+        "name": "disabled_at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "disabled_at"
+          }
+        }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "last_seen!: i64",
+        "ordinal": 7,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3ab674ed9324e6a6f1fc61d5719ce4751bc6f8b79cbebb67ed407aba96646d99"
+}

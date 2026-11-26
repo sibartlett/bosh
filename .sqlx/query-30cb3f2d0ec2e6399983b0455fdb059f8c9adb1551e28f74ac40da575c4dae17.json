@@ -1,0 +1,158 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.id AS \"id: Uuid\", i.note, i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.created, i.expires, i.used, i.used_by, i.account_id AS \"account: Uuid\", i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by\n               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "home: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "home"
+          }
+        }
+      },
+      {
+        "name": "limits",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "limits"
+          }
+        }
+      },
+      {
+        "name": "made_by?",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "expires"
+          }
+        }
+      },
+      {
+        "name": "used",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "used"
+          }
+        }
+      },
+      {
+        "name": "used_by",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "used_by"
+          }
+        }
+      },
+      {
+        "name": "account: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "withdrawn",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "withdrawn"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "30cb3f2d0ec2e6399983b0455fdb059f8c9adb1551e28f74ac40da575c4dae17"
+}

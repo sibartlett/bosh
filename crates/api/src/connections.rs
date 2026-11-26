@@ -456,13 +456,7 @@ pub(crate) async fn remove(
 }
 
 async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
-    match state.auth.viewer(headers).await {
-        None => Err(Box::new(ApiError::unauthorized().into_response())),
-        Some(viewer) if !viewer.admin => {
-            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response()))
-        }
-        Some(viewer) => Ok(viewer),
-    }
+    crate::libraries::admin(state, headers).await
 }
 
 fn invalid(field: &'static str, why: impl Into<Text>) -> Response {

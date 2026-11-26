@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, publish};
+use crate::libraries::{manager, publish};
 use crate::manage::CandidateInfo;
 use crate::time::rfc3339;
 
@@ -154,7 +154,7 @@ pub(crate) async fn list(
     headers: HeaderMap,
     query: Result<Query<WaitingQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Query(query)) = query else {
@@ -204,7 +204,7 @@ pub(crate) async fn own(
     headers: HeaderMap,
     work: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let waiting = match waiting(&state, work).await {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "9747a3c5430c8307c7f24ef724eb0cd36ccfdaf6c2ec773a1ef51104611e7b16"
+}

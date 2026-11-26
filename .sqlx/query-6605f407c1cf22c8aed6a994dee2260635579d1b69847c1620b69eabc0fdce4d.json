@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.id AS \"id: Uuid\", i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.expires, i.used, i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.code_hash = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "home: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "home"
+          }
+        }
+      },
+      {
+        "name": "limits",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "limits"
+          }
+        }
+      },
+      {
+        "name": "made_by?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "expires"
+          }
+        }
+      },
+      {
+        "name": "used",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "used"
+          }
+        }
+      },
+      {
+        "name": "withdrawn",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "withdrawn"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6605f407c1cf22c8aed6a994dee2260635579d1b69847c1620b69eabc0fdce4d"
+}

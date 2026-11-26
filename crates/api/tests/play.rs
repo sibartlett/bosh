@@ -220,6 +220,27 @@ async fn a_work_plays_from_its_keyed_address_with_ranges_until_it_stops() {
 }
 
 #[tokio::test]
+async fn a_sign_out_keeps_where_the_player_stopped() {
+    let s = server(Some(SAM), true).await;
+    let decision = json(s.play(browser()).await).await;
+    let session = decision["session"].as_str().unwrap();
+    let not_one = s.send(Method::POST, "/api/v1/auth/sign-out", Some(json!({ "position": 1 })), &[]).await;
+    assert_eq!(not_one.status(), StatusCode::NO_CONTENT, "a body that isn't one still signs out");
+    let last = json!({ "playback": { "id": session, "position_ms": 90_000 } });
+    let signed_out = s.send(Method::POST, "/api/v1/auth/sign-out", Some(last), &[]).await;
+    assert_eq!(signed_out.status(), StatusCode::NO_CONTENT);
+    let url = decision["url"].as_str().unwrap();
+    assert_eq!(s.send(Method::GET, url, None, &[]).await.status(), StatusCode::GONE, "the session ended");
+    let resumed = json(s.play(browser()).await).await;
+    assert_eq!(resumed["start_ms"], 90_000, "played again, it resumes where it stopped");
+
+    // A session gone already, or none, doesn't keep it from signing out.
+    let again = json!({ "playback": { "id": session, "position_ms": 1_000 } });
+    assert_eq!(s.send(Method::POST, "/api/v1/auth/sign-out", Some(again), &[]).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.send(Method::POST, "/api/v1/auth/sign-out", None, &[]).await.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 async fn what_doesnt_play_says_why() {
     let s = server(Some(SAM), true).await;
     let profile = json!({ "containers": ["webm"], "video": [{ "codec": "vp9" }], "audio_decode": ["opus"] });

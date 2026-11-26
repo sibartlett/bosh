@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE accounts SET disabled = 0, disabled_at = NULL WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1ee944d0e6a1bb0b8b3ecfac4652ce20bc364e1863e7bca7fc2f1e1d9e4c4a81"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE profiles SET role = ?2 WHERE account_id = ?1 AND role = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8a04a16c15c5a59b143dbeaa92b34572599355e60a199431d0baa0af43af6d11"
+}

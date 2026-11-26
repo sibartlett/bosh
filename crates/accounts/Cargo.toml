@@ -1,6 +1,6 @@
 [package]
 name = "accounts"
-description = "Accounts and profiles, signing in with a password, the setup code and sessions"
+description = "Accounts and profiles, signing in with a password, the setup code, sessions, invitations and PINs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,14 @@ publish.workspace = true
 argon2.workspace = true
 context.workspace = true
 db.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }

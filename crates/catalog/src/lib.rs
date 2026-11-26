@@ -16,6 +16,7 @@ mod matched;
 mod people;
 mod played;
 mod probed;
+mod profile_libraries;
 mod scanned;
 mod search;
 mod tracks;
@@ -43,6 +44,7 @@ pub use probed::{
     MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, Probed, ToProbe, Track,
     TrackKind, probe_again_after,
 };
+pub use profile_libraries::ProfileLibrary;
 pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,
     WorkSummary, WorksPage, edition_key, sort_title,

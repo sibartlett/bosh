@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::manager;
 use crate::needs_match::LibraryName;
 use crate::time::rfc3339;
 
@@ -69,7 +69,7 @@ pub(crate) struct ProblemList {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     match state.catalog.problem_files().await {
@@ -117,7 +117,7 @@ pub(crate) async fn retry(
     headers: HeaderMap,
     file: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
     let Ok(Path(file)) = file else {

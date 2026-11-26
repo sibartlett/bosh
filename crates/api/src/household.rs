@@ -1,0 +1,1092 @@
+//! The household's routes ([accounts.md](../../../specs/accounts.md)):
+//! the account's own pages (`/account/…`), profiles (`/profiles/…`), and
+//! administrators' accounts (`/accounts/…`). Every route is the web
+//! client's session's only, never a token's; who may do what is checked
+//! by the `accounts` crate itself, from the session read afresh for each
+//! request. No answer here carries a profile's limits, labels or birthday:
+//! those are the limits' routes', for administrators and main profiles.
+
+use accounts::household::{Account, AccountChange, Profile, ProfileChange, Session, Subtitles};
+use accounts::{Role, SessionViewer};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::auth::{PeerAddress, RoleName, device, error, session};
+use crate::error::{ApiError, ErrorCode};
+use crate::settings::present;
+use crate::time::rfc3339;
+
+/// When subtitles show.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SubtitlesName {
+    Off,
+    /// When the audio isn't in the profile's language.
+    Foreign,
+    Always,
+}
+
+impl From<Subtitles> for SubtitlesName {
+    fn from(s: Subtitles) -> Self {
+        match s {
+            Subtitles::Off => Self::Off,
+            Subtitles::Foreign => Self::Foreign,
+            Subtitles::Always => Self::Always,
+        }
+    }
+}
+
+impl From<SubtitlesName> for Subtitles {
+    fn from(s: SubtitlesName) -> Self {
+        match s {
+            SubtitlesName::Off => Self::Off,
+            SubtitlesName::Foreign => Self::Foreign,
+            SubtitlesName::Always => Self::Always,
+        }
+    }
+}
+
+/// A profile: who is watching. Never its limits.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProfileView {
+    id: Uuid,
+    account: Uuid,
+    name: String,
+    role: RoleName,
+    /// The account's main profile.
+    main: bool,
+    has_pin: bool,
+    /// Its picture's address; none without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picture: Option<String>,
+    /// Titles and summaries' language; none for the server's.
+    language: Option<String>,
+    /// Audio's language; none for a work's original.
+    audio_language: Option<String>,
+    subtitles: SubtitlesName,
+    /// Subtitles' language; none for the profile's own.
+    subtitle_language: Option<String>,
+    created: String,
+}
+
+fn picture_address(id: Uuid, updated: Option<i64>) -> Option<String> {
+    updated.map(|v| format!("/api/v1/profiles/{id}/picture?v={v}"))
+}
+
+impl From<Profile> for ProfileView {
+    fn from(p: Profile) -> Self {
+        Self {
+            id: p.id,
+            account: p.account,
+            name: p.name,
+            role: p.role.into(),
+            main: p.main,
+            has_pin: p.has_pin,
+            picture: picture_address(p.id, p.picture),
+            language: p.language,
+            audio_language: p.audio_language,
+            subtitles: p.subtitles.into(),
+            subtitle_language: p.subtitle_language,
+            created: rfc3339(p.created),
+        }
+    }
+}
+
+/// A profile on "Who's watching?".
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PickView {
+    id: Uuid,
+    name: String,
+    role: RoleName,
+    main: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picture: Option<String>,
+    /// It's the profile this session is on.
+    current: bool,
+    /// Switching to it from this session's profile asks for its PIN.
+    pin_needed: bool,
+}
+
+/// An account, as administrators and its own main profile see it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AccountView {
+    id: Uuid,
+    /// The sign-in name.
+    name: String,
+    /// The household living with the server: its profiles cast to the
+    /// home network's devices. The owner's always is.
+    home: bool,
+    /// When it was disabled; none while it isn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled: Option<String>,
+    /// An administrator set its password, which the person changes at
+    /// their next sign-in.
+    password_change_needed: bool,
+    /// Two-step sign-in is on (phase 1d: never yet).
+    two_step: bool,
+    created: String,
+    /// When a session or app of it was last used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_seen: Option<String>,
+    /// Its profiles, the main profile first.
+    profiles: Vec<ProfileView>,
+}
+
+impl From<Account> for AccountView {
+    fn from(a: Account) -> Self {
+        Self {
+            id: a.id,
+            name: a.name,
+            home: a.home,
+            disabled: a.disabled.map(rfc3339),
+            password_change_needed: a.password_change_needed,
+            two_step: false,
+            created: rfc3339(a.created),
+            last_seen: a.last_seen.map(rfc3339),
+            profiles: a.profiles.into_iter().map(ProfileView::from).collect(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SessionProfile {
+    id: Uuid,
+    name: String,
+}
+
+/// A browser signed in to the account.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SessionView {
+    id: Uuid,
+    /// The profile it's on now.
+    profile: SessionProfile,
+    /// Its browser and system, as it says.
+    user_agent: String,
+    /// Where it signed in from.
+    address: String,
+    created: String,
+    last_used: String,
+    /// It's this session.
+    current: bool,
+}
+
+fn session_view(s: Session, current: Uuid) -> SessionView {
+    SessionView {
+        current: s.id == current,
+        id: s.id,
+        profile: SessionProfile { id: s.profile, name: s.profile_name },
+        user_agent: s.user_agent,
+        address: s.address,
+        created: rfc3339(s.created),
+        last_used: rfc3339(s.last_used),
+    }
+}
+
+/// The request's session, or the answer that it has none.
+macro_rules! with_session {
+    ($state:expr, $headers:expr) => {
+        match session(&$state, &$headers).await {
+            Ok(viewer) => viewer,
+            Err(response) => return *response,
+        }
+    };
+}
+
+fn answer<T, V: Serialize>(result: Result<T, accounts::AccountsError>, view: impl FnOnce(T) -> V) -> Response {
+    match result {
+        Ok(value) => Json(view(value)).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+fn done(result: Result<(), accounts::AccountsError>) -> Response {
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => error(err),
+    }
+}
+
+// The account's own pages ---------------------------------------------------
+
+/// The account signed in, with its profiles: for its main profile.
+#[utoipa::path(
+    get,
+    path = "/account",
+    operation_id = "get_account",
+    tag = "account",
+    responses(
+        (status = 200, description = "The account", body = AccountView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn own_account(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.account(&viewer, viewer.account).await, AccountView::from)
+}
+
+/// The account's profiles, for "Who's watching?": with whether switching
+/// to each asks for its PIN. Any profile of the account.
+#[utoipa::path(
+    get,
+    path = "/account/profiles",
+    operation_id = "list_account_profiles",
+    tag = "account",
+    responses(
+        (status = 200, description = "The account's profiles, the main profile first", body = Vec<PickView>),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn own_profiles(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.profiles_to_switch_to(&viewer).await, |profiles| {
+        profiles
+            .into_iter()
+            .map(|(p, pin_needed)| PickView {
+                current: p.id == viewer.profile,
+                picture: picture_address(p.id, p.picture),
+                id: p.id,
+                name: p.name,
+                role: p.role.into(),
+                main: p.main,
+                pin_needed,
+            })
+            .collect::<Vec<_>>()
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewProfile {
+    /// 1 to 64 characters.
+    name: String,
+}
+
+/// Adds a profile to the account, from its main profile. It's a member,
+/// and starts at the main profile's limits.
+#[utoipa::path(
+    post,
+    path = "/account/profiles",
+    operation_id = "add_account_profile",
+    tag = "account",
+    request_body = NewProfile,
+    responses(
+        (status = 201, description = "Added", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+        (status = 409, description = "`too_many_profiles`", body = ApiError),
+        (status = 422, description = "The name can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add_own_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<NewProfile>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    created(state.accounts.add_profile(&viewer, viewer.account, &request.name).await)
+}
+
+fn created(result: Result<Profile, accounts::AccountsError>) -> Response {
+    match result {
+        Ok(profile) => (StatusCode::CREATED, Json(ProfileView::from(profile))).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// The account's sessions, most recently used first: for its main profile.
+#[utoipa::path(
+    get,
+    path = "/account/sessions",
+    operation_id = "list_account_sessions",
+    tag = "account",
+    responses(
+        (status = 200, description = "The sessions", body = Vec<SessionView>),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn own_sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    sessions_of(&state, &viewer, viewer.account).await
+}
+
+async fn sessions_of(state: &AppState, viewer: &SessionViewer, account: Uuid) -> Response {
+    answer(state.accounts.sessions(viewer, account).await, |sessions| {
+        sessions.into_iter().map(|s| session_view(s, viewer.session)).collect::<Vec<_>>()
+    })
+}
+
+/// Signs one of the account's sessions out: from its main profile.
+#[utoipa::path(
+    delete,
+    path = "/account/sessions/{id}",
+    operation_id = "end_account_session",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The session")),
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+        (status = 404, description = "No such session of the account", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn end_own_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.end_session(&viewer, viewer.account, id).await)
+}
+
+/// Signs out everywhere else: the account's other sessions and its
+/// Jellyfin apps. This session stays.
+#[utoipa::path(
+    post,
+    path = "/account/sign-out-everywhere",
+    operation_id = "sign_out_everywhere",
+    tag = "account",
+    responses(
+        (status = 204, description = "Signed out everywhere else"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn own_sign_out_everywhere(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.sign_out_everywhere(&viewer, viewer.account).await)
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PasswordChange {
+    current: String,
+    new: String,
+    /// Sign out everywhere else: other sessions and Jellyfin apps. True
+    /// unless sent false.
+    #[serde(default = "yes")]
+    sign_out_elsewhere: bool,
+}
+
+/// Changes the account's password, with the current one, from its main
+/// profile (accounts.md#passwords). This session stays signed in.
+#[utoipa::path(
+    post,
+    path = "/account/password",
+    operation_id = "change_password",
+    tag = "account",
+    request_body = PasswordChange,
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the account's main profile", body = ApiError),
+        (status = 422, description = "`wrong_password`, or the new one can't be used", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_password(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<PasswordChange>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let device = device(&headers, address);
+    done(
+        state
+            .accounts
+            .change_password(&viewer, &request.current, &request.new, request.sign_out_elsewhere, &device)
+            .await,
+    )
+}
+
+// Profiles --------------------------------------------------------------------
+
+/// A profile: for itself, its account's main profile, or an administrator.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}",
+    operation_id = "get_profile",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 200, description = "The profile", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile of the account, or administration needs confirming", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_profile(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.profile(&viewer, id).await, ProfileView::from)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileChangeRequest {
+    /// 1 to 64 characters.
+    name: Option<String>,
+    /// Titles and summaries' BCP 47 language; null for the server's.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    language: Option<Option<String>>,
+    /// Audio's language; null for a work's original.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    audio_language: Option<Option<String>>,
+    subtitles: Option<SubtitlesName>,
+    /// Subtitles' language; null for the profile's own.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    subtitle_language: Option<Option<String>>,
+}
+
+/// Changes a profile's name and languages: by itself, its account's main
+/// profile or an administrator.
+#[utoipa::path(
+    patch,
+    path = "/profiles/{id}",
+    operation_id = "change_profile",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = ProfileChangeRequest,
+    responses(
+        (status = 200, description = "Changed", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 422, description = "A field can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<ProfileChangeRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let change = ProfileChange {
+        name: request.name,
+        language: request.language,
+        audio_language: request.audio_language,
+        subtitles: request.subtitles.map(Subtitles::from),
+        subtitle_language: request.subtitle_language,
+    };
+    answer(state.accounts.change_profile(&viewer, id, change).await, ProfileView::from)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RoleRequest {
+    /// Administrator or member.
+    role: RoleName,
+}
+
+/// Makes a profile an administrator or a member: the owner's alone
+/// (accounts.md#roles). A profile is an administrator only while its
+/// account's main profile is one; a main profile made a member takes its
+/// account's other administrators with it.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/role",
+    operation_id = "set_role",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = RoleRequest,
+    responses(
+        (status = 200, description = "Changed", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "No such profile", body = ApiError),
+        (status = 422, description = "Not administrator or member", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn set_role(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<RoleRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.set_role(&viewer, id, Role::from(request.role)).await, ProfileView::from)
+}
+
+/// Deletes a profile and its data: by its account's main profile, or an
+/// administrator (the owner, for an administrator's profile). The main
+/// profile goes only with its account.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}",
+    operation_id = "delete_profile",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn delete_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.delete_profile(&viewer, id).await)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PinRequest {
+    /// 4 to 6 digits.
+    pin: String,
+}
+
+/// Sets or changes a profile's PIN: by the profile itself or its account's
+/// main profile, who is never asked for it.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/pin",
+    operation_id = "set_pin",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = PinRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 422, description = "Not 4 to 6 digits", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_pin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<PinRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.set_pin(&viewer, id, &request.pin).await)
+}
+
+/// Removes a profile's PIN: by the profile itself, its account's main
+/// profile, or an administrator.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}/pin",
+    operation_id = "remove_pin",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_pin(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.remove_pin(&viewer, id).await)
+}
+
+/// A profile's picture: for its account's profiles and administrators.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/picture",
+    operation_id = "get_profile_picture",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/*", body = Vec<u8>),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No picture, or not the asker's to see", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_picture(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    match state.accounts.picture(&viewer, id).await {
+        Ok(picture) => {
+            let mut response = picture.bytes.into_response();
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(picture.content_type));
+            // Its address changes with it (`?v=`).
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+            headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'"));
+            response
+        }
+        Err(accounts::AccountsError::NotFound) => {
+            ApiError::new(ErrorCode::NotFound, "household.pictureNotFound").into_response()
+        }
+        Err(err) => error(err),
+    }
+}
+
+/// Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of
+/// at most 1 MiB): by the profile itself or its account's main profile.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/picture",
+    operation_id = "set_profile_picture",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body(content = Vec<u8>, content_type = "image/*", description = "The picture"),
+    responses(
+        (status = 200, description = "Set", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 413, description = "Over 1 MiB", body = ApiError),
+        (status = 422, description = "Not a PNG, JPEG or WebP", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_picture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Bytes,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    if let Err(err) = state.accounts.set_picture(&viewer, id, body.to_vec()).await {
+        return error(err);
+    }
+    answer(state.accounts.profile(&viewer, id).await, ProfileView::from)
+}
+
+/// Removes a profile's picture: by the profile itself, its account's main
+/// profile, or an administrator.
+#[utoipa::path(
+    delete,
+    path = "/profiles/{id}/picture",
+    operation_id = "remove_profile_picture",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_picture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.remove_picture(&viewer, id).await)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnershipRequest {
+    /// The owner's password.
+    password: String,
+}
+
+/// Hands ownership to this profile: another account's main profile that's
+/// an administrator. The owner's alone, with their password; they stay an
+/// administrator.
+#[utoipa::path(
+    post,
+    path = "/profiles/{id}/ownership",
+    operation_id = "hand_over_ownership",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The new owner's profile")),
+    request_body = OwnershipRequest,
+    responses(
+        (status = 204, description = "Handed over"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the owner, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such profile", body = ApiError),
+        (status = 409, description = "`not_an_administrator`, or `disabled`", body = ApiError),
+        (status = 422, description = "`wrong_password`", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn hand_over(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<OwnershipRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.hand_over(&viewer, id, &request.password, &device(&headers, address)).await)
+}
+
+// Administrators' accounts ----------------------------------------------------
+
+/// Every account, with its profiles: for administrators.
+#[utoipa::path(
+    get,
+    path = "/accounts",
+    operation_id = "list_accounts",
+    tag = "users",
+    responses(
+        (status = 200, description = "The accounts", body = Vec<AccountView>),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn list_accounts(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.accounts(&viewer).await, |accounts| {
+        accounts.into_iter().map(AccountView::from).collect::<Vec<_>>()
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewAccount {
+    /// The sign-in name.
+    name: String,
+    /// The password to give them: they choose their own when they first
+    /// sign in.
+    password: String,
+    /// The main profile's name; the sign-in name if left out.
+    profile_name: Option<String>,
+}
+
+/// Makes an account directly, for administrators: a member with every
+/// library and no age limit, who chooses their own password at their first
+/// sign-in.
+#[utoipa::path(
+    post,
+    path = "/accounts",
+    operation_id = "make_account",
+    tag = "users",
+    request_body = NewAccount,
+    responses(
+        (status = 201, description = "Made", body = AccountView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 422, description = "A name or the password can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn make_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<NewAccount>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    match state.accounts.make_account(&viewer, &request.name, &request.password, request.profile_name.as_deref()).await
+    {
+        Ok(account) => (StatusCode::CREATED, Json(AccountView::from(account))).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// One account, with its profiles: for administrators, or its own main
+/// profile.
+#[utoipa::path(
+    get,
+    path = "/accounts/{id}",
+    operation_id = "get_account_by_id",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    responses(
+        (status = 200, description = "The account", body = AccountView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn get_account(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    answer(state.accounts.account(&viewer, id).await, AccountView::from)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AccountChangeRequest {
+    /// The sign-in name.
+    name: Option<String>,
+    /// Lives here: its profiles cast to the home network's devices.
+    home: Option<bool>,
+    /// Disabled: signed out everywhere at once, and kept out until enabled.
+    disabled: Option<bool>,
+}
+
+/// Changes an account's sign-in name, home, or whether it's disabled: for
+/// administrators (the owner, for an account with an administrator). The
+/// owner's account is always home and never disabled.
+#[utoipa::path(
+    patch,
+    path = "/accounts/{id}",
+    operation_id = "change_account",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    request_body = AccountChangeRequest,
+    responses(
+        (status = 200, description = "Changed", body = AccountView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+        (status = 422, description = "The name can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn change_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<AccountChangeRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let change = AccountChange { name: request.name, home: request.home, disabled: request.disabled };
+    answer(state.accounts.change_account(&viewer, id, change).await, AccountView::from)
+}
+
+/// Deletes an account, its profiles and their data: for administrators
+/// (the owner, for an account with an administrator). Never the owner's,
+/// nor one's own.
+#[utoipa::path(
+    delete,
+    path = "/accounts/{id}",
+    operation_id = "delete_account",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn delete_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.delete_account(&viewer, id).await)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PasswordSet {
+    /// The password to give them: they choose their own at their next
+    /// sign-in.
+    password: String,
+}
+
+/// Sets a new password for someone else's account: for administrators (the
+/// owner, for an account with an administrator). It signs the account out
+/// everywhere.
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/password",
+    operation_id = "set_account_password",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    request_body = PasswordSet,
+    responses(
+        (status = 204, description = "Set, and signed out everywhere"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+        (status = 422, description = "The password can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn set_account_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<PasswordSet>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.set_password(&viewer, id, &request.password).await)
+}
+
+/// Adds a profile to an account: for administrators, or its main profile.
+/// It's a member, and starts at the main profile's limits.
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/profiles",
+    operation_id = "add_profile",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    request_body = NewProfile,
+    responses(
+        (status = 201, description = "Added", body = ProfileView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+        (status = 409, description = "`too_many_profiles`", body = ApiError),
+        (status = 422, description = "The name can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn add_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<NewProfile>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    created(state.accounts.add_profile(&viewer, id, &request.name).await)
+}
+
+/// An account's sessions: for administrators, or its own main profile.
+#[utoipa::path(
+    get,
+    path = "/accounts/{id}/sessions",
+    operation_id = "list_account_sessions_by_id",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    responses(
+        (status = 200, description = "The sessions", body = Vec<SessionView>),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn account_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    sessions_of(&state, &viewer, id).await
+}
+
+/// Signs one of an account's sessions out: for administrators (the owner,
+/// for an account with an administrator).
+#[utoipa::path(
+    delete,
+    path = "/accounts/{id}/sessions/{session}",
+    operation_id = "end_account_session_by_id",
+    tag = "users",
+    params(
+        ("id" = Uuid, Path, description = "The account"),
+        ("session" = Uuid, Path, description = "The session"),
+    ),
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such account or session", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn end_account_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, session_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.end_session(&viewer, id, session_id).await)
+}
+
+/// Signs an account out everywhere: its sessions and Jellyfin apps (but
+/// this session, when it's the account's own). For administrators (the
+/// owner, for an account with an administrator).
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/sign-out-everywhere",
+    operation_id = "sign_account_out_everywhere",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The account")),
+    responses(
+        (status = 204, description = "Signed out everywhere"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn account_sign_out_everywhere(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    done(state.accounts.sign_out_everywhere(&viewer, id).await)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileLibrariesRequest {
+    /// The profile's own order of the libraries, each once; those left out
+    /// go after, in the shared order. Null follows the shared order.
+    #[serde(default)]
+    order: Option<Vec<Uuid>>,
+    /// The libraries it hides from its Home and navigation.
+    #[serde(default)]
+    hidden: Vec<Uuid>,
+}
+
+/// Sets a profile's own order of the libraries, and those it hides from its
+/// Home and navigation (catalog.md#peoples-data): by the profile itself or
+/// its account's main profile. `GET /libraries` lists them so.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/libraries",
+    operation_id = "set_profile_libraries",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = ProfileLibrariesRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 422, description = "Not a library, or one twice", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_libraries(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<ProfileLibrariesRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    if let Err(err) = state.accounts.may_set_for(&viewer, id).await {
+        return error(err);
+    }
+    match state.catalog.set_profile_libraries(id, request.order.as_deref(), &request.hidden).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
+        Err(err) => {
+            tracing::error!("a profile's libraries can't be set: {err}");
+            ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }
+    }
+}
