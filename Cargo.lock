@@ -480,6 +480,7 @@ dependencies = [
  "clap",
  "context",
  "db",
+ "i18n",
  "integrations",
  "jellyfin",
  "jobs",

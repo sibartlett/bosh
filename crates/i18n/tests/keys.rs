@@ -137,6 +137,25 @@ fn errors_are_made_from_keys_not_words() {
     );
 }
 
+/// What follows a key in the code up to the end of what it's part of: the
+/// call chain it starts (`Text::new("…").with("a", …)`), the list it's in
+/// (`t_with(…, "…", &[("a", …)])`) or the struct it's a field of (`why:
+/// "…", most: …`). It ends at a `,` or `;` once the brackets the key is in
+/// are closed, or at a `}`.
+fn statement(after: &str) -> &str {
+    let mut depth = 0i32;
+    for (at, c) in after.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' | ';' if depth < 0 => return &after[..at],
+            '}' | '{' | ';' if depth <= 0 => return &after[..at],
+            _ => {}
+        }
+    }
+    after
+}
+
 /// Each `{{name}}` in a key's English words is given where the key is
 /// used: its name is a literal soon after the key (`.with("name", …)`,
 /// `&[("name", …)]`) or a field beside it that the API puts in
@@ -158,15 +177,13 @@ fn every_name_in_the_words_is_given_where_the_key_is_used() {
         let literal = format!("\"{base}\"");
         for (path, text) in &sources {
             for (at, _) in text.match_indices(&literal) {
-                // From the key to the end of its statement, or a few lines.
-                let after = &text[at + literal.len()..];
-                let end = after.find(';').unwrap_or(after.len()).min(400);
-                let window = &after[..after.floor_char_boundary(end)];
+                let window = statement(&text[at + literal.len()..]);
                 for name in &wanted {
                     let given = if name == "count" {
                         window.contains(".count(") || window.contains("t_count")
                     } else {
-                        window.contains(&format!("\"{name}\"")) || window.contains(&format!("{name}:"))
+                        let token = Regex::new(&format!(r#""{name}"|\b{name}\s*:([^:]|$)"#)).unwrap();
+                        token.is_match(window)
                     };
                     if !given {
                         missing.push(format!("{key}: {{{{{name}}}}} ({})", short(path)));
@@ -176,6 +193,19 @@ fn every_name_in_the_words_is_given_where_the_key_is_used() {
         }
     }
     assert!(missing.is_empty(), "names in the words that aren't given where the key is used: {missing:#?}");
+}
+
+#[test]
+fn a_keys_statement_ends_where_it_does() {
+    assert_eq!(
+        statement(
+            r#").with("name", name),
+        SettingsError::Missing(name) => Text::new("x").with("name", name),"#
+        ),
+        r#").with("name", name)"#
+    );
+    assert_eq!(statement(r#", &[("library", &library.name)]);"#), r#", &[("library", &library.name)])"#);
+    assert_eq!(statement(", most: STREAMS_AT_MOST });"), ", most: STREAMS_AT_MOST ");
 }
 
 #[test]

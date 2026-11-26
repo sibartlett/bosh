@@ -135,14 +135,17 @@ struct Inner {
     plays: Mutex<play::Plays>,
     /// Held while a stream starts a play, so requests at once start one.
     starting: tokio::sync::Mutex<()>,
-    /// The server's language, shared with the server's own API.
+    /// The server's language once read: the server's own API's, which
+    /// forgets it when Settings → Server changes it.
     server_language: i18n::ServerLanguage,
 }
 
 impl Jellyfin {
     /// The API over the server's parts. Its ids are keyed with a key
     /// derived from the server's secret key, so they stay the same across
-    /// restarts and differ between servers.
+    /// restarts and differ between servers. `server_language` is the one
+    /// the server's own API is given (`Api::with_server_language`), which
+    /// forgets it when Settings → Server changes it.
     pub fn new(
         context: Context,
         accounts: Accounts,
@@ -150,6 +153,7 @@ impl Jellyfin {
         playback: Playback,
         blobs: Option<metadata::Blobs>,
         secret_key: &[u8; 32],
+        server_language: i18n::ServerLanguage,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -161,7 +165,7 @@ impl Jellyfin {
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
                 starting: tokio::sync::Mutex::new(()),
-                server_language: i18n::ServerLanguage::default(),
+                server_language,
             }),
         }
     }
@@ -189,13 +193,6 @@ impl Jellyfin {
                 i18n::ENGLISH
             }
         }
-    }
-
-    /// The server's language once read, to share with the server's own API
-    /// (`api::Api::with_server_language`), which forgets it when it
-    /// changes.
-    pub fn server_language(&self) -> i18n::ServerLanguage {
-        self.inner.server_language.clone()
     }
 
     /// The server's id, as Jellyfin writes ids.

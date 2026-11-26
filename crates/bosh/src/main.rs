@@ -313,6 +313,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .build();
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md).
+        // Both write words in the server's language, read once and again
+        // when Settings → Server changes it.
+        let server_language = i18n::ServerLanguage::default();
         let jellyfin = jellyfin::Jellyfin::new(
             context.clone(),
             accounts.clone(),
@@ -320,6 +323,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             playback.clone(),
             Some(blobs.clone()),
             keys.secret.bytes(),
+            server_language.clone(),
         );
         // A restore, once it's ready, asks for this.
         let (restart, mut restarting) = tokio::sync::watch::channel(false);
@@ -337,7 +341,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_playback(playback.clone())
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
-        .with_server_language(jellyfin.server_language())
+        .with_server_language(server_language)
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.

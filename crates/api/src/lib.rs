@@ -307,8 +307,10 @@ impl Api {
     /// writes words (the Jellyfin-compatible API): when Settings → Server
     /// changes it, both read it again.
     pub fn with_server_language(self, language: i18n::ServerLanguage) -> Self {
-        // Set once, as the API is made.
-        let _ = self.state.server_language.set(language);
+        // Set once, as the API is made, before any request reads it.
+        if self.state.server_language.set(language).is_err() {
+            tracing::error!("the server's language was read before it was shared: it isn't shared");
+        }
         self
     }
 
