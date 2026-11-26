@@ -28,6 +28,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -235,6 +236,15 @@ impl Listed {
     }
 }
 
+/// A backup just made, for its rotation.
+struct Made {
+    folder: PathBuf,
+    path: PathBuf,
+    file: String,
+    /// Its number among those made since start.
+    number: u64,
+}
+
 /// A backup run: when, why, and how it went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
@@ -264,6 +274,9 @@ struct Inner {
     changes: broadcast::Sender<Change>,
     /// What each file said of itself, by its name, size and time.
     seen: Mutex<HashMap<String, Seen>>,
+    /// Backups made since start: a rotation that finds another made since
+    /// its own leaves the folder to that one's.
+    made: AtomicU64,
 }
 
 /// A file's size and time when it was read, and what it said.
@@ -291,6 +304,7 @@ impl Backups {
                 stage: Mutex::new(None),
                 changes: broadcast::channel(64).0,
                 seen: Mutex::new(HashMap::new()),
+                made: AtomicU64::new(0),
             }),
         }
     }
@@ -472,12 +486,23 @@ impl Backups {
     }
 
     /// Makes a backup of `kind` now, waiting for one already running.
-    /// Answers the file it made.
+    /// Answers the file it made. The rotation that follows quick-checks the
+    /// backups it keeps without the lock (slow after a start, on a big
+    /// folder), so a restore isn't refused meanwhile; it takes the lock
+    /// again only to remove the ones it doesn't keep.
     pub async fn back_up(&self, kind: Kind) -> Result<PathBuf, BackupError> {
         let running = self.lock().await;
-        let result = self.back_up_locked(kind).await;
+        let made = self.make_locked(kind).await;
         drop(running);
-        result
+        let made = made?;
+        // The checks, unlocked; what's learned is kept for the removal's.
+        let _ = self.read_folder(&made.folder, true).await;
+        let running = self.lock().await;
+        if self.inner.made.load(Ordering::SeqCst) == made.number {
+            self.rotate_locked(&made).await;
+        }
+        drop(running);
+        Ok(self.announce(made))
     }
 
     /// Makes a backup of `kind` into `dir` rather than the backups folder,
@@ -487,31 +512,49 @@ impl Backups {
         self.write_into(kind, dir).await
     }
 
-    /// With the lock held.
+    /// With the lock held, rotating with it held too: for the backup before
+    /// a restore, whose restore holds the lock throughout.
     pub(crate) async fn back_up_locked(&self, kind: Kind) -> Result<PathBuf, BackupError> {
+        let made = self.make_locked(kind).await?;
+        self.rotate_locked(&made).await;
+        Ok(self.announce(made))
+    }
+
+    /// Makes a backup, with the lock held, and records how it went.
+    async fn make_locked(&self, kind: Kind) -> Result<Made, BackupError> {
         let folder = self.folder().await?;
         let result = self.write_into(kind, &folder).await;
         self.set_stage(None);
         let at = self.now();
-        match &result {
+        match result {
             Ok(path) => {
                 let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 tracing::info!(backup = %path.display(), kb = size / 1024, "Backed up and checked");
                 self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None }).await;
-                if let Err(err) = self.rotate(&folder, &file).await {
-                    tracing::warn!("older backups couldn't be removed: {err}");
-                }
-                let _ = self.inner.changes.send(Change::Made { file });
+                let number = self.inner.made.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(Made { folder, path, file, number })
             }
             Err(err) => {
                 tracing::error!(kind = kind.as_str(), "a backup failed: {err}");
                 let error = err.to_string();
                 self.record(Run { at, kind, ok: false, file: None, error: Some(error.clone()) }).await;
                 let _ = self.inner.changes.send(Change::Failed { error });
+                Err(err)
             }
         }
-        result
+    }
+
+    async fn rotate_locked(&self, made: &Made) {
+        if let Err(err) = self.rotate(&made.folder, &made.file).await {
+            tracing::warn!("older backups couldn't be removed: {err}");
+        }
+    }
+
+    /// Says a backup was made, once its rotation is done.
+    fn announce(&self, made: Made) -> PathBuf {
+        let _ = self.inner.changes.send(Change::Made { file: made.file });
+        made.path
     }
 
     async fn write_into(&self, kind: Kind, folder: &Path) -> Result<PathBuf, BackupError> {

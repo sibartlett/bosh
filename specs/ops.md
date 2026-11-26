@@ -204,7 +204,11 @@ Two places, each for its own kind of setting:
   the next backup, whose rotation treats it as any other of its day. The newest before-restore backup is kept apart,
   until the next restore, so a restore of the wrong backup can be undone.
   The rotation quick-checks a backup before it keeps it in place of
-  another, and leaves one that fails alone. Settings → Backups lists them
+  another, and leaves one that fails alone. What it learns is kept by each
+  file's size and time until the server stops, so only the first rotation
+  after a start checks every backup; it checks before it takes the
+  backups' lock, which it holds only to remove files, so a restore or Back
+  up now isn't refused while a big folder on a slow share is checked. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork
   (an owner's choice with no address to fetch it from again); the other

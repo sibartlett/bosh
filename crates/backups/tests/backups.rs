@@ -536,3 +536,24 @@ async fn the_rotation_keeps_no_damaged_backup_in_place_of_a_good_one() {
     let left = listed.iter().find(|l| damaged.ends_with(&l.name)).unwrap();
     assert_eq!(left.kept_as, backups::KeptAs::LeftAlone);
 }
+
+#[tokio::test]
+async fn backups_made_together_rotate_as_one() {
+    let s = server().await;
+    let keep_one = backups::SettingsChange { keep_daily: Some(1), keep_weekly: Some(0), ..Default::default() };
+    s.backups.change_settings(keep_one).await.unwrap();
+    let yesterday = s.backups.back_up(Kind::Daily).await.unwrap();
+    s.clock.advance(Duration::from_secs(86_400));
+    // Each checks the folder unlocked, then removes with the lock held: a
+    // rotation that finds a newer backup made leaves the folder to its.
+    let (daily, manual) = tokio::join!(s.backups.back_up(Kind::Daily), s.backups.back_up(Kind::Manual));
+    let (daily, manual) = (daily.unwrap(), manual.unwrap());
+    assert!(!yesterday.exists(), "yesterday's place went to today's");
+    assert!(daily.exists(), "Back up now never removes the daily backup");
+    let listed = s.backups.list().await.unwrap();
+    let daily_kept = listed.iter().find(|l| daily.ends_with(&l.name)).map(|l| l.kept_as);
+    assert_eq!(daily_kept, Some(backups::KeptAs::Daily), "{listed:?}");
+    // Made last, Back up now's is kept apart; made first, the daily one's
+    // rotation took it. Never both rotations, never neither.
+    assert_eq!(listed.len(), if manual.exists() { 2 } else { 1 }, "{listed:?}");
+}
