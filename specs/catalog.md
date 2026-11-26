@@ -23,7 +23,9 @@ chosen as a work's `local` artwork over providers'. Of
 [people](#people): a movie's cast (at most 50, in order) and crew
 (directors, writers, producers and composers, at most 30) from its
 provider, kept as people unique by their provider's id, replaced on each
-refresh and fetched for works matched before credits were; each person's
+refresh and fetched for works matched before credits were (in the
+language the work's text is in, so one also in a library of another
+language keeps it); each person's
 photo fetched into the blob store as works' pictures are, and their
 biography, dates and birthplace fetched the first time their page is
 opened; their works a profile can see, and people found by name for

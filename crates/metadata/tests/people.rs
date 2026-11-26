@@ -223,6 +223,52 @@ async fn works_matched_before_credits_are_asked_for_once() {
 }
 
 #[tokio::test]
+async fn credits_are_caught_up_in_the_language_the_works_text_is_in() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // Heat is in a French library too, whose run catches up its credits.
+    let films = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "fr".into(),
+            country: "FR".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(2), root: "/films".into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
+    )
+    .bind(films)
+    .bind(heat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM credits").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let matched = s.matcher.match_library(films, || false).await.unwrap();
+    assert_eq!(matched.credited, 1, "{matched:?}");
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    let (title, language): (String, String) = sqlx::query_as("SELECT title, language FROM works WHERE id = ?1")
+        .bind(heat)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!((title.as_str(), language.as_str()), ("Heat", "en"), "its text stays in English");
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert_eq!(facts.rating_country.as_deref(), Some("US"), "rated for the English library's country");
+}
+
+#[tokio::test]
 async fn a_persons_facts_are_fetched_once_their_page_is_opened() {
     let s = setup().await;
     s.add(1, "Ronin", 1998).await;

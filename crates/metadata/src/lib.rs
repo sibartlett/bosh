@@ -297,17 +297,17 @@ impl Matcher {
                 return Err(err.into());
             }
         }
-        self.credit_in(provider, library, (&language, &detail.language), country, stop, matched).await
+        self.credit_in(provider, library, stop, matched).await
     }
 
     /// Asks again for the movies in `library` matched before credits and
-    /// age ratings were fetched, and writes what the provider has of them.
+    /// age ratings were fetched, and writes what the provider has of them:
+    /// each in the language its text is in already, so a work also in a
+    /// library of another language keeps it, as a refresh leaves it.
     async fn credit_in(
         &self,
         provider: &dyn MetadataProvider,
         library: Uuid,
-        (language, written_in): (&str, &str),
-        country: &str,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
@@ -326,9 +326,11 @@ impl Matcher {
             let works = &works;
             let answers: Vec<(usize, Result<Option<Movie>, ProviderError>)> = stream::iter(0..works.len())
                 .map(|n| async move {
-                    let id = works.get(n).and_then(|w| w.ids.iter().find(|(p, _)| p == own)).map(|(_, v)| v.as_str());
-                    match id {
-                        Some(id) => (n, provider.movie(id, language).await),
+                    let Some(work) = works.get(n) else { return (n, Ok(None)) };
+                    match work.ids.iter().find(|(p, _)| p == own) {
+                        Some((_, id)) => {
+                            (n, provider.movie(id, &provider_language(&work.language, &work.country)).await)
+                        }
                         None => (n, Ok(None)),
                     }
                 })
@@ -341,7 +343,9 @@ impl Matcher {
                 // Without the movie, it isn't asked again until it's
                 // refreshed: written with nothing, as fetched.
                 let found = match answer {
-                    Ok(Some(movie)) => Metadata { language: Some(written_in.to_owned()), ..metadata(&movie, country) },
+                    Ok(Some(movie)) => {
+                        Metadata { language: Some(work.language.clone()), ..metadata(&movie, &work.country) }
+                    }
                     Ok(None) | Err(ProviderError::Malformed(_)) => {
                         self.catalog.credits_not_found(work.id).await?;
                         continue;

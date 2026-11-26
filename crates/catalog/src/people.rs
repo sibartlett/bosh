@@ -115,6 +115,13 @@ pub struct WithoutCredits {
     /// Its provider ids.
     pub ids: Vec<(String, String)>,
     pub revision: i64,
+    /// The language its text is in, and the country of a library that
+    /// holds it in that language (the one asked about first): what it's
+    /// asked for in, so catching up its credits leaves its text's
+    /// language as it is. Where no library holds it in that language any
+    /// more, the library asked about's.
+    pub language: String,
+    pub country: String,
 }
 
 impl Catalog {
@@ -461,7 +468,8 @@ impl Catalog {
     }
 
     /// Movies in `library` matched before credits were fetched, after
-    /// `after`, in the order of their ids.
+    /// `after`, in the order of their ids, each with the language and
+    /// country to ask for it in ([`WithoutCredits`]).
     pub async fn works_without_credits(
         &self,
         library: Uuid,
@@ -471,7 +479,15 @@ impl Catalog {
         let limit = i64::from(limit);
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision FROM works w
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision,
+                      COALESCE(held.language, this.language) AS "language!: String",
+                      COALESCE(held.country, this.country) AS "country!: String"
+               FROM works w
+               JOIN libraries this ON this.id = ?1
+               LEFT JOIN libraries held ON held.id = (
+                   SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id
+                   WHERE o.work_id = w.id AND l.language = w.language
+                   ORDER BY l.id != ?1, l.id LIMIT 1)
                WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'
                  AND w.refresh_locked = 0
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
@@ -486,7 +502,14 @@ impl Catalog {
         let mut works = Vec::with_capacity(rows.len());
         for row in rows {
             let ids = crate::matched::ids_of(&mut read, row.id).await?;
-            works.push(WithoutCredits { id: row.id, kind: row.kind, ids, revision: row.revision });
+            works.push(WithoutCredits {
+                id: row.id,
+                kind: row.kind,
+                ids,
+                revision: row.revision,
+                language: row.language,
+                country: row.country,
+            });
         }
         Ok(works)
     }
