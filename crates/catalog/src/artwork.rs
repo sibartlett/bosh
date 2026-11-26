@@ -25,7 +25,8 @@ pub const FETCH_AGAIN_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 pub const FETCH_AGAIN_FOR_GOOD: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// The rank of a provider's picture shown that the provider no longer
 /// lists: last, kept until its best takes over, then gone; kept for good
-/// when the provider lists none of its kind.
+/// when the provider lists none of its kind. Those listed are ranked from
+/// 0 within their kind, the best first.
 pub(crate) const UNLISTED: i64 = i64::MAX;
 /// The most of a failed fetch's reason kept, in bytes.
 pub const FETCH_ERROR_AT_MOST: usize = 1024;
@@ -80,7 +81,9 @@ impl Catalog {
         let limit = i64::from(limit);
         // The chosen, and the provider's best where one of its others is
         // chosen and shown, or chosen and no longer listed: fetched first,
-        // it takes over then ([`Catalog::artwork_fetched`]).
+        // it takes over then ([`Catalog::artwork_fetched`]). The best of a
+        // kind is ranked 0, so only the few shown that aren't are read, by
+        // their own index (`artwork_to_take_over`), not every one shown.
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind AS "kind!", url AS "url!" FROM (
                    SELECT id, work_id, kind, url, fetch_retry_at FROM artwork
@@ -90,7 +93,8 @@ impl Catalog {
                    JOIN artwork b ON b.id = (SELECT x.id FROM artwork x
                                              WHERE x.work_id = c.work_id AND x.kind = c.kind AND x.source = 'provider'
                                              ORDER BY x.rank, x.id LIMIT 1)
-                   WHERE c.chosen = 1 AND c.source = 'provider' AND (c.blob IS NOT NULL OR c.rank = ?5)
+                   WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
+                     AND (c.blob IS NOT NULL OR c.rank = ?5)
                      AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL)
                WHERE (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                  AND (?2 IS NULL OR id > ?2)

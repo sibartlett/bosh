@@ -765,6 +765,80 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
 }
 
 #[tokio::test]
+async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let fetch_all = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let to_fetch = catalog.artwork_to_fetch(None, 10).await.unwrap();
+            for (n, picture) in to_fetch.iter().enumerate() {
+                assert!(catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+            }
+            to_fetch.into_iter().map(|p| p.url.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>()
+        }
+    };
+    let shown = |s: &Setup| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, i64)>(
+                "SELECT kind, url, rank FROM artwork WHERE work_id = ?1 AND chosen = 1 ORDER BY kind",
+            )
+            .bind(work)
+            .fetch_all(db.read())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(kind, url, rank)| (kind, url.rsplit('/').next().unwrap().to_owned(), rank))
+            .collect::<Vec<_>>()
+        }
+    };
+    fetch_all(&s).await;
+    assert_eq!(
+        shown(&s).await,
+        [("backdrop".into(), "backdrop949.jpg".into(), 0), ("poster".into(), "poster949.jpg".into(), 0)],
+        "the best of each kind is 0, whatever its place among every kind"
+    );
+
+    // TMDB lists a new backdrop first: it's the one fetched, and only it.
+    s.refresh(work, "949", |found| {
+        let mut new = found.artwork.iter().find(|a| a.kind == "backdrop").unwrap().clone();
+        new.url = new.url.replace("backdrop949", "backdrop-new");
+        found.artwork.insert(0, new);
+    })
+    .await;
+    assert_eq!(fetch_all(&s).await, ["backdrop-new.jpg"]);
+    assert_eq!(
+        shown(&s).await,
+        [("backdrop".into(), "backdrop-new.jpg".into(), 0), ("poster".into(), "poster949.jpg".into(), 0)],
+        "fetched, it takes over"
+    );
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    for (n, picture) in s.catalog.artwork_to_fetch(None, 10).await.unwrap().iter().enumerate() {
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+    }
+    // Asked in a language TMDB has no backdrops in, say.
+    s.refresh(work, "949", |found| found.artwork.retain(|a| a.kind != "backdrop")).await;
+    let backdrops = s.catalog.artwork_options(work, &["backdrop"]).await.unwrap();
+    assert_eq!(backdrops.len(), 1);
+    assert!(backdrops[0].chosen, "it's kept, not swapped for nothing");
+    assert!(s.catalog.chosen_picture(work, "backdrop").await.unwrap().is_some(), "and still shown");
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty(), "with nothing to fetch");
+    // Once the provider lists the kind again, its best is chosen as ever.
+    s.refresh(work, "949", |_| {}).await;
+    let backdrops = s.catalog.artwork_options(work, &["backdrop"]).await.unwrap();
+    assert!(backdrops.iter().any(|o| o.chosen), "{backdrops:?}");
+}
+
+#[tokio::test]
 async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;

@@ -10,7 +10,7 @@
 //! result that's stale (the work matched or changed meanwhile) is dropped
 //! (overview.md#work-and-the-scheduler).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use context::Context;
 use serde_json::{Map, Value};
@@ -807,9 +807,19 @@ async fn write_provider_artwork(
     )
     .execute(&mut **tx)
     .await?;
-    let mut kinds: Vec<&str> = Vec::new();
-    for (rank, picture) in pictures.iter().enumerate() {
-        let rank = i64::try_from(rank).unwrap_or(i64::MAX);
+    // Ranked within each kind, so the best of a kind is 0: one shown
+    // that isn't is a picture another may take over from
+    // ([`Catalog::artwork_to_fetch`](crate::Catalog::artwork_to_fetch)).
+    let mut kinds: HashMap<&str, i64> = HashMap::new();
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    for picture in pictures {
+        // An address listed twice keeps its first place.
+        if !seen.insert((&picture.kind, &picture.url)) {
+            continue;
+        }
+        let next = kinds.entry(&picture.kind).or_insert(0);
+        let rank = *next;
+        *next += 1;
         let kept = sqlx::query!(
             "UPDATE artwork SET rank = ?5, language = ?4,
                  fetch_tries = CASE WHEN again THEN 0 ELSE fetch_tries END,
@@ -845,16 +855,13 @@ async fn write_provider_artwork(
             .execute(&mut **tx)
             .await?;
         }
-        if !kinds.contains(&picture.kind.as_str()) {
-            kinds.push(&picture.kind);
-        }
     }
     // The provider's best is chosen, unless the owner's, a local or the
     // file's own picture is, or one of the provider's that's fetched while
     // the best isn't: a picture shown isn't swapped for one that may never
     // come. The best is fetched first, then takes over
     // ([`Catalog::artwork_fetched`]).
-    for kind in kinds {
+    for kind in kinds.into_keys() {
         sqlx::query!(
             "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
                            ORDER BY rank, id LIMIT 1)

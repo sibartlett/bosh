@@ -414,7 +414,10 @@ the administrator turns it off.
   generated frame grab. When the provider's best changes (a refresh finds
   it ordering its pictures anew), the new best is fetched first and takes
   over once it's here, so a picture shown is never swapped for one that
-  may not come.
+  may not come. When the provider no longer lists any picture of a kind
+  (asked in a language it has none in, say), the one shown stays, rather
+  than leave the work with nothing; when it lists the kind again, its best
+  takes over as above, and another match replaces it at once.
 - A picture that can't be fetched is tried again later, waiting longer
   each time, up to a day; one that won't come by trying soon (not there,
   or not a picture) waits a week. A refresh tries the first kind again at
