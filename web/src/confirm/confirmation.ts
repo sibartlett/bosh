@@ -1,0 +1,68 @@
+// Confirming for administration (specs/accounts.md#confirming-for-administration):
+// what the API's requests wait on when the server answers
+// `confirmation_required`, and what the prompt (ConfirmAdmin) answers.
+// Requests that are refused while the prompt is open wait on the same one.
+
+type Asking = { answer: Promise<boolean>; settle: (confirmed: boolean) => void };
+
+let asking: Asking | null = null;
+/** How many times administration was confirmed since the page loaded. */
+let confirmations = 0;
+/** How many prompts are in the page to ask; with none, nothing can answer. */
+let prompts = 0;
+const listeners = new Set<() => void>();
+
+function changed() {
+  for (const listener of listeners) listener();
+}
+
+/** How many times administration was confirmed, to tell a refusal that came after. */
+export function confirmed(): number {
+  return confirmations;
+}
+
+/**
+ * Asks for the password, or joins the asking already open: whether it was
+ * confirmed. False at once when there's no prompt in the page to ask.
+ */
+export function confirmAdministration(): Promise<boolean> {
+  if (prompts === 0) return Promise.resolve(false);
+  if (!asking) {
+    let settle!: (confirmed: boolean) => void;
+    const answer = new Promise<boolean>((resolve) => (settle = resolve));
+    asking = { answer, settle };
+    changed();
+  }
+  return asking.answer;
+}
+
+/** The prompt's answer: confirmed, or cancelled. Every request waiting hears it. */
+export function settleConfirmation(confirmedNow: boolean) {
+  if (!asking) return;
+  if (confirmedNow) confirmations += 1;
+  const { settle } = asking;
+  asking = null;
+  settle(confirmedNow);
+  changed();
+}
+
+/** Whether a request is waiting on the password. */
+export function isAsking(): boolean {
+  return asking !== null;
+}
+
+/** Hears when asking starts or ends (for useSyncExternalStore). */
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** A prompt in the page, from mounting to unmounting. */
+export function promptMounted(): () => void {
+  prompts += 1;
+  return () => {
+    prompts -= 1;
+    // The last prompt gone: what waited on it is cancelled.
+    if (prompts === 0) settleConfirmation(false);
+  };
+}

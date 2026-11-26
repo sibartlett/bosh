@@ -2,6 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
+import { confirmAdministration, confirmed } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import type { components, paths } from "./schema";
 
@@ -26,11 +27,30 @@ export const api = createClient<paths>({
   credentials: "same-origin",
   // Looked up at each call, so tests can stand in their own. The server
   // writes its words in the language shown (specs/api.md#languages).
-  fetch: (request) => {
+  fetch: async (request) => {
     request.headers.set("Accept-Language", locale());
-    return globalThis.fetch(request);
+    // Kept to send again once administration is confirmed: a body is read once.
+    const again = request.clone();
+    const before = confirmed();
+    const response = await globalThis.fetch(request);
+    if (!(await confirmationRequired(response))) return response;
+    // Confirmed while this one was on its way: it goes again without asking.
+    if (confirmed() === before && !(await confirmAdministration())) return response;
+    // Once: a second refusal is the answer.
+    return globalThis.fetch(again);
   },
 });
+
+/** Whether the server refused because administration needs confirming. */
+async function confirmationRequired(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const body = (await response.clone().json()) as Partial<ErrorBody>;
+    return body.code === "confirmation_required";
+  } catch {
+    return false;
+  }
+}
 
 /** A work's page: its details, copies and credits. */
 export function workQuery(id: string) {
