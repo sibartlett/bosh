@@ -209,6 +209,14 @@ export function failedBecause(failure: BackupFailure): string {
       return t("backups:failed.reasons.busy");
     default:
       // The server's English, a clause: a sentence of its own here.
-      return failure.error.charAt(0).toUpperCase() + failure.error.slice(1);
+      return sentence(failure.error);
   }
+}
+
+/** `clause` as a sentence: a capital first, and a full stop at the end where it has none. */
+function sentence(clause: string): string {
+  const text = clause.trim();
+  if (!text) return text;
+  const capital = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?…]$/.test(capital) ? capital : `${capital}.`;
 }

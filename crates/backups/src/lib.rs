@@ -202,15 +202,19 @@ impl BackupError {
             Self::Folder(folder, err) => reason("folder_unusable").with("folder", folder.display()).with("said", err),
             Self::NoKeys => reason("no_keys"),
             Self::Uploads(said) => reason("uploads").with("said", said),
-            // Copying the database into the backups folder failed as
-            // SQLite wrote it (a full disk, a folder it can't write to):
-            // the folder's trouble, not the database's.
-            Self::Db(DbError::Copy(path, err @ (sqlx::Error::Database(_) | sqlx::Error::Io(_))))
-            | Self::File(FileError::Db(DbError::Copy(path, err @ (sqlx::Error::Database(_) | sqlx::Error::Io(_))))) => {
+            // Copying the database into the backups folder failed on the
+            // folder's side (a full disk, a folder it can't write to, a
+            // name SQLite can't take): the folder's trouble, not the
+            // database's.
+            Self::Db(DbError::Copy(path, err)) | Self::File(FileError::Db(DbError::Copy(path, err)))
+                if writing_failed(err) =>
+            {
                 reason("cant_write").with("path", path.display()).with("said", err)
             }
-            Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", err),
+            Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", innermost(err)),
             Self::File(FileError::Damaged(said)) => reason("check_failed").with("said", said),
+            // Another run holds this backup's lock.
+            Self::File(FileError::Write(_, err)) if err.kind() == io::ErrorKind::WouldBlock => reason("busy"),
             Self::File(FileError::Write(path, err)) => {
                 reason("cant_write").with("path", path.display()).with("said", err)
             }
@@ -221,6 +225,31 @@ impl BackupError {
             Self::Invalid(_) | Self::File(FileError::Newer { .. }) => reason("other").with("said", self),
         }
     }
+}
+
+/// Whether SQLite failed writing a copy rather than reading the database:
+/// the disk full, a file it can't open, make or write, or a name it can't
+/// take. A busy, locked or damaged database is the database's.
+fn writing_failed(err: &sqlx::Error) -> bool {
+    // SQLite's primary result codes: PERM, READONLY, FULL, CANTOPEN.
+    const WRITING: [i64; 4] = [3, 8, 13, 14];
+    match err {
+        sqlx::Error::Io(_) | sqlx::Error::Configuration(_) => true,
+        sqlx::Error::Database(db) => {
+            db.code().and_then(|code| code.parse::<i64>().ok()).is_some_and(|code| WRITING.contains(&(code & 0xff)))
+        }
+        _ => false,
+    }
+}
+
+/// What the system or the database itself said, under what the server
+/// wrapped it in.
+fn innermost(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut inner = err;
+    while let Some(source) = inner.source() {
+        inner = source;
+    }
+    inner.to_string()
 }
 
 /// Why a backup failed, as the client words it: a stable code (`no_folder`,
@@ -1009,7 +1038,7 @@ mod tests {
         );
         // The database copied into a full folder is the folder's trouble,
         // not the database's.
-        let full = std::io::Error::new(std::io::ErrorKind::StorageFull, "No space left on device");
+        let full = io::Error::new(io::ErrorKind::StorageFull, "No space left on device");
         let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::Io(full));
         let full = BackupError::File(FileError::Db(copy)).reason();
         assert_eq!(full.code, "cant_write");
@@ -1019,6 +1048,9 @@ mod tests {
         // database's.
         let busy = BackupError::Db(DbError::Copy(folder.join("x.partial"), sqlx::Error::PoolTimedOut)).reason();
         assert_eq!(busy.code, "database");
+        assert!(!busy.values["said"].contains("x.partial"), "the database's own words, not the server's");
+        let locked = io::Error::new(io::ErrorKind::WouldBlock, "another run holds this backup's lock");
+        assert_eq!(BackupError::File(FileError::Write(folder.clone(), locked)).reason(), Reason::new("busy"));
         assert_eq!(BackupError::Busy.reason(), Reason::new("busy"));
     }
 
