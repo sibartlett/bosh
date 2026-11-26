@@ -8486,7 +8486,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "How many of its profiles are playing something now: a count, never\nwhat. Left out where `last_seen` is (the owner's and\nadministrators' accounts, to any other administrator).",
+            "description": "How many of its profiles are playing something now: a count, never\nwhat. Left out where its sessions' use is hidden (the owner's and\nadministrators' accounts, to any other administrator), and while\nplaying can't be told.",
             "minimum": 0
           }
         }

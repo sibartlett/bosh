@@ -437,6 +437,11 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
          VALUES (X'03', X'0404', X'01', X'02', 1, 7)",
     )
     .await;
+    sql(
+        &s.db,
+        "INSERT INTO ended_sessions (token_hash, reason, created, last_used) VALUES (X'0505', 'server_restored', 2, 3)",
+    )
+    .await;
     std::fs::remove_file(&blob_path).unwrap();
     s.clock.advance(Duration::from_secs(3600));
 
@@ -462,9 +467,17 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
     assert_eq!(tables, 0, "the backup's own tables are taken out");
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(db.read()).await.unwrap();
     assert_eq!(sessions, 0, "everyone signs in again");
-    let ended: Vec<(Vec<u8>, String, i64)> =
-        sqlx::query_as("SELECT token_hash, reason, last_used FROM ended_sessions").fetch_all(db.read()).await.unwrap();
-    assert_eq!(ended, [(vec![4, 4], "server_restored".to_owned(), 7)], "their sign-in pages can say why");
+    let ended: Vec<(Vec<u8>, String, i64, i64)> =
+        sqlx::query_as("SELECT token_hash, reason, created, last_used FROM ended_sessions ORDER BY token_hash")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    let why = "server_restored".to_owned();
+    assert_eq!(
+        ended,
+        [(vec![4, 4], why.clone(), 1, 7), (vec![5, 5], why, 2, 3)],
+        "their sign-in pages can say why, and those an earlier restore ended still do"
+    );
     db.close().await;
 }
 

@@ -1226,10 +1226,9 @@ async fn the_owners_and_administrators_sessions_are_the_owners_alone() {
     let last_seen =
         |name: &str| listed.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap().get("last_seen").is_some();
     assert_eq!((last_seen("Sam"), last_seen("blake"), last_seen("jo"), last_seen("alex")), (false, false, true, true));
-    let watching =
-        |name: &str| listed.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["watching"].clone();
-    let watching = (watching("Sam"), watching("blake"), watching("jo"));
-    assert_eq!(watching, (Value::Null, Value::Null, json!(0)), "how many watch now, where last use shows");
+    // How many watch now shows where last use does, once playing can be
+    // told: this server plays nothing.
+    assert!(listed.as_array().unwrap().iter().all(|a| a.get("watching").is_none()), "{listed}");
     let (_, listed_by_sam) = call(&s, Method::GET, &blakes, Some(&sam), None).await;
     assert!(listed_by_sam.get("last_seen").is_some(), "the owner sees it: {listed_by_sam}");
     let (status, _) = call(&s, Method::GET, &format!("{jos}/sessions"), Some(&alex), None).await;

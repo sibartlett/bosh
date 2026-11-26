@@ -291,19 +291,31 @@ pub(crate) struct MeInfo {
     server: MeServer,
 }
 
+/// How long who is signed in waits for the server's facts it carries
+/// (the owner's name, the country): a sign-in that's done answers as done,
+/// without them if need be.
+const SERVER_FACTS_WAIT: Duration = Duration::from_secs(2);
+
 /// Who is signed in, as an answer says it, with the server as they see
 /// it.
 pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
-    // Left out when they can't be read: who is signed in still answers.
-    let owner = state.accounts.owner_name().await.unwrap_or_else(|err| {
-        tracing::error!("the owner's name can't be read: {err}");
-        None
-    });
-    let country = match state.catalog.defaults().await {
-        Ok(defaults) => Some(defaults.country),
-        Err(err) => {
-            tracing::error!("the server's country can't be read: {err}");
-            None
+    // Left out when they can't be read in time: who is signed in still
+    // answers, and a sign-in, switch or invitation already done says so.
+    let facts = async { (state.accounts.owner_name().await, state.catalog.defaults().await) };
+    let (owner, country) = match tokio::time::timeout(SERVER_FACTS_WAIT, facts).await {
+        Ok((owner, defaults)) => (
+            owner.unwrap_or_else(|err| {
+                tracing::error!("the owner's name can't be read: {err}");
+                None
+            }),
+            defaults
+                .map(|d| d.country)
+                .map_err(|err| tracing::error!("the server's country can't be read: {err}"))
+                .ok(),
+        ),
+        Err(_) => {
+            tracing::warn!("the owner's name and the server's country took too long to read");
+            (None, None)
         }
     };
     MeInfo {
@@ -412,9 +424,8 @@ fn refused(why: Refused) -> Text {
         Refused::Limits => Text::new("invitations.limits"),
         Refused::Age => Text::new("invitations.age").with("most", accounts::AGE_AT_MOST),
         Refused::Rating => Text::new("invitations.rating"),
-        // As a profile's limits say it: an invitation's become those.
+        // As a profile's limits say these: an invitation's become those.
         Refused::Birthday => Text::new("limits.invalid.birthday"),
-        // As a profile's limits say it: an invitation's become those.
         Refused::Label => Text::new("limits.invalid.labels"),
         Refused::TooManyLabels => Text::new("limits.invalid.tooManyLabels"),
     }

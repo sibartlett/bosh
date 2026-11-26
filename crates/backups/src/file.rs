@@ -50,6 +50,7 @@ const SIGNED_IN: [(&str, &str); 3] = [
 const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (
     token_hash BLOB PRIMARY KEY NOT NULL,
     reason TEXT NOT NULL,
+    created INTEGER NOT NULL,
     last_used INTEGER NOT NULL
 ) WITHOUT ROWID";
 /// How long opening a backup waits on a lock: no one else should hold one.
@@ -651,11 +652,17 @@ pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
     closed.map_err(&fail)
 }
 
+/// An ended session as it's carried: its token's hash, why, and when it
+/// began and was last used.
+type EndedRow = (Vec<u8>, String, i64, i64);
+
 /// Carries the sessions of the server's database at `running` into the
 /// restored one at `path` as ended by the restore, so their sign-in pages
 /// can say the server was restored (accounts.md#sessions): only their
-/// tokens' hashes and when each was last used. Answers how many went. A
-/// server with no database yet has none.
+/// tokens' hashes, and when each began and was last used, for the server
+/// to forget them once they'd have ended anyway. Those an earlier restore
+/// ended go too, as they were. Answers how many went. A server with no
+/// database yet has none.
 pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<u64, FileError> {
     if !running.exists() {
         return Ok(0);
@@ -670,11 +677,21 @@ pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<
         .connect()
         .await
         .map_err(sql(running))?;
-    let rows: Result<Vec<(Vec<u8>, i64)>, sqlx::Error> = async {
-        if !has_table(&mut from, "sessions").await? {
-            return Ok(Vec::new());
+    let rows: Result<Vec<EndedRow>, sqlx::Error> = async {
+        let mut rows = Vec::new();
+        if has_table(&mut from, "ended_sessions").await? {
+            rows = sqlx::query_as("SELECT token_hash, reason, created, last_used FROM ended_sessions")
+                .fetch_all(&mut from)
+                .await?;
         }
-        sqlx::query_as("SELECT token_hash, last_used FROM sessions").fetch_all(&mut from).await
+        if has_table(&mut from, "sessions").await? {
+            let sessions: Vec<EndedRow> =
+                sqlx::query_as("SELECT token_hash, 'server_restored', created, last_used FROM sessions")
+                    .fetch_all(&mut from)
+                    .await?;
+            rows.extend(sessions);
+        }
+        Ok(rows)
     }
     .await;
     let _ = from.close().await;
@@ -686,12 +703,14 @@ pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<
     let result: Result<(), sqlx::Error> = async {
         let mut tx = conn.begin().await?;
         sqlx::query(ENDED_SESSIONS).execute(&mut *tx).await?;
-        for (hash, last_used) in &rows {
+        for (hash, reason, created, last_used) in &rows {
             sqlx::query(
-                "INSERT OR REPLACE INTO ended_sessions (token_hash, reason, last_used)
-                 VALUES (?1, 'server_restored', ?2)",
+                "INSERT OR REPLACE INTO ended_sessions (token_hash, reason, created, last_used)
+                 VALUES (?1, ?2, ?3, ?4)",
             )
             .bind(hash)
+            .bind(reason)
+            .bind(created)
             .bind(last_used)
             .execute(&mut *tx)
             .await?;

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT reason, last_used FROM ended_sessions WHERE token_hash = ?1",
+  "query": "SELECT reason, created, last_used FROM ended_sessions WHERE token_hash = ?1",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,19 @@
         }
       },
       {
-        "name": "last_used",
+        "name": "created",
         "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ended_sessions",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "last_used",
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "d2c1af07ce9905e4d576304ce253dfbdfa86e9bba3644c76d4d61d9fa26ba11f"
+  "hash": "c6995c92a9e43112c154ec6bca84e0a09f7d804f7870bf05c6519fdd875de667"
 }

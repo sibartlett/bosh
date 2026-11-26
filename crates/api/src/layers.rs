@@ -118,10 +118,12 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
 
 /// Refuses the API to a session whose account must change its password
 /// (accounts.md#passwords), but [`open_before_the_password`]: `forbidden`,
-/// with `details.reason` `password_change_needed`. The session found is
-/// the one the rest of the request takes, so it's read once. A request
-/// with an `Authorization` header takes no session; a token of such an
-/// account (a Jellyfin app's) opens nothing until it's changed, as the
+/// with `details.reason` `password_change_needed`. For a request that only
+/// reads (`GET`, `HEAD`), the session found is the one the rest of the
+/// request takes, so it's read once; one with a body reads it again once
+/// the body is in, so a session ended while it came isn't acted on. A
+/// request with an `Authorization` header takes no session; a token of such
+/// an account (a Jellyfin app's) opens nothing until it's changed, as the
 /// accounts find it.
 async fn password_first(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
@@ -129,11 +131,13 @@ async fn password_first(State(state): State<AppState>, request: Request, next: N
     let Some(token) = crate::auth::session_token(request.headers()).filter(|_| checked).map(str::to_owned) else {
         return next.run(request).await;
     };
+    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
     match state.accounts.session(&token).await {
         Ok(Some(viewer)) if viewer.password_change_needed => {
             crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded))
         }
-        Ok(found) => crate::auth::with_found(&token, found, next.run(request)).await,
+        Ok(found) if reads => crate::auth::with_found(&token, found, next.run(request)).await,
+        Ok(_) => next.run(request).await,
         Err(err) => crate::auth::error(err),
     }
 }

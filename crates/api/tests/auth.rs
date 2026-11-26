@@ -217,7 +217,7 @@ async fn a_session_a_restore_ended_says_so() {
     // As a restore leaves it: the session gone, and noted as its doing.
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let mut tx = db.write().await.unwrap();
-    sqlx::query("INSERT INTO ended_sessions SELECT token_hash, 'server_restored', last_used FROM sessions")
+    sqlx::query("INSERT INTO ended_sessions SELECT token_hash, 'server_restored', created, last_used FROM sessions")
         .execute(&mut *tx)
         .await
         .unwrap();

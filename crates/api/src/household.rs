@@ -138,8 +138,9 @@ pub(crate) struct AccountView {
     #[serde(skip_serializing_if = "Option::is_none")]
     last_seen: Option<String>,
     /// How many of its profiles are playing something now: a count, never
-    /// what. Left out where `last_seen` is (the owner's and
-    /// administrators' accounts, to any other administrator).
+    /// what. Left out where its sessions' use is hidden (the owner's and
+    /// administrators' accounts, to any other administrator), and while
+    /// playing can't be told.
     #[serde(skip_serializing_if = "Option::is_none")]
     watching: Option<u32>,
     /// Its profiles, the main profile first.
@@ -150,10 +151,12 @@ pub(crate) struct AccountView {
 
 impl AccountView {
     /// `a`, with how many of its profiles are among `live`, those playing
-    /// now.
-    fn new(a: Account, live: &HashSet<Uuid>) -> Self {
-        let watching = a.profiles.iter().filter(|p| live.contains(&p.id)).count();
-        let watching = a.sessions_seen.then(|| u32::try_from(watching).unwrap_or(u32::MAX));
+    /// now, when that's known.
+    fn new(a: Account, live: Option<&HashSet<Uuid>>) -> Self {
+        let watching = live.filter(|_| a.sessions_seen).map(|live| {
+            let watching = a.profiles.iter().filter(|p| live.contains(&p.id)).count();
+            u32::try_from(watching).unwrap_or(u32::MAX)
+        });
         Self {
             id: a.id,
             name: a.name,
@@ -228,8 +231,8 @@ macro_rules! with_session {
 /// Accounts as answers say them, with how many of each one's profiles are
 /// playing now.
 fn account_views(state: &AppState) -> impl Fn(Account) -> AccountView {
-    let live: HashSet<Uuid> = state.playback.get().map(|p| p.live_profiles().into_iter().collect()).unwrap_or_default();
-    move |a| AccountView::new(a, &live)
+    let live: Option<HashSet<Uuid>> = state.playback.get().map(|p| p.live_profiles().into_iter().collect());
+    move |a| AccountView::new(a, live.as_ref())
 }
 
 fn answer<T, V: Serialize>(result: Result<T, accounts::AccountsError>, view: impl FnOnce(T) -> V) -> Response {
@@ -1250,6 +1253,41 @@ pub(crate) async fn set_hidden_libraries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_says_how_many_of_its_profiles_watch_never_what() {
+        let profile = |id: u128| Profile {
+            id: Uuid::from_u128(id),
+            account: Uuid::from_u128(1),
+            name: format!("profile {id}"),
+            role: Role::Member,
+            main: id == 2,
+            has_pin: false,
+            picture: None,
+            language: None,
+            audio_language: None,
+            subtitles: Subtitles::Foreign,
+            subtitle_language: None,
+            created: 0,
+        };
+        let account = Account {
+            id: Uuid::from_u128(1),
+            name: "jo".into(),
+            home: false,
+            disabled: None,
+            password_change_needed: false,
+            created: 0,
+            last_seen: None,
+            sessions_seen: true,
+            profiles: vec![profile(2), profile(3), profile(4)],
+        };
+        let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();
+        let watching = |account: &Account, live| serde_json::to_value(AccountView::new(account.clone(), live)).unwrap();
+        assert_eq!(watching(&account, Some(&live))["watching"], 2);
+        assert!(watching(&account, None).get("watching").is_none(), "left out while playing can't be told");
+        let hidden = Account { sessions_seen: false, ..account };
+        assert!(watching(&hidden, Some(&live)).get("watching").is_none(), "nor where its use is hidden");
+    }
 
     #[test]
     fn a_session_from_a_local_address_is_on_the_home_network() {

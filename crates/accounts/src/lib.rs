@@ -640,7 +640,9 @@ impl Accounts {
         sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut *tx)
             .await?;
-        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut *tx)
+            .await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
         let me = Me {
@@ -841,18 +843,6 @@ impl Accounts {
         Ok(())
     }
 
-    /// [`Accounts::administration`] for the session with `token`: whether
-    /// it may use administration now, for routes that know only who's
-    /// asking. `false` for a token that opens no session.
-    pub async fn administration_by_token(&self, token: &str) -> Result<bool, AccountsError> {
-        let Some(viewer) = self.session(token).await? else { return Ok(false) };
-        match self.administration(&viewer).await {
-            Ok(()) => Ok(true),
-            Err(AccountsError::Forbidden(_) | AccountsError::ConfirmationRequired) => Ok(false),
-            Err(err) => Err(err),
-        }
-    }
-
     /// Confirms administration in `viewer`'s session with the account's
     /// password (accounts.md#confirming-for-administration). Wrong ones
     /// count toward the account's sign-in limits.
@@ -917,11 +907,12 @@ impl Accounts {
             return Ok(None);
         }
         let hash = hash_token(token);
-        let row = sqlx::query!("SELECT reason, last_used FROM ended_sessions WHERE token_hash = ?1", hash)
+        let row = sqlx::query!("SELECT reason, created, last_used FROM ended_sessions WHERE token_hash = ?1", hash)
             .fetch_optional(self.inner.db.read())
             .await?;
-        let idle_since = self.now() - ms(SESSION_IDLE);
-        Ok(row.filter(|row| row.last_used >= idle_since).and_then(|row| match row.reason.as_str() {
+        let now = self.now();
+        let good = |row: &(i64, i64)| now - row.1 <= ms(SESSION_IDLE) && now - row.0 <= ms(SESSION_AT_MOST);
+        Ok(row.filter(|row| good(&(row.created, row.last_used))).and_then(|row| match row.reason.as_str() {
             "server_restored" => Some(Ended::ServerRestored),
             _ => None,
         }))
