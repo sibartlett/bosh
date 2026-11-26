@@ -13,7 +13,7 @@ import { AccountHead, LaterBox, PhasePill } from "./parts";
 export function SignInArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
   return (
-    <div className="flex flex-col gap-section">
+    <div className="flex flex-col gap-6">
       <AccountHead
         title={t("areas.sign-in.name")}
         line={
@@ -183,9 +183,7 @@ function Rule({ mark, children }: { mark: Mark; children: ReactNode }) {
       ) : mark === "failed" ? (
         <Icon name="close" className="size-4 stroke-[2.2]" />
       ) : (
-        <span className="grid size-4 place-items-center" aria-hidden="true">
-          <span className="size-1.5 rounded-full border border-current" />
-        </span>
+        <Icon name="minus" className="size-4" />
       )}
       <span>
         <span className="sr-only">{mark === "met" ? `${t("signIn.rules.done")} ` : mark === "failed" ? `${t("signIn.rules.notYet")} ` : ""}</span>

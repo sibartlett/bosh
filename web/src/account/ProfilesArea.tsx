@@ -22,7 +22,7 @@ export function ProfilesArea({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   const admin = me.profile.role !== "member";
   return (
-    <div className="flex flex-col gap-section" aria-busy={account.isPending || undefined}>
+    <div className="flex flex-col gap-6" aria-busy={account.isPending || undefined}>
       <AccountHead title={t("areas.profiles.name")} line={t("profiles.line")} />
       {flash && (
         <Notice tone="good" title={flash} className="max-w-[44rem]" />
@@ -41,6 +41,7 @@ export function ProfilesArea({ me }: { me: Me }) {
           <Button icon="plus" onClick={() => setAdding(true)}>
             {t("profiles.add")}
           </Button>
+          {/* The mock's "4 of 50." waits for the account's answer to say how many it may have. */}
           <p className="text-sm text-muted">{admin ? t("profiles.narrowHere") : t("profiles.eachWithin")}</p>
         </div>
       )}
@@ -155,7 +156,7 @@ export function ProfileEdit({ me, id }: { me: Me; id: string }) {
     );
   }
   return (
-    <div className="flex flex-col gap-section" aria-busy={profile.isPending || undefined}>
+    <div className="flex flex-col gap-6" aria-busy={profile.isPending || undefined}>
       <AccountHead title={profile.data?.name ?? t("areas.profiles.name")} back={back} />
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
       {profile.error && !profile.data && <Problem error={profile.error} retry={() => void profile.refetch()} />}

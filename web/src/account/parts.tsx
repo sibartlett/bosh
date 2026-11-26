@@ -43,7 +43,7 @@ export function LaterBox({ children }: { children: ReactNode }) {
 /** A later phase's pill beside a section's heading: "Later", "Phase 1d". */
 export function PhasePill({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-well px-2.5 py-0.5 text-xs font-semibold text-ink-soft">
+    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-xs font-medium text-muted">
       <Icon name="clock" className="size-3.5" />
       {children}
     </span>

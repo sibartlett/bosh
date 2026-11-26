@@ -10,10 +10,10 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Me } from "../api";
-import { Announcer, LaterNote } from "../settings/common";
+import { Announcer } from "../settings/common";
 import { buttonClass, cx, EmptyState, Icon } from "../ui";
 import { groups, later, opens, picksQuery, roleName, type AreaId } from "./data";
-import { AccountHead } from "./parts";
+import { AccountHead, LaterBox } from "./parts";
 import { ProfileArea } from "./ProfileArea";
 import { ProfileEdit, ProfilesArea } from "./ProfilesArea";
 import { SessionsArea } from "./SessionsArea";
@@ -116,7 +116,8 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
       <div className="max-wide:hidden">
         <Nav me={me} current={area} compact />
       </div>
-      <div className="min-w-0">{children}</div>
+      {/* The first section under a page's head has no rule above it (the mock's .pb-section). */}
+      <div className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0">{children}</div>
     </div>
   );
 }
@@ -200,9 +201,9 @@ function NothingHere() {
 function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions"> }) {
   const { t } = useTranslation("account");
   return (
-    <div className="flex flex-col gap-section">
+    <div className="flex flex-col gap-6">
       <AccountHead title={t(`areas.${area}.name`)} line={t(`laterLines.${area}`)} />
-      <LaterNote>{t(`laterPages.${area}`)}</LaterNote>
+      <LaterBox>{t(`laterPages.${area}`)}</LaterBox>
     </div>
   );
 }

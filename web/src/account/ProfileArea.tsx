@@ -21,7 +21,7 @@ export function ProfileArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
   const profile = useQuery(profileQuery(me.profile.id));
   return (
-    <div className="flex flex-col gap-section" aria-busy={profile.isPending || undefined}>
+    <div className="flex flex-col gap-6" aria-busy={profile.isPending || undefined}>
       <AccountHead title={t("areas.profile.name")} line={t("profile.line")} />
       {profile.error && !profile.data && <Problem error={profile.error} retry={() => void profile.refetch()} />}
       {profile.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
@@ -343,7 +343,7 @@ function LibrariesPart({ profile }: { profile: Profile }) {
                 name={t("profile.showNamed", { name: library.name })}
                 checked={!library.hidden}
                 onChange={(shown) => toggle(library, shown)}
-                className="text-sm"
+                labelClass="text-sm text-ink-soft"
               />
             </li>
           ))}
@@ -355,5 +355,5 @@ function LibrariesPart({ profile }: { profile: Profile }) {
 }
 
 function libraryName(library: Library): string {
-  return `flex min-w-0 flex-1 basis-40 items-center gap-2.5 font-medium ${library.hidden ? "text-muted" : "text-ink"}`;
+  return `flex min-w-0 flex-1 basis-40 items-center gap-2.5 text-md font-medium ${library.hidden ? "text-muted" : "text-ink"}`;
 }

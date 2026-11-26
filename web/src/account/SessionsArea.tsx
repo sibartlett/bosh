@@ -55,7 +55,7 @@ export function SessionsArea() {
   };
   const held = useHeldOpen(everywhere.isPending, close);
   return (
-    <div className="flex flex-col gap-section" aria-busy={sessions.isPending || undefined}>
+    <div className="flex flex-col gap-6" aria-busy={sessions.isPending || undefined}>
       <AccountHead title={t("areas.sessions.name")} line={t("sessions.line")} />
       {/* Always in the page, so what fills them is heard; out of the flow while empty. */}
       <div role="status" className="empty:absolute">
