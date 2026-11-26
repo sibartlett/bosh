@@ -102,6 +102,292 @@
         "x-access": "public"
       }
     },
+    "/api/v1/auth/setup/backups": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Uploads a backup to a new server to restore it, with the setup code in\nthe `X-Setup-Code` header, while the server has no account yet. The body\nis the file itself; it's checked.",
+        "operationId": "setup_upload_backup",
+        "parameters": [
+          {
+            "name": "X-Setup-Code",
+            "in": "header",
+            "description": "The setup code printed in the server's log",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The backup file",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Uploaded and checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The setup code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already set up, or a backup is being uploaded or restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 64 GiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`backup_damaged` or `backup_newer`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/setup/keys": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Whether the server waits for a backup's keys before it starts.",
+        "operationId": "get_setup_keys",
+        "responses": {
+          "200": {
+            "description": "Whether it waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeysState"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Gives a backup copied into place its keys' passphrase, or chooses to\nstart without them, with the setup code; the server then starts.",
+        "operationId": "unlock_setup_keys",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The server starts now"
+          },
+          "400": {
+            "description": "Neither a passphrase nor without_keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The setup code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server isn't waiting for keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_passphrase`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/setup/restore": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Restores an uploaded backup on a new server, with the setup code, while\nit has no account yet; it restarts on the backup.",
+        "operationId": "setup_restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Ready: the server restarts on it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restoring"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a restore",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The setup code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already set up, or a backup is being uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`backup_damaged`, `backup_newer`, `passphrase_needed` or `wrong_passphrase`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
     "/api/v1/auth/sign-in": {
       "post": {
         "tags": [
@@ -2594,6 +2880,478 @@
         "x-access": "public"
       }
     },
+    "/api/v1/server/backups": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Settings → Backups: the backups with their size and health, when and\nwhere they're made, the passphrase's state, and how the last ones went.",
+        "operationId": "get_backups",
+        "responses": {
+          "200": {
+            "description": "Backups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Backs up now, in the background: `running` in the list, and\n`backups_changed` events, follow it.",
+        "operationId": "back_up_now",
+        "responses": {
+          "202": {
+            "description": "Queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/server/backups/passphrase": {
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Sets the backup passphrase, or a new one: backups from now on hold the\nserver's keys sealed with it. Older backups still open with the one\nthey were made with. The passphrase is never kept or shown.",
+        "operationId": "set_backup_passphrase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassphraseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassphraseInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a passphrase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It's too short or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/backups/restore": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Restores a backup, replacing everything: checks it and its passphrase,\nbacks up the server as it is now, then restarts on the backup.\nEveryone signs in again afterwards.",
+        "operationId": "restore_backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Ready: the server restarts on it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restoring"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body names no backup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such backup or upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A backup or restore is running, or a backup is being uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`backup_damaged`, `backup_newer`, `passphrase_needed` or `wrong_passphrase`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/backups/settings": {
+      "patch": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Changes when backups run, where they go and how many are kept, all of\nthem or none. Backups already made stay where they are.",
+        "operationId": "change_backups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't backups' settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/server/backups/uploads": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Uploads a backup file to restore from (as when moving to a new\ncomputer), and checks it. The body is the file itself. It's kept until\nit's restored, another is uploaded, or the server restarts.",
+        "operationId": "upload_backup",
+        "requestBody": {
+          "description": "The backup file",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Uploaded and checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A backup is being uploaded or restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 64 GiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`backup_damaged` or `backup_newer`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/backups/{id}/check": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Checks a backup in the list, thoroughly, before restoring it: whole,\nfrom this version or an older one, and whether it holds the keys.",
+        "operationId": "check_backup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The backup's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It can be restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupFacts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such backup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`backup_damaged` or `backup_newer`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/server/settings": {
       "get": {
         "tags": [
@@ -3888,6 +4646,278 @@
           }
         }
       },
+      "BackupEntry": {
+        "type": "object",
+        "description": "One backup in the list.",
+        "required": [
+          "id",
+          "made",
+          "kept_as",
+          "size",
+          "health",
+          "keys",
+          "uploads_left_out"
+        ],
+        "properties": {
+          "health": {
+            "type": "string",
+            "description": "`checked`, or `damaged` when it can't be read."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its file name, which is its id."
+          },
+          "kept_as": {
+            "type": "string",
+            "description": "Why it's kept: `daily`, `weekly`, `until_next_upgrade`,\n`until_next_restore`, or\n`left_alone` for a file Bosh can't read and doesn't remove."
+          },
+          "keys": {
+            "type": "boolean",
+            "description": "Whether it holds the server's keys."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`daily`, `manual`, `before_upgrade` or `before_restore`; left out\nfor a copy that doesn't say. More may come."
+          },
+          "made": {
+            "type": "string",
+            "description": "When it was made."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's damaged."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its size, in bytes.",
+            "minimum": 0
+          },
+          "uploads_left_out": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Uploads left out past the 2 GB limit.",
+            "minimum": 0
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of Bosh that made it."
+          }
+        }
+      },
+      "BackupFacts": {
+        "type": "object",
+        "description": "What a backup is, checked, before restoring it.",
+        "required": [
+          "made",
+          "opens",
+          "keys",
+          "accounts",
+          "libraries",
+          "uploads_left_out"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "keys": {
+            "type": "boolean",
+            "description": "Whether it holds the server's keys, so restoring asks for its\npassphrase."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "libraries": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "made": {
+            "type": "string"
+          },
+          "opens": {
+            "type": "string",
+            "description": "`current`: this version's schema; `older`: migrated as it's restored."
+          },
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's name in it."
+          },
+          "uploads_left_out": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of Bosh that made it."
+          }
+        }
+      },
+      "BackupFailure": {
+        "type": "object",
+        "description": "A backup that failed.",
+        "required": [
+          "at",
+          "kind",
+          "error"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why, for people."
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "BackupsChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays.",
+        "properties": {
+          "daily_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM`, 24-hour, in `time_zone`."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A full path to a folder on the server's computer that's there; null\nfor `backups/` in the data folder."
+          },
+          "keep_daily": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 60.",
+            "minimum": 0
+          },
+          "keep_weekly": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "0 to 52.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "BackupsPage": {
+        "type": "object",
+        "description": "Settings → Backups.",
+        "required": [
+          "folder",
+          "folder_is_default",
+          "daily_at",
+          "time_zone",
+          "keep_daily",
+          "keep_weekly",
+          "next",
+          "backups",
+          "failures"
+        ],
+        "properties": {
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupEntry"
+            },
+            "description": "The backups in the folder, newest first."
+          },
+          "daily_at": {
+            "type": "string",
+            "description": "When the daily backup runs, `HH:MM`."
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupFailure"
+            },
+            "description": "The failures since the last good backup, newest first."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder backups go to."
+          },
+          "folder_is_default": {
+            "type": "boolean",
+            "description": "Whether it's `backups/` in the data folder."
+          },
+          "keep_daily": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "keep_weekly": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_good": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the last good backup was made."
+          },
+          "next": {
+            "type": "string",
+            "description": "When the next daily backup runs."
+          },
+          "passphrase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PassphraseInfo",
+                "description": "The passphrase that seals the keys in backups; left out while\nthere's none, and backups leave the keys out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While a backup is being made: `copying` the database, then\n`checking` it whole with the uploads added. More may come."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The time zone `daily_at` is in: `UTC` until the server has one."
+          }
+        }
+      },
       "CandidateInfo": {
         "type": "object",
         "description": "A work a provider has, and how well it matches the search.",
@@ -4602,6 +5632,10 @@
           "internal",
           "not_playable",
           "limit_reached",
+          "backup_damaged",
+          "backup_newer",
+          "passphrase_needed",
+          "wrong_passphrase",
           "unavailable",
           "other_profile",
           "not_supported"
@@ -4617,7 +5651,8 @@
           "library_changed",
           "scan_started",
           "scan_finished",
-          "work_changed"
+          "work_changed",
+          "backups_changed"
         ]
       },
       "FieldInfo": {
@@ -4952,6 +5987,53 @@
               "type": "string"
             },
             "description": "The roles its connections take."
+          }
+        }
+      },
+      "KeysRequest": {
+        "type": "object",
+        "description": "The answer to the wait.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The setup code printed in the server's log."
+          },
+          "passphrase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The backup's passphrase."
+          },
+          "without_keys": {
+            "type": "boolean",
+            "description": "Start without the backup's keys: the server makes new ones, and\nevery pairing, connection secret and two-step sign-in is set up\nagain."
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeysState": {
+        "type": "object",
+        "description": "Whether the server waits for a backup's keys, and the backup's facts\nwhen it does.",
+        "required": [
+          "needed"
+        ],
+        "properties": {
+          "backup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needed": {
+            "type": "boolean"
           }
         }
       },
@@ -5470,6 +6552,38 @@
             "description": "Played as it is, the part's file, keyed as `url` is; null for a\nstream, which joins the parts."
           }
         }
+      },
+      "PassphraseInfo": {
+        "type": "object",
+        "description": "The passphrase, as far as anyone may know it: never the passphrase.",
+        "required": [
+          "set",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "Whether it seals the keys the server has now. When not (the keys\nwere replaced since), backups leave the keys out until it's set\nagain."
+          },
+          "set": {
+            "type": "string",
+            "description": "When it was set."
+          }
+        }
+      },
+      "PassphraseRequest": {
+        "type": "object",
+        "description": "The new passphrase.",
+        "required": [
+          "passphrase"
+        ],
+        "properties": {
+          "passphrase": {
+            "type": "string",
+            "description": "12 characters at least. Never kept, never shown again."
+          }
+        },
+        "additionalProperties": false
       },
       "PersonDetail": {
         "type": "object",
@@ -6590,6 +7704,51 @@
           "stopped"
         ]
       },
+      "RestoreRequest": {
+        "type": "object",
+        "description": "What to restore.",
+        "properties": {
+          "backup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A backup in the list, by id."
+          },
+          "passphrase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its passphrase, when it holds the keys."
+          },
+          "upload": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Or an uploaded one, by its upload id."
+          },
+          "without_keys": {
+            "type": "boolean",
+            "description": "Restore without the keys it holds: this server keeps its own."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Restoring": {
+        "type": "object",
+        "description": "The restore is ready, and the server restarts on it.",
+        "properties": {
+          "backed_up_first": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The backup of the server as it was, made first; left out on a new\nserver."
+          }
+        }
+      },
       "ResumeInfo": {
         "type": "object",
         "description": "Where a profile may resume a work.",
@@ -6896,13 +8055,47 @@
           }
         }
       },
+      "SetupRestoreRequest": {
+        "type": "object",
+        "description": "What a new server restores.",
+        "required": [
+          "code",
+          "upload"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The setup code printed in the server's log."
+          },
+          "passphrase": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "upload": {
+            "type": "string",
+            "description": "The uploaded backup, by its upload id."
+          },
+          "without_keys": {
+            "type": "boolean",
+            "description": "Restore without the keys it holds: the server makes new ones."
+          }
+        },
+        "additionalProperties": false
+      },
       "SetupState": {
         "type": "object",
         "description": "Whether the server still needs its first account.",
         "required": [
-          "needed"
+          "needed",
+          "keys_needed"
         ],
         "properties": {
+          "keys_needed": {
+            "type": "boolean",
+            "description": "The server started from a backup copied into place, and waits for\nits keys' passphrase before anything else (`/auth/setup/keys`)."
+          },
           "needed": {
             "type": "boolean"
           }
@@ -7262,6 +8455,23 @@
           "version": {
             "type": "string",
             "description": "Its program's version."
+          }
+        }
+      },
+      "Uploaded": {
+        "type": "object",
+        "description": "An uploaded backup, checked, ready to restore.",
+        "required": [
+          "upload",
+          "backup"
+        ],
+        "properties": {
+          "backup": {
+            "$ref": "#/components/schemas/BackupFacts"
+          },
+          "upload": {
+            "type": "string",
+            "description": "Its id, for restoring it."
           }
         }
       },
