@@ -890,3 +890,52 @@ async fn a_persons_own_details_name_them_over_their_credits() {
         "the credit's name doesn't win"
     );
 }
+
+#[tokio::test]
+async fn a_refresh_without_a_provider_waits_until_one_is_added() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let connection = s.connections.store().list().await.unwrap()[0].id;
+    s.connections.close(connection).await;
+    let change = catalog::LibraryChange { name: None, language: Some(Some("fr".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock, Arc::new(SeededRandom::new(9)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone())
+        .handler(metadata::Refresher::new(s.catalog.clone(), s.connections.clone()))
+        .handler(s.matcher.clone())
+        .build();
+    let runner = jobs.clone();
+    let running = tokio::spawn(async move { runner.run().await.unwrap() });
+    let subject = s.library.to_string();
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    let parked = async || {
+        let list = jobs.list(10).await.unwrap();
+        list.iter().any(|j| j.kind == metadata::REFRESH && !j.running)
+            && jobs.due(metadata::REFRESH, std::slice::from_ref(&subject)).await.unwrap().is_empty()
+    };
+    for _ in 0..500 {
+        if parked().await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(parked().await, "it waits, not due again within the hour");
+
+    s.connections.open(connection).await.unwrap();
+    metadata::queue_all(&jobs, jobs::Class::Waiting).await.unwrap();
+    let title = async || -> String {
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap()
+    };
+    for _ in 0..500 {
+        if title().await == "Heat, la traque" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(title().await, "Heat, la traque", "adding a provider wakes it");
+    jobs.stop();
+    tokio::time::timeout(std::time::Duration::from_secs(15), running).await.unwrap().unwrap();
+}

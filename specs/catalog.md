@@ -359,7 +359,9 @@ sets the year.
   it follows, its works are fetched again in the new one, in the
   background: those waiting for a match, and those matched already as a
   refresh (Upkeep, going on from where it stopped). A work also in a
-  library of another language or country keeps the text it has.
+  library of another language or country keeps the text it has. With no
+  TMDB connection, the refresh waits until one is added or changed, and
+  runs then.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has

@@ -541,9 +541,13 @@ pub async fn queue(jobs: &jobs::Jobs, library: Uuid, class: Class) -> Result<(),
     jobs.queue(MATCH, &library.to_string(), class, class == Class::Waiting).await
 }
 
-/// Queues matching for every library, as when a provider is added.
+/// Queues matching for every library, as when a provider is added or
+/// changed, and wakes each library's refresh that waits for one
+/// ([`refresh`]).
 pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbError> {
-    jobs.queue(MATCH, "", class, class == Class::Waiting).await
+    jobs.queue(MATCH, "", class, class == Class::Waiting).await?;
+    jobs.hurry(REFRESH).await?;
+    Ok(())
 }
 
 impl Handler for Matcher {

@@ -369,6 +369,16 @@ impl Jobs {
         Ok(found)
     }
 
+    /// Lets every job of `kind` waiting for a later time (a retry's,
+    /// [`Done::After`]'s) run without that wait, as when what it waited for
+    /// has come. One running isn't run again, nor its class raised. Returns
+    /// how many there were.
+    pub async fn hurry(&self, kind: &str) -> Result<u64, DbError> {
+        let hurried = store::hurry(&self.inner.db, kind).await?;
+        self.inner.wake.notify_one();
+        Ok(hurried)
+    }
+
     /// Cancels a job: one waiting goes, one running is asked to stop and
     /// goes when it does. Returns whether it was there.
     pub async fn cancel(&self, id: Uuid) -> Result<bool, DbError> {

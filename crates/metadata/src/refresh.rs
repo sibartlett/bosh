@@ -12,7 +12,8 @@
 //! (overview.md#work-and-the-scheduler): it gives way to anyone waiting,
 //! and goes on from where it stopped. A work also in a library of
 //! another language or country is left as it is, as its text is one row
-//! for both; without a provider to ask, the run waits and tries again.
+//! for both. Without a provider to ask, the run waits until one is added
+//! or changed ([`crate::queue_all`] hurries it), or a week as a backstop.
 //! Not yet: refreshing on a schedule, or when asked.
 
 use std::sync::Arc;
@@ -31,8 +32,9 @@ use crate::artwork;
 pub const REFRESH: &str = "metadata.refresh";
 /// Works read from the catalog at a time.
 const BATCH: u32 = 32;
-/// How long a run that found no provider to ask waits to try again.
-const NO_PROVIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// How long a run that found no provider to ask waits to try again, if
+/// adding one doesn't wake it first ([`crate::queue_all`]).
+pub const NO_PROVIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 /// Works asked of the provider at once; its budget holds the rest.
 const AT_ONCE: usize = 8;
 
@@ -270,7 +272,7 @@ impl Handler for Refresher {
             }
             if refreshed.no_provider {
                 // The language changed all the same: once there's a
-                // provider, the works follow it.
+                // provider, the works follow it. Adding one wakes this.
                 return Ok(Done::After(NO_PROVIDER_WAIT));
             }
             Ok(Done::Finished)
