@@ -9,9 +9,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { date, size, when } from "../format";
-import { locale } from "../i18n";
+import { locale, t as translate } from "../i18n";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { backupsQuery, failedBecause, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
+import { backupsQuery, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupFailure, type BackupsPage, type Uploaded } from "./backups";
 import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
 import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
@@ -620,4 +620,43 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
     </Dialog>
     </div>
   );
+}
+
+/**
+ * Why a backup failed, in words: its reason worded here, with the folder
+ * and what the system said put in as they are (specs/api.md#languages);
+ * one without a reason known here, by the server's English.
+ */
+export function failedBecause(failure: BackupFailure): string {
+  const values: Record<string, string | undefined> = failure.reason_values ?? {};
+  const said = values.said ?? "";
+  switch (failure.reason) {
+    case "no_folder":
+      return translate("backups:failed.reasons.noFolder", { folder: values.folder ?? "" });
+    case "folder_unusable":
+      return translate("backups:failed.reasons.folderUnusable", { folder: values.folder ?? "", said });
+    case "cant_write":
+      return translate("backups:failed.reasons.cantWrite", { path: values.path ?? "", said });
+    case "check_failed":
+      return translate("backups:failed.reasons.checkFailed", { said });
+    case "database":
+      return translate("backups:failed.reasons.database", { said });
+    case "uploads":
+      return translate("backups:failed.reasons.uploads", { said });
+    case "no_keys":
+      return translate("backups:failed.reasons.noKeys");
+    case "busy":
+      return translate("backups:failed.reasons.busy");
+    default:
+      // The server's English, a clause: a sentence of its own here.
+      return sentence(failure.error);
+  }
+}
+
+/** `clause` as a sentence: a capital first, and a full stop at the end where it has none. */
+function sentence(clause: string): string {
+  const text = clause.trim();
+  if (!text) return text;
+  const capital = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?…]$/.test(capital) ? capital : `${capital}.`;
 }
