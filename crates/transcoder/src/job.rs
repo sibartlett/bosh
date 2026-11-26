@@ -4018,6 +4018,17 @@ mod tests {
         stale_init_made_ahead_again(0).await;
     }
 
+    /// [`stale_init_made_ahead_again`] on the lower rendition: a seek into a
+    /// later part on a lower-quality variant starts FFmpeg once (#68).
+    /// Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stale_lower_init_made_ahead_is_made_again_and_a_seek_starts_it_once() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        stale_init_made_ahead_again(1).await;
+    }
+
     /// Without the init made ahead again, a stale one costs a seek two
     /// starts: the one the refresh above saves. Needs FFmpeg on the PATH
     /// (skipped otherwise).
