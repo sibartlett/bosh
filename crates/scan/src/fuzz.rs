@@ -15,9 +15,8 @@
 //! other cases, to look harder on one's own computer.
 //!
 //! The transcoder has the same file (`crates/transcoder/src/fuzz.rs`),
-//! but for how a failing case's input is shown (here from what the case
-//! made, not made again) and the harness's own tests, which here run
-//! whatever `BOSH_FUZZ_CASES` says: the two share no code. Its counting
+//! but for the inputs' kinds and the lints it allows: the two share no
+//! code, and a fix to one is made to the other. Its counting
 //! allocator is the global allocator of this crate's test build only, the
 //! one place the crate has `unsafe` (`Cargo.toml`).
 
