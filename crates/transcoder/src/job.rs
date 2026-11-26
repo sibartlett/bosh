@@ -897,6 +897,11 @@ impl JobManager {
                 let mut first = true;
                 loop {
                     for rendition in job.renditions() {
+                        // Checked again before anything waits: most often
+                        // there's nothing to do.
+                        if !first && !this.stale_ahead(&job, &rendition) {
+                            continue;
+                        }
                         // One at a time, and not while a stream starts: the
                         // transcoder is the streams' first.
                         let _one = this.ahead.lock().await;
@@ -908,8 +913,10 @@ impl JobManager {
                         if job.closed.load(Relaxed) || job.came.load(Relaxed) {
                             return;
                         }
-                        if first || this.refresh_ahead(&job, &rendition).await {
-                            this.init_ahead(&job, &rendition).await;
+                        if first {
+                            this.init_ahead(&job, &rendition, false).await;
+                        } else if this.refresh_ahead(&job, &rendition).await {
+                            this.init_ahead(&job, &rendition, true).await;
                         }
                     }
                     first = false;
@@ -1058,7 +1065,9 @@ impl JobManager {
     /// make then ([`JobManager::settle_ahead`]). Run [`INIT_AHEAD_AFTER`]
     /// after the job is made, leaving the transcoder to the stream starting
     /// meanwhile.
-    async fn init_ahead(self: &Arc<Self>, parent: &Job, job: &Arc<Job>) {
+    /// Made again ahead ([`JobManager::refresh_ahead`]), with `spare` set:
+    /// only while that leaves a slot and a hardware session for another.
+    async fn init_ahead(self: &Arc<Self>, parent: &Job, job: &Arc<Job>, spare: bool) {
         if job.asked.load(Relaxed) || job.closed.load(Relaxed) || job.has_init() {
             return;
         }
@@ -1069,6 +1078,10 @@ impl JobManager {
         {
             let mut guard = job.process.lock().await;
             if parent.came.load(SeqCst) || job.asked.load(Relaxed) || job.closed.load(Relaxed) {
+                job.ahead.store(false, SeqCst);
+                return;
+            }
+            if spare && !self.slots.spare(self.would_encode(job).is_some_and(|e| e.hardware)) {
                 job.ahead.store(false, SeqCst);
                 return;
             }
@@ -1088,6 +1101,11 @@ impl JobManager {
             tokio::pin!(notified);
             notified.as_mut().enable();
             if job.has_init() || job.closed.load(Relaxed) || job.asked.load(Relaxed) || parent.came.load(Relaxed) {
+                break;
+            }
+            // Its process ended (failed, or stopped) without making it.
+            if job.process.try_lock().is_ok_and(|p| p.as_ref().is_none_or(|p| !p.running())) {
+                tracing::debug!(job = %job.id, "a deferred job's init wasn't made ahead: its process ended");
                 break;
             }
             let now = Instant::now();
@@ -1110,41 +1128,44 @@ impl JobManager {
         }
     }
 
+    /// Whether rendition `job` of `parent` has an init made ahead that its
+    /// player hasn't come for yet and that a process starting now wouldn't
+    /// make (see [`JobManager::refresh_ahead`]). A copied video's init holds
+    /// no encoder: never.
+    fn stale_ahead(&self, parent: &Job, job: &Job) -> bool {
+        if parent.came.load(SeqCst)
+            || job.asked.load(Relaxed)
+            || job.closed.load(Relaxed)
+            || !job.ahead.load(Relaxed)
+            || !job.has_init()
+        {
+            return false;
+        }
+        let made = job.init_encoder.lock().clone();
+        // None: copied video, or no process could start now.
+        made.is_some_and(|made| self.would_encode(job).is_some_and(|now| now != made))
+    }
+
     /// Checks again a rendition's init made ahead ([`JobManager::init_ahead`])
     /// before its player comes, every [`KEEP_AHEAD_EVERY`]: the load, and the
     /// hardware sessions free, change as other streams start and stop, and
     /// an init made ahead that is no longer what a process would make is
     /// forgotten when the player comes, which then starts FFmpeg twice for a
     /// seek (#50, #68). One that went stale is forgotten now, and whether
-    /// to make it ahead again returned; so is one that couldn't be made
-    /// (every slot was taken, say). Made again only while that leaves a slot
-    /// and a hardware session for another process: a stream playing must
-    /// not find its encoder taken by an init no player asked for yet.
+    /// to make it ahead again returned: only while that leaves a slot and a
+    /// hardware session for another process, as a stream playing must not
+    /// find its encoder taken by an init no player asked for yet. One that
+    /// couldn't be made, or whose process failed, isn't tried again.
     async fn refresh_ahead(self: &Arc<Self>, parent: &Job, job: &Arc<Job>) -> bool {
         let guard = job.process.lock().await;
-        if parent.came.load(SeqCst)
-            || job.asked.load(Relaxed)
-            || job.closed.load(Relaxed)
-            || guard.as_ref().is_some_and(Proc::running)
-        {
+        if guard.as_ref().is_some_and(Proc::running) || !self.stale_ahead(parent, job) {
             return false;
         }
-        // Copied video, whose init holds no encoder: made once is enough.
-        if job.plan.encoder().is_none() {
-            return !job.has_init() && self.slots.spare(false);
-        }
-        // None: no process could start now.
         let Some(now) = self.would_encode(job) else { return false };
         if !self.slots.spare(now.hardware) {
             return false;
         }
-        if !job.has_init() {
-            return true;
-        }
         let made = job.init_encoder.lock().clone();
-        if !job.ahead.load(Relaxed) || made.as_ref().is_none_or(|made| *made == now) {
-            return false;
-        }
         tracing::debug!(
             job = %job.id,
             "the init made ahead ({made:?}) isn't what a process would make now ({now:?}): made ahead again"
@@ -1419,8 +1440,10 @@ impl JobManager {
             return;
         }
         for job in self.renditions() {
-            // An fMP4 job's preset is that of its init (see [`InitEncoder`]).
-            if job.init_encoder.lock().is_some() {
+            // An fMP4 job's preset is that of its init (see [`InitEncoder`]),
+            // and one making its init ahead makes it at the preset a process
+            // would start at now, which `refresh_ahead` compares.
+            if job.init_encoder.lock().is_some() || job.making_ahead() {
                 continue;
             }
             let Some((current, moved_at)) = job.runtime.lock().preset else { continue };
@@ -2076,7 +2099,10 @@ impl JobManager {
             }
             for job in job.renditions() {
                 let idle = now - job.last_access_ms.load(Relaxed);
+                // One making its init ahead stops once it's made: no player
+                // asked it anything yet.
                 if idle > PROCESS_IDLE_MS
+                    && !job.making_ahead()
                     && let Ok(mut guard) = job.process.try_lock()
                     && guard.as_ref().is_some_and(Proc::running)
                 {
@@ -2234,6 +2260,12 @@ impl Job {
 
     /// Forgets an init no player has (one made ahead and not kept), and the
     /// segments made with it: the next process makes its own.
+    /// Its init is being made ahead (or was), and its player hasn't asked
+    /// it anything yet (see [`JobManager::init_ahead`]).
+    fn making_ahead(&self) -> bool {
+        self.ahead.load(Relaxed) && !self.asked.load(Relaxed)
+    }
+
     fn forget_init(&self) {
         let mut init = self.init.lock();
         *init = None;
@@ -3990,7 +4022,7 @@ mod tests {
         drop(held);
         assert!(jobs.refresh_ahead(&job, &rendition).await, "stale: made ahead again");
         assert!(!rendition.has_init(), "the stale one forgotten");
-        jobs.init_ahead(&job, &rendition).await;
+        jobs.init_ahead(&job, &rendition, true).await;
         made_ahead(&job).await;
         assert_eq!(*rendition.init_encoder.lock(), Some(now), "the init of now");
         let before = jobs.metrics.processes_started.load(Relaxed);
