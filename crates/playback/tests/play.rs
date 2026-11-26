@@ -271,7 +271,7 @@ async fn a_file_the_device_plays_is_read_as_it_is_and_resumed_where_it_was_left(
     .await
     .expect("a direct play holds background work");
 
-    let StreamAnswer::File { source, path, size, content_type } =
+    let StreamAnswer::File { source, path, size, content_type, .. } =
         s.playback.stream(&played.key, "file.mkv").await.unwrap()
     else {
         panic!("not the file")
@@ -1865,4 +1865,55 @@ async fn parts_converted_from_rates_none_knows_are_converted_at_one() {
     let jobs = fake.jobs.lock().unwrap().clone();
     let rates: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().and_then(|a| a.sample_rate)).collect();
     assert_eq!(rates, [Some(48_000), Some(48_000)]);
+}
+
+/// Limits read now: the access a test sets, whatever a request carried.
+struct Now(std::sync::Mutex<Result<catalog::Access, String>>);
+
+impl playback::LimitsNow for Now {
+    fn access<'a>(
+        &'a self,
+        _: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        let now = self.0.lock().unwrap().clone();
+        Box::pin(std::future::ready(now))
+    }
+}
+
+#[tokio::test]
+async fn limits_changed_while_a_play_starts_end_it() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let now = Arc::new(Now(std::sync::Mutex::new(Ok(catalog::Access::everything()))));
+    s.playback.set_limits(now.clone());
+    s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    // The request's limits let it through, read before they changed: no
+    // library now.
+    *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+    let refused = s.play(sam_on(PHONE), plays_it_all()).await;
+    assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
+    assert_eq!(s.playback.sessions(), 1, "the one that started before, on the TV");
+    // Limits that can't be read end it too.
+    *now.0.lock().unwrap() = Err("unreadable".into());
+    assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::NotFound)));
+}
+
+#[tokio::test]
+async fn a_file_being_sent_stops_once_limits_end_its_session() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let StreamAnswer::File { source, path, cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap()
+    else {
+        panic!("not the file")
+    };
+    // A file sent whole while the session plays.
+    let whole: Vec<bytes::Bytes> =
+        cut.clone().guard(source.read(&path, None).await.unwrap().map_err(std::io::Error::other)).try_collect().await.unwrap();
+    assert_eq!(whole.concat(), s.bytes);
+    // One being sent as limits end the session stops short, with an error.
+    let body = futures_util::stream::pending::<Result<bytes::Bytes, std::io::Error>>();
+    let sending = tokio::spawn(cut.guard(body).try_collect::<Vec<bytes::Bytes>>());
+    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    assert_eq!(s.playback.end_unseen(SAM, &none).await, 1);
+    let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
+    assert!(ended.is_err(), "cut off");
 }

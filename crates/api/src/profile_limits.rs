@@ -44,6 +44,19 @@ pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
     }
 }
 
+/// Profiles' limits now, as playback reads them again while each session
+/// starts: limits changed while a play was starting apply to it too.
+pub(crate) struct LimitsNow(pub(crate) limits::Seer);
+
+impl playback::LimitsNow for LimitsNow {
+    fn access<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        Box::pin(async move { self.0.effective(profile, false).await.map(|e| e.access).map_err(|err| err.to_string()) })
+    }
+}
+
 /// `not_found` unless `viewer` sees `work`: a work it may not see answers
 /// as one that doesn't exist.
 pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Result<Effective, Box<Response>> {
@@ -209,7 +222,7 @@ pub(crate) async fn get_limits(
 /// main profile's for its other profiles, within the main profile's own.
 /// They apply at once: to every request of the profile's sessions and
 /// tokens, and to the sessions it plays, which end if they no longer let
-/// them through (a file response already being sent runs to its end).
+/// them through (a file response being sent stops short).
 #[utoipa::path(
     put,
     path = "/profiles/{id}/limits",
@@ -304,11 +317,11 @@ pub(crate) async fn set_limits(
 }
 
 /// Ends the sessions playing what their profile's limits no longer let
-/// through: limits and labels changed apply to sessions alive, a Jellyfin
-/// app's and a cast's included, not only to the next play. Every profile
-/// playing is checked, since a main profile's limits narrow its other
-/// profiles'. A stream's next request then finds its session ended; a
-/// file response already being sent runs to its end.
+/// through: limits, labels and ratings changed apply to sessions alive, a
+/// Jellyfin app's and a cast's included, not only to the next play. Every
+/// profile playing is checked, since a main profile's limits narrow its
+/// other profiles'. A stream's next request then finds its session ended,
+/// and a file response being sent stops short.
 pub(crate) async fn end_what_isnt_seen(state: &AppState) {
     let Some(playback) = state.playback.get() else { return };
     for profile in playback.live_profiles() {

@@ -582,3 +582,41 @@ async fn ratings_say_what_they_mean_and_a_limit_on_one_gone_says_so() {
     assert_eq!(read["rating_unknown"], json!(true), "{read}");
     assert_eq!(read["limits"]["age"]["rating"], "13B", "kept as set");
 }
+
+#[tokio::test]
+async fn a_rating_edited_ends_what_it_now_keeps_out() {
+    let s = server().await;
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 12 } })).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, played) = s.play("kid").await;
+    assert_eq!(status, StatusCode::OK, "{played}");
+    let report = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+    let playing = Some(json!({ "position_ms": 5_000, "state": "playing" }));
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    // Reading the fields changes nothing.
+    let fields = format!("/api/v1/works/{}/fields", s.toy_story);
+    assert_eq!(s.get("owner", &fields).await.0, StatusCode::OK);
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    // Rated R now: above the kid's 12.
+    let edit = s.send("owner", Method::PATCH, &fields, Some(json!({ "set": { "content_rating": "R" } }))).await;
+    assert_eq!(edit.status(), StatusCode::OK);
+    assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn the_api_ends_what_a_match_or_refresh_rated_out_of_reach() {
+    let s = server().await;
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 12 } })).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, played) = s.play("kid").await;
+    assert_eq!(status, StatusCode::OK, "{played}");
+    let report = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+    let playing = Some(json!({ "position_ms": 5_000, "state": "playing" }));
+    // As a refresh writes it, outside the API.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET min_age = 17 WHERE id = ?1").bind(s.toy_story).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    s.api.end_what_isnt_seen().await;
+    assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
+}

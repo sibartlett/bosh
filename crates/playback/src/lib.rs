@@ -37,7 +37,7 @@ pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober
 pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
 pub use sessions::{
-    Change, Limit, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played, PlayedPart, PlayedQuality,
+    Change, Cut, Limit, LimitsNow, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played, PlayedPart, PlayedQuality,
     PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked,
     Unplayable, Who,
 };

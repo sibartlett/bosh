@@ -603,8 +603,8 @@ async fn serve(answer: StreamAnswer, method: &Method, headers: &HeaderMap) -> Jf
             }
             Ok(response)
         }
-        StreamAnswer::File { source, path, size, content_type } => {
-            file(source, &path, size, content_type, method, headers).await
+        StreamAnswer::File { source, path, size, content_type, cut } => {
+            file(source, &path, size, content_type, cut, method, headers).await
         }
         // Jellyfin's apps get no subtitles yet (`original`).
         StreamAnswer::Subtitles { .. } => Err(JfError::NotFound),
@@ -616,6 +616,7 @@ async fn file(
     path: &SourcePath,
     size: u64,
     content_type: &'static str,
+    cut: playback::Cut,
     method: &Method,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
@@ -638,7 +639,8 @@ async fn file(
         HttpBody::empty()
     } else {
         match source.read(path, read).await {
-            Ok(bytes) => HttpBody::from_stream(bytes.map_err(io::Error::other)),
+            // Stopped short once the profile's limits end the session.
+            Ok(bytes) => HttpBody::from_stream(cut.guard(bytes.map_err(io::Error::other))),
             Err(SourceError::NotFound) => return Err(JfError::NotFound),
             Err(err) => {
                 tracing::warn!("a stream's file can't be read: {err}");
