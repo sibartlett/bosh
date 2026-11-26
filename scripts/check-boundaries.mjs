@@ -71,13 +71,18 @@ function lints(path, prefix) {
   let tool = null;
   for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
     const line = raw.replace(/#.*/, "").trim();
-    const table = line.match(/^\[([^\]]+)\]$/);
-    if (table) {
-      tool = table[1].startsWith(`${prefix}.`) ? table[1].slice(prefix.length + 1) : null;
+    if (line.startsWith("[")) {
+      // An array of tables (`[[bin]]`) is no lints' table.
+      const table = line.match(/^\[([^\[\]]+)\]$/);
+      tool = table?.[1].trim().startsWith(`${prefix}.`) ? table[1].trim().slice(prefix.length + 1) : null;
       continue;
     }
-    const lint = line.match(/^([\w-]+)\s*=\s*"(\w+)"$/);
-    if (tool && lint) found.set(`${tool}.${lint[1]}`, lint[2]);
+    // `lint = "level"`, or `lint = { level = "level", priority = n }`.
+    const lint = line.match(/^([\w-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
+    if (!tool || !lint) continue;
+    const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1];
+    const priority = lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1];
+    found.set(`${tool}.${lint[1]}`, priority ? `${level} (priority ${priority})` : level);
   }
   return found;
 }
