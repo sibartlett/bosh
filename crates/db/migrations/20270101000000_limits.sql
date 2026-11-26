@@ -5,7 +5,7 @@
 -- No row is no limits. Administrators' profiles have none, whatever a
 -- row says.
 CREATE TABLE profile_limits (
-    profile_id        BLOB PRIMARY KEY NOT NULL,
+    profile_id        BLOB PRIMARY KEY NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
     -- {"libraries": [...] | null, "age": {...} | null, "unrated": bool,
     --  "hidden": [...], "shown": [...], "show": "as_well" | "instead", ...}
     limits            TEXT NOT NULL,

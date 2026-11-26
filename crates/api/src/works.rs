@@ -65,7 +65,8 @@ pub(crate) enum RowKind {
 
 /// Home's rows for the signed-in profile (catalog.md#home-and-rows):
 /// Continue Watching, then each library's Recently Added, in the
-/// libraries' order. Rows with nothing in them are left out.
+/// libraries' shared order, leaving out those the profile hides. Rows with
+/// nothing in them are left out.
 #[utoipa::path(
     get,
     path = "/home",
@@ -85,10 +86,26 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         Ok(effective) => effective,
         Err(response) => return *response,
     };
-    match rows(&state, language, viewer.profile, &effective.access).await {
+    let access = match without_hidden(&state, viewer.profile, effective.access).await {
+        Ok(access) => access,
+        Err(err) => return internal(&err),
+    };
+    match rows(&state, language, viewer.profile, &access).await {
         Ok(rows) => Json(Home { rows }).into_response(),
         Err(err) => internal(&err),
     }
+}
+
+/// `access` without the libraries `profile` hides from its Home: their
+/// rows, and Continue Watching's works found only in them, leave Home,
+/// though they stay open to it (catalog.md#peoples-data).
+async fn without_hidden(state: &AppState, profile: Uuid, access: Access) -> Result<Access, CatalogError> {
+    let libraries = state.catalog.profile_libraries(profile).await?;
+    if !libraries.iter().any(|l| l.hidden) {
+        return Ok(access);
+    }
+    let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
+    Ok(Access::new(Some(shown.collect()), access.rules().to_vec()))
 }
 
 async fn rows(state: &AppState, language: Lang, profile: Uuid, access: &Access) -> Result<Vec<HomeRow>, CatalogError> {

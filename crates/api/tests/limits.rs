@@ -51,6 +51,7 @@ struct Server {
     _kids_media: tempfile::TempDir,
     _movies_media: tempfile::TempDir,
     api: Api,
+    db: db::Db,
     kids: Uuid,
     movies: Uuid,
     toy_story: Uuid,
@@ -224,12 +225,13 @@ async fn server() -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
-    let api = Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(As)).with_playback(playback);
+    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As)).with_playback(playback);
     Server {
         _dir: dir,
         _kids_media: kids_media,
         _movies_media: movies_media,
         api,
+        db,
         kids,
         movies,
         toy_story,
@@ -402,6 +404,29 @@ async fn an_age_limit_hides_what_its_rating_is_above_everywhere() {
     assert_eq!(s.get("kid", &heat).await.0, StatusCode::OK);
     s.limit_kid(json!({ "age": { "how": "age", "age": 12 }, "shown": ["family"], "hidden": ["Family"] })).await;
     assert_eq!(s.get("kid", &heat).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn home_leaves_out_a_library_the_profile_hides_without_closing_it() {
+    let s = server().await;
+    let (_, before) = s.get("sam", "/api/v1/home").await;
+    assert!(before.to_string().contains("Heat"), "{before}");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, NULL, 1)")
+        .bind(SAM.profile)
+        .bind(s.movies)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, home) = s.get("sam", "/api/v1/home").await;
+    let rows: Vec<Value> = home["rows"].as_array().unwrap().iter().map(|r| r["library"].clone()).collect();
+    assert!(!rows.contains(&json!(s.movies)) && !home.to_string().contains("Heat"), "{home}");
+    // Hidden, never closed: its works still open, and its list says so.
+    assert_eq!(s.get("sam", &format!("/api/v1/works/{}", s.heat)).await.0, StatusCode::OK);
+    let (_, libraries) = s.get("sam", "/api/v1/libraries").await;
+    let movies = libraries["items"].as_array().unwrap().iter().find(|l| l["id"] == json!(s.movies)).cloned();
+    assert_eq!(movies.map(|l| l["hidden"].clone()), Some(json!(true)));
 }
 
 #[tokio::test]

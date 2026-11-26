@@ -499,12 +499,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sources-local",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2352,6 +2354,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "utoipa",
  "uuid",
 ]

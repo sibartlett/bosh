@@ -103,6 +103,32 @@ impl Rule {
         age || shown
     }
 
+    /// Whether every work this rule allows, `than` allows too. Only sure
+    /// answers say yes: `false` when it can't be told this simply.
+    fn within(&self, than: &Self) -> bool {
+        let has = |list: &[String], label: &String| list.iter().any(|x| x.eq_ignore_ascii_case(label));
+        let subset = |a: &[String], b: &[String]| a.iter().all(|l| has(b, l));
+        if !subset(&than.hidden, &self.hidden) {
+            return false;
+        }
+        // Past its hidden labels, `than` allows every work.
+        if !than.only && than.age.is_none() {
+            return true;
+        }
+        if self.only {
+            // Each work this allows has one of its shown labels, which
+            // `than` allows whatever its age limit.
+            return subset(&self.shown, &than.shown);
+        }
+        if than.only {
+            return false;
+        }
+        match (self.age, than.age) {
+            (Some(own), Some(top)) => own <= top && (!self.unrated || than.unrated) && subset(&self.shown, &than.shown),
+            _ => false,
+        }
+    }
+
     fn to_json(&self) -> Value {
         json!({
             "age": self.age,
@@ -153,6 +179,18 @@ impl Access {
     /// Whether its rules allow `work` (its libraries apart).
     pub fn allows(&self, work: &WorkAccess) -> bool {
         self.rules.iter().all(|rule| rule.allows(work))
+    }
+
+    /// Whether it sees no more than `than`: no other library, and no work
+    /// `than`'s rules keep out. `false` when that can't be told for sure
+    /// (accounts.md#switching-profile asks for a PIN then).
+    pub fn within(&self, than: &Self) -> bool {
+        let libraries = match (&self.libraries, &than.libraries) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(own), Some(top)) => own.iter().all(|l| top.contains(l)),
+        };
+        libraries && than.rules.iter().all(|top| self.rules.iter().any(|own| own.within(top)))
     }
 
     /// The libraries, bound to a query: NULL for every library.
@@ -273,5 +311,29 @@ mod tests {
         assert!(!access.allows(&work("movie", Some(12), &["Family"])));
         assert!(access.allows(&work("movie", Some(8), &[])));
         assert!(!access.allows(&work("movie", Some(0), &["Scary"])));
+    }
+
+    #[test]
+    fn one_access_is_within_another_only_when_it_surely_sees_no_more() {
+        let lib = |n: u128| Uuid::from_u128(n);
+        let everything = Access::everything();
+        let twelve = Access::new(None, vec![rule(Some(12), false, &["Scary"], &[], false)]);
+        let eight = Access::new(Some(vec![lib(1)]), vec![rule(Some(8), false, &["Scary", "Loud"], &[], false)]);
+        assert!(eight.within(&twelve) && twelve.within(&everything) && eight.within(&eight));
+        assert!(!twelve.within(&eight) && !everything.within(&twelve));
+        // Another library, or one hidden label fewer, is more.
+        let elsewhere = Access::new(Some(vec![lib(2)]), vec![rule(Some(8), false, &["Scary", "Loud"], &[], false)]);
+        assert!(!elsewhere.within(&eight));
+        let unscared = Access::new(None, vec![rule(Some(8), false, &[], &[], false)]);
+        assert!(!unscared.within(&twelve));
+        // Unrated works, or a label shown past the age limit, are more.
+        let unrated = Access::new(None, vec![rule(Some(8), true, &["scary"], &[], false)]);
+        assert!(!unrated.within(&twelve));
+        let family = Access::new(None, vec![rule(Some(8), false, &["Scary"], &["Family"], false)]);
+        assert!(!family.within(&twelve));
+        // Only works labeled Family are within any limit that shows Family.
+        let only = Access::new(None, vec![rule(None, false, &["Scary"], &["family"], true)]);
+        let twelve_family = Access::new(None, vec![rule(Some(12), false, &["Scary"], &["Family"], false)]);
+        assert!(only.within(&twelve_family) && !only.within(&twelve) && !twelve_family.within(&only));
     }
 }

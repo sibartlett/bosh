@@ -8,12 +8,11 @@
 //! limits allow it and, for an account's other profiles, its main
 //! profile's do too. Administrators have none.
 //!
-//! For the accounts part's profiles and invitations, which come next:
-//! [`ProfileLimits::set_profile_limits`] as an invitation is accepted (its
-//! limits are a [`Limits`], checked by [`Limits::check_for_invitation`]),
-//! [`ProfileLimits::start_profile_in`] as a profile is made and
-//! [`ProfileLimits::forget_in`] as one is deleted, each in that change's
-//! transaction. Nothing calls them yet.
+//! The accounts part reaches them through its `ProfileLimitsSink`, which
+//! the `bosh` crate gives it: [`ProfileLimits::give_invitation_in`] as an
+//! invitation is accepted, [`Seer::start_profile_in`] as a profile is
+//! added, and [`Seer::sees_more`] as a switch asks whether to want a PIN.
+//! A deleted profile's limits go with its row.
 
 mod store;
 mod words;

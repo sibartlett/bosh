@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use context::Context;
 use db::Db;
-use sqlx::{Sqlite, Transaction};
+use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 use crate::{Effective, Invalid, Limits, Month};
@@ -100,17 +100,41 @@ impl ProfileLimits {
         Ok(limits)
     }
 
-    /// [`ProfileLimits::set`] within a transaction another part's change is
-    /// in (an invitation accepted); the caller commits it.
+    /// [`ProfileLimits::set`] within the transaction another part's change
+    /// is in (`conn`); the caller commits it.
     pub async fn set_profile_limits(
         &self,
-        tx: &mut Transaction<'static, Sqlite>,
+        conn: &mut SqliteConnection,
         profile: Uuid,
         limits: Limits,
     ) -> Result<Limits, LimitsError> {
         limits.check(self.now())?;
         let limits = limits.cleaned();
-        let json = serde_json::to_string(&limits).unwrap_or_default();
+        self.write_in(conn, profile, &limits).await?;
+        Ok(limits)
+    }
+
+    /// Gives `profile`, the main profile of the account an invitation just
+    /// made, the limits the invitation carried, in that change's
+    /// transaction. Kept even where they don't pass [`Limits::check`] now
+    /// (a rating since dropped from its country's list, more labels than a
+    /// profile's limits name): accepting the invitation still works, and
+    /// what's kept never sees more than asked, as a rating Bosh doesn't
+    /// know holds the profile to works for all ages.
+    pub async fn give_invitation_in(
+        &self,
+        conn: &mut SqliteConnection,
+        profile: Uuid,
+        limits: Limits,
+    ) -> Result<(), LimitsError> {
+        if let Err(invalid) = limits.check_for_invitation(self.now()) {
+            tracing::warn!(%profile, "an invitation's limits are kept as they were made: {} ({})", invalid.field, invalid.why);
+        }
+        self.write_in(conn, profile, &limits.cleaned()).await
+    }
+
+    async fn write_in(&self, conn: &mut SqliteConnection, profile: Uuid, limits: &Limits) -> Result<(), LimitsError> {
+        let json = serde_json::to_string(limits).unwrap_or_default();
         let now = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
         sqlx::query!(
@@ -120,22 +144,23 @@ impl ProfileLimits {
             json,
             now
         )
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await?;
-        Ok(limits)
+        Ok(())
     }
 
     /// A new profile starts at its main profile's limits (none, for an
     /// administrator's): called as the accounts part makes it, in its
-    /// transaction.
+    /// transaction (`conn`). A profile's limits go with it, as its row
+    /// does (`ON DELETE CASCADE`).
     pub async fn start_profile_in(
         &self,
-        tx: &mut Transaction<'static, Sqlite>,
+        conn: &mut SqliteConnection,
         profile: Uuid,
         main: MainProfile,
     ) -> Result<(), LimitsError> {
         if main.admin {
-            sqlx::query!("DELETE FROM profile_limits WHERE profile_id = ?1", profile).execute(&mut **tx).await?;
+            sqlx::query!("DELETE FROM profile_limits WHERE profile_id = ?1", profile).execute(&mut *conn).await?;
             return Ok(());
         }
         let now = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -148,14 +173,8 @@ impl ProfileLimits {
             main.id,
             now
         )
-        .execute(&mut **tx)
+        .execute(&mut *conn)
         .await?;
-        Ok(())
-    }
-
-    /// Forgets a profile's limits, as it's deleted.
-    pub async fn forget_in(&self, tx: &mut Transaction<'static, Sqlite>, profile: Uuid) -> Result<(), LimitsError> {
-        sqlx::query!("DELETE FROM profile_limits WHERE profile_id = ?1", profile).execute(&mut **tx).await?;
         Ok(())
     }
 
@@ -226,6 +245,31 @@ impl Seer {
         }
         let who = self.who(profile).await?;
         self.limits.effective(who).await
+    }
+}
+
+impl Seer {
+    /// [`ProfileLimits::start_profile_in`] for `to`, a profile just added
+    /// to the account whose main profile is `from`.
+    pub async fn start_profile_in(&self, conn: &mut SqliteConnection, from: Uuid, to: Uuid) -> Result<(), LimitsError> {
+        let main = self.who(from).await?;
+        self.limits.start_profile_in(conn, to, MainProfile { id: from, admin: main.admin }).await
+    }
+
+    /// Whether `to` may see something `from` doesn't: another library, a
+    /// work past `from`'s age limit or with a label `from` hides
+    /// (accounts.md#switching-profile). Each as its limits apply now, its
+    /// main profile's included; roles are the household's to compare.
+    /// `true` when it can't be told.
+    pub async fn sees_more(&self, from: Uuid, to: Uuid) -> bool {
+        let (from, to) = match (self.effective(from, false).await, self.effective(to, false).await) {
+            (Ok(from), Ok(to)) => (from, to),
+            (Err(err), _) | (_, Err(err)) => {
+                tracing::warn!("whether a profile sees more than another can't be told: {err}");
+                return true;
+            }
+        };
+        !to.access.within(&from.access)
     }
 }
 

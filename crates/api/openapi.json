@@ -2568,7 +2568,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the\nlibraries' order. Rows with nothing in them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the\nlibraries' shared order, leaving out those the profile hides. Rows with\nnothing in them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -2816,12 +2816,54 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/labels": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "The server's labels, each once: for administrators and accounts' main\nprofiles, who set limits with them. Nobody else reads them.",
+        "operationId": "list_labels",
+        "responses": {
+          "200": {
+            "description": "The labels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an administrator nor an account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "tags": [
           "libraries"
         ],
-        "summary": "The libraries the profile sees, in its own order (or the shared one),\neach saying whether the profile hides it from Home and navigation.",
+        "summary": "The libraries the profile sees, those its limits allow\n(accounts.md#limits), in its own order (or the shared one), each saying\nwhether the profile hides it from Home and navigation.",
         "operationId": "list_libraries",
         "responses": {
           "200": {
@@ -3899,6 +3941,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "available",
+            "in": "query",
+            "description": "Only works one of whose copies, in a library the profile sees,\nplays now.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3934,6 +3985,38 @@
           },
           "404": {
             "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/limits/ratings": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Every country's ratings a limit can be picked as.",
+        "operationId": "list_limit_ratings",
+        "responses": {
+          "200": {
+            "description": "Each country's ratings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingSystems"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -4737,7 +4820,7 @@
             }
           },
           "404": {
-            "description": "No such work or copy",
+            "description": "No such work, or one the profile doesn't see",
             "content": {
               "application/json": {
                 "schema": {
@@ -4757,7 +4840,7 @@
             }
           },
           "429": {
-            "description": "`limit_reached`: a stream or conversion limit; `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`",
+            "description": "`limit_reached`: a stream or conversion limit (`no_conversion`: the profile's limits allow none, and no copy plays as it is); `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5262,6 +5345,162 @@
           },
           "422": {
             "description": "Not a library, or one twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/limits": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "A profile's limits, and its main profile's that cap them.",
+        "operationId": "get_profile_limits",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileLimitsInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an administrator nor the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Sets a member profile's limits: an administrator's, or its account's\nmain profile's for its other profiles, within the main profile's own.\nThey apply at once: to every request of the profile's sessions and\ntokens, and to the sessions it plays, which end if they no longer let\nthem through (a file response already being sent runs to its end).",
+        "operationId": "set_profile_limits",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Limits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileLimitsInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an administrator nor the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A limit can't be used, or is past the main profile's; `details.fields` says which",
             "content": {
               "application/json": {
                 "schema": {
@@ -5797,6 +6036,153 @@
           }
         },
         "x-access": "admin_session"
+      }
+    },
+    "/api/v1/profiles/{id}/sees": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "What a profile sees under its limits within its main profile's: for\nadministrators and the account's main profile.",
+        "operationId": "get_profile_sees",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What it sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sees"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an administrator nor the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/sees/check": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "\"Check a title\": the works a title finds among those the person asking\nsees, and whether the profile sees each, with why.",
+        "operationId": "check_profile_sees",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "A title, or words of one.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The works found, each with whether the profile sees it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Checked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`q` is missing or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither an administrator nor the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/remote": {
@@ -7222,6 +7608,100 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/labels": {
+      "put": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Sets a work's labels, as an administrator.",
+        "operationId": "set_work_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Its labels, as kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't labels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, or it's a season, an episode or an extra, which go by their top-level work's labels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A label can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/match": {
       "post": {
         "tags": [
@@ -7713,6 +8193,82 @@
           }
         }
       },
+      "AgeLimit": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A rating in a country's system: \"12A\" in `GB`.",
+            "required": [
+              "country",
+              "rating",
+              "how"
+            ],
+            "properties": {
+              "country": {
+                "type": "string"
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "rating"
+                ]
+              },
+              "rating": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A plain age, 0 to 21.",
+            "required": [
+              "age",
+              "how"
+            ],
+            "properties": {
+              "age": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "age"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The month (1 to 12) and year of birth, never the day: the\nprofile's age, going up on the first of that month, until 21.",
+            "required": [
+              "month",
+              "year",
+              "how"
+            ],
+            "properties": {
+              "how": {
+                "type": "string",
+                "enum": [
+                  "birthday"
+                ]
+              },
+              "month": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "An age limit, picked one of three ways; always an age underneath\n(accounts.md#age-limits)."
+      },
       "AgeLimitView": {
         "oneOf": [
           {
@@ -7942,6 +8498,16 @@
             ]
           }
         }
+      },
+      "AwayQuality": {
+        "type": "string",
+        "description": "The best quality away from home.",
+        "enum": [
+          "original",
+          "p1080",
+          "p720",
+          "p480"
+        ]
       },
       "BackupEntry": {
         "type": "object",
@@ -8468,6 +9034,74 @@
           }
         }
       },
+      "CheckReason": {
+        "type": "object",
+        "description": "A reason a work is shown to a profile or not.",
+        "required": [
+          "against",
+          "text"
+        ],
+        "properties": {
+          "against": {
+            "type": "boolean",
+            "description": "It keeps the work out."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Checked": {
+        "type": "object",
+        "description": "Whether a profile sees each work a title finds.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedWork"
+            }
+          }
+        }
+      },
+      "CheckedWork": {
+        "type": "object",
+        "description": "A work, and whether the profile sees it, with why.",
+        "required": [
+          "id",
+          "title",
+          "sees",
+          "reasons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckReason"
+            },
+            "description": "Why, in order: what lets it through, then what keeps it out."
+          },
+          "sees": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "Command": {
         "oneOf": [
           {
@@ -8980,7 +9614,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here)."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here), `copy_unreachable` (the copy asked for is offline or\nout of reach: another plays)."
           },
           "seekable": {
             "type": "boolean",
@@ -9693,6 +10327,37 @@
           }
         }
       },
+      "LabelList": {
+        "type": "object",
+        "description": "The labels on works.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "By name, each once."
+          }
+        }
+      },
+      "LabelsRequest": {
+        "type": "object",
+        "required": [
+          "labels"
+        ],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The work's labels, all of them: those not named are taken off."
+          }
+        }
+      },
       "LastPosition": {
         "type": "object",
         "description": "A player's last position, sent with a request that ends what it plays\nfor (signing out, switching profile): its stop report, which after the\nrequest would be refused.",
@@ -9911,6 +10576,115 @@
           }
         }
       },
+      "Limits": {
+        "type": "object",
+        "description": "A profile's limits, as an administrator or its account's main profile\nset them. The default is none: every library, any rating, no labels,\nand playing as anyone may.",
+        "properties": {
+          "age": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgeLimit",
+                "description": "Its age limit; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "away": {
+            "type": "boolean",
+            "description": "Whether it plays away from home: stored until remote access tells\nhome from away (phase 1d).",
+            "default": true
+          },
+          "away_quality": {
+            "$ref": "#/components/schemas/AwayQuality",
+            "description": "Its best quality away from home: stored until remote access (phase\n1d).",
+            "default": "original"
+          },
+          "conversion": {
+            "type": "boolean",
+            "description": "Whether its playback may be converted: off, only copies that play\nas they are start.",
+            "default": true
+          },
+          "downloads": {
+            "type": "boolean",
+            "description": "Whether it may download copies' files: stored until downloads come\nwith the apps (phase 6).",
+            "default": false
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Works with any of these labels never show, whatever else says.",
+            "default": []
+          },
+          "libraries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries it sees; null for every library, and new ones as\nthey're added.",
+            "default": null
+          },
+          "live_tv": {
+            "$ref": "#/components/schemas/LiveTv",
+            "description": "Live TV: stored until Live TV comes (phase 3).",
+            "default": {
+              "record": true,
+              "watch": true
+            }
+          },
+          "show": {
+            "$ref": "#/components/schemas/ShowMode",
+            "default": "as_well"
+          },
+          "shown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Works with these labels: with an age limit, shown past it\n(`as_well`) or shown alone (`instead`); with none, shown alone when\n`show` is `instead` (\"only show works with these labels\"), and\notherwise left over from an age limit since removed, doing nothing.",
+            "default": []
+          },
+          "streams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Streams at once, 1 to 20.",
+            "default": 3,
+            "minimum": 0
+          },
+          "subtitles": {
+            "type": "boolean",
+            "description": "Whether it may add subtitles to copies: stored until subtitles can\nbe added (playback.md#subtitles).",
+            "default": true
+          },
+          "unrated": {
+            "type": "boolean",
+            "description": "With an age limit, whether works with no rating show.",
+            "default": false
+          }
+        }
+      },
+      "LiveTv": {
+        "type": "object",
+        "description": "Live TV's limits.",
+        "properties": {
+          "record": {
+            "type": "boolean",
+            "default": true
+          },
+          "watch": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "LocationInfo": {
         "type": "object",
         "required": [
@@ -10007,6 +10781,27 @@
           "path": {
             "type": "string",
             "description": "The web client's page that accepts it, on this server: put the\nserver's address in front for the link."
+          }
+        }
+      },
+      "MainLimits": {
+        "type": "object",
+        "description": "The limits a profile's own stay within.",
+        "required": [
+          "profile",
+          "name",
+          "limits"
+        ],
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -11118,6 +11913,40 @@
         },
         "additionalProperties": false
       },
+      "ProfileLimitsInfo": {
+        "type": "object",
+        "description": "A profile's limits, as an administrator or its main profile reads them.",
+        "required": [
+          "profile",
+          "role",
+          "limits"
+        ],
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "Its own limits, as set."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "description": "The profile's role: an administrator's has no limits."
+          },
+          "within": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MainLimits",
+                "description": "Its account's main profile's limits, which its own stay within,\nwhen they cap it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ProfileView": {
         "type": "object",
         "description": "A profile: who is watching. Never its limits.",
@@ -11275,6 +12104,59 @@
           "4m",
           "2m"
         ]
+      },
+      "RatingInfo": {
+        "type": "object",
+        "description": "A rating, and the age it's for (0 for all ages).",
+        "required": [
+          "rating",
+          "age"
+        ],
+        "properties": {
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rating": {
+            "type": "string"
+          }
+        }
+      },
+      "RatingSystem": {
+        "type": "object",
+        "description": "A country's ratings, youngest first.",
+        "required": [
+          "country",
+          "ratings"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "ISO 3166."
+          },
+          "ratings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingInfo"
+            }
+          }
+        }
+      },
+      "RatingSystems": {
+        "type": "object",
+        "description": "The ratings a limit is picked from: each country's system.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingSystem"
+            }
+          }
+        }
       },
       "ReasonInfo": {
         "type": "object",
@@ -11992,6 +12874,91 @@
           }
         }
       },
+      "Sees": {
+        "type": "object",
+        "description": "What a profile sees: how many works, of how many, and its limits in\nwords.",
+        "required": [
+          "profile",
+          "name",
+          "works",
+          "of",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeesLine"
+            },
+            "description": "Its own limits in words, in the request's language."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, for the words."
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The movies, shows… in every library the person asking sees."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "within": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeesWithin",
+                "description": "Its main profile's limits, which come first, in words."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The movies, shows… it sees now, in every library it sees."
+          }
+        }
+      },
+      "SeesLine": {
+        "type": "object",
+        "description": "A line of a summary of limits.",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`libraries`, `age`, `unrated`, `hidden`, `shown` or `playing`."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "SeesWithin": {
+        "type": "object",
+        "description": "A main profile's limits in words.",
+        "required": [
+          "name",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeesLine"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ServerInfo": {
         "type": "object",
         "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, what it offers with\nthe features that can be off.",
@@ -12222,6 +13189,14 @@
             "type": "boolean"
           }
         }
+      },
+      "ShowMode": {
+        "type": "string",
+        "description": "How shown labels show.",
+        "enum": [
+          "as_well",
+          "instead"
+        ]
       },
       "ShowModeView": {
         "type": "string",
@@ -13032,6 +14007,13 @@
             "type": "string",
             "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
           },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
+          },
           "library": {
             "oneOf": [
               {
@@ -13136,7 +14118,7 @@
         "properties": {
           "available": {
             "type": "boolean",
-            "description": "Whether one of them plays now: its files are there, and can be read."
+            "description": "Whether one of them plays now: its files are there, and can be read.\nA copy in a library the profile doesn't see never counts."
           },
           "backdrop": {
             "oneOf": [
@@ -13152,7 +14134,7 @@
           "copies": {
             "type": "integer",
             "format": "int64",
-            "description": "How many copies it has in the library."
+            "description": "How many copies it has in the libraries the profile sees."
           },
           "id": {
             "type": "string",
@@ -13269,7 +14251,7 @@
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "Every work in the library."
+            "description": "Every work in the library the profile sees (only those available,\nwith `available`)."
           }
         }
       }
@@ -13311,6 +14293,10 @@
     {
       "name": "remote",
       "description": "Remote control: the account's players, and commands to them"
+    },
+    {
+      "name": "household",
+      "description": "Profiles' limits, labels on works, and what a profile sees"
     },
     {
       "name": "cast",

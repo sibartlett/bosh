@@ -476,8 +476,7 @@ Kept per profile, on works, never on copies or files:
   still show in search; it changes what's shown, never access. Home's own
   row order stays shared ([Home and rows](#home-and-rows)). Built so far: the
   profile's order and hiding (`PUT /api/v1/profiles/{id}/libraries`, and
-  `hidden` in the libraries list); Home doesn't leave hidden libraries out
-  yet.
+  `hidden` in the libraries list), and Home leaving hidden libraries out.
 - **Resuming by edition**: a work keeps a resume point for each edition
   watched, since 1:30:00 into an extended cut isn't the same scene as in
   the theatrical one. Continue Watching resumes the edition last watched;

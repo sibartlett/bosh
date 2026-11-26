@@ -16,6 +16,7 @@ mod config;
 mod data;
 mod database;
 mod health;
+mod limits_sink;
 mod logging;
 
 use std::io;
@@ -301,6 +302,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // does.
         let seer =
             limits::Seer::new(limits::ProfileLimits::new(context.clone(), db.clone()), Arc::new(accounts.clone()));
+        // New profiles and invitations' accounts get their limits, and a
+        // switch asks whether the profile sees more, through it.
+        let accounts = accounts.with_limits(Arc::new(limits_sink::LimitsSink(seer.clone())));
         let backups = backups::Backups::new(
             context.clone(),
             db.clone(),

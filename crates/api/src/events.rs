@@ -385,8 +385,14 @@ pub(crate) async fn stream(
         Some(header.to_str().ok().and_then(|v| v.trim().parse().ok()).unwrap_or(u64::MAX))
     });
     let sign_in = SignIn { auth: state.auth.clone(), headers: headers.clone() };
-    let events =
-        events_within(state.hub.clone(), viewer, Some(state.seer.clone()), after, state.stopping.subscribe(), Some(sign_in));
+    let events = events_within(
+        state.hub.clone(),
+        viewer,
+        Some(state.seer.clone()),
+        after,
+        state.stopping.subscribe(),
+        Some(sign_in),
+    );
     let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)).into_response();
     // nginx buffers answers unless told not to, which holds events back.
     response.headers_mut().insert("x-accel-buffering", axum::http::HeaderValue::from_static("no"));
