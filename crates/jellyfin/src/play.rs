@@ -734,6 +734,11 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let given = body.number("PositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
     let paused = body.flag("IsPaused").unwrap_or(false);
     let Some(work) = work.or(play.as_ref().map(|p| p.work)) else { return Ok(StatusCode::NO_CONTENT) };
+    // A stop needs no place for the app's state as a target.
+    if reported == Reported::Stopped && given.is_none() && play.is_none() {
+        jellyfin.app_reported(caller, None, AppReported::Stopped(work)).await;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let position = match (&play, given) {
         // From before the app went to the resume point it started at.
         (Some(play), Some(at)) if play.unreported && play.start_ms > at && at < BEFORE_RESUMING_MS => play.start_ms,
@@ -756,8 +761,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         let paused = state == PlayState::Paused;
         let app = match reported {
             Reported::Stopped => AppReported::Stopped(work),
-            Reported::Started => AppReported::Started(AppReport::of(body, work, true, position, paused)),
-            _ => AppReported::Progress(AppReport::of(body, work, false, position, paused)),
+            Reported::Started => AppReported::Started(AppReport::of(body, work, position, paused)),
+            _ => AppReported::Progress(AppReport::of(body, work, position, paused)),
         };
         jellyfin.app_reported(caller, copy, app).await;
     }

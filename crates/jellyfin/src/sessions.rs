@@ -299,9 +299,9 @@ pub(crate) struct AppTarget {
     /// The work its state names, with what's known of it, to see whether a
     /// report moved to another.
     now: Mutex<Option<NowPlaying>>,
-    /// The work its latest `/Sessions/Playing` started: a progress report
-    /// for another, which came late, isn't taken.
-    started: Mutex<Option<Uuid>>,
+    /// What it plays and what it played: a report for a work since
+    /// stopped or replaced came late, and isn't taken.
+    plays: Mutex<Plays>,
     outbox: Mutex<Option<Outbox>>,
     /// What it said it can do, while it's linked to its socket.
     capabilities: Mutex<Capabilities>,
@@ -319,6 +319,63 @@ struct NowPlaying {
     duration_ms: Option<i64>,
     audio: Vec<Track>,
     subtitles: Vec<Track>,
+}
+
+/// The works an app played and moved on from, by its reports, to tell a
+/// report that came late from one for what it plays now.
+#[derive(Debug, Default)]
+struct Plays {
+    /// The work its latest `/Sessions/Playing` started.
+    started: Option<Uuid>,
+    /// Works stopped, or replaced by another's start, since: the latest
+    /// few.
+    ended: Vec<Uuid>,
+}
+
+/// How many ended works an app's reports are checked against.
+const ENDED_AT_MOST: usize = 4;
+
+impl Plays {
+    /// A start is always taken; a progress report or stop for a work
+    /// that ended came late.
+    fn would_take(&self, reported: &AppReported) -> bool {
+        match reported {
+            AppReported::Started(_) => true,
+            AppReported::Progress(report) => !self.ended.contains(&report.work),
+            AppReported::Stopped(work) => !self.ended.contains(work),
+        }
+    }
+
+    /// Takes a report, if it would be: what ended noted.
+    fn take(&mut self, reported: &AppReported) -> bool {
+        if !self.would_take(reported) {
+            return false;
+        }
+        match reported {
+            AppReported::Started(report) => {
+                self.ended.retain(|w| *w != report.work);
+                if let Some(before) = self.started.replace(report.work).filter(|w| *w != report.work) {
+                    self.end(before);
+                }
+            }
+            AppReported::Progress(_) => {}
+            AppReported::Stopped(work) => {
+                if self.started == Some(*work) {
+                    self.started = None;
+                }
+                self.end(*work);
+            }
+        }
+        true
+    }
+
+    fn end(&mut self, work: Uuid) {
+        self.ended.retain(|w| *w != work);
+        if self.ended.len() >= ENDED_AT_MOST {
+            self.ended.remove(0);
+        }
+        self.ended.push(work);
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -353,7 +410,7 @@ impl AppTarget {
             name: Mutex::new(AppName::default()),
             state: Mutex::new(TargetState::default()),
             now: Mutex::new(None),
-            started: Mutex::new(None),
+            plays: Mutex::new(Plays::default()),
             outbox: Mutex::new(None),
             capabilities: Mutex::new(Capabilities::default()),
             inner: Arc::downgrade(inner),
@@ -392,24 +449,20 @@ impl AppTarget {
         *lock(&self.outbox) = None;
     }
 
-    /// Its state, from a report: whether it changed. A stop clears it only
-    /// for the work it names, and a progress report for a work other than
-    /// the one started last is one that came late: neither undoes a newer
-    /// play's state.
+    /// Its state, from a report: whether it changed. A report for a work
+    /// it stopped or moved on from since came late, and changes nothing;
+    /// nor does a stop for another work than the one its state names.
     fn reported(&self, reported: AppReported) -> bool {
+        if !lock(&self.plays).take(&reported) {
+            return false;
+        }
         let state = match reported {
             AppReported::Stopped(work) => {
-                let mut started = lock(&self.started);
-                if *started == Some(work) {
-                    *started = None;
-                }
-                drop(started);
                 if lock(&self.state).work.is_some_and(|playing| playing != work) {
                     return false;
                 }
                 TargetState::default()
             }
-            AppReported::Started(report) | AppReported::Progress(report) if !self.takes(&report) => return false,
             AppReported::Started(report) | AppReported::Progress(report) => {
                 let now = lock(&self.now).clone().filter(|n| n.work == report.work);
                 let Some(now) = now else { return false };
@@ -437,15 +490,10 @@ impl AppTarget {
         true
     }
 
-    /// Whether a report is taken: a start always (and noted), progress
-    /// unless another work started since.
-    fn takes(&self, report: &AppReport) -> bool {
-        let mut started = lock(&self.started);
-        if report.start {
-            *started = Some(report.work);
-            return true;
-        }
-        started.is_none_or(|work| work == report.work)
+    /// Whether a report would be taken, as [`AppTarget::reported`] takes
+    /// it: not one that came late.
+    fn would_take(&self, reported: &AppReported) -> bool {
+        lock(&self.plays).would_take(reported)
     }
 
     /// Whether what's known of the work it plays is `work`'s, for `copy`.
@@ -471,17 +519,14 @@ impl AppTarget {
         if outbox.is_closed() {
             return Err(TargetError::Gone);
         }
-        // Room for every one, so a command isn't half carried out. Only
-        // this target's sockets' loop takes from it, so room seen stays.
-        if outbox.capacity() < messages.len() {
-            return Err(TargetError::Busy);
-        }
-        for message in messages {
-            match outbox.try_send(message) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => return Err(TargetError::Busy),
-                Err(mpsc::error::TrySendError::Closed(_)) => return Err(TargetError::Gone),
-            }
+        // Room for every one at once, so a command isn't half carried out.
+        let permits = match outbox.try_reserve_many(messages.len()) {
+            Ok(permits) => permits,
+            Err(mpsc::error::TrySendError::Full(())) => return Err(TargetError::Busy),
+            Err(mpsc::error::TrySendError::Closed(())) => return Err(TargetError::Gone),
+        };
+        for (permit, message) in permits.zip(messages) {
+            permit.send(message);
         }
         Ok(())
     }
@@ -507,8 +552,6 @@ impl AppTarget {
 /// A report's state, read.
 pub(crate) struct AppReport {
     pub(crate) work: Uuid,
-    /// A `/Sessions/Playing`: the start of a play.
-    pub(crate) start: bool,
     pub(crate) position_ms: i64,
     pub(crate) paused: bool,
     pub(crate) volume: Option<Volume>,
@@ -517,7 +560,7 @@ pub(crate) struct AppReport {
 }
 
 impl AppReport {
-    pub(crate) fn of(body: &Body, work: Uuid, start: bool, position_ms: i64, paused: bool) -> Self {
+    pub(crate) fn of(body: &Body, work: Uuid, position_ms: i64, paused: bool) -> Self {
         let level = body.number("VolumeLevel").map(|l| u8::try_from(l.clamp(0, 100)).unwrap_or(100));
         let muted = body.flag("IsMuted");
         let volume = match (level, muted) {
@@ -526,7 +569,6 @@ impl AppReport {
         };
         Self {
             work,
-            start,
             position_ms,
             paused,
             volume,
@@ -732,6 +774,16 @@ impl Jellyfin {
         drop(gone);
     }
 
+    /// The app of `token` asked something that lists it: known, by the name
+    /// it gives now.
+    fn app_seen(&self, token: &accounts::TokenViewer, client: &Client) {
+        let mut apps = self.apps();
+        let (app, renamed) = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
+        if renamed && app.registration.is_some() {
+            self.targets().changed(app.target.id);
+        }
+    }
+
     /// The app of `token` opened a socket: messages for it go to `outbox`,
     /// until [`Jellyfin::socket_closed`] with the number given.
     pub(crate) fn socket_opened(&self, token: &accounts::TokenViewer, client: &Client, outbox: Outbox) -> u64 {
@@ -775,6 +827,9 @@ impl Jellyfin {
     /// copy it plays, where its play is known.
     pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, reported: AppReported) {
         let Some(target) = self.apps().target(caller.token.id) else { return };
+        if !target.would_take(&reported) {
+            return;
+        }
         if let AppReported::Started(report) | AppReported::Progress(report) = &reported
             && !target.knows(report.work, copy)
         {
@@ -933,7 +988,11 @@ struct NowPlayingItem {
 /// The `GeneralCommandType`s a target takes, by what it can do: for an
 /// app, only those it said it takes; a Google Cast device can't be muted.
 fn commands_of(can: &[Capability], kind: TargetKind, app: Option<&AppTarget>) -> Vec<String> {
-    let said = |command: &str| app.is_none_or(|a| a.supports(command));
+    // An app's, only what it said; one no longer known, nothing.
+    let said = |command: &str| match app {
+        Some(app) => app.supports(command),
+        None => kind != TargetKind::JellyfinApp,
+    };
     let mut commands = Vec::new();
     if can.contains(&Capability::Tracks) {
         commands.extend(["SetAudioStreamIndex", "SetSubtitleStreamIndex"].into_iter().filter(|c| said(c)));
@@ -972,6 +1031,8 @@ async fn sessions(
     };
     let accept_language = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
     let language = jellyfin.language(accept_language).await;
+    // Known by its name from now, if it wasn't, to be listed to itself.
+    jellyfin.app_seen(&caller.token, &Client::of(&headers));
     let listing = Listing { controllable, device_id: q.get("DeviceId") };
     Ok(Json(session_list(&jellyfin, &caller.token, language, listing).await?))
 }
@@ -1033,20 +1094,23 @@ pub(crate) async fn session_list(
     // target (it takes no control, or its socket is closed): one its
     // commands don't reach.
     let own = jellyfin.inner.keys.app_target(token.account, token.id);
-    let wanted = !listing.controllable && listing.device_id.is_none_or(|d| d.eq_ignore_ascii_case(&token.device_id));
-    if wanted && !sessions.iter().any(|s| s.id == hex(own)) {
-        let app = jellyfin.apps().target(token.id);
-        if let Some(app) = app {
-            let listed = targets::Listed {
-                id: own,
-                description: targets::Target::describe(&*app),
-                state: TargetState::default(),
-                reachable: false,
-            };
-            let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
-            let seen = Seen { who, device_id: token.device_id.clone(), user_name, language, now: &now };
-            sessions.push(session_info(jellyfin, listed, Some(&app), seen));
-        }
+    let app = jellyfin.apps().target(token.id);
+    let device_id = app.as_ref().map(|a| a.app_name().device_id).filter(|d| !d.is_empty());
+    let device_id = device_id.unwrap_or_else(|| token.device_id.clone());
+    let wanted = !listing.controllable && listing.device_id.is_none_or(|d| d.eq_ignore_ascii_case(&device_id));
+    if wanted
+        && !sessions.iter().any(|s| s.id == hex(own))
+        && let Some(app) = app
+    {
+        let listed = targets::Listed {
+            id: own,
+            description: targets::Target::describe(&*app),
+            state: TargetState::default(),
+            reachable: false,
+        };
+        let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
+        let seen = Seen { who, device_id, user_name, language, now: &now };
+        sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
     Ok(sessions)
 }
@@ -1411,6 +1475,25 @@ mod tests {
         assert!(!moonfin.can().contains(&Capability::Play), "no video");
         assert!(moonfin.can().contains(&Capability::Volume));
         assert!(!Capabilities::of_body(&Body(json!({}))).media_control);
+    }
+
+    #[test]
+    fn a_report_that_came_late_is_let_be() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let report =
+            |work| AppReport { work, position_ms: 0, paused: false, volume: None, audio: None, subtitles: None };
+        let mut plays = Plays::default();
+        assert!(plays.take(&AppReported::Started(report(a))));
+        assert!(plays.take(&AppReported::Progress(report(a))));
+        // On to B without a start the server took: its progress is taken.
+        assert!(plays.take(&AppReported::Progress(report(b))));
+        assert!(plays.take(&AppReported::Started(report(b))));
+        assert!(!plays.take(&AppReported::Progress(report(a))), "A was replaced");
+        assert!(plays.take(&AppReported::Stopped(b)));
+        assert!(!plays.take(&AppReported::Progress(report(b))), "B was stopped");
+        assert!(!plays.take(&AppReported::Stopped(b)), "once");
+        assert!(plays.take(&AppReported::Started(report(a))), "a start is always taken");
+        assert!(plays.take(&AppReported::Progress(report(a))));
     }
 
     #[test]

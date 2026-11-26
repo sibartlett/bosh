@@ -538,11 +538,19 @@ async fn an_app_stays_a_target_through_what_it_says_again() {
     let mut second = app_socket(&s, &token).await;
     next(&mut second).await;
     first.close(None).await.unwrap();
-    // The server sees the first close before it's sent anything more.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    say(&mut web, pause(2)).await;
-    next_of(&mut second, "Playstate").await;
-    until(&mut web, |m| m["type"] == "done" && m["id"] == 2).await;
+    // Sent again until the server has seen the first close: those sent
+    // before went to the first.
+    let mut reached = false;
+    for n in 2..40 {
+        say(&mut web, pause(n)).await;
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+        if let Ok(message) = tokio::time::timeout(Duration::from_millis(100), next_of(&mut second, "Playstate")).await {
+            assert_eq!(message["Data"]["Command"], "Pause");
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "the second socket was never sent the command");
 
     // A stop for another title, which came late, leaves what plays.
     let progress = json!({ "ItemId": s.id(), "PositionTicks": 60_000 * TICKS_PER_MS, "IsPaused": false });
@@ -559,6 +567,9 @@ async fn an_app_stays_a_target_through_what_it_says_again() {
     let answer = s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", SWIFTFIN)]).await;
     let answer = json(answer).await;
     let swift = answer["AccessToken"].as_str().unwrap().to_owned();
+    let own = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    assert_eq!(own.as_array().unwrap().len(), 1, "before it said what it can do: {own}");
+    assert_eq!(own[0]["Id"], answer["SessionInfo"]["Id"]);
     s.app(SWIFTFIN, &swift, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
     let own = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
     assert_eq!(own.as_array().unwrap().len(), 1, "{own}");
