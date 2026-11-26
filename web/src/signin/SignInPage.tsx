@@ -12,11 +12,13 @@ import { Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone } from "../ui";
+import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { Door, Panel, Title } from "./Door";
 import { serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
+  if (reason === "restored") return [t("signin:restored.undated"), t("signin:restored.signInAgain")];
   if (reason === "password_changed") return [t("signin:ended.passwordChanged"), t("signin:ended.withNewOne")];
   if (reason === "signed_out_by_admin") return [t("signin:ended.byAdmin"), t("signin:ended.keepWatching")];
   return [t("signin:ended.anyway"), t("signin:ended.keepWatching")];
@@ -45,6 +47,8 @@ export function SignInPage() {
   // Why a session ended, until signing in is tried.
   const [tried, setTried] = useState(false);
   const ended = tried ? undefined : (location.state as SignedOutState | null)?.signedOut;
+  // Restored from this browser: when to, said until someone signs in.
+  const [restored] = useState(restoredFrom);
   const noticeId = useId();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -55,7 +59,10 @@ export function SignInPage() {
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const signIn = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
-    () => navigate("/", { replace: true }),
+    () => {
+      forgetRestored();
+      navigate("/", { replace: true });
+    },
   );
   const failure = signIn.error instanceof Failure ? signIn.error : null;
   const wrong = failure?.status === 401;
@@ -81,13 +88,15 @@ export function SignInPage() {
   }, [lockedUntil]);
 
   // Until the first account is made, there's no one to sign in as.
-  if (setup.data?.needed) return <Navigate to="/setup" replace />;
+  if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
 
   const said: Said | null = failure
     ? saidFor(failure)
     : signIn.error
       ? { tone: "problem", title: signIn.error.message }
-      : ended
+      : restored && !tried
+        ? { tone: "good", title: t("restored.title", { when: madeAt(restored) }), more: t("restored.signInAgain") }
+        : ended
         ? (() => {
             const [title, more] = endedBecause(ended);
             return { tone: "trouble" as const, title, more };

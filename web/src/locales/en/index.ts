@@ -3,6 +3,7 @@
 // namespace each. `common` holds what every area says alike (times,
 // counts, the server's reach).
 import account from "./account.json";
+import backups from "./backups.json";
 import browse from "./browse.json";
 import common from "./common.json";
 import confirm from "./confirm.json";
@@ -19,4 +20,4 @@ import signin from "./signin.json";
 import ui from "./ui.json";
 import work from "./work.json";
 
-export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, setup, signin, confirm, account };
+export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, confirm, account };

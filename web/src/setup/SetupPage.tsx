@@ -1,5 +1,6 @@
 // First-run setup (specs/web.md#first-run-setup; mockups/web/signin.html):
-// the setup code and the owner's account while the server has none; then,
+// the setup code and the owner's account while the server has none, or a
+// backup restored in its place (or a hand-copied one's keys); then,
 // signed in as the owner, Your server, Libraries and Playback, each
 // skippable but the last, in any order from the step list; then a moment
 // to arrive. Loaded on demand: it's seen once.
@@ -17,9 +18,11 @@ import { Button, Notice, Problem, Spinner } from "../ui";
 import { FirstAccount } from "./FirstAccount";
 import { LibrariesStep } from "./LibrariesStep";
 import { PlaybackStep } from "./PlaybackStep";
+import { RestoreAtStart } from "./RestoreAtStart";
 import { Ready } from "./Ready";
 import { ServerStep } from "./ServerStep";
 import { Steps } from "./Steps";
+import { UnlockKeys } from "./UnlockKeys";
 import {
   finishLater,
   fresh,
@@ -48,10 +51,13 @@ function Setup() {
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
   if (setup.error && !setup.data) return <Trouble error={setup.error} retry={() => void setup.refetch()} />;
   if (!setup.data) return <Waiting />;
+  // Started from a backup copied into place: its keys come before anything else.
+  if (setup.data.keys_needed) return <UnlockKeys />;
   if (setup.data.needed)
     return (
       <Routes>
         <Route index element={<FirstAccount />} />
+        <Route path="restore" element={<RestoreAtStart />} />
         <Route path="*" element={<Navigate to="/setup" replace />} />
       </Routes>
     );

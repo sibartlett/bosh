@@ -39,7 +39,7 @@ export const areas: Record<AreaId, Area> = {
   "other-apps": { id: "other-apps", built: false },
   automation: { id: "automation", built: false },
   notifications: { id: "notifications", built: false },
-  backups: { id: "backups", built: false },
+  backups: { id: "backups", built: true },
   logs: { id: "logs", built: false },
 };
 

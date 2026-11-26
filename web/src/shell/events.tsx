@@ -126,6 +126,10 @@ export function Events({ children }: { children: ReactNode }) {
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
           void client.invalidateQueries({ queryKey: ["settings", "problems"] });
           return;
+        case "backups_changed":
+          // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
+          void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });
+          return;
         default:
           return;
       }

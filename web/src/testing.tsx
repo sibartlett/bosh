@@ -16,7 +16,9 @@ export function serve(routes: Record<string, Handler>) {
   vi.stubGlobal("fetch", async (request: Request) => {
     const route = `${request.method} ${new URL(request.url).pathname}`;
     const text = await request.text();
-    const body = text ? JSON.parse(text) : undefined;
+    // A file sent as it is (a backup) comes as its text.
+    const json = (request.headers.get("Content-Type") ?? "").includes("json") || !request.headers.get("Content-Type");
+    const body = text ? (json ? JSON.parse(text) : text) : undefined;
     sent.push({ route, body, headers: request.headers });
     const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
     return new Response(answer.raw ?? (answer.body === undefined ? null : JSON.stringify(answer.body)), {
