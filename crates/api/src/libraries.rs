@@ -109,7 +109,8 @@ impl LocationInfo {
             watched,
             walk_every_hours: walk.as_secs() / 3600,
             scanning,
-            scan_queued,
+            // Read apart: a scan may have begun between the two.
+            scan_queued: scan_queued || scanning,
         }
     }
 }
@@ -769,6 +770,8 @@ pub(crate) async fn scan_status(
         .unwrap_or_default();
     let now = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+    // Read apart: a scan may have begun between the two.
+    let queued = queued || !running.is_empty();
     Json(ScanStatus { queued, ..status_of(&running, now, counts) }).into_response()
 }
 
