@@ -253,6 +253,22 @@ async fn invitations_make_accounts_once() {
 }
 
 #[tokio::test]
+async fn an_invitations_age_limit_can_be_a_birthday() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let invite = |month: u8, year: u16| {
+        let limits = json!({ "age_limit": { "kind": "birthday", "month": month, "year": year } });
+        json!({ "role": "member", "limits": limits, "days": 7 })
+    };
+    let (status, refused) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(invite(1, 2030))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["details"]["fields"]["age_limit"], "A birthday needs a month and a year, not in the future.");
+    let (status, made) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(invite(3, 2016))).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["invitation"]["limits"]["age_limit"], json!({ "kind": "birthday", "month": 3, "year": 2016 }));
+}
+
+#[tokio::test]
 async fn invitations_are_withdrawn_expire_and_resist_guessing() {
     let s = server().await;
     let (sam, _) = owner(&s).await;

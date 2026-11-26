@@ -400,7 +400,6 @@
       "noSuchRating": "That country's ratings don't have that rating.",
       "ageTooHigh": "An age limit goes up to 21.",
       "birthday": "A birthday needs a month and a year, not in the future.",
-      "birthdayInInvitation": "An invitation's age limit is a rating or an age: a birthday is set once they've joined.",
       "labels": "A label needs 1 to 50 characters, none of them unprintable.",
       "tooManyLabels": "A limit can hide, or show, at most 50 labels.",
       "streams": "Streams at once go from 1 to 20.",

@@ -252,6 +252,8 @@ pub enum Refused {
     Age,
     #[error("a rating needs its country and its name")]
     Rating,
+    #[error("a birthday needs a month and a year, not in the future")]
+    Birthday,
     #[error("a label needs 1 to {} characters, none of them unprintable", ::limits::LABEL_AT_MOST)]
     Label,
     #[error("a list of labels has at most {}", ::limits::LABELS_AT_MOST)]

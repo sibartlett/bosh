@@ -78,8 +78,6 @@ impl ProfileLimitsSink for NoLimits {
 
 /// The limits an invitation gives the account it makes
 /// (accounts.md#invitations), kept with it as JSON until it's accepted.
-/// A birthday is set once the person has joined, so the age limit is
-/// fixed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InvitationLimits {
@@ -101,7 +99,7 @@ pub struct InvitationLimits {
     pub show_mode: ShowMode,
 }
 
-/// A fixed age limit, picked as a rating or as an age.
+/// An age limit, picked as a rating, an age, or a birthday.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgeLimit {
@@ -110,6 +108,9 @@ pub enum AgeLimit {
     Rating { country: String, rating: String },
     /// A plain age, 0 to 21.
     Age { age: u8 },
+    /// The month (1 to 12) and year of birth, never the day: the limit
+    /// grows with them, going up on the first of that month, until 21.
+    Birthday { month: u8, year: u16 },
 }
 
 /// What shown labels do.
@@ -125,9 +126,10 @@ pub enum ShowMode {
 }
 
 impl InvitationLimits {
-    /// The limits, tidied (labels trimmed, each once), if they can be kept;
-    /// otherwise the field that can't, and why.
-    pub fn checked(mut self) -> Result<Self, (&'static str, Refused)> {
+    /// The limits, tidied (labels trimmed, each once), if they can be kept
+    /// as of `now` (a birthday can't be in the future); otherwise the field
+    /// that can't, and why.
+    pub fn checked(mut self, now: ::limits::Month) -> Result<Self, (&'static str, Refused)> {
         if let Some(libraries) = &mut self.libraries {
             libraries.sort_unstable();
             libraries.dedup();
@@ -143,6 +145,12 @@ impl InvitationLimits {
                     return Err(("age_limit", Refused::Rating));
                 }
                 (*country, *rating) = (c, r);
+            }
+            Some(AgeLimit::Birthday { month, year }) => {
+                let born = ::limits::Month { year: i64::from(*year), month: *month };
+                if !(1..=12).contains(month) || *year < ::limits::BORN_SINCE || born > now {
+                    return Err(("age_limit", Refused::Birthday));
+                }
             }
             _ => {}
         }
@@ -176,6 +184,23 @@ fn labels(list: Vec<String>) -> Result<Vec<String>, Refused> {
 mod tests {
     use super::*;
 
+    const NOW: ::limits::Month = ::limits::Month { year: 2026, month: 11 };
+
+    #[test]
+    fn a_birthday_is_a_month_and_year_not_in_the_future() {
+        let born = |month, year| InvitationLimits {
+            age_limit: Some(AgeLimit::Birthday { month, year }),
+            ..Default::default()
+        };
+        assert!(born(3, 2016).checked(NOW).is_ok());
+        assert!(born(11, 2026).checked(NOW).is_ok(), "born this month");
+        for (month, year) in [(0, 2016), (13, 2016), (3, 1899), (12, 2026), (1, 2027)] {
+            assert_eq!(born(month, year).checked(NOW), Err(("age_limit", Refused::Birthday)), "{month} {year}");
+        }
+        let json = serde_json::to_value(born(3, 2016)).unwrap();
+        assert_eq!(json["age_limit"], serde_json::json!({ "kind": "birthday", "month": 3, "year": 2016 }));
+    }
+
     #[test]
     fn limits_are_tidied_and_bounded() {
         let limits = InvitationLimits {
@@ -185,29 +210,29 @@ mod tests {
             labels_shown: vec![],
             show_mode: ShowMode::AsWell,
         }
-        .checked()
+        .checked(NOW)
         .unwrap();
         assert_eq!(limits.libraries.as_deref(), Some(&[Uuid::from_u128(1), Uuid::from_u128(2)][..]));
         assert_eq!(limits.age_limit, Some(AgeLimit::Rating { country: "GB".into(), rating: "12A".into() }));
         assert_eq!(limits.labels_hidden, ["Scary"]);
 
         let old = InvitationLimits { age_limit: Some(AgeLimit::Age { age: 22 }), ..Default::default() };
-        assert_eq!(old.checked(), Err(("age_limit", Refused::Age)));
+        assert_eq!(old.checked(NOW), Err(("age_limit", Refused::Age)));
         let nowhere = AgeLimit::Rating { country: "Britain".into(), rating: "12".into() };
         assert_eq!(
-            InvitationLimits { age_limit: Some(nowhere), ..Default::default() }.checked(),
+            InvitationLimits { age_limit: Some(nowhere), ..Default::default() }.checked(NOW),
             Err(("age_limit", Refused::Rating))
         );
         let blank = InvitationLimits { labels_shown: vec!["  ".into()], ..Default::default() };
-        assert_eq!(blank.checked(), Err(("labels_shown", Refused::Label)));
+        assert_eq!(blank.checked(NOW), Err(("labels_shown", Refused::Label)));
         let long = InvitationLimits { labels_hidden: vec!["x".repeat(LABEL_AT_MOST + 1)], ..Default::default() };
-        assert_eq!(long.checked(), Err(("labels_hidden", Refused::Label)));
+        assert_eq!(long.checked(NOW), Err(("labels_hidden", Refused::Label)));
         let many: Vec<String> = (0..=LABELS_AT_MOST).map(|n| format!("label {n}")).collect();
         let many = InvitationLimits { labels_shown: many, ..Default::default() };
-        assert_eq!(many.checked(), Err(("labels_shown", Refused::TooManyLabels)));
+        assert_eq!(many.checked(NOW), Err(("labels_shown", Refused::TooManyLabels)));
         // Counted once each, as a profile's limits count them.
         let twice: Vec<String> = (0..40).flat_map(|n| [format!("label {n}"), format!("LABEL {n}")]).collect();
-        let twice = InvitationLimits { labels_shown: twice, ..Default::default() }.checked().unwrap();
+        let twice = InvitationLimits { labels_shown: twice, ..Default::default() }.checked(NOW).unwrap();
         assert_eq!(twice.labels_shown.len(), 40);
     }
 

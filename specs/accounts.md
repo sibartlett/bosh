@@ -227,8 +227,9 @@ so every rule that reads it compares ages.
   profile, for its other profiles). The profile itself, its apps and the
   Jellyfin-compatible API get only the effect, never the birthday or the
   limit.
-- **Invitations** carry a fixed limit (a rating or an age) and labels; a
-  birthday is set once the person has joined. A birthday limit going up
+- **Invitations** carry an age limit (a rating, an age or a birthday) and
+  labels, so a child's limit grows with them from the start. A birthday
+  limit going up
   on the first of the month, a few weeks early at most, is intended: the
   editor says so where the birthday is set.
 - **Moving in from Plex** turns Plex's managed-user restrictions into an age
@@ -256,7 +257,8 @@ so every rule that reads it compares ages.
 
 - An administrator makes an invitation: a link with a single-use code,
   lasting 7 days by default, with the new account's starting role and
-  limits: libraries, a fixed age limit, and labels hidden and shown, so
+  limits: libraries, an age limit (a rating, an age, or a birthday it
+  grows with), and labels hidden and shown, so
   they apply from the first sign-in however long the invitation waits.
   The role is Member, or Administrator only when the owner makes the
   invitation.

@@ -219,7 +219,7 @@ fn limits_are_checked() {
     assert_eq!(field(Limits { hidden: strings(&[" "]), ..Limits::default() }), "hidden");
     let born = Limits { age: Some(AgeLimit::Birthday { month: 3, year: 2014 }), ..Limits::default() };
     assert_eq!(born.check(NOW), Ok(()));
-    assert_eq!(born.check_for_invitation(NOW).unwrap_err().field, "age");
+    assert_eq!(born.check_for_invitation(NOW), Ok(()), "an invitation's limit may grow with them too");
 }
 
 #[test]
