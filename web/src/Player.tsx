@@ -31,6 +31,7 @@ import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
+import { keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
@@ -388,6 +389,8 @@ export function PlayerPage(props: {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLElement>(null);
+  // The seek bar and buttons, which subtitles keep clear of while they show.
+  const bottom = useRef<HTMLDivElement>(null);
   const closePanel = (focus = true) => {
     if (!panel) return;
     const trigger = panel.name === "tracks" ? tracksButton : settingsButton;
@@ -833,6 +836,8 @@ export function PlayerPage(props: {
               position={position}
               prefs={prefs}
               offset={offset}
+              controls={bottom}
+              lifted={!idle && !mini && !blocked}
               poster={artwork}
               onActive={setHandle}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
@@ -953,7 +958,7 @@ export function PlayerPage(props: {
               />
             )}
           </div>
-          <div className="p-bottom" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
+          <div ref={bottom} className="p-bottom" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
             <SeekBar
               time={media.time}
               length={length}
@@ -1252,6 +1257,10 @@ function Playing(props: {
   prefs: { current: { level: number; muted: boolean; rate: number } };
   /** The subtitles' timing, in seconds. */
   offset: number;
+  /** The seek bar and buttons, which subtitles keep clear of… */
+  controls: { current: HTMLElement | null };
+  /** …while they show. */
+  lifted: boolean;
   /** The work's picture, until the video's first comes. */
   poster: string | null;
   /** It's the one playing now: what the controls drive. */
@@ -1285,6 +1294,12 @@ function Playing(props: {
     list ? (decision.parts[part] ?? null) : null,
     props.offset,
   );
+  // Subtitles rise above the controls while they show, and go back down as they hide.
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !active) return;
+    return keepCuesClear(video, props.controls.current, props.lifted);
+  }, [active, props.lifted, props.controls, tracksReady]);
   // Moves the playhead to a time in the copy, in ms: into another part where it's there.
   const seekTo = useRef<(ms: number) => void>(() => {});
   // Where it is, in ms, as the stream's own effect works it out.
