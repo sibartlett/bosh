@@ -107,6 +107,8 @@
 .p-mode:hover>span{background:color-mix(in srgb,var(--color-on-night) 14%,transparent)}
 .p-mode[aria-expanded="true"]{color:var(--color-spring)}
 .p-mode[aria-expanded="true"]>span{border-color:currentColor}
+.player .p-mode:focus-visible{outline:none}
+.player .p-mode:focus-visible>span{outline:3px solid var(--color-spring);outline-offset:2px}
 .p-volume{display:flex;align-items:center}
 .p-volume input{width:0;opacity:0;margin:0;accent-color:var(--color-spring);transition:width .2s,opacity .2s,margin .2s}
 .p-volume:hover input,.p-volume:focus-within input{width:88px;opacity:1;margin:0 8px 0 4px}
@@ -268,6 +270,9 @@ body.has-mini main{padding-bottom:calc(var(--space-gutter) + 260px)}
  .p-bottom{padding:0 12px calc(8px + env(safe-area-inset-bottom))}
  .p-seek .p-time{display:block}
  .p-time-inline,.p-volume,.p-controls .p-step,.p-controls .p-play,.p-controls .p-pip{display:none}
+ /* The left group is empty here: the badge takes the room, and ends in an ellipsis only past it. */
+ .p-controls>.p-group:last-child{flex:1;justify-content:flex-end}
+ .p-mode>span{max-width:none}
  .p-cornered{right:12px;bottom:112px;max-width:calc(100% - 24px)}
  .p-upnext{grid-template-columns:112px minmax(0,1fr);gap:10px 12px}
  .p-sheet-head{display:flex;padding:0 0 8px}

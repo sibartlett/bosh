@@ -542,7 +542,9 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   `on-night-soft` with a 38 % `on-night` border, `spring` while How it
   plays is open. It's a quiet status, not a warning: no color says a
   conversion is bad. The whole 44px row height is its target; the words
-  end in an ellipsis past 42 % of the width (260px at most), and its
+  end in an ellipsis past 42 % of the width (260px at most; on phones,
+  where the left group is empty, past the room the bar has), its focus
+  ring follows the pill, and its
   accessible name says them whole ("How it plays: Video converted"). It
   opens How it plays, as Settings does.
 - **Center**: the big play button, and the starting, buffering and error

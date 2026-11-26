@@ -529,7 +529,11 @@ export function Details(props: {
         <h4>{t("details.why")}</h4>
         <ul className="p-why">
           {/* A way of playing a newer server has, this client doesn't name. */}
-          {i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>}
+          {method === "transcode" && decision.output?.audio && !decision.output.audio.copied ? (
+            <li>{t("details.methods.transcodeAudio")}</li>
+          ) : (
+            i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>
+          )}
           {method === "transcode" && decision.method !== "transcode" && <li>{t("details.fellBack")}</li>}
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>

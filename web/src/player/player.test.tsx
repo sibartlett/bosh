@@ -442,7 +442,7 @@ test("a start below the Original from the network's memory says so, not that it 
   start("/play/w1");
   await user.click(await screen.findByRole("button", { name: /^How it plays: / }));
   const details = screen.getByRole("complementary", { name: "How it plays" });
-  expect(within(details).getByText("Started lower, at what this network carried last time.")).toBeTruthy();
+  expect(within(details).getByText("Started lower, as this network was slow last time.")).toBeTruthy();
   expect(within(details).getByText("Started at 4 Mbps 720p, what this network carried last time.")).toBeTruthy();
   expect(within(details).queryByText(/None yet/)).toBeNull();
   expect(within(details).queryByText("Lowered for your connection.")).toBeNull();
