@@ -219,8 +219,8 @@ Two places, each for its own kind of setting:
   backups' lock, which it holds only to remove files, so a restore or Back
   up now isn't refused while a big folder on a slow share is checked. On
   Windows, a backup another backup's check has open can't be removed: the
-  removal is tried again for a few seconds once the lock is let go, then
-  left to the next rotation. Back up now answers with the backup it made, or, when a newer
+  rotation runs again (with the lock, planned again) for a few seconds in
+  the background, then leaves it to the next rotation. Back up now answers with the backup it made, or, when a newer
   one's rotation took it meanwhile, the newer one. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork
@@ -328,7 +328,9 @@ Two places, each for its own kind of setting:
   restored. The folder is then renamed `restore.ready/`, a restore ready
   before it put aside first (`restore.ready.before/`) and removed only
   once the new one is in place, so a rename that fails leaves the earlier
-  one standing (a start that finds both keeps the newer); from there the
+  one standing (a start that finds both keeps the newer, and the earlier
+  is removed, or moved to `restore.dropped/` to remove later, never taken
+  up); from there the
   restore is certain, and the next start moves the database (dropping the
   old `-wal` and `-shm`), the uploads (into `blobs/` and `subtitles/`) and
   the keys into place before anything opens them. A `restore.pending/`

@@ -200,16 +200,18 @@ pub(crate) async fn change_server(
     if let Err(err) = tx.commit().await {
         return save_failed(&err);
     }
-    if zone.is_some() {
-        // What's saved now, not what this request sent: another change
-        // may have been saved since, and the newest saved wins.
-        match state.accounts.time_zone().await {
-            Ok(zone) => {
-                tracing::info!(zone = zone.name(), "the server's time zone changed");
-                state.context.set_zone(zone);
-            }
-            Err(err) => return accounts_failed(&err),
-        }
+    if let Some(sent) = zone {
+        // What's saved now, not what this request sent: another change may
+        // have been saved since. Read and applied one request at a time, so
+        // the last applied is the newest saved.
+        static APPLYING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _applying = APPLYING.lock().await;
+        let zone = state.accounts.time_zone().await.unwrap_or_else(|err| {
+            tracing::error!("the time zone just saved can't be read back, so the one sent applies: {err}");
+            sent.unwrap_or_else(Zone::host)
+        });
+        tracing::info!(zone = zone.name(), "the server's time zone changed");
+        state.context.set_zone(zone);
     }
     // The words people read follow the server's language too.
     crate::language::forget_server_language(&state);

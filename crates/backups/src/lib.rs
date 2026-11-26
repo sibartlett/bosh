@@ -656,9 +656,37 @@ impl Backups {
         }
         let busy = self.rotate_locked(&made).await;
         drop(running);
-        // Without the lock, so a restore isn't held up meanwhile.
-        remove_when_closed(busy).await;
+        if !busy.is_empty() {
+            // Rotated again shortly, in the background, rather than wait
+            // with the lock held.
+            let (this, folder, file, number) = (self.clone(), made.folder.clone(), made.file.clone(), made.number);
+            tokio::spawn(async move { this.rotate_again(&folder, &file, number, busy).await });
+        }
         Ok(self.announce(made))
+    }
+
+    /// Rotates again, with the lock, after the backups another backup's
+    /// check had open (Windows) were left: for a few seconds, until they're
+    /// gone or a newer backup's rotation takes over. Planned again each
+    /// time, so a backup now kept (or being restored) isn't removed.
+    async fn rotate_again(&self, folder: &Path, made: &str, number: u64, mut busy: Vec<PathBuf>) {
+        let mut wait = Duration::from_millis(200);
+        while !busy.is_empty() && wait <= Duration::from_millis(1600) {
+            tokio::time::sleep(wait).await;
+            wait *= 2;
+            let _running = self.lock().await;
+            if self.inner.made.load(Ordering::SeqCst) != number {
+                return;
+            }
+            busy = match self.rotate(folder, made).await {
+                Ok(busy) => busy,
+                Err(err) => {
+                    tracing::warn!("older backups couldn't be removed: {err}");
+                    return;
+                }
+            };
+        }
+        left_open(&busy);
     }
 
     /// Makes a backup of `kind` into `dir` rather than the backups folder,
@@ -674,7 +702,7 @@ impl Backups {
         let made = self.make_locked(kind).await?;
         // Any another's check had open are left to the next rotation: the
         // restore holds the lock throughout.
-        let _open = self.rotate_locked(&made).await;
+        left_open(&self.rotate_locked(&made).await);
         Ok(self.announce(made))
     }
 
@@ -929,35 +957,10 @@ fn open_elsewhere(err: &io::Error) -> bool {
     cfg!(windows) && err.raw_os_error() == Some(SHARING_VIOLATION)
 }
 
-/// Removes backups the rotation doesn't keep that were open elsewhere,
-/// without the lock: tried again for a few seconds, then left to the next
-/// rotation. A backup the rotation doesn't keep stays one it doesn't (but
-/// for the numbers kept being raised meanwhile), so removing it later is
-/// safe.
-async fn remove_when_closed(mut busy: Vec<PathBuf>) {
-    let mut wait = Duration::from_millis(200);
-    while !busy.is_empty() {
-        if wait > Duration::from_millis(1600) {
-            for path in busy {
-                tracing::warn!(
-                    "can't remove the older backup {} while it's open; the next rotation does",
-                    path.display()
-                );
-            }
-            return;
-        }
-        tokio::time::sleep(wait).await;
-        wait *= 2;
-        let mut still = Vec::new();
-        for path in busy {
-            match tokio::fs::remove_file(&path).await {
-                Ok(()) => tracing::info!(backup = %path.display(), "an older backup was removed"),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) if open_elsewhere(&err) => still.push(path),
-                Err(err) => tracing::warn!("can't remove the older backup {}: {err}", path.display()),
-            }
-        }
-        busy = still;
+/// Says which backups the rotation doesn't keep were left, open elsewhere.
+fn left_open(busy: &[PathBuf]) {
+    for path in busy {
+        tracing::warn!("can't remove the older backup {} while it's open; the next rotation does", path.display());
     }
 }
 

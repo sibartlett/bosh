@@ -20,14 +20,15 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
 
 /// Whether the server runs in a container (Docker, Podman, Kubernetes,
-/// LXC): where its log, and so the setup code, is found, and why it sees
+/// containerd, LXC): where its log, and so the setup code, is found, and why it sees
 /// only what's mounted. Learned once.
 pub(crate) fn in_container() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
     *FOUND.get_or_init(|| {
         let marked = ["/.dockerenv", "/run/.containerenv"].iter().any(|p| std::path::Path::new(p).exists());
-        // Kubernetes gives every pod this; systemd-nspawn, Podman and LXC set `container`.
-        let told = ["KUBERNETES_SERVICE_HOST", "container"].iter().any(|v| std::env::var_os(v).is_some());
+        // Kubernetes gives every pod this. (Not `container`, which toolbox
+        // and distrobox set where the host's folders are all there.)
+        let told = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
         let grouped = std::fs::read_to_string("/proc/1/cgroup")
             .is_ok_and(|c| ["docker", "kubepods", "containerd", "lxc"].iter().any(|k| c.contains(k)));
         marked || told || grouped

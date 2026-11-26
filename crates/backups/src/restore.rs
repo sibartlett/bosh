@@ -45,6 +45,9 @@ pub const PENDING: &str = "restore.pending";
 pub const READY: &str = "restore.ready";
 /// A restore prepared before, put aside while the next takes its place.
 const READY_BEFORE: &str = "restore.ready.before";
+/// A restore replaced by a newer one that couldn't be removed: never taken
+/// up, removed at a later start.
+const DROPPED: &str = "restore.dropped";
 /// Backups uploaded to restore from, until the restore or the next start.
 pub const UPLOADS: &str = "restore-uploads";
 /// The backup's uploads, in a prepared restore, as the data folder holds
@@ -300,17 +303,28 @@ pub fn finish_pending(data: &Path) -> io::Result<bool> {
     // Put aside while another took its place: the newer one stands when
     // it got there, the earlier one when the server stopped before.
     let aside = data.join(READY_BEFORE);
+    let dropped = data.join(DROPPED);
     if aside.is_dir() {
         if ready.is_dir() {
-            // Left over, and nothing the start needs: never a reason not to start.
+            // Replaced, and never to be taken up: removed, or moved where no
+            // start looks for a restore. Should both fail, the start stops,
+            // since a later one would take it up over the newer.
             if let Err(err) = std::fs::remove_dir_all(&aside) {
                 tracing::warn!(
-                    "a restore replaced by a newer one couldn't be removed; the next start tries again: {err}"
+                    "a restore replaced by a newer one couldn't be removed ({err}): it's set aside to remove"
                 );
+                let _ = std::fs::remove_dir_all(&dropped);
+                std::fs::rename(&aside, &dropped)?;
             }
         } else {
             std::fs::rename(&aside, &ready)?;
         }
+    }
+    match std::fs::remove_dir_all(&dropped) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            tracing::warn!("a replaced restore couldn't be removed; the next start tries again: {err}");
+        }
+        _ => {}
     }
     if !ready.is_dir() {
         return Ok(false);
