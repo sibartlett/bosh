@@ -185,12 +185,14 @@ pub async fn write_staged(
     let partial = dir.join(format!("{name}.{}{}", source.run.simple(), names::PARTIAL));
     let failed = |err| FileError::Write(partial.clone(), err);
     let lock = lock_path(&partial);
-    let held = crate::fs::private_file(&lock).map_err(failed)?;
-    let mut guard = PartialGuard { partial: Some(partial.clone()), lock: lock.clone(), _held: held };
-    match guard._held.try_lock() {
+    let lock_failed = |err| FileError::Write(lock.clone(), err);
+    let held = crate::fs::lock_file(&lock).map_err(lock_failed)?;
+    // Locked before the guard is made: a lock someone else holds is theirs,
+    // and so is their partial.
+    match held.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
-            return Err(failed(io::Error::new(io::ErrorKind::WouldBlock, "another run holds this backup's lock")));
+            return Err(lock_failed(io::Error::new(io::ErrorKind::WouldBlock, "another run holds this backup's lock")));
         }
         // A share without locks: the backup goes on, and a partial it
         // leaves in a crash stays (nothing can tell it from a live one).
@@ -198,15 +200,18 @@ pub async fn write_staged(
             tracing::warn!("the backups folder can't lock files ({err}): going on without");
         }
     }
+    let mut guard = PartialGuard { partial: Some(partial.clone()), lock: lock.clone(), held: Some(held) };
     // Empty and private: `VACUUM INTO` takes an empty file, and the copy
     // is never readable by others, even in a shared folder.
     crate::fs::private_file(&partial).map_err(failed)?;
     let info = write_partial(&source, &partial, checking).await?;
     let (from, dir, name) = (partial.clone(), dir.to_owned(), name.to_owned());
     let to = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
-        std::fs::File::open(&from)?.sync_all()?;
-        make_private(&from)?;
-        let to = take_name(&from, &dir, &name)?;
+        let step = |what: &'static str| move |err: io::Error| io::Error::new(err.kind(), format!("{what}: {err}"));
+        // Opened to write: Windows flushes only a handle that can write.
+        std::fs::OpenOptions::new().write(true).open(&from).and_then(|f| f.sync_all()).map_err(step("saving it"))?;
+        make_private(&from).map_err(step("making it private"))?;
+        let to = take_name(&from, &dir, &name).map_err(step("naming it"))?;
         // The backup is whole under its name: the folder not saved yet
         // only puts that at risk in a power cut.
         if let Err(err) = sync_dir(&to) {
@@ -221,6 +226,9 @@ pub async fn write_staged(
     guard.partial = None;
     Ok((to, info))
 }
+
+/// How old a lock with no partial beside it must be before it's removed.
+const ORPHAN_LOCK_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// Whether a run holds the lock at `lock`, or might: only a lock that's
 /// missing, or that this process can take, isn't held.
@@ -243,7 +251,7 @@ fn lock_path(partial: &Path) -> PathBuf {
 struct PartialGuard {
     partial: Option<PathBuf>,
     lock: PathBuf,
-    _held: std::fs::File,
+    held: Option<std::fs::File>,
 }
 
 impl Drop for PartialGuard {
@@ -251,6 +259,9 @@ impl Drop for PartialGuard {
         if let Some(partial) = self.partial.take() {
             let _ = std::fs::remove_file(partial);
         }
+        // Closed, and so unlocked, first: the lock file is gone from the
+        // folder as soon as it's removed.
+        drop(self.held.take());
         let _ = std::fs::remove_file(&self.lock);
     }
 }
@@ -294,16 +305,23 @@ fn take_name(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
 /// Removes partial backups in `dir` left by a run that stopped part-way (a
 /// crash, or a stop that couldn't wait): those whose lock no one holds. A
 /// `bosh backup` running beside the server holds its own.
-pub fn remove_stale_partials(dir: &Path) {
+pub fn remove_stale_partials(dir: &Path, now: std::time::SystemTime) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !name.starts_with("bosh-") || !entry.path().is_file() {
             continue;
         }
-        // A lock with no partial beside it, which a crash left.
+        // A lock with no partial beside it, which a crash left: once it's
+        // an hour old, since a run makes its lock just before its partial.
         if let Some(partial) = name.strip_suffix(".lock").filter(|p| p.ends_with(names::PARTIAL)) {
-            if !dir.join(partial).exists() && !held(&entry.path()) {
+            let old = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age >= ORPHAN_LOCK_AGE);
+            if old && !dir.join(partial).exists() && !held(&entry.path()) {
                 let _ = std::fs::remove_file(entry.path());
             }
             continue;

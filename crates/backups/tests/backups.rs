@@ -138,7 +138,16 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     // A lock left with no partial goes; one this account can't open (a run
     // as another account) is taken as held.
     let stray = folder.join("bosh-2026-11-18-0800.backup.89ab.partial.lock");
-    std::fs::write(&stray, "").unwrap();
+    std::fs::File::create(&stray)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000 - 7200))
+        .unwrap();
+    // One made a moment ago is a run about to make its partial: it stays.
+    let new_lock = folder.join("bosh-2026-11-18-1106.backup.aaaa.partial.lock");
+    std::fs::File::create(&new_lock)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000 - 10))
+        .unwrap();
     #[cfg(unix)]
     let other = {
         use std::os::unix::fs::PermissionsExt;
@@ -158,6 +167,7 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     assert!(!folder.join("bosh-2026-11-18-0906.backup.0123.partial.lock").exists());
     assert!(fresh.exists(), "another run's partial is never touched");
     assert!(!stray.exists(), "a lock left with no partial goes");
+    assert!(new_lock.exists(), "a new lock with no partial yet stays");
     #[cfg(unix)]
     {
         // Root opens anything: then the check says nothing.

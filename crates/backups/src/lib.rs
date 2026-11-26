@@ -501,7 +501,7 @@ impl Backups {
             return Err(BackupError::NoFolder(folder.to_owned()));
         }
         let now = self.inner.context.clock().now();
-        file::remove_stale_partials(folder);
+        file::remove_stale_partials(folder, now);
         let uploads = (self.inner.uploads)().await.map_err(BackupError::Uploads)?;
         let name = names::name(now, kind);
         let source = file::Source {
