@@ -2,6 +2,7 @@
 // do. Good news on `tint`; trouble (busy, offline, waiting) on `well`;
 // problems (wrong, refused, unavailable) on `danger-soft`.
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
@@ -49,6 +50,7 @@ export function Notice(props: {
 
 /** What went wrong, in the server's words, with Try again where it can help. */
 export function Problem({ error, retry, className }: { error: Error; retry?: () => void; className?: string }) {
+  const { t } = useTranslation("ui");
   return (
     <Notice
       tone="problem"
@@ -58,7 +60,7 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
       action={
         retry && (
           <Button kind="secondary" onClick={retry}>
-            Try again
+            {t("notice.tryAgain")}
           </Button>
         )
       }
@@ -73,6 +75,7 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
  * says so, and asks again once it's back.
  */
 export function Stale({ error, retry, className }: { error: Error | null; retry: () => void; className?: string }) {
+  const { t } = useTranslation("ui");
   const shown = error !== null && !(error instanceof Failure && error.status === 0);
   return (
     <div role="status" className={shown ? className : undefined}>
@@ -80,10 +83,10 @@ export function Stale({ error, retry, className }: { error: Error | null; retry:
         <Notice
           tone="trouble"
           live={false}
-          title="This page couldn't be brought up to date."
+          title={t("notice.stale")}
           action={
             <Button kind="secondary" icon="refresh" onClick={retry}>
-              Retry
+              {t("notice.retry")}
             </Button>
           }
         >

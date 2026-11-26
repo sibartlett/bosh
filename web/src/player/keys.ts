@@ -80,20 +80,39 @@ export function commandFor(key: string, focus: Focus): Command | null {
   return null;
 }
 
-/** The keys, as `?` lists them: the keys, the word between them, what they do. */
-export const KEYS: [string[], "or" | "and" | "to" | null, string][] = [
-  [["Space", "K"], "or", "Play or pause"],
-  [["J", "L"], "and", "Back or forward 10 seconds"],
-  [["Left", "Right"], "and", "Back or forward 5 seconds"],
-  [["Up", "Down"], "and", "Volume up or down"],
-  [["Page Up", "Page Down"], "and", "Forward or back a minute, on the seek bar"],
-  [["F"], null, "Full screen"],
-  [["M"], null, "Mute"],
-  [["C"], null, "Subtitles on or off"],
-  [["N"], null, "Next"],
-  [["Shift", "N"], null, "Previous"],
-  [["<", ">"], "and", "Slower or faster"],
-  [["0", "9"], "to", "Jump to a tenth of the way: 3 is 30%"],
-  [["?"], null, "These shortcuts"],
-  [["Esc"], null, "Close a menu, or leave the player"],
+/**
+ * The keys, as `?` lists them: the keys, the word between them, what they
+ * do (`player:help.does`). A key named in words is `player:help.keys`'s.
+ */
+export const KEYS: [string[], "or" | "and" | "to" | null, KeyDoes][] = [
+  [["space", "K"], "or", "playPause"],
+  [["J", "L"], "and", "back10"],
+  [["left", "right"], "and", "back5"],
+  [["up", "down"], "and", "volume"],
+  [["pageUp", "pageDown"], "and", "minute"],
+  [["F"], null, "fullScreen"],
+  [["M"], null, "mute"],
+  [["C"], null, "subtitles"],
+  [["N"], null, "next"],
+  [["shift", "N"], null, "previous"],
+  [["<", ">"], "and", "speed"],
+  [["0", "9"], "to", "jump"],
+  [["?"], null, "help"],
+  [["esc"], null, "close"],
 ];
+
+export type KeyDoes =
+  | "playPause"
+  | "back10"
+  | "back5"
+  | "volume"
+  | "minute"
+  | "fullScreen"
+  | "mute"
+  | "subtitles"
+  | "next"
+  | "previous"
+  | "speed"
+  | "jump"
+  | "help"
+  | "close";

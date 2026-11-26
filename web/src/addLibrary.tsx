@@ -3,21 +3,17 @@
 // administrators for now; Settings → Libraries is its lasting place.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "./api";
 import { Button, Field, fieldsOf, FolderPicker, Problem } from "./ui";
 
-const kinds = [
-  ["movies", "Movies"],
-  ["shows", "TV shows"],
-  ["music", "Music"],
-  ["audiobooks", "Audiobooks"],
-  ["podcasts", "Podcasts"],
-  ["videos", "Home videos"],
-] as const;
+/** The kinds of library, named by `common:libraryKinds`. */
+const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
 
 /** Add a library, opening to its form. */
 export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "secondary" }) {
   const client = useQueryClient();
+  const { t } = useTranslation(["shell", "common"]);
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
   const add = useMutation({
@@ -37,7 +33,7 @@ export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "seconda
   if (!open) {
     return (
       <Button kind={kind} icon="plus" onClick={() => setOpen(true)}>
-        Add a library
+        {t("addLibrary.title")}
       </Button>
     );
   }
@@ -46,18 +42,18 @@ export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "seconda
   return (
     <form
       onSubmit={submit}
-      aria-label="Add a library"
+      aria-label={t("addLibrary.title")}
       className="flex w-full max-w-[34rem] flex-col gap-5 rounded-lg border border-line bg-raised p-6 text-left"
     >
-      <h2 className="font-display text-heading">Add a library</h2>
+      <h2 className="font-display text-heading">{t("addLibrary.title")}</h2>
       <fieldset disabled={add.isPending} className="flex flex-col gap-5">
-        <Field label="Name" name="name" autoComplete="off" error={fields.name} />
-        <Field label="Kind" name="kind">
+        <Field label={t("addLibrary.name")} name="name" autoComplete="off" error={fields.name} />
+        <Field label={t("addLibrary.kind")} name="kind">
           {(control) => (
             <select {...control} name="kind" defaultValue="movies">
-              {kinds.map(([kind, label]) => (
+              {kinds.map((kind) => (
                 <option key={kind} value={kind}>
-                  {label}
+                  {t(`common:libraryKinds.${kind}`)}
                 </option>
               ))}
             </select>
@@ -68,8 +64,8 @@ export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "seconda
           <Problem error={add.error} />
         )}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" kind="primary" disabled={!folder} busy={add.isPending && "Adding…"}>
-            Add
+          <Button type="submit" kind="primary" disabled={!folder} busy={add.isPending && t("addLibrary.adding")}>
+            {t("addLibrary.add")}
           </Button>
           <Button
             onClick={() => {
@@ -78,7 +74,7 @@ export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "seconda
               add.reset();
             }}
           >
-            Cancel
+            {t("addLibrary.cancel")}
           </Button>
         </div>
       </fieldset>

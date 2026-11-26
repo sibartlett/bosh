@@ -1,0 +1,82 @@
+{
+  "duration": {
+    "underAMinute": "under a minute",
+    "minutes": "{{minutes, number}} min",
+    "hours": "{{hours, number}} hr",
+    "hoursMinutes": "{{hours, number}} hr {{minutes, number}} min",
+    "left": "{{duration}} left"
+  },
+  "audio": {
+    "mono": "Mono",
+    "stereo": "Stereo",
+    "channels_one": "{{count, number}} channel",
+    "channels_other": "{{count, number}} channels",
+    "track": "Track {{id}}"
+  },
+  "subtitles": {
+    "forced": "Forced",
+    "sdh": "SDH",
+    "file": "File",
+    "subtitles": "Subtitles",
+    "answered": "The subtitles answered {{status}}."
+  },
+  "when": {
+    "notYet": "not yet",
+    "today": "today at {{time}}",
+    "yesterday": "yesterday at {{time}}"
+  },
+  "scanLeft": {
+    "unknown": "Working out the time left…",
+    "underAMinute": "Less than a minute left",
+    "minutes_one": "About {{count, number}} minute left",
+    "minutes_other": "About {{count, number}} minutes left",
+    "hours_one": "About {{count, number}} hour left",
+    "hours_other": "About {{count, number}} hours left"
+  },
+  "server": {
+    "unreachable": "Can't reach the server. Check that it's running, then try again.",
+    "answered": "The server answered {{status}}.",
+    "withWait": "{{message}} {{wait}}",
+    "tryAgainSeconds_one": "Try again in {{count, number}} second.",
+    "tryAgainSeconds_other": "Try again in {{count, number}} seconds.",
+    "tryAgainMinutes_one": "Try again in {{count, number}} minute.",
+    "tryAgainMinutes_other": "Try again in {{count, number}} minutes."
+  },
+  "themes": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "roles": {
+    "owner": "Owner",
+    "admin": "Administrator",
+    "member": "Member"
+  },
+  "libraryKinds": {
+    "movies": "Movies",
+    "shows": "TV shows",
+    "music": "Music",
+    "audiobooks": "Audiobooks",
+    "podcasts": "Podcasts",
+    "videos": "Home videos"
+  },
+  "quality": {
+    "original": "Original",
+    "auto": "Automatic",
+    "mbps": "{{mbps}} Mbps",
+    "at": "{{mbps}} {{lines}}"
+  },
+  "list": {
+    "and": "{{items}} and {{last}}",
+    "separator": ", "
+  },
+  "size": {
+    "bytes_one": "{{n}} byte",
+    "bytes_other": "{{n}} bytes",
+    "kb": "{{n}} KB",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "tb": "{{n}} TB",
+    "mbps": "{{n}} Mbps"
+  }
+}

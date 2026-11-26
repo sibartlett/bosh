@@ -7,35 +7,37 @@
 // browser stays signed in, and who resets a password.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
+import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 
 /** Why a session in use ended, by the reason the server gives. */
-const endedBecause: Record<string, [string, string]> = {
-  password_changed: ["You were signed out because your password was changed.", "Sign in again with the new one."],
-  signed_out_by_admin: ["An administrator signed you out of this browser.", "Sign in again to keep watching."],
-};
-const endedAnyway: [string, string] = ["You were signed out of this browser.", "Sign in again to keep watching."];
+function endedBecause(reason: unknown): [string, string] {
+  if (reason === "password_changed") return [t("signin:ended.passwordChanged"), t("signin:ended.withNewOne")];
+  if (reason === "signed_out_by_admin") return [t("signin:ended.byAdmin"), t("signin:ended.keepWatching")];
+  return [t("signin:ended.anyway"), t("signin:ended.keepWatching")];
+}
 
 type Said = { tone: NoticeTone; title: string; more?: ReactNode };
 
 /** What a failed sign-in says, by how it failed. */
 function saidFor(error: Failure): Said {
-  if (error.status === 401) return { tone: "problem", title: "That sign-in name and password don't match.", more: "Check both and try again." };
+  if (error.status === 401) return { tone: "problem", title: t("signin:failed.wrong"), more: t("signin:failed.checkBoth") };
   if (error.status === 429)
     return error.retryAfter
-      ? { tone: "problem", title: "Too many tries.", more: tryAgainIn(error.retryAfter) }
+      ? { tone: "problem", title: t("signin:failed.tooMany"), more: tryAgainIn(error.retryAfter) }
       : { tone: "problem", title: error.message };
-  if (error.status === 503)
-    return { tone: "trouble", title: "The server is checking too many passwords right now.", more: "Try again in a moment." };
-  if (error.status === 0) return { tone: "trouble", title: "Can't reach the server.", more: "Check your connection, then try again." };
+  if (error.status === 503) return { tone: "trouble", title: t("signin:failed.busy"), more: t("signin:failed.inAMoment") };
+  if (error.status === 0) return { tone: "trouble", title: t("signin:failed.unreachable"), more: t("signin:failed.checkConnection") };
   return { tone: "problem", title: error.message };
 }
 
 export function SignInPage() {
+  const { t } = useTranslation("signin");
   const setup = useQuery(setupQuery);
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
@@ -76,7 +78,6 @@ export function SignInPage() {
     }, Math.max(0, lockedUntil - Date.now()));
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedUntil]);
 
   // Until the first account is made, there's no one to sign in as.
@@ -88,7 +89,7 @@ export function SignInPage() {
       ? { tone: "problem", title: signIn.error.message }
       : ended
         ? (() => {
-            const [title, more] = (typeof ended === "string" && endedBecause[ended]) || endedAnyway;
+            const [title, more] = endedBecause(ended);
             return { tone: "trouble" as const, title, more };
           })()
         : null;
@@ -99,8 +100,8 @@ export function SignInPage() {
     event.preventDefault();
     if (signIn.isPending || locked) return;
     const now = {
-      name: name.trim() ? undefined : "Enter your sign-in name.",
-      password: password ? undefined : "Enter your password.",
+      name: name.trim() ? undefined : t("enterName"),
+      password: password ? undefined : t("enterPassword"),
     };
     setMissing(now);
     if (now.name) return nameField.current?.querySelector("input")?.focus();
@@ -111,9 +112,9 @@ export function SignInPage() {
 
   return (
     <Door art={null}>
-      <title>{serverName ? `Sign in · ${serverName}` : "Sign in · Bosh"}</title>
+      <title>{t("pageTitle", { server: serverName || "Bosh" })}</title>
       <Panel className="justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg">
-        <Title>{serverName ? `Sign in to ${serverName}` : "Sign in"}</Title>
+        <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
         {/* Always in the page, so what fills it is heard. */}
         <div role="alert" id={noticeId} className={said ? "mt-6" : undefined}>
           {said && (
@@ -125,7 +126,7 @@ export function SignInPage() {
         <form onSubmit={submit} noValidate aria-busy={signIn.isPending || undefined} className="mt-6 flex flex-col gap-5">
           <div ref={nameField}>
             <Field
-              label="Sign-in name"
+              label={t("name")}
               name="name"
               autoComplete="username"
               autoCapitalize="none"
@@ -144,7 +145,7 @@ export function SignInPage() {
           </div>
           <div ref={passwordField}>
             <Field
-              label="Password"
+              label={t("password")}
               name="password"
               type="password"
               autoComplete="current-password"
@@ -163,19 +164,19 @@ export function SignInPage() {
             <Button
               type="submit"
               kind="primary"
-              busy={signIn.isPending && "Signing in…"}
+              busy={signIn.isPending && t("signingIn")}
               aria-disabled={locked || undefined}
               className="min-h-12 px-6 text-base max-wide:w-full"
             >
-              Sign in
+              {t("signIn")}
             </Button>
           </div>
         </form>
         <div className="mt-6 flex flex-col gap-1 text-sm text-muted [text-wrap:pretty]">
           <p>
-            <strong className="font-semibold text-ink">Forgot your password?</strong> Ask an administrator to reset it.
+            <Trans t={t} i18nKey="forgot" components={{ strong: <strong className="font-semibold text-ink" /> }} />
           </p>
-          <p className="mt-4 text-xs">You stay signed in on this browser for 30 days after you last use it.</p>
+          <p className="mt-4 text-xs">{t("staySignedIn")}</p>
         </div>
       </Panel>
     </Door>

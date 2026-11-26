@@ -1,5 +1,6 @@
 // The Subtitles menu's words (specs/web.md#the-player): the server lists a
 // copy's tracks; these name them, and fetch those shown beside the stream.
+import { locale, t } from "./i18n";
 import type { components } from "./schema";
 
 export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
@@ -7,10 +8,10 @@ export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
 /** How often subtitles still being read are fetched again. */
 export const AGAIN_EVERY_MS = 5_000;
 
-/** A language's name, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
+/** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
 export function languageName(code: string): string {
   try {
-    const name = new Intl.DisplayNames(undefined, { type: "language" }).of(
+    const name = new Intl.DisplayNames(locale(), { type: "language" }).of(
       code,
     );
     if (name && name.toLowerCase() !== code.toLowerCase()) return name;
@@ -29,7 +30,7 @@ export function subtitleLabel(track: SubtitleTrack): string {
   parts.push(
     language ??
       track.title ??
-      (track.external ? formatName(track.codec) : `Track ${track.id}`),
+      (track.external ? formatName(track.codec) : t("audio.track", { id: track.id })),
   );
   if (
     track.title &&
@@ -37,10 +38,10 @@ export function subtitleLabel(track: SubtitleTrack): string {
     track.title.toLowerCase() !== language.toLowerCase()
   )
     parts.push(track.title);
-  if (track.forced && !/forced/i.test(track.title ?? "")) parts.push("Forced");
+  if (track.forced && !/forced/i.test(track.title ?? "")) parts.push(t("subtitles.forced"));
   if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? ""))
-    parts.push("SDH");
-  if (track.external) parts.push("File");
+    parts.push(t("subtitles.sdh"));
+  if (track.external) parts.push(t("subtitles.file"));
   return parts.join(" · ");
 }
 
@@ -53,7 +54,7 @@ function formatName(codec: string): string {
     ssa: "SSA",
     hdmv_pgs_subtitle: "PGS",
   };
-  return names[codec] ?? "Subtitles";
+  return names[codec] ?? t("subtitles.subtitles");
 }
 
 /** What a fetch of subtitles beside the stream gave: the WebVTT, and whether more are to come. */
@@ -71,7 +72,7 @@ export async function fetchSubtitles(
     new Request(new URL(url, globalThis.location.origin).href, { signal }),
   );
   if (!response.ok)
-    throw new Error(`The subtitles answered ${response.status}.`);
+    throw new Error(t("subtitles.answered", { status: response.status }));
   return {
     text: await response.text(),
     complete: response.headers.get("X-Bosh-Complete") !== "0",

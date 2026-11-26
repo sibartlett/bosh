@@ -2,6 +2,8 @@
 // every field, a hint under it, and an error beside it, linked to the
 // field, when it failed.
 import { useId, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { locale } from "../i18n";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -34,6 +36,7 @@ export const controlClass =
 /** A labelled field, with its hint and its error. Required unless it says otherwise. */
 export function Field({ label, hint, error, invalid, describedBy, children, className, required = true, type = "text", ...input }: FieldProps) {
   const id = useId();
+  const { t } = useTranslation("ui");
   const [shown, setShown] = useState(false);
   const described = [hint ? `${id}-hint` : null, describedBy ?? null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   const control: ControlProps = {
@@ -58,10 +61,10 @@ export function Field({ label, hint, error, invalid, describedBy, children, clas
               type="button"
               className="absolute inset-y-1 right-1 cursor-pointer rounded-sm px-3 text-sm font-semibold text-ink-soft hover:text-ink"
               aria-pressed={shown}
-              aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+              aria-label={t(shown ? "field.hideLabel" : "field.showLabel", { label: label.toLocaleLowerCase(locale()) })}
               onClick={() => setShown(!shown)}
             >
-              {shown ? "Hide" : "Show"}
+              {shown ? t("field.hide") : t("field.show")}
             </button>
           )}
         </span>

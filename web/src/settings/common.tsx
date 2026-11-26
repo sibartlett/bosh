@@ -7,7 +7,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem } from "../ui";
-import { areas, type AreaId } from "./areas";
+import { t } from "../i18n";
+import { areaLine, areaName, type AreaId } from "./areas";
 
 /** Says a quiet change in the page's one polite live region. */
 const SayContext = createContext<(words: string) => void>(() => {});
@@ -40,7 +41,7 @@ export function SavedMark({ shown }: { shown: boolean }) {
   return (
     <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
       <Icon name="check" className="size-4" />
-      Saved
+      {t("settings:saved")}
     </span>
   );
 }
@@ -57,7 +58,7 @@ export function aboutFields(error: unknown): boolean {
 
 /** The failure as an `Error`, for the shared `Problem`. */
 export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Something went wrong.");
+  return error instanceof Error ? error : new Error(t("settings:wentWrong"));
 }
 
 /** An area's heading and its line, with the way back on phones (or to a list). */
@@ -68,8 +69,8 @@ export function AreaHead(props: {
   line?: ReactNode;
   action?: ReactNode;
 }) {
-  const back = props.back ?? { to: "/settings", label: "Settings" };
-  const line = props.line ?? (props.title ? undefined : areas[props.area].line);
+  const back = props.back ?? { to: "/settings", label: t("settings:title") };
+  const line = props.line ?? (props.title ? undefined : areaLine(props.area));
   return (
     <header className="flex flex-col gap-2">
       <Link
@@ -80,7 +81,7 @@ export function AreaHead(props: {
         {back.label}
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-heading">{props.title ?? areas[props.area].name}</h1>
+        <h1 className="font-display text-heading">{props.title ?? areaName(props.area)}</h1>
         {props.action}
       </div>
       {line && <p className="max-w-[44rem] text-base text-ink-soft">{line}</p>}
@@ -90,7 +91,7 @@ export function AreaHead(props: {
 
 /** What an area doesn't hold yet, that a later version brings. */
 export function LaterNote({ children }: { children: ReactNode }) {
-  return <Notice tone="trouble" title="Coming later" className="max-w-[44rem]">{children}</Notice>;
+  return <Notice tone="trouble" title={t("settings:comingLater")} className="max-w-[44rem]">{children}</Notice>;
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */
@@ -181,7 +182,7 @@ export function AskFirst(props: {
               {props.confirm}
             </Button>
             <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
-              Cancel
+              {t("settings:cancel")}
             </Button>
           </>
         }

@@ -8,9 +8,10 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Me } from "../api";
+import { useTranslation } from "react-i18next";
 import { isAdmin } from "../shell";
 import { cx, EmptyState, Icon } from "../ui";
-import { areas, groups, isArea, type AreaId } from "./areas";
+import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
 import { Announcer, AreaHead, LaterNote } from "./common";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { ConnectionsArea } from "./ConnectionsArea";
@@ -34,10 +35,11 @@ function usePhone(): boolean {
 }
 
 export default function SettingsPage({ me }: { me: Me }) {
+  const { t } = useTranslation("settings");
   if (!isAdmin(me)) {
     return (
-      <EmptyState level={1} icon="settings" title="Settings">
-        Settings are for the server's administrators. Ask the owner if something needs changing.
+      <EmptyState level={1} icon="settings" title={t("title")}>
+        {t("notAdmin")}
       </EmptyState>
     );
   }
@@ -59,12 +61,13 @@ export default function SettingsPage({ me }: { me: Me }) {
 /** The areas, as a page of their own on phones; else the first area. */
 function Index() {
   const onPhone = usePhone();
+  const { t } = useTranslation("settings");
   if (!onPhone) return <Navigate to="/settings/libraries" replace />;
   return (
     <div className="flex flex-col gap-section">
       <header className="flex flex-col gap-2">
-        <h1 className="font-display text-heading">Settings</h1>
-        <p className="text-base text-ink-soft">For administrators: the whole server's settings.</p>
+        <h1 className="font-display text-heading">{t("title")}</h1>
+        <p className="text-base text-ink-soft">{t("forAdmins")}</p>
       </header>
       <Nav current={null} />
     </div>
@@ -116,12 +119,13 @@ function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
 }
 
 function Nav({ current }: { current: AreaId | null }) {
+  const { t } = useTranslation("settings");
   return (
-    <nav aria-label="Settings" className="flex flex-col gap-5">
+    <nav aria-label={t("title")} className="flex flex-col gap-5">
       {groups.map((group, n) => (
-        <div key={group.name} className="flex flex-col gap-1">
+        <div key={group.id} className="flex flex-col gap-1">
           <p id={`settings-group-${n}`} className="px-3 text-sm text-muted">
-            {group.name}
+            {groupName(group.id)}
           </p>
           <ul aria-labelledby={`settings-group-${n}`} className="flex flex-col gap-0.5">
             {group.areas.map((id) => (
@@ -135,9 +139,9 @@ function Nav({ current }: { current: AreaId | null }) {
                   )}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span>{areas[id].name}</span>
+                    <span>{areaName(id)}</span>
                     {/* The line under each name only where the list is a page of its own. */}
-                    {current === null && <span className="text-sm font-normal text-muted">{areas[id].line}</span>}
+                    {current === null && <span className="text-sm font-normal text-muted">{areaLine(id)}</span>}
                   </span>
                   {current === null && <Icon name="right" className="size-5 text-muted" />}
                 </NavLink>
@@ -152,10 +156,11 @@ function Nav({ current }: { current: AreaId | null }) {
 
 /** An area that comes in a later phase: its entry shows Settings' shape. */
 function Later({ area }: { area: AreaId }) {
+  const { t } = useTranslation("settings");
   return (
     <div className="flex flex-col gap-section">
       <AreaHead area={area} />
-      <LaterNote>This area comes in a later version of Bosh. Its entry is here so Settings shows its whole shape.</LaterNote>
+      <LaterNote>{t("laterArea")}</LaterNote>
     </div>
   );
 }

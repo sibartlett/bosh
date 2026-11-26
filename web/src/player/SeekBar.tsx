@@ -4,6 +4,7 @@
 // time, the chapter and, where the server has them, a picture.
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { clock } from "../format";
+import { t } from "../i18n";
 import { chapterAt, type Markers } from "./markers";
 
 /** A time in words, for screen readers: "1 hour 2 minutes 14 seconds". */
@@ -12,8 +13,9 @@ export function spoken(ms: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const x = s % 60;
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  return [h && plural(h, "hour"), m && plural(m, "minute"), (x || (!h && !m)) && plural(x, "second")].filter(Boolean).join(" ");
+  return [h && t("player:spoken.hours", { count: h }), m && t("player:spoken.minutes", { count: m }), (x || (!h && !m)) && t("player:spoken.seconds", { count: x })]
+    .filter(Boolean)
+    .join(" ");
 }
 
 const STEPS: Record<string, number> = {
@@ -118,11 +120,15 @@ export function SeekBar(props: {
         className={drag !== null ? "p-bar dragging" : "p-bar"}
         role="slider"
         tabIndex={0}
-        aria-label="Seek"
+        aria-label={t("player:seek.label")}
         aria-valuemin={0}
         aria-valuemax={Math.round(length / 1000)}
         aria-valuenow={Math.round(shown / 1000)}
-        aria-valuetext={`${spoken(shown)} of ${spoken(length)}${here ? `, ${here.name}` : ""}`}
+        aria-valuetext={
+          here
+            ? t("player:seek.valueInChapter", { at: spoken(shown), length: spoken(length), chapter: here.name })
+            : t("player:seek.value", { at: spoken(shown), length: spoken(length) })
+        }
         aria-disabled={!props.seekable || undefined}
         onPointerDown={down}
         onPointerMove={move}

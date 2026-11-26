@@ -3,6 +3,7 @@
 // network dropped. Rather than the whole page going blank, it says so,
 // with Reload, which fetches the server's page as it is now.
 import { Component, type ReactNode } from "react";
+import { t } from "../i18n";
 import { Button } from "./Button";
 import { Notice } from "./Notice";
 
@@ -26,14 +27,14 @@ export class LoadBoundary extends Component<{ what: string; children: ReactNode 
         <Notice
           tone="problem"
           alert
-          title={`Something went wrong showing ${this.props.what}.`}
+          title={t("ui:load.fault", { what: this.props.what })}
           action={
             <Button kind="secondary" icon="refresh" onClick={() => globalThis.location.reload()}>
-              Reload
+              {t("ui:load.reload")}
             </Button>
           }
         >
-          React logs what in the browser's console. If reloading doesn't help, the server's owner can report it.
+          {t("ui:load.faultHint")}
         </Notice>
       );
     }
@@ -41,14 +42,14 @@ export class LoadBoundary extends Component<{ what: string; children: ReactNode 
       <Notice
         tone="problem"
         alert
-        title={`${this.props.what} couldn't load.`}
+        title={t("ui:load.failed", { what: this.props.what })}
         action={
           <Button kind="secondary" icon="refresh" onClick={() => globalThis.location.reload()}>
-            Reload
+            {t("ui:load.reload")}
           </Button>
         }
       >
-        The server may have been updated since this page opened. Reloading gets its pages as they are now.
+        {t("ui:load.failedHint")}
       </Notice>
     );
   }

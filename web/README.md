@@ -12,7 +12,7 @@ in `src/ui/`, the shell in `src/shell/`, and the browsing pieces
 ```sh
 bun install
 bun run dev        # http://localhost:5173, the API passed to cargo run -p bosh on 2674
-bun run check      # the generated client, types and tests
+bun run check      # the generated client, types, words outside the catalogs, and tests
 bun run build      # dist/, which release builds of the server embed
 ```
 

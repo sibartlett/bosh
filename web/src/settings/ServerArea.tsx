@@ -4,12 +4,15 @@
 // says what's looked up again in the background.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { andList, count as shownCount } from "../format";
+import { t } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
-import { countryChoices, countryName, languageChoices, languageNameInEnglish } from "./places";
+import { countryChoices, countryName, languageChoices, languageNameShown } from "./places";
 
 type Saved = components["schemas"]["ServerSettingsSaved"];
 type Change = components["schemas"]["ServerSettingsChange"];
@@ -20,6 +23,7 @@ export const serverSettingsQuery = {
 };
 
 export function ServerArea() {
+  const { t } = useTranslation("settings");
   const settings = useQuery(serverSettingsQuery);
   return (
     <div className="flex flex-col gap-section" aria-busy={settings.isPending || undefined}>
@@ -29,13 +33,14 @@ export function ServerArea() {
       {settings.data && (
         <ServerForm name={settings.data.name ?? ""} language={settings.data.language} country={settings.data.country} />
       )}
-      <LaterNote>Identity, updates, storage and restarting come here in a later version.</LaterNote>
+      <LaterNote>{t("server.later")}</LaterNote>
     </div>
   );
 }
 
 function ServerForm(props: { name: string; language: string; country: string }) {
   const client = useQueryClient();
+  const { t } = useTranslation("settings");
   const say = useSay();
   const libraries = useQuery(librariesQuery);
   const [sending, setSending] = useState<string | undefined>(undefined);
@@ -57,7 +62,7 @@ function ServerForm(props: { name: string; language: string; country: string }) 
     onSuccess: (answer: Saved) => {
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       setSaved((s) => ({ ...s, name: true }));
-      say("Saved.");
+      say(t("server.saidSaved"));
     },
   });
   const savePlace = useMutation({
@@ -70,7 +75,7 @@ function ServerForm(props: { name: string; language: string; country: string }) 
       const lines = refetched(answer, libraryNames(libraries.data?.items));
       // The notice only for what's looked up again; the rest is just said.
       setRefetch(answer.refetch.length > 0 ? lines : []);
-      say(`Saved. ${lines.join(" ")}`);
+      say([t("server.saidSaved"), ...lines].join(" "));
     },
   });
 
@@ -86,40 +91,37 @@ function ServerForm(props: { name: string; language: string; country: string }) 
     setEmpty(!trimmed);
     if (trimmed) saveName.mutate({ name: trimmed });
   };
-  const nameError = empty ? "Enter a name. People see it when they sign in." : fieldError(saveName.error, "name");
+  const nameError = empty ? t("server.nameEmpty") : fieldError(saveName.error, "name");
 
   return (
     <>
-      <Section id="server-name" title="Name" saved={Boolean(saved.name) && !nameError}>
+      <Section id="server-name" title={t("server.nameTitle")} saved={Boolean(saved.name) && !nameError}>
         <form onSubmit={submitName} noValidate className="flex flex-col gap-3">
           <Field
-            label="Server name"
+            label={t("server.name")}
             value={name}
             maxLength={64}
             autoComplete="off"
             error={nameError}
-            hint="People see it when they sign in, and in their apps."
+            hint={t("server.nameHint")}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => submitName()}
           />
           {saveName.error && !aboutFields(saveName.error) && <Problem error={asError(saveName.error)} />}
         </form>
       </Section>
-      <Section id="server-place" title="Language and country" saved={Boolean(saved.place)}>
-        <p className="text-base text-ink-soft">
-          The language Bosh fetches titles and summaries in, and the country for age ratings and streaming services.
-          Libraries left on the server's follow them. Bosh's own screens stay in English.
-        </p>
+      <Section id="server-place" title={t("server.placeTitle")} saved={Boolean(saved.place)}>
+        <p className="text-base text-ink-soft">{t("server.placeLine")}</p>
         <div className="flex flex-wrap gap-4">
           <Choose
-            label="Language for titles and summaries"
+            label={t("server.language")}
             value={props.language}
             choices={languageChoices(props.language)}
             error={fieldError(savePlace.error, "language")}
             onChange={(language) => savePlace.mutate({ language })}
           />
           <Choose
-            label="Country"
+            label={t("server.country")}
             value={props.country}
             choices={countryChoices(props.country)}
             error={fieldError(savePlace.error, "country")}
@@ -128,7 +130,7 @@ function ServerForm(props: { name: string; language: string; country: string }) 
         </div>
         {savePlace.error && !aboutFields(savePlace.error) && <Problem error={asError(savePlace.error)} />}
         {refetch.length > 0 && (
-          <Notice tone="trouble" title="Looking up again in the background">
+          <Notice tone="trouble" title={t("server.lookingUp")}>
             {refetch.map((line) => (
               <p key={line}>{line}</p>
             ))}
@@ -143,12 +145,6 @@ function libraryNames(items: { id: string; name: string }[] | undefined): Map<st
   return new Map((items ?? []).map((library) => [library.id, library.name]));
 }
 
-/** "Movies and Shows" */
-function listed(names: string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
 /**
  * What a change set going, a sentence for each kind: only what's done.
  * Works waiting for a match are looked up again; those matched keep what
@@ -161,15 +157,12 @@ export function refetched(answer: Saved, names: Map<string, string>): string[] {
     const which = refetch.libraries.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
     const count = refetch.libraries.length;
     const named = which.length === count && count > 0;
-    const libraries = named ? listed(which) : `${count} ${count === 1 ? "library" : "libraries"}`;
-    const verb = count === 1 ? "follows" : "follow";
-    const what = refetch.what === "titles" ? languageNameInEnglish(language) : countryName(country);
-    lines.push(
-      `${libraries} now ${verb} ${what}: works waiting for a match are looked up again, and each work already matched keeps what it has until it's fetched again.`,
-    );
+    const libraries = named ? andList(which) : t("settings:server.libraries", { count, shown: shownCount(count) });
+    const what = refetch.what === "titles" ? languageNameShown(language) : countryName(country);
+    lines.push(t("settings:server.follows", { count, libraries, what }));
   }
   if (lines.length === 0) {
-    lines.push(`New libraries fetch in ${languageNameInEnglish(language)}, for ${countryName(country)}.`);
+    lines.push(t("settings:server.newLibraries", { language: languageNameShown(language), country: countryName(country) }));
   }
   return lines;
 }

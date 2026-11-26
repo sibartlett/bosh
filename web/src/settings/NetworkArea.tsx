@@ -5,7 +5,9 @@
 // addresses and relays come later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { date } from "../format";
 import type { components } from "../schema";
 import { Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { AreaHead, AskFirst, asError, fieldError, LaterNote, Section, useSay } from "./common";
@@ -28,10 +30,11 @@ const pairingsQuery = {
 };
 
 export function NetworkArea() {
+  const { t } = useTranslation("settings");
   const status = useQuery(networkQuery);
   return (
     <div className="flex flex-col gap-section" aria-busy={status.isPending || undefined}>
-      <AreaHead area="network" line="Casting to TVs on your network: Google Cast and AirPlay devices." />
+      <AreaHead area="network" line={t("network.line")} />
       {status.error && <Problem error={status.error} retry={() => void status.refetch()} />}
       {status.isPending && <Skeleton className="h-48 w-full max-w-[44rem]" />}
       {status.data && (
@@ -41,13 +44,14 @@ export function NetworkArea() {
           <Pairings />
         </>
       )}
-      <LaterNote>Watching away from home, the server's addresses and relays come in a later version of Bosh.</LaterNote>
+      <LaterNote>{t("network.later")}</LaterNote>
     </div>
   );
 }
 
 function Casting({ status }: { status: Status }) {
   const client = useQueryClient();
+  const { t } = useTranslation("settings");
   const say = useSay();
   const [saved, setSaved] = useState(false);
   const save = useMutation({
@@ -56,43 +60,38 @@ function Casting({ status }: { status: Status }) {
     onSuccess: (answer) => {
       client.setQueryData(networkQuery.queryKey, answer);
       setSaved(true);
-      say(`Casting ${answer.casting ? "on" : "off"}. Saved.`);
+      say(answer.casting ? t("network.castingOn") : t("network.castingOff"));
     },
   });
   return (
-    <Section id="casting" title="Casting" saved={saved && !save.isPending}>
+    <Section id="casting" title={t("network.casting")} saved={saved && !save.isPending}>
       <Switch
-        label="Cast to TVs on this network"
+        label={t("network.castLabel")}
         checked={status.casting}
         hint={
-          status.casting
-            ? "On: Bosh looks for Google Cast and AirPlay devices when someone opens the cast menu, and plays on them."
-            : "Off: Bosh doesn't look for devices on your network, and lists none."
+          status.casting ? t("network.castOnHint") : t("network.castOffHint")
         }
         onChange={(on) => save.mutate(on)}
       />
       {save.error != null && <Problem error={asError(save.error)} />}
       {!status.reachable && (
-        <Notice tone="problem" title="Devices can't reach Bosh.">
-          Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on
-          the network (--listen 0.0.0.0:2674, or your port) to cast.
+        <Notice tone="problem" title={t("network.unreachable")}>
+          {t("network.unreachableMore")}
         </Notice>
       )}
       {status.docker_bridge && (
-        <Notice tone="trouble" title="Bosh runs in Docker without the host's network.">
-          Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's
-          address there. Run the container with the host's network (network_mode: host) to cast.
+        <Notice tone="trouble" title={t("network.bridge")}>
+          {t("network.bridgeMore")}
         </Notice>
       )}
-      <p className="text-sm text-muted">
-        For now, the profiles of the owner's account cast. Accounts marked as your household's will, once Bosh can mark them.
-      </p>
+      <p className="text-sm text-muted">{t("network.whoCasts")}</p>
     </Section>
   );
 }
 
 function AddedDevices() {
   const client = useQueryClient();
+  const { t } = useTranslation("settings");
   const say = useSay();
   const devices = useQuery(devicesQuery);
   const [typed, setTyped] = useState("");
@@ -103,7 +102,7 @@ function AddedDevices() {
     onSuccess: (device) => {
       void client.invalidateQueries({ queryKey: devicesQuery.queryKey });
       setTyped("");
-      say(`Added ${device.name}.`);
+      say(t("network.added", { name: device.name }));
     },
   });
   const forget = useMutation({
@@ -111,7 +110,7 @@ function AddedDevices() {
     onSuccess: (_answer, device) => {
       client.setQueryData(devicesQuery.queryKey, (list: Added[] | undefined) => list?.filter((d) => d.id !== device.id));
       setForgetting(null);
-      say(`Forgot ${device.name}.`);
+      say(t("network.forgot", { name: device.name }));
     },
   });
   const submit = (event: FormEvent) => {
@@ -120,13 +119,10 @@ function AddedDevices() {
     setEmpty(!address);
     if (address && !add.isPending) add.mutate(address);
   };
-  const error = empty ? "Enter the device's IP address." : fieldError(add.error, "address");
+  const error = empty ? t("network.addressEmpty") : fieldError(add.error, "address");
   return (
-    <Section id="added-devices" title="Devices added by address">
-      <p className="text-base text-ink-soft">
-        For TVs on a network Bosh's search doesn't reach (another VLAN, say). Bosh checks the device
-        answers as a Google Cast or AirPlay one before keeping it.
-      </p>
+    <Section id="added-devices" title={t("network.addedTitle")}>
+      <p className="text-base text-ink-soft">{t("network.addedLine")}</p>
       {devices.error && <Problem error={devices.error} retry={() => void devices.refetch()} />}
       {devices.data && devices.data.length > 0 && (
         <ul className="flex flex-col divide-y divide-line">
@@ -134,12 +130,12 @@ function AddedDevices() {
             <li key={device.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
               <span className="flex flex-col">
                 <span className="text-md text-ink">
-                  {device.name} <Badge>{device.protocol === "airplay" ? "AirPlay" : "Google Cast"}</Badge>
+                  {device.name} <Badge>{device.protocol === "airplay" ? t("network.airplay") : t("network.googleCast")}</Badge>
                 </span>
                 <span className="font-mono text-sm text-muted">{device.address}</span>
               </span>
-              <Button kind="quiet" aria-label={`Forget ${device.name}`} onClick={() => setForgetting(device)}>
-                Forget
+              <Button kind="quiet" aria-label={t("network.forgetNamed", { name: device.name })} onClick={() => setForgetting(device)}>
+                {t("network.forget")}
               </Button>
             </li>
           ))}
@@ -147,7 +143,7 @@ function AddedDevices() {
       )}
       <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-3">
         <Field
-          label="IP address"
+          label={t("network.address")}
           value={typed}
           autoComplete="off"
           spellCheck={false}
@@ -155,19 +151,19 @@ function AddedDevices() {
           inputMode="url"
           className="min-w-[14rem] flex-1 [&_input]:font-mono"
           error={error}
-          hint="With a port, or without: Google Cast's 8009, then AirPlay's 7000, are tried."
+          hint={t("network.addressHint")}
           onChange={(event) => setTyped(event.target.value)}
         />
-        <Button type="submit" kind="secondary" busy={add.isPending && "Checking the device…"}>
-          Add
+        <Button type="submit" kind="secondary" busy={add.isPending && t("network.checking")}>
+          {t("network.add")}
         </Button>
       </form>
       {add.error != null && !error && <Problem error={asError(add.error)} />}
       {forgetting && (
         <AskFirst
-          title={`Forget ${forgetting.name}?`}
-          confirm="Forget the device"
-          busy={forget.isPending && "Forgetting…"}
+          title={t("network.forgetDevice.title", { name: forgetting.name })}
+          confirm={t("network.forgetDevice.confirm")}
+          busy={forget.isPending && t("network.forgetting")}
           error={forget.error}
           onConfirm={() => forget.mutate(forgetting)}
           onCancel={() => {
@@ -175,7 +171,7 @@ function AddedDevices() {
             forget.reset();
           }}
         >
-          <p>It's no longer listed unless Bosh's search finds it. You can add it again.</p>
+          <p>{t("network.forgetDevice.more")}</p>
         </AskFirst>
       )}
     </Section>
@@ -184,6 +180,7 @@ function AddedDevices() {
 
 function Pairings() {
   const client = useQueryClient();
+  const { t } = useTranslation("settings");
   const say = useSay();
   const pairings = useQuery(pairingsQuery);
   const [forgetting, setForgetting] = useState<Pairing | null>(null);
@@ -195,27 +192,24 @@ function Pairings() {
         list?.filter((p) => p.device_id !== pairing.device_id),
       );
       setForgetting(null);
-      say(`Forgot the pairing with ${pairing.name}.`);
+      say(t("network.forgotPairing", { name: pairing.name }));
     },
   });
   return (
-    <Section id="airplay-pairings" title="AirPlay pairings">
-      <p className="text-base text-ink-soft">
-        Apple TVs Bosh paired with, by the PIN each showed. A pairing is Bosh's, for everyone who casts, and its keys never
-        leave the server.
-      </p>
+    <Section id="airplay-pairings" title={t("network.pairingsTitle")}>
+      <p className="text-base text-ink-soft">{t("network.pairingsLine")}</p>
       {pairings.error && <Problem error={pairings.error} retry={() => void pairings.refetch()} />}
-      {pairings.data?.length === 0 && <p className="text-base text-muted">None yet: casting to a device that asks for a PIN pairs with it.</p>}
+      {pairings.data?.length === 0 && <p className="text-base text-muted">{t("network.noPairings")}</p>}
       {pairings.data && pairings.data.length > 0 && (
         <ul className="flex flex-col divide-y divide-line">
           {pairings.data.map((pairing) => (
             <li key={pairing.device_id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
               <span className="flex flex-col">
                 <span className="text-md text-ink">{pairing.name}</span>
-                <span className="text-sm text-muted">Paired {new Date(pairing.paired).toLocaleDateString()}</span>
+                <span className="text-sm text-muted">{t("network.paired", { date: date(new Date(pairing.paired), { year: "numeric", month: "numeric", day: "numeric" }) })}</span>
               </span>
-              <Button kind="quiet" aria-label={`Forget ${pairing.name}`} onClick={() => setForgetting(pairing)}>
-                Forget
+              <Button kind="quiet" aria-label={t("network.forgetNamed", { name: pairing.name })} onClick={() => setForgetting(pairing)}>
+                {t("network.forget")}
               </Button>
             </li>
           ))}
@@ -223,9 +217,9 @@ function Pairings() {
       )}
       {forgetting && (
         <AskFirst
-          title={`Forget the pairing with ${forgetting.name}?`}
-          confirm="Forget the pairing"
-          busy={forget.isPending && "Forgetting…"}
+          title={t("network.forgetPairing.title", { name: forgetting.name })}
+          confirm={t("network.forgetPairing.confirm")}
+          busy={forget.isPending && t("network.forgetting")}
           error={forget.error}
           onConfirm={() => forget.mutate(forgetting)}
           onCancel={() => {
@@ -233,7 +227,7 @@ function Pairings() {
             forget.reset();
           }}
         >
-          <p>The next cast to it asks for a new PIN, unless it's open to everyone on your network.</p>
+          <p>{t("network.forgetPairing.more")}</p>
         </AskFirst>
       )}
     </Section>

@@ -9,6 +9,7 @@
 // notice).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
@@ -47,6 +48,7 @@ export function PlayButton(props: {
   /** What the page chose to play: copy, audio, subtitles. */
   choice?: Omit<PlayChoice, "title" | "start_ms">;
 }) {
+  const { t } = useTranslation("player");
   const play = usePlay(props.work);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -66,7 +68,7 @@ export function PlayButton(props: {
   const [pairing, setPairing] = useState<{ id: string; name: string; again: () => void } | null>(null);
   const resume = props.resume;
   const place = share(resume);
-  const verb = resume ? "Resume" : "Play";
+  const verb = resume ? t("play.resume") : t("play.play");
   /** Plays from `start_ms` (left out: the place) where Play goes, or `here`. */
   const start = (start_ms?: number, here = false) => {
     if (!props.available) return;
@@ -77,7 +79,7 @@ export function PlayButton(props: {
     }
     if (on && !here) {
       const target = on;
-      setSaid(`Starting ${props.title} on ${target.name}…`);
+      setSaid(t("play.startingOn", { title: props.title, name: target.name }));
       sendCommand(target.id, {
         type: "play",
         work: props.work,
@@ -87,14 +89,14 @@ export function PlayButton(props: {
         ...(typeof choice.audio === "number" ? { audio: choice.audio } : {}),
         ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
       }).then(
-        () => setSaid(`Playing ${props.title} on ${target.name}.`),
+        () => setSaid(t("play.playingOn", { title: props.title, name: target.name })),
         (failed: Error) => {
           if (failed instanceof Refused && failed.code === "pairing_needed") {
             setSaid("");
             setPairing({ id: target.id, name: target.name, again: () => start(start_ms) });
             return;
           }
-          setSaid(`Can't play on ${target.name}: ${failed.message}`);
+          setSaid(t("play.cantPlayOn", { name: target.name, why: failed.message }));
         },
       );
       return;
@@ -114,15 +116,14 @@ export function PlayButton(props: {
           onClick={() => start(resume ? undefined : 0)}
         >
           <PlayMark />
-          {verb}
-          {where ? ` on ${where}` : ""}
+          {where ? t("play.verbOn", { verb, where }) : verb}
         </button>
         <button
           ref={more}
           type="button"
           className="action play-where"
-          aria-label="More ways to play"
-          title="More ways to play"
+          aria-label={t("play.moreWays")}
+          title={t("play.moreWays")}
           aria-expanded={open}
           aria-disabled={!props.available || undefined}
           onClick={() => props.available && setOpen(!open)}
@@ -130,8 +131,8 @@ export function PlayButton(props: {
           <Icon name="down" />
         </button>
       </span>
-      <Menu label="More ways to play" title="More ways to play" open={open} onClose={() => setOpen(false)} trigger={more} className="more-menu">
-        <p className="menu-head">Just this time</p>
+      <Menu label={t("play.moreWays")} title={t("play.moreWays")} open={open} onClose={() => setOpen(false)} trigger={more} className="more-menu">
+        <p className="menu-head">{t("play.justThisTime")}</p>
         <button
           type="button"
           onClick={() => {
@@ -141,8 +142,8 @@ export function PlayButton(props: {
         >
           <Icon name="restart" />
           <span>
-            From the start
-            <small>{where ? `On ${where}` : "Here, in this browser"}</small>
+            {t("play.fromStart")}
+            <small>{where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}</small>
           </span>
         </button>
         {(resume || where) && (
@@ -155,15 +156,15 @@ export function PlayButton(props: {
           >
             <Icon name="right" />
             <span>
-              {verb} here
-              <small>In this browser</small>
+              {t("play.verbHere", { verb })}
+              <small>{t("play.inBrowser")}</small>
             </span>
           </button>
         )}
       </Menu>
       {resume && place !== null && resume.duration_ms ? (
         <p className="play-place">
-          <progress max={1} value={place} aria-label="Playback progress" />
+          <progress max={1} value={place} aria-label={t("play.progress")} />
           <span>{timeLeft(resume.position_ms, resume.duration_ms)}</span>
         </p>
       ) : null}
@@ -200,12 +201,13 @@ export function offlineFolders(copies: readonly CopyInfo[], folders: readonly Fo
 }
 
 /** "/volume1/media/Movies, which the server hasn't been able to reach since today at 9:41 PM" */
-function outOfReach(folder: Folder) {
-  return (
-    <>
-      <span className="font-mono break-all">{folder.root}</span>
-      {folder.offline_since ? `, which the server hasn't been able to reach since ${when(folder.offline_since)}` : ", which the server can't reach right now"}
-    </>
+function OutOfReach({ folder }: { folder: Folder }) {
+  const { t } = useTranslation("player");
+  const root = <span className="font-mono break-all">{folder.root}</span>;
+  return folder.offline_since ? (
+    <Trans t={t} i18nKey="unavailable.unreachableSince" values={{ when: when(folder.offline_since) }} components={{ root }} />
+  ) : (
+    <Trans t={t} i18nKey="unavailable.unreachable" components={{ root }} />
   );
 }
 
@@ -216,6 +218,7 @@ function outOfReach(folder: Folder) {
  * the library's folders, with the way to them in Settings.
  */
 function Unavailable({ work }: { work: string }) {
+  const { t } = useTranslation(["player", "common"]);
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
@@ -245,38 +248,38 @@ function Unavailable({ work }: { work: string }) {
       tone="problem"
       live={false}
       className="mt-3 max-w-[40rem]"
-      title="Can't play right now."
+      title={t("unavailable.title")}
       action={
         <span className="flex flex-wrap items-center gap-3">
-          <Button kind="secondary" icon="refresh" busy={trying && "Trying…"} onClick={() => void retry()}>
-            Try again
+          <Button kind="secondary" icon="refresh" busy={trying && t("unavailable.trying")} onClick={() => void retry()}>
+            {t("unavailable.tryAgain")}
           </Button>
-          {admin && <Link to="/settings/libraries">{offline.length === 1 ? "See the location in Settings" : "See the locations in Settings"}</Link>}
+          {admin && <Link to="/settings/libraries">{offline.length === 1 ? t("unavailable.seeLocation") : t("unavailable.seeLocations")}</Link>}
         </span>
       }
     >
       <p id={`${work}-unavailable`}>
         {offline.length === 0 ? (
-          "Its files are in a folder the server can't reach right now."
+          t("unavailable.inAFolder")
         ) : offline.length === 1 ? (
-          <>Its files are in {outOfReach(offline[0]!)}.</>
+          <Trans t={t} i18nKey="unavailable.inFolder" components={{ folder: <OutOfReach folder={offline[0]!} /> }} />
         ) : (
           <>
-            Its files are in folders the server can't reach:{" "}
+            {t("unavailable.inFolders")}{" "}
             {offline.map((folder, i) => (
               <Fragment key={folder.id}>
-                {i > 0 && (i === offline.length - 1 ? " and " : ", ")}
+                {i > 0 && (i === offline.length - 1 ? t("andLast") : t("common:list.separator"))}
                 <span className="font-mono break-all">{folder.root}</span>
-                {folder.offline_since && ` since ${when(folder.offline_since)}`}
+                {folder.offline_since && ` ${t("unavailable.since", { when: when(folder.offline_since) })}`}
               </Fragment>
             ))}
             .
           </>
         )}{" "}
-        Nothing has been removed: it plays again when {offline.length > 1 ? "the folders are" : "the folder is"} back.
+        {offline.length > 1 ? t("unavailable.nothingRemovedFolders") : t("unavailable.nothingRemovedFolder")}
       </p>
       <p role="status" className="text-sm">
-        {still && !trying ? `Still can't play: ${offline.length > 1 ? "the folders are" : "the folder is"} still out of reach.` : ""}
+        {still && !trying ? (offline.length > 1 ? t("unavailable.stillFolders") : t("unavailable.stillFolder")) : ""}
       </p>
     </Notice>
   );

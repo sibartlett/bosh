@@ -9,10 +9,12 @@
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
+import { i18n, t as translate } from "../i18n";
 import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
@@ -27,14 +29,8 @@ type Folder = components["schemas"]["LocationInfo"];
 
 export { libraryQuery };
 
-const kinds: { kind: string; label: string }[] = [
-  { kind: "movies", label: "Movies" },
-  { kind: "shows", label: "TV shows" },
-  { kind: "music", label: "Music" },
-  { kind: "audiobooks", label: "Audiobooks" },
-  { kind: "podcasts", label: "Podcasts" },
-  { kind: "videos", label: "Home videos" },
-];
+/** The kinds of library, named by `common:libraryKinds`. */
+const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
 
 /** Only movie libraries are read for now (specs/scanning.md). */
 export function scanned(kind: string): boolean {
@@ -42,10 +38,12 @@ export function scanned(kind: string): boolean {
 }
 
 function kindLabel(kind: string): string {
-  return kinds.find((k) => k.kind === kind)?.label ?? kind;
+  const key = `common:libraryKinds.${kind}`;
+  return i18n.exists(key) ? translate(key as `common:libraryKinds.${(typeof kinds)[number]}`) : kind;
 }
 
 export function LibrariesArea() {
+  const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const flash = useFlash();
@@ -73,7 +71,7 @@ export function LibrariesArea() {
     onSuccess: (answer) => {
       client.setQueryData(librariesQuery.queryKey, answer);
       setOrderSaved(true);
-      say("Order saved.");
+      say(t("libraries.orderSaid"));
     },
   });
   const move = (index: number, by: number) => {
@@ -91,7 +89,7 @@ export function LibrariesArea() {
         action={
           <Link className={buttonClass("primary")} to="/settings/libraries/new">
             <Icon name="plus" className="size-5" />
-            Add a library
+            {t("libraries.add")}
           </Link>
         }
       />
@@ -101,18 +99,18 @@ export function LibrariesArea() {
       {order.error && <Problem error={asError(order.error)} />}
       {libraries.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}
       {libraries.data && items.length === 0 && (
-        <EmptyState icon="libraries" title="No libraries yet">
-          A library is a kind of media and the folders it's in. Bosh scans a movie library as soon as it's added.
+        <EmptyState icon="libraries" title={t("libraries.none")}>
+          {t("libraries.noneMore")}
         </EmptyState>
       )}
       {items.length > 0 && (
         <div className="flex max-w-[52rem] flex-col gap-stack">
           <p className="flex flex-wrap items-center gap-2 text-base text-ink-soft">
-            People see libraries in this order. Use a library's arrows to move it.
+            {t("libraries.order")}
             {orderSaved && (
               <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
                 <Icon name="check" className="size-4" />
-                Order saved
+                {t("libraries.orderSaved")}
               </span>
             )}
           </p>
@@ -143,12 +141,13 @@ function LibraryCard(props: {
   moving: boolean;
   onMove: (by: number) => void;
 }) {
+  const { t } = useTranslation("settings");
   const { library, detail } = props;
   const say = useSay();
   const scanning = useScans(library.id).running > 0;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
-    onSuccess: () => say(`Scanning ${library.name}.`),
+    onSuccess: () => say(t("libraries.scanningSaid", { name: library.name })),
   });
   const folders = detail?.locations ?? [];
   return (
@@ -161,19 +160,19 @@ function LibraryCard(props: {
           <h2 className="font-display text-subheading">{library.name}</h2>
           <p className="text-sm text-muted">
             {kindLabel(library.kind)}
-            {detail && ` · ${folders.length} ${folders.length === 1 ? "folder" : "folders"}`}
+            {detail && ` · ${t("libraries.folderCount", { count: folders.length, shown: count(folders.length) })}`}
           </p>
         </div>
-        <div role="group" aria-label={`${library.name}'s place`} className="flex gap-1">
+        <div role="group" aria-label={t("libraries.place", { name: library.name })} className="flex gap-1">
           <IconButton
             icon="up"
-            label={`Move ${library.name} up`}
+            label={t("libraries.moveUp", { name: library.name })}
             disabled={props.first || props.moving}
             onClick={() => props.onMove(-1)}
           />
           <IconButton
             icon="down"
-            label={`Move ${library.name} down`}
+            label={t("libraries.moveDown", { name: library.name })}
             disabled={props.last || props.moving}
             onClick={() => props.onMove(1)}
           />
@@ -183,22 +182,22 @@ function LibraryCard(props: {
             <Button
               kind="secondary"
               icon="refresh"
-              busy={scan.isPending && "Starting…"}
+              busy={scan.isPending && t("libraries.starting")}
               disabled={scanning}
               onClick={() => scan.mutate()}
             >
-              {scanning ? "Scanning…" : scan.isSuccess ? "Scan started" : "Scan now"}
+              {scanning ? t("libraries.scanning") : scan.isSuccess ? t("libraries.scanStarted") : t("libraries.scanNow")}
             </Button>
           )}
-          <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={`Edit ${library.name}`}>
-            Edit
+          <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={t("libraries.editNamed", { name: library.name })}>
+            {t("libraries.edit")}
           </Link>
         </div>
       </div>
       {scan.error && <Problem error={scan.error} />}
       {scanned(library.kind) && detail && <LibraryScan library={library} folders={folders} />}
       {folders.length > 0 && (
-        <ul aria-label={`${library.name}'s folders`} className="flex flex-col gap-1">
+        <ul aria-label={t("libraries.foldersOf", { name: library.name })} className="flex flex-col gap-1">
           {folders.map((folder) => (
             <LocationRow key={folder.id} library={library} folder={folder} />
           ))}
@@ -208,8 +207,8 @@ function LibraryCard(props: {
   );
 }
 
-/** The stages a scan goes through (DESIGN.md#progress-and-status-bars). */
-const stages = ["Found", "Read", "Grouped", "Identified", "Fetched"] as const;
+/** The stages a scan goes through (DESIGN.md#progress-and-status-bars); their names are `settings:libraries.stages`. */
+const stages = ["found", "read", "grouped", "identified", "fetched"] as const;
 
 /**
  * A library's scan on its card: while it runs, its stages with their
@@ -217,14 +216,15 @@ const stages = ["Found", "Read", "Grouped", "Identified", "Fetched"] as const;
  * when it was last scanned.
  */
 function LibraryScan({ library, folders }: { library: Library; folders: Folder[] }) {
+  const { t } = useTranslation("settings");
   const status = useScanStatus(library.id);
   const data = status.data;
   if (!data?.scanning) {
-    const last = folders.map((f) => f.last_scanned).filter((t): t is string => Boolean(t)).sort().at(-1);
+    const last = folders.map((f) => f.last_scanned).filter((time): time is string => Boolean(time)).sort().at(-1);
     return (
       <p className="flex items-center gap-2 text-sm text-muted">
         <Icon name="clock" className="size-4" />
-        Last scanned {when(last)}
+        {t("libraries.lastScanned", { when: when(last) })}
       </p>
     );
   }
@@ -243,7 +243,7 @@ function LibraryScan({ library, folders }: { library: Library; folders: Folder[]
       <p className="flex flex-wrap items-center justify-between gap-2">
         <strong id={heading} className="flex items-center gap-2 text-md font-semibold">
           <Icon name="refresh" className="scan-turning size-4 text-primary-soft" />
-          Scanning
+          {t("libraries.scanHeading")}
         </strong>
         <span className="text-sm text-ink-soft">{scanLeft(data.seconds_left)}</span>
       </p>
@@ -251,14 +251,14 @@ function LibraryScan({ library, folders }: { library: Library; folders: Folder[]
         className="scan-bar w-full"
         max={Math.max(1, data.found)}
         value={data.listed ? data.grouped : 0}
-        aria-label={`${library.name} scan, files ready`}
+        aria-label={t("libraries.scanBar", { name: library.name })}
       />
       <ol className="grid grid-cols-5 gap-2 max-wide:grid-cols-3">
-        {stages.map((label, n) => {
+        {stages.map((stage, n) => {
           const state = now === -1 || n < now ? "done" : n === now ? "now" : "later";
           return (
             <li
-              key={label}
+              key={stage}
               className={cx(
                 "flex flex-col text-sm",
                 state === "done" ? "text-ink" : state === "now" ? "font-semibold text-primary-strong" : "text-muted",
@@ -266,8 +266,8 @@ function LibraryScan({ library, folders }: { library: Library; folders: Folder[]
             >
               <span className="flex items-center gap-1">
                 {state === "done" && <Icon name="check" className="size-3.5" />}
-                {label}
-                {state === "now" && <span className="sr-only"> (now)</span>}
+                {t(`libraries.stages.${stage}`)}
+                {state === "now" && <span className="sr-only">{` ${t("libraries.now")}`}</span>}
               </span>
               <b className="font-display text-md tabular-nums">{count(counts[n]?.[0] ?? 0)}</b>
             </li>
@@ -284,16 +284,17 @@ function LibraryScan({ library, folders }: { library: Library; folders: Folder[]
  * files gone for good.
  */
 function LocationRow({ library, folder }: { library: Library; folder: Folder }) {
+  const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const [forgetting, setForgetting] = useState(false);
-  const finds = folder.watched ? "Watching for changes" : `Checks for changes every ${folder.walk_every_hours} hours`;
-  const files = `${count(folder.files)} ${folder.files === 1 ? "file" : "files"}`;
+  const finds = folder.watched ? t("libraries.watching") : t("libraries.checksEvery", { count: folder.walk_every_hours });
+  const files = t("libraries.files", { count: folder.files, shown: count(folder.files) });
   const path = { id: library.id, location: folder.id };
   const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
   const check = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/scan", { params: { path } })),
-    onSuccess: () => say(`Checking ${folder.root} again.`),
+    onSuccess: () => say(t("libraries.checkingSaid", { root: folder.root })),
   });
   // Its scan's end, or the folder read again changed, and it can be
   // checked again (still offline, it says so again).
@@ -306,7 +307,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       setForgetting(false);
       refresh();
       void client.invalidateQueries({ queryKey: ["home"] });
-      say(`Forgot ${count(answer.files)} ${answer.files === 1 ? "file" : "files"}. The folder stays in ${library.name}.`);
+      say(t("libraries.forgotSaid", { files: t("libraries.files", { count: answer.files, shown: count(answer.files) }), name: library.name }));
     },
   });
   return (
@@ -316,44 +317,39 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-mono text-sm break-all">{folder.root}</span>
           <span className="text-sm text-muted">
-            {finds} · Last scanned {when(folder.last_scanned)} · {files}
+            {t("libraries.folderLine", { finds, when: when(folder.last_scanned), files })}
           </span>
         </div>
-        <Badge tone={folder.reachable ? "ok" : "away"}>{folder.reachable ? "Online" : "Offline"}</Badge>
+        <Badge tone={folder.reachable ? "ok" : "away"}>{folder.reachable ? t("libraries.online") : t("libraries.offline")}</Badge>
       </div>
       {!folder.reachable && (
         <Notice
           tone="trouble"
           live={false}
-          title={folder.offline_since ? `Offline since ${when(folder.offline_since)}.` : "Offline."}
+          title={folder.offline_since ? t("libraries.offlineSince", { when: when(folder.offline_since) }) : t("libraries.offlineTitle")}
           action={
             <div className="flex flex-wrap gap-2">
-              <Button kind="secondary" icon="refresh" busy={check.isPending && "Asking…"} onClick={() => check.mutate()}>
-                {check.isSuccess ? "Checking…" : "Check again"}
+              <Button kind="secondary" icon="refresh" busy={check.isPending && t("libraries.asking")} onClick={() => check.mutate()}>
+                {check.isSuccess ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
                 <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
-                  The files are gone…
+                  {t("libraries.gone")}
                 </Button>
               )}
             </div>
           }
         >
-          <p>
-            Bosh can't read this folder. Its {files} show as unavailable, and nothing has been removed: when the folder comes
-            back, they return as they were.
-          </p>
-          <p className="text-ink-soft">
-            Check that the disk is on and the share is mounted. If the files are gone for good, say so and Bosh tidies up.
-          </p>
+          <p>{t("libraries.cantRead", { files })}</p>
+          <p className="text-ink-soft">{t("libraries.checkDisk")}</p>
           {check.error && <Problem error={asError(check.error)} />}
         </Notice>
       )}
       {forgetting && (
         <AskFirst
-          title={`Forget the ${files} in ${library.name}?`}
-          confirm={`Forget ${files}`}
-          busy={forget.isPending && "Forgetting…"}
+          title={t("libraries.forget.title", { files, name: library.name })}
+          confirm={t("libraries.forget.confirm", { files })}
+          busy={forget.isPending && t("libraries.forget.forgetting")}
           error={forget.error}
           onConfirm={() => forget.mutate()}
           onCancel={() => {
@@ -361,11 +357,13 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
             forget.reset();
           }}
         >
-          <p>Nothing on disk is touched: Bosh only reads.</p>
+          <p>{t("libraries.onlyReads")}</p>
           <p>
-            The files Bosh knew in <span className="font-mono">{folder.root}</span> leave {library.name}, with the copies they
-            are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as
-            new.
+            <Trans
+              t={t}
+              i18nKey="libraries.forget.more"
+              components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
+            />
           </p>
         </AskFirst>
       )}
@@ -379,11 +377,12 @@ function folderIcon(root: string): "disk" | "folder" {
 }
 
 function FolderRow({ root, reachable, children }: { root: string; reachable?: boolean; children?: ReactNode }) {
+  const { t } = useTranslation("settings");
   return (
     <li className="flex min-h-11 flex-wrap items-center gap-3 rounded-sm bg-sunken px-3 py-1">
       <Icon name={folderIcon(root)} className="size-5 text-muted" />
       <span className="min-w-0 flex-1 font-mono text-sm break-all">{root}</span>
-      {reachable !== undefined && <Badge tone={reachable ? "ok" : "away"}>{reachable ? "Online" : "Offline"}</Badge>}
+      {reachable !== undefined && <Badge tone={reachable ? "ok" : "away"}>{reachable ? t("libraries.online") : t("libraries.offline")}</Badge>}
       {children}
     </li>
   );
@@ -391,16 +390,17 @@ function FolderRow({ root, reachable, children }: { root: string; reachable?: bo
 
 /** A library's page: `null` to add one. */
 export function LibraryPage({ id }: { id: string | null }) {
+  const { t } = useTranslation("settings");
   const detail = useQuery({ ...libraryQuery(id ?? ""), enabled: id !== null });
-  const back = { to: "/settings/libraries", label: "Libraries" };
+  const back = { to: "/settings/libraries", label: t("libraries.back") };
   if (id === null) {
     return (
       <div className="flex flex-col gap-section">
         <AreaHead
           area="libraries"
-          title="Add a library"
+          title={t("libraries.add")}
           back={back}
-          line="Choose what kind it is and the folders it reads. Bosh scans a movie library as soon as it's added; other kinds fill in a later version."
+          line={t("libraries.addLine")}
         />
         <NewLibrary />
       </div>
@@ -409,7 +409,7 @@ export function LibraryPage({ id }: { id: string | null }) {
   if (detail.error instanceof Failure && detail.error.status === 404) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead area="libraries" title="No such library" back={back} line="That library isn't on this server any more." />
+        <AreaHead area="libraries" title={t("libraries.noSuch")} back={back} line={t("libraries.noSuchLine")} />
       </div>
     );
   }
@@ -417,12 +417,12 @@ export function LibraryPage({ id }: { id: string | null }) {
     <div className="flex flex-col gap-section" aria-busy={detail.isPending || undefined}>
       <AreaHead
         area="libraries"
-        title={detail.data?.name ?? "Library"}
+        title={detail.data?.name ?? t("libraries.library")}
         back={back}
         line={
           detail.data && !scanned(detail.data.kind)
-            ? "Its name, language and folders. Bosh reads movie libraries for now; this one fills in a later version."
-            : "Its name, language and folders. A folder added is scanned at once; one taken away takes its copies with it."
+            ? t("libraries.lineLater")
+            : t("libraries.line")
         }
       />
       {detail.error && <Problem error={detail.error} retry={() => void detail.refetch()} />}
@@ -437,6 +437,7 @@ export function LibraryPage({ id }: { id: string | null }) {
  * `onAdded` (instead of going back to the list) and `onCancel`.
  */
 export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => void; onCancel?: () => void } = {}) {
+  const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
   const server = useQuery(serverSettingsQuery);
@@ -466,8 +467,8 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
     onSuccess: (added) => {
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
       const flash = scanned(added.kind)
-        ? `Added ${added.name}. Its first scan has started; works appear as they're found.`
-        : `Added ${added.name}. Bosh reads movie libraries for now; this one fills in a later version.`;
+        ? t("libraries.addedScanning", { name: added.name })
+        : t("libraries.addedLater", { name: added.name });
       if (props.onAdded) return props.onAdded(added, flash);
       // The form isn't left in history to come back to.
       navigate("/settings/libraries", { replace: true, state: { flash } });
@@ -478,30 +479,30 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
     setTried(true);
     if (name.trim() && folders.length > 0 && serverLanguage && serverCountry && !add.isPending) add.mutate();
   };
-  const nameError = tried && !name.trim() ? "Enter a name. People see it in their libraries." : fieldError(add.error, "name");
-  const foldersError = tried && folders.length === 0 ? "Choose at least one folder." : fieldError(add.error, "locations");
+  const nameError = tried && !name.trim() ? t("libraries.nameEmpty") : fieldError(add.error, "name");
+  const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
   return (
-    <form onSubmit={submit} noValidate aria-label="Add a library" className="flex max-w-[44rem] flex-col gap-5">
-      <Field label="Name" value={name} maxLength={100} autoComplete="off" error={nameError} onChange={(e) => setName(e.target.value)} />
+    <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
+      <Field label={t("libraries.name")} value={name} maxLength={100} autoComplete="off" error={nameError} onChange={(e) => setName(e.target.value)} />
       <Choose
-        label="Kind"
+        label={t("libraries.kind")}
         value={kind}
-        choices={kinds.map((k) => ({ value: k.kind, label: k.label }))}
-        hint="A library's kind stays what it's made as."
+        choices={kinds.map((k) => ({ value: k, label: kindLabel(k) }))}
+        hint={t("libraries.kindHint")}
         onChange={setKind}
       />
       {server.error && <Problem error={server.error} retry={() => void server.refetch()} />}
       {serverLanguage && serverCountry ? (
         <div className="flex flex-wrap gap-4">
           <Choose
-            label="Language for titles and summaries"
+            label={t("libraries.language")}
             value={language ?? followsServer}
             choices={withServers(languageChoices(serverLanguage), languageName(serverLanguage))}
             error={fieldError(add.error, "language")}
             onChange={(chosen) => setLanguage(chosen || null)}
           />
           <Choose
-            label="Country"
+            label={t("libraries.country")}
             value={country ?? followsServer}
             choices={withServers(countryChoices(serverCountry), countryName(serverCountry))}
             error={fieldError(add.error, "country")}
@@ -512,13 +513,13 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
         !server.error && <Skeleton className="h-20 w-full" />
       )}
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm font-semibold text-ink-soft">Folders</legend>
+        <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("libraries.folders")}</legend>
         {folders.length > 0 && (
           <ul className="flex flex-col gap-1">
             {folders.map((root) => (
               <FolderRow key={root} root={root}>
-                <Button kind="quiet" onClick={() => setFolders(folders.filter((f) => f !== root))} aria-label={`Leave out ${root}`}>
-                  Leave out
+                <Button kind="quiet" onClick={() => setFolders(folders.filter((f) => f !== root))} aria-label={t("libraries.leaveOutNamed", { root })}>
+                  {t("libraries.leaveOut")}
                 </Button>
               </FolderRow>
             ))}
@@ -534,18 +535,18 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
       </fieldset>
       {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" kind="primary" busy={add.isPending && "Adding…"}>
-          Add library
+        <Button type="submit" kind="primary" busy={add.isPending && t("libraries.adding")}>
+          {t("libraries.addLibrary")}
         </Button>
         {props.onAdded ? (
           props.onCancel && (
             <Button kind="quiet" onClick={props.onCancel}>
-              Cancel
+              {t("cancel")}
             </Button>
           )
         ) : (
           <Link className={buttonClass("quiet")} to="/settings/libraries">
-            Cancel
+            {t("cancel")}
           </Link>
         )}
       </div>
@@ -554,6 +555,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
 }
 
 function EditLibrary({ library }: { library: Detail }) {
+  const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
   const say = useSay();
@@ -590,7 +592,7 @@ function EditLibrary({ library }: { library: Detail }) {
     },
   });
   const rename = useMutation({
-    ...changeOf("name", "Saved."),
+    ...changeOf("name", t("libraries.saidSaved")),
     onMutate: (body: components["schemas"]["LibraryChangeRequest"]) => {
       setSaved((s) => ({ ...s, name: false }));
       setSending(body.name ?? undefined);
@@ -598,7 +600,7 @@ function EditLibrary({ library }: { library: Detail }) {
     onSettled: () => setSending(undefined),
   });
   const place = useMutation(
-    changeOf("place", scanned(library.kind) ? "Saved. Works waiting for a match are looked up again in the background." : "Saved."),
+    changeOf("place", scanned(library.kind) ? t("libraries.placeSaid") : t("libraries.saidSaved")),
   );
   const addFolder = useMutation({
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
@@ -608,7 +610,7 @@ function EditLibrary({ library }: { library: Detail }) {
       setAdding(false);
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
-      say(scanned(library.kind) ? `Added ${added.root}. Scanning it now.` : `Added ${added.root}.`);
+      say(scanned(library.kind) ? t("libraries.folderAddedScanning", { root: added.root }) : t("libraries.folderAdded", { root: added.root }));
     },
   });
   const takeAway = useMutation({
@@ -619,7 +621,7 @@ function EditLibrary({ library }: { library: Detail }) {
       setTakingAway(null);
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
-      say("The folder is taken away. Its files on disk are untouched.");
+      say(t("libraries.takenAway"));
     },
   });
   const remove = useMutation({
@@ -634,7 +636,7 @@ function EditLibrary({ library }: { library: Detail }) {
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
       navigate("/settings/libraries", {
         replace: true,
-        state: { flash: `Removed ${library.name}. Its files on disk are untouched.` },
+        state: { flash: t("libraries.removed", { name: library.name }) },
       });
     },
   });
@@ -651,41 +653,38 @@ function EditLibrary({ library }: { library: Detail }) {
     setEmpty(!trimmed);
     if (trimmed) rename.mutate({ name: trimmed });
   };
-  const nameError = empty ? "Enter a name. People see it in their libraries." : fieldError(rename.error, "name");
+  const nameError = empty ? t("libraries.nameEmpty") : fieldError(rename.error, "name");
   const folders = library.locations ?? [];
 
   return (
     <>
-      <Section id="library-name" title="Name and kind" saved={Boolean(saved.name) && !nameError}>
+      <Section id="library-name" title={t("libraries.nameAndKind")} saved={Boolean(saved.name) && !nameError}>
         <form onSubmit={saveName} noValidate className="flex flex-col gap-3">
           <Field
-            label="Name"
+            label={t("libraries.name")}
             value={name}
             maxLength={100}
             autoComplete="off"
             error={nameError}
-            hint={`${kindLabel(library.kind)}. A library's kind stays what it was made as.`}
+            hint={t("libraries.kindStays", { kind: kindLabel(library.kind) })}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => saveName()}
           />
           {rename.error && !aboutFields(rename.error) && <Problem error={asError(rename.error)} />}
         </form>
       </Section>
-      <Section id="library-place" title="Language and country" saved={Boolean(saved.place)}>
-        <p className="text-base text-ink-soft">
-          What its titles and summaries are fetched in, and the country for age ratings. Left on the server's, each
-          follows the server's when that changes.
-        </p>
+      <Section id="library-place" title={t("libraries.placeTitle")} saved={Boolean(saved.place)}>
+        <p className="text-base text-ink-soft">{t("libraries.placeLine")}</p>
         <div className="flex flex-wrap gap-4">
           <Choose
-            label="Language for titles and summaries"
+            label={t("libraries.language")}
             value={library.language_follows ? followsServer : library.language}
             choices={withServers(languageChoices(library.language), serverLanguage && languageName(serverLanguage))}
             error={fieldError(place.error, "language")}
             onChange={(language) => place.mutate({ language: language || null })}
           />
           <Choose
-            label="Country"
+            label={t("libraries.country")}
             value={library.country_follows ? followsServer : library.country}
             choices={withServers(countryChoices(library.country), serverCountry && countryName(serverCountry))}
             error={fieldError(place.error, "country")}
@@ -694,18 +693,18 @@ function EditLibrary({ library }: { library: Detail }) {
         </div>
         {place.error && !aboutFields(place.error) && <Problem error={asError(place.error)} />}
       </Section>
-      <Section id="library-folders" title="Folders" saved={saved.folders}>
-        <ul aria-label="Folders" className="flex flex-col gap-1">
+      <Section id="library-folders" title={t("libraries.folders")} saved={saved.folders}>
+        <ul aria-label={t("libraries.folders")} className="flex flex-col gap-1">
           {folders.map((folder) => (
             <FolderRow key={folder.id} root={folder.root} reachable={folder.reachable}>
               {folders.length > 1 && (
                 <Button
                   kind="quiet"
                   className="text-danger hover:text-danger"
-                  aria-label={`Take ${folder.root} away…`}
+                  aria-label={t("libraries.takeAwayNamed", { root: folder.root })}
                   onClick={() => setTakingAway({ id: folder.id, root: folder.root })}
                 >
-                  Take away…
+                  {t("libraries.takeAway")}
                 </Button>
               )}
             </FolderRow>
@@ -713,7 +712,7 @@ function EditLibrary({ library }: { library: Detail }) {
         </ul>
         {adding ? (
           <>
-            <FolderPicker onChoose={(root) => addFolder.mutate(root)} busy={addFolder.isPending && "Adding…"} />
+            <FolderPicker onChoose={(root) => addFolder.mutate(root)} busy={addFolder.isPending && t("libraries.adding")} />
             {addFolder.error && <Problem error={asError(addFolder.error)} />}
             <Button
               kind="quiet"
@@ -723,32 +722,29 @@ function EditLibrary({ library }: { library: Detail }) {
                 addFolder.reset();
               }}
             >
-              Cancel
+              {t("cancel")}
             </Button>
           </>
         ) : (
           <Button kind="secondary" icon="plus" className="self-start" onClick={() => setAdding(true)}>
-            Add a folder
+            {t("libraries.addFolder")}
           </Button>
         )}
       </Section>
       <section aria-labelledby="library-remove" className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4">
         <h2 id="library-remove" className="font-display text-subheading">
-          Remove this library
+          {t("libraries.remove.heading")}
         </h2>
-        <p className="text-base text-ink-soft">
-          Removes {library.name} and its works from Bosh. The files on disk stay as they are. Watch history and ratings
-          for works in no other library go too.
-        </p>
+        <p className="text-base text-ink-soft">{t("libraries.remove.line", { name: library.name })}</p>
         <Button kind="danger" className="self-start" onClick={() => setRemoving(true)}>
-          Remove {library.name}…
+          {t("libraries.remove.button", { name: library.name })}
         </Button>
       </section>
       {takingAway && (
         <AskFirst
-          title={`Take this folder away from ${library.name}?`}
-          confirm="Take the folder away"
-          busy={takeAway.isPending && "Taking it away…"}
+          title={t("libraries.takeAwayAsk.title", { name: library.name })}
+          confirm={t("libraries.takeAwayAsk.confirm")}
+          busy={takeAway.isPending && t("libraries.takeAwayAsk.busy")}
           error={takeAway.error}
           onConfirm={() => takeAway.mutate(takingAway.id)}
           onCancel={() => {
@@ -756,18 +752,21 @@ function EditLibrary({ library }: { library: Detail }) {
             takeAway.reset();
           }}
         >
-          <p>Nothing on disk is touched: Bosh only reads.</p>
+          <p>{t("libraries.onlyReads")}</p>
           <p>
-            The files in <span className="font-mono">{takingAway.root}</span> leave {library.name}, with the copies they
-            are. Works with no copy left go from the library.
+            <Trans
+              t={t}
+              i18nKey="libraries.takeAwayAsk.more"
+              components={{ root: <span className="font-mono">{takingAway.root}</span>, name: <bdi>{library.name}</bdi> }}
+            />
           </p>
         </AskFirst>
       )}
       {removing && (
         <AskFirst
-          title={`Remove ${library.name}?`}
-          confirm="Remove the library"
-          busy={remove.isPending && "Removing…"}
+          title={t("libraries.remove.title", { name: library.name })}
+          confirm={t("libraries.remove.confirm")}
+          busy={remove.isPending && t("libraries.remove.busy")}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onCancel={() => {
@@ -775,8 +774,8 @@ function EditLibrary({ library }: { library: Detail }) {
             remove.reset();
           }}
         >
-          <p>Nothing on disk is touched: Bosh only reads.</p>
-          <p>{library.name} and its works leave Bosh. Watch history and ratings for works in no other library go too.</p>
+          <p>{t("libraries.onlyReads")}</p>
+          <p>{t("libraries.remove.more", { name: library.name })}</p>
         </AskFirst>
       )}
     </>

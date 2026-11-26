@@ -1,0 +1,26 @@
+{
+  "title": "Home",
+  "noLibraries": {
+    "title": "Nothing to watch yet",
+    "admin": "Add a library from a folder of films on this server, and Bosh reads it.",
+    "member": "Libraries come from whoever runs this server. Ask them to add one."
+  },
+  "empty": {
+    "title": "Nothing here yet",
+    "body": "Works arrive here as their libraries are read. A first look takes a few minutes."
+  },
+  "allMovies": "All movies",
+  "allShows": "All shows",
+  "seeAll": "See all",
+  "continue": {
+    "removed": "Removed <title/>.",
+    "undo": "Undo",
+    "putBack": "Put back.",
+    "removeTitle": "Remove {{title}} from Continue Watching",
+    "remove": "Remove from Continue Watching"
+  },
+  "hero": {
+    "continue": "Continue {{title}}",
+    "details": "Details"
+  }
+}

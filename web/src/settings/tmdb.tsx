@@ -5,6 +5,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "../api";
 import type { components } from "../schema";
+import { i18n, t } from "../i18n";
 import { callWithReason, reasonOf } from "./common";
 import tmdbLogo from "./tmdb.svg";
 
@@ -13,12 +14,19 @@ export type Connection = components["schemas"]["ConnectionView"];
 /** The secret TMDB's key is kept as. */
 export const KEY = "api_key";
 
-/** Why TMDB didn't take a key, or isn't working, from the reason the server gives. */
-export const tmdbReasons: Record<string, string> = {
-  "tmdb.key_refused": "TMDB refused that key. Check it in your TMDB account's API settings.",
-  "tmdb.no_key": "TMDB needs a key, and this copy of Bosh has none of its own.",
-  cant_connect: "TMDB can't be reached from the server just now. Try again in a moment.",
-};
+/**
+ * Why TMDB didn't take a key, or isn't working, from the reason the server
+ * gives (`tmdb.key_refused`, `cant_connect`): in words from
+ * `settings:tmdb.reasons`, kept in the web's catalog until the server
+ * says them itself (issue #125); a reason not known here, nothing.
+ */
+export function tmdbReason(reason: string): string | undefined {
+  const key = `settings:tmdb.reasons.${reason}`;
+  // Only a reason's own words ("tmdb" alone is the group of TMDB's), in
+  // the language shown or the one it falls back to.
+  const words = i18n.languages.map((language) => i18n.getResource(language, "settings", `tmdb.reasons.${reason}`) as unknown).find(Boolean);
+  return typeof words === "string" ? t(key as `settings:tmdb.reasons.${"cant_connect" | "tmdb.key_refused" | "tmdb.no_key"}`) : undefined;
+}
 
 export const integrationsQuery = {
   queryKey: ["settings", "integrations"],
@@ -48,7 +56,7 @@ export function tmdbOf(
 export function refusedBecause(error: unknown): string | undefined {
   const reason = reasonOf(error);
   if (!reason) return undefined;
-  return tmdbReasons[reason] ?? (error instanceof Error ? error.message : undefined);
+  return tmdbReason(reason) ?? (error instanceof Error ? error.message : undefined);
 }
 
 /**
@@ -79,9 +87,9 @@ export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => vo
 export function TmdbCredit({ className, also }: { className?: string; also?: string }) {
   return (
     <p className={className ?? "flex flex-wrap items-center gap-3 text-sm text-muted"}>
-      <img src={tmdbLogo} width={96} height={12} alt="TMDB" className="h-auto w-24 shrink-0" />
+      <img src={tmdbLogo} width={96} height={12} alt={t("settings:tmdb.logo")} className="h-auto w-24 shrink-0" />
       <span>
-        This product uses the TMDB API but is not endorsed or certified by TMDB.{also ? ` ${also}` : ""}
+        {also ? t("settings:tmdb.creditAlso", { also }) : t("settings:tmdb.credit")}
       </span>
     </p>
   );

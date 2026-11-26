@@ -1,0 +1,29 @@
+{
+  "appearance": "Appearance",
+  "ended": {
+    "passwordChanged": "You were signed out because your password was changed.",
+    "withNewOne": "Sign in again with the new one.",
+    "byAdmin": "An administrator signed you out of this browser.",
+    "keepWatching": "Sign in again to keep watching.",
+    "anyway": "You were signed out of this browser."
+  },
+  "failed": {
+    "wrong": "That sign-in name and password don't match.",
+    "checkBoth": "Check both and try again.",
+    "tooMany": "Too many tries.",
+    "busy": "The server is checking too many passwords right now.",
+    "inAMoment": "Try again in a moment.",
+    "unreachable": "Can't reach the server.",
+    "checkConnection": "Check your connection, then try again."
+  },
+  "enterName": "Enter your sign-in name.",
+  "enterPassword": "Enter your password.",
+  "pageTitle": "Sign in · {{server}}",
+  "titleTo": "Sign in to {{server}}",
+  "signIn": "Sign in",
+  "name": "Sign-in name",
+  "password": "Password",
+  "signingIn": "Signing in…",
+  "forgot": "<strong>Forgot your password?</strong> Ask an administrator to reset it.",
+  "staySignedIn": "You stay signed in on this browser for 30 days after you last use it."
+}

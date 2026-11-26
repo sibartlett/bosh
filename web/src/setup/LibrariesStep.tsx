@@ -6,6 +6,7 @@
 // in Docker, a plain note that it sees only what's mounted.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import type { Library } from "../api";
 import { useSay } from "../settings/common";
 import { libraryQuery, NewLibrary } from "../settings/LibrariesArea";
@@ -17,6 +18,7 @@ import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function LibrariesStep(props: StepProps) {
   const client = useQueryClient();
+  const { t } = useTranslation("setup");
   const say = useSay();
   const libraries = useQuery(librariesQuery);
   const items = libraries.data?.items ?? [];
@@ -29,12 +31,8 @@ export function LibrariesStep(props: StepProps) {
   const docker = keptWay() === "docker";
   return (
     <Panel width="wider">
-      <Title>{some ? "Your libraries" : "Add a library"}</Title>
-      <Lede>
-        {some
-          ? "Bosh starts reading these as soon as they're added. You can add more now, or later in Settings."
-          : "A library is a kind of media and the folders it's in. Start with one: you can add more now, or later in Settings."}
-      </Lede>
+      <Title>{some ? t("libraries.titleSome") : t("libraries.titleNone")}</Title>
+      <Lede>{some ? t("libraries.ledeSome") : t("libraries.ledeNone")}</Lede>
       {props.notice}
       {added && (
         <Notice tone="good" title={added} className="mt-6" live={false} />
@@ -43,7 +41,7 @@ export function LibrariesStep(props: StepProps) {
       {libraries.error && !libraries.data && <SkipOnly skip={props.skip} />}
       {libraries.isPending && <Skeleton className="mt-8 h-40 w-full" />}
       {some && (
-        <ul aria-label="Libraries added" className="mt-8 grid gap-2">
+        <ul aria-label={t("libraries.added")} className="mt-8 grid gap-2">
           {items.map((library, i) => (
             <li key={library.id} className="flex items-center gap-3 rounded-md bg-sunken px-4 py-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-sm bg-tint-soft text-primary-soft">
@@ -87,9 +85,9 @@ export function LibrariesStep(props: StepProps) {
                 className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent"
                 onClick={props.skip}
               >
-                Skip for now
+                {t("skipForNow")}
               </button>
-              <span>Home stays empty until you add a library in Settings.</span>
+              <span>{t("libraries.emptyHome")}</span>
             </p>
           )}
         </div>
@@ -101,9 +99,9 @@ export function LibrariesStep(props: StepProps) {
             props.next();
           }}
         >
-          <StepActions main="Continue">
+          <StepActions main={t("libraries.continue")}>
             <Button kind="secondary" icon="plus" className="min-h-12 rounded-full px-6 text-base max-wide:w-full" onClick={() => setAnother(true)}>
-              Add another library
+              {t("libraries.another")}
             </Button>
           </StepActions>
         </form>
@@ -112,17 +110,21 @@ export function LibrariesStep(props: StepProps) {
   );
 }
 
+/** A volume to mount, as Docker takes it: the same in every language. */
+const mountExample = "-v /path/to/media:/media:ro";
+
 /** Bosh in Docker sees only the folders mounted into its container. */
 function DockerNote() {
+  const { t } = useTranslation("setup");
+  const code = <code className="font-mono" />;
   return (
-    <Notice tone="trouble" title="Bosh runs in Docker, so it sees only the folders you mount into its container." live={false}>
+    <Notice tone="trouble" title={t("libraries.docker.title")} live={false}>
       <p>
-        If your media isn't listed, stop the container, add your media folder as a volume, then start it again and
-        choose <code className="font-mono">/media</code> here. For example:
+        <Trans t={t} i18nKey="libraries.docker.mount" components={{ code }} />
       </p>
-      <code className="self-start rounded-xs bg-raised px-2 py-1 font-mono text-sm break-all">-v /path/to/media:/media:ro</code>
+      <code className="self-start rounded-xs bg-raised px-2 py-1 font-mono text-sm break-all">{mountExample}</code>
       <p>
-        In Docker Compose, the same goes under <code className="font-mono">volumes:</code>.
+        <Trans t={t} i18nKey="libraries.docker.compose" components={{ code }} />
       </p>
     </Notice>
   );

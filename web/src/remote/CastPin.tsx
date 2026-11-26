@@ -3,10 +3,12 @@
 // PIN when asked, the person types it, and Play is sent again. The pairing
 // is the server's, for every cast after.
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import { Button, Field } from "../ui";
 
 export function CastPin(props: { target: { id: string; name: string }; onPaired: () => void; onCancel: () => void }) {
+  const { t } = useTranslation("remote");
   const [pin, setPin] = useState("");
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState<"" | "showing" | "pairing">("");
@@ -28,7 +30,7 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
     event.preventDefault();
     const typed = pin.trim();
     if (!typed) {
-      setProblem("Type the PIN the TV shows.");
+      setProblem(t("pin.typeIt"));
       return;
     }
     setBusy("pairing");
@@ -44,16 +46,14 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
     }
   };
   return (
-    <form onSubmit={pair} noValidate aria-label={`Pair with ${props.target.name}`} className="mt-3 flex max-w-[26rem] flex-col gap-2">
+    <form onSubmit={pair} noValidate aria-label={t("pin.pairWith", { name: props.target.name })} className="mt-3 flex max-w-[26rem] flex-col gap-2">
       <p className="text-sm">
-        {shown
-          ? `Type the PIN ${props.target.name} shows.`
-          : `${props.target.name} wants a PIN before Bosh plays on it. It shows one when asked.`}
+        {shown ? t("pin.typeShown", { name: props.target.name }) : t("pin.wants", { name: props.target.name })}
       </p>
       {shown ? (
         <div className="flex flex-wrap items-end gap-2">
           <Field
-            label="PIN"
+            label={t("pin.label")}
             value={pin}
             autoComplete="one-time-code"
             inputMode="numeric"
@@ -62,20 +62,20 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
             error={problem || undefined}
             onChange={(event) => setPin(event.target.value)}
           />
-          <Button type="submit" kind="secondary" busy={busy === "pairing" && "Pairing…"}>
-            Pair and play
+          <Button type="submit" kind="secondary" busy={busy === "pairing" && t("pin.pairing")}>
+            {t("pin.pairAndPlay")}
           </Button>
-          <Button type="button" kind="quiet" onClick={() => void show()} busy={busy === "showing" && "Asking…"}>
-            Show a new PIN
+          <Button type="button" kind="quiet" onClick={() => void show()} busy={busy === "showing" && t("pin.asking")}>
+            {t("pin.showNew")}
           </Button>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" kind="secondary" onClick={() => void show()} busy={busy === "showing" && "Asking…"}>
-            Show a PIN on the TV
+          <Button type="button" kind="secondary" onClick={() => void show()} busy={busy === "showing" && t("pin.asking")}>
+            {t("pin.show")}
           </Button>
           <Button type="button" kind="quiet" onClick={props.onCancel}>
-            Not now
+            {t("pin.notNow")}
           </Button>
         </div>
       )}

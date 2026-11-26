@@ -4,6 +4,7 @@
 // is checked with TMDB before it's kept.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
 import { AreaHead, AskFirst, asError, LaterNote, Section, useSay } from "./common";
@@ -14,7 +15,7 @@ import {
   refusedBecause,
   TmdbCredit,
   tmdbOf,
-  tmdbReasons,
+  tmdbReason,
   useSaveTmdbKey,
   type Connection,
 } from "./tmdb";
@@ -22,6 +23,7 @@ import {
 export { connectionsQuery, integrationsQuery } from "./tmdb";
 
 export function ConnectionsArea() {
+  const { t } = useTranslation("settings");
   const integrations = useQuery(integrationsQuery);
   const connections = useQuery(connectionsQuery);
   const error = integrations.error ?? connections.error;
@@ -41,13 +43,14 @@ export function ConnectionsArea() {
       )}
       {loading && !error && <Skeleton className="h-56 w-full max-w-[44rem]" />}
       {integrations.data && connections.data && <Tmdb builtIn={builtIn} connection={tmdb} />}
-      <LaterNote>The other services Bosh talks to, like TVmaze and fanart.tv, are listed here in a later version.</LaterNote>
+      <LaterNote>{t("connections.later")}</LaterNote>
     </div>
   );
 }
 
 function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connection | null }) {
   const client = useQueryClient();
+  const { t } = useTranslation("settings");
   const say = useSay();
   const [typed, setTyped] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -63,7 +66,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     setSaved(true);
     say(words);
   };
-  const save = useSaveTmdbKey(connection, () => done("Saved. TMDB took the key."));
+  const save = useSaveTmdbKey(connection, () => done(t("connections.took")));
   const remove = useMutation({
     mutationFn: async () => {
       if (!connection) return;
@@ -88,7 +91,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     onSuccess: () => {
       setRemoving(false);
       save.reset();
-      done(builtIn ? "Your key is removed. Bosh uses its own." : "Your key is removed.");
+      done(builtIn ? t("connections.removedOwn") : t("connections.removed"));
     },
   });
 
@@ -99,59 +102,56 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     setSaved(false);
     if (key && !save.isPending) save.mutate(key);
   };
-  const error = empty ? "Enter the key from your TMDB account." : refusedBecause(save.error);
+  const error = empty ? t("connections.empty") : refusedBecause(save.error);
   const health = connection?.health;
   const badge =
     which === "none" ? (
-      <Badge tone="danger">No key</Badge>
+      <Badge tone="danger">{t("connections.badge.noKey")}</Badge>
     ) : health?.state === "online" || health?.state === "degraded" ? (
-      <Badge tone="count">Working</Badge>
+      <Badge tone="count">{t("connections.badge.working")}</Badge>
     ) : health?.state === "offline" ? (
-      <Badge tone="danger">Not working</Badge>
+      <Badge tone="danger">{t("connections.badge.notWorking")}</Badge>
     ) : (
-      <Badge>Starting</Badge>
+      <Badge>{t("connections.badge.starting")}</Badge>
     );
 
   return (
-    <Section id="tmdb" title="TMDB" badge={badge} saved={saved}>
-      <p className="text-base text-ink-soft">
-        The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.
-      </p>
+    <Section id="tmdb" title={t("connections.tmdb")} badge={badge} saved={saved}>
+      <p className="text-base text-ink-soft">{t("connections.tmdbLine")}</p>
       {which === "none" && (
-        <Notice tone="problem" title="This copy of Bosh was built without a TMDB key.">
-          Until you add one, movies aren't matched: they play under the titles their files' names give, and wait for a
-          match.
+        <Notice tone="problem" title={t("connections.noKey")}>
+          {t("connections.noKeyMore")}
         </Notice>
       )}
       {health?.state === "offline" && (
-        <Notice tone="problem" title="TMDB isn't working.">
-          {(health.reason && tmdbReasons[health.reason]) ?? "Bosh tries again by itself."}
+        <Notice tone="problem" title={t("connections.notWorking")}>
+          {(health.reason && tmdbReason(health.reason)) || t("connections.triesAgain")}
         </Notice>
       )}
       <dl className="flex flex-col gap-1">
-        <dt className="text-sm font-semibold text-ink-soft">Key</dt>
+        <dt className="text-sm font-semibold text-ink-soft">{t("connections.key")}</dt>
         <dd className="text-md">
           {which === "yours" ? (
             ending ? (
               <span>
-                Yours, ending in <span className="font-mono">{ending}</span>
+                <Trans t={t} i18nKey="connections.yoursEnding" components={{ ending: <span className="font-mono">{ending}</span> }} />
               </span>
             ) : (
-              "Yours"
+              t("connections.yours")
             )
           ) : which === "built-in" ? (
-            "Bosh's own, built into this copy"
+            t("connections.builtIn")
           ) : (
-            "None"
+            t("connections.none")
           )}
         </dd>
       </dl>
       {which === "built-in" && (
-        <p className="text-base text-ink-soft">This copy comes with a key, so there's nothing to set. You can use your own instead.</p>
+        <p className="text-base text-ink-soft">{t("connections.builtInLine")}</p>
       )}
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Field
-          label={which === "none" ? "TMDB API key" : which === "yours" ? "Replace your key" : "Your own key"}
+          label={which === "none" ? t("connections.label.none") : which === "yours" ? t("connections.label.yours") : t("connections.label.builtIn")}
           type="password"
           value={typed}
           autoComplete="off"
@@ -159,20 +159,21 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           autoCapitalize="none"
           className="[&_input]:font-mono"
           error={error}
-          hint="The API key or read access token from your TMDB account's API settings. Bosh checks it with TMDB before keeping it."
+          hint={t("connections.hint")}
           onChange={(event) => setTyped(event.target.value)}
         />
         {save.error != null && !error && <Problem error={asError(save.error)} />}
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" kind="secondary" busy={save.isPending && "Checking with TMDB…"}>
-            Save
+          <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
+            {t("connections.save")}
           </Button>
           <a className={buttonClass("quiet")} href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">
-            Get a key at themoviedb.org<span className="sr-only"> (opens in a new tab)</span>
+            {t("connections.getKey")}
+            <span className="sr-only">{` ${t("connections.newTab")}`}</span>
           </a>
           {which === "yours" && (
             <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
-              Remove your key…
+              {t("connections.remove")}
             </Button>
           )}
         </div>
@@ -180,9 +181,9 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       <TmdbCredit />
       {removing && (
         <AskFirst
-          title="Remove your TMDB key?"
-          confirm="Remove the key"
-          busy={remove.isPending && "Removing…"}
+          title={t("connections.ask.title")}
+          confirm={t("connections.ask.confirm")}
+          busy={remove.isPending && t("connections.ask.removing")}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onCancel={() => {
@@ -191,9 +192,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           }}
         >
           <p>
-            {builtIn
-              ? "Bosh goes back to the key built into this copy. To use yours again, you'll need to enter it again."
-              : "Without a key, movies aren't matched until you add one again, and what's already matched stays. To use it again, you'll need to enter it again."}
+            {builtIn ? t("connections.ask.builtIn") : t("connections.ask.none")}
           </p>
         </AskFirst>
       )}

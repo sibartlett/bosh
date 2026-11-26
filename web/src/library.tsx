@@ -9,8 +9,10 @@
 // (shell/events.tsx).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { api, call, type Me } from "./api";
+import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
@@ -54,6 +56,7 @@ export function LibraryPage({ me }: { me: Me }) {
 }
 
 function Library({ id, me }: { id: string; me: Me }) {
+  const { t } = useTranslation("library");
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
   const scan = useMutation({
@@ -135,7 +138,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [hasNextPage, isFetchingNextPage, nextFailed, fetchNextPage]);
 
   if (libraries.data && !library) {
-    return <EmptyState icon="libraries" title="There's no such library" level={1} />;
+    return <EmptyState icon="libraries" title={t("noSuchLibrary")} level={1} />;
   }
   // A work moved from one page to the next while they're refreshed
   // separately shows once.
@@ -151,8 +154,8 @@ function Library({ id, me }: { id: string; me: Me }) {
         </div>
         {/* Only films are read for now. */}
         {isAdmin(me) && library?.kind === "movies" && (
-          <Button icon="refresh" onClick={askScan} busy={scan.isPending && "Asking for a scan…"}>
-            Scan now
+          <Button icon="refresh" onClick={askScan} busy={scan.isPending && t("askingForScan")}>
+            {t("scanNow")}
           </Button>
         )}
       </div>
@@ -162,10 +165,8 @@ function Library({ id, me }: { id: string; me: Me }) {
         retry={() => void (works.isRefetchError ? works.refetch() : head.refetch())}
       />
       <p className="tools" role="status">
-        {scanning
-          ? "Scanning; works arrive here as it finds them. "
-          : scan.isSuccess && "A scan is queued; works arrive here as it finds them. "}
-        {total !== undefined && (total === 1 ? "1 title" : `${total} titles`)}
+        {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
+        {total !== undefined && t("titles", { count: total, shown: count(total) })}
       </p>
       {scan.error && <Problem error={scan.error} />}
       {nextFailed && <Problem error={nextFailed} />}
@@ -174,10 +175,8 @@ function Library({ id, me }: { id: string; me: Me }) {
       {!works.data && !works.error && <GridSkeleton />}
       {works.data &&
         (items.length === 0 ? (
-          <EmptyState icon={kindIcon(library?.kind ?? "")} title="Nothing here yet">
-            {isAdmin(me)
-              ? "Its works arrive as its folders are read. Scan now if you've just added files."
-              : "Its works arrive as its folders are read."}
+          <EmptyState icon={kindIcon(library?.kind ?? "")} title={t("empty.title")}>
+            {isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
         ) : (
           <PosterGrid works={items} />
@@ -185,8 +184,8 @@ function Library({ id, me }: { id: string; me: Me }) {
       <div ref={end} />
       {hasNextPage && (
         <p className="load-more">
-          <Button busy={isFetchingNextPage && "Loading more…"} onClick={showMore}>
-            Show more
+          <Button busy={isFetchingNextPage && t("loadingMore")} onClick={showMore}>
+            {t("showMore")}
           </Button>
         </p>
       )}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { useMatch, useNavigate, useSearchParams } from "react-router";
 import type { Me } from "../api";
 import { Icon } from "../ui";
@@ -15,6 +16,7 @@ export const searchFieldId = "catalog-search";
  */
 export function TopBar({ me }: { me: Me }) {
   const navigate = useNavigate();
+  const { t } = useTranslation("shell");
   const onSearch = useMatch("/search");
   const [params] = useSearchParams();
   const asked = onSearch ? (params.get("q") ?? "") : "";
@@ -44,8 +46,8 @@ export function TopBar({ me }: { me: Me }) {
         <input
           id={searchFieldId}
           type="search"
-          aria-label="Search everything"
-          placeholder="Search everything"
+          aria-label={t("searchEverything")}
+          placeholder={t("searchEverything")}
           autoComplete="off"
           aria-keyshortcuts="/"
           maxLength={200}
@@ -59,7 +61,7 @@ export function TopBar({ me }: { me: Me }) {
         {/* On desktop, while empty: the key that brings focus here. */}
         <kbd
           aria-hidden="true"
-          title="Press / to search"
+          title={t("pressSlash")}
           className="pointer-events-none absolute right-3 hidden rounded-xs border border-line px-1.5 font-mono text-2xs text-muted peer-placeholder-shown:wide:pointer-fine:inline"
         >
           /

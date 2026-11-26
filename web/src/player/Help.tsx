@@ -2,11 +2,14 @@
 // dialog over the player that keeps the focus on its Close, and gives it
 // back to where it was when it closes.
 import { Fragment, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { PIcon } from "./icons";
 import { KEYS } from "./keys";
 
 export function Help({ onClose }: { onClose: () => void }) {
+  const { t, i18n } = useTranslation("player");
   const close = useRef<HTMLButtonElement>(null);
+  const keyName = (key: string) => (i18n.exists(`player:help.keys.${key}`) ? t(`help.keys.${key as "space"}`) : key);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     close.current?.focus();
@@ -16,12 +19,12 @@ export function Help({ onClose }: { onClose: () => void }) {
     <div className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
-          <h3 id="p-help-title">Keyboard shortcuts</h3>
+          <h3 id="p-help-title">{t("help.title")}</h3>
           <button
             ref={close}
             type="button"
             className="p-button"
-            aria-label="Close keyboard shortcuts"
+            aria-label={t("help.close")}
             onClick={onClose}
             onKeyDown={(event) => {
               // The only thing to focus in here.
@@ -37,12 +40,12 @@ export function Help({ onClose }: { onClose: () => void }) {
               <dt>
                 {keys.map((key, i) => (
                   <Fragment key={key}>
-                    {i > 0 && (between ? ` ${between} ` : "+")}
-                    <kbd>{key}</kbd>
+                    {i > 0 && (between ? ` ${t(`help.between.${between}`)} ` : "+")}
+                    <kbd>{keyName(key)}</kbd>
                   </Fragment>
                 ))}
               </dt>
-              <dd>{what}</dd>
+              <dd>{t(`help.does.${what}`)}</dd>
             </div>
           ))}
         </dl>

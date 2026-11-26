@@ -1,0 +1,23 @@
+{
+  "poster": {
+    "notes": {
+      "justFound": "Just found",
+      "notMatchedYet": "Not matched yet",
+      "onTheWay": "Details on the way"
+    },
+    "states": {
+      "justFound": "just found",
+      "notMatchedYet": "not matched yet",
+      "onTheWay": "details on the way"
+    },
+    "watched": "Watched",
+    "unavailable": "Unavailable",
+    "notMatched": "Not matched"
+  },
+  "shelf": {
+    "backIn": "Back in {{title}}",
+    "back": "Back",
+    "onIn": "On in {{title}}",
+    "on": "On"
+  }
+}

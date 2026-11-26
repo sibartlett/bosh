@@ -1,0 +1,24 @@
+{
+  "aBrowser": "A browser",
+  "browserOn": "{{browser}} on {{system}}",
+  "nothingPlays": "Nothing plays there now.",
+  "cantDoThat": "That player can't do that right now.",
+  "lostConnection": "Lost the connection to the server. Try again.",
+  "noAnswer": "The player didn't answer. Try again.",
+  "awayOnAnotherProfile": "{{name}} is on another profile. Switch it to this profile to play there, or choose This browser.",
+  "awayClosed": "{{name}} isn't open right now. Open Bosh there, or choose This browser.",
+  "forgotten": "Forgotten.",
+  "pin": {
+    "typeIt": "Type the PIN the TV shows.",
+    "pairWith": "Pair with {{name}}",
+    "typeShown": "Type the PIN {{name}} shows.",
+    "wants": "{{name}} wants a PIN before Bosh plays on it. It shows one when asked.",
+    "label": "PIN",
+    "pairing": "Pairing…",
+    "pairAndPlay": "Pair and play",
+    "asking": "Asking…",
+    "showNew": "Show a new PIN",
+    "show": "Show a PIN on the TV",
+    "notNow": "Not now"
+  }
+}

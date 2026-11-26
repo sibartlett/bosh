@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { IconButton } from "./Button";
 import { controlClass } from "./Field";
 import { cx } from "./cx";
@@ -36,6 +37,7 @@ export function NumberStepper(props: {
   revision?: number;
 }) {
   const id = useId();
+  const { t } = useTranslation("ui");
   const { min = 0, max = Number.MAX_SAFE_INTEGER, step = 1 } = props;
   const [typed, setTyped] = useState(String(props.value));
   useEffect(() => setTyped(String(props.value)), [props.value, props.revision]);
@@ -58,7 +60,7 @@ export function NumberStepper(props: {
       <span className="flex items-center gap-2">
         <IconButton
           icon="minus"
-          label={`Fewer: ${props.label}`}
+          label={t("stepper.fewer", { label: props.label })}
           disabled={props.disabled || props.value <= min}
           onClick={() => set(nearestStep(props.value - step, min, step))}
           className="border border-line-control"
@@ -88,7 +90,7 @@ export function NumberStepper(props: {
         />
         <IconButton
           icon="plus"
-          label={`More: ${props.label}`}
+          label={t("stepper.more", { label: props.label })}
           disabled={props.disabled || props.value >= max}
           onClick={() => set(nearestStep(props.value + step, min, step))}
           className="border border-line-control"

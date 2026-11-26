@@ -74,7 +74,7 @@ can't be reached says beneath Play that nothing has been removed, with Try
 again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
 next and previous are built, and show once the play answer carries them:
 it doesn't yet.
-Not yet: i18next (the words are still in the code); the sign-in page's
+Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`), and the server saying why a session ended (the page
 says it ended, and names the reason once the server gives one); setup's
@@ -785,10 +785,39 @@ For administrators, confirmed as for [Administration](#administration).
 - American English until version 1, then the languages chosen for its
   release (GEN-4), in i18next's catalogs, with no words written into the
   code; the checks fail on a missing key.
-- The language is the profile's; dates, numbers and durations go through
-  it, never the browser's default.
+- The catalogs are `web/src/locales/<language>/<area>.json`, a namespace
+  for each area (`common`, `ui`, `shell`, `browse`, `home`, `library`,
+  `search`, `person`, `work`, `player`, `remote`, `settings`, `setup`,
+  `signin`), set up in `web/src/i18n.ts`. A key says what its words are
+  for (`settings:libraries.scanNow`); plurals are i18next's `_one` and
+  `_other`, with the number put in formatted. Words around a link, a
+  name or code are one entry, shown with `Trans`, whose tags are only the
+  components the code gives it; a name from people or the server goes in
+  as a component's own text, never into the entry's string, so it's
+  always shown as text.
+- The checks: `tsc` fails on a key English lacks (`i18next.d.ts`); the
+  tests fail on a key made as the page runs that English lacks, on a key
+  nothing uses, and on a plural without its pair (`i18n.test.tsx`); and
+  `bun run check`'s lint (`web/eslint/no-literal-words.js`) fails on
+  words in JSX, in an attribute or prop people read (labels, titles, alt
+  text, placeholders, hints), and on a string that reads as a sentence
+  anywhere else. It can't see words a template starts with a value
+  (`` `${name} is away` ``) or a lowercase phrase on its own; those the
+  review catches. A deliberate exception says why
+  (`eslint-disable-next-line bosh/no-literal-words -- encoders' names`).
+- The language is the profile's, set in one place (`setLanguage`, as
+  someone signs in; English until profiles carry one); dates, numbers
+  and durations go through it, never the browser's default, and every
+  request asks the server for it (`Accept-Language`). The event stream
+  and the remote's socket can't set that header, so they have the
+  browser's own.
 - Words the server sends (row titles, filter names, reasons, errors) come
-  in the request's language already.
+  in the request's language already, and are shown as they come. The
+  client matches only the reasons it treats differently, by their exact
+  id (a play problem's `details.why`: `offline`, `transcoder_down`). The
+  reasons an integration gives (TMDB's key refused, missing, or out of
+  reach) are worded in the web's catalog until the server words them
+  itself (issue #125).
 - Titles, summaries and names can be in any language before the interface
   is: the server's language for details, or a file's own title. The
   server says which language each came in; the client marks the text

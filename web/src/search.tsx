@@ -5,8 +5,10 @@
 // under its own heading.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
+import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, PosterCard } from "./browse";
 import { knownAs, Portrait } from "./person";
@@ -54,6 +56,7 @@ function useRecent(profile: string) {
 }
 
 export function SearchPage({ me }: { me: Me }) {
+  const { t } = useTranslation("search");
   const [params] = useSearchParams();
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
@@ -82,7 +85,7 @@ export function SearchPage({ me }: { me: Me }) {
   if (!found.data || query !== typed) {
     return (
       <div className="search" aria-busy="true">
-        <h1 className="sr-only">Searching for “{typed}”</h1>
+        <h1 className="sr-only">{t("searching", { query: typed })}</h1>
         <GridSkeleton count={6} />
       </div>
     );
@@ -97,53 +100,53 @@ export function SearchPage({ me }: { me: Me }) {
         {stale}
         <EmptyState
           icon="search"
-          title={`No matches for “${query}”`}
+          title={t("noMatches.title", { query })}
           level={1}
           action={
             <span className="flex flex-wrap items-center gap-4">
               <Button kind="secondary" onClick={editSearch}>
-                Edit search
+                {t("noMatches.edit")}
               </Button>
-              <Link to="/">Go to Home</Link>
+              <Link to="/">{t("noMatches.home")}</Link>
             </span>
           }
         >
-          Try a few words from a film's name, its year, or someone in it.
+          {t("noMatches.hint")}
         </EmptyState>
       </>
     );
   }
   // The kinds found, as a segmented choice with their counts, when there's
   // more than one to choose between.
-  const titlesLabel = titles.every((t) => t.kind === "movie") ? "Movies" : "Titles";
+  const titlesLabel = titles.every((work) => work.kind === "movie") ? t("kinds.movies") : t("kinds.titles");
   const kinds = (
     [
       ["titles", titlesLabel, titles.length],
-      ["people", "People", people.length],
+      ["people", t("kinds.people"), people.length],
     ] as const
   ).filter(([, , n]) => n > 0);
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
   const shows = (key: string) => kind === "all" || kind === key;
   const shown = kind === "all" ? total : (kinds.find(([key]) => key === kind)?.[2] ?? total);
   const base = `/search?q=${encodeURIComponent(query)}`;
-  const matches = (n: number) => (n === 1 ? "1 match" : `${n} matches`);
+  const matches = (n: number) => t("matches", { count: n, shown: count(n) });
   return (
     <div className="search">
       {stale}
       <div className="search-head">
         <div className="search-line">
           <h1>
-            Results for “<bdi>{query}</bdi>”
+            <Trans t={t} i18nKey="results" components={{ query: <bdi>{query}</bdi> }} />
           </h1>
           <p className="result-count" role="status">
-            {kind === "all" ? matches(total) : `${shown} of ${matches(total)}`}
+            {kind === "all" ? matches(total) : t("someOf", { shown: count(shown), matches: matches(total) })}
           </p>
         </div>
         {kinds.length > 1 && (
-          <nav className="section-links search-kinds" aria-label="Show">
-            {[["all", "All", total] as const, ...kinds].map(([key, label, n]) => (
+          <nav className="section-links search-kinds" aria-label={t("show")}>
+            {[["all", t("kinds.all"), total] as const, ...kinds].map(([key, label, n]) => (
               <Link key={key} to={key === "all" ? base : `${base}&kind=${key}`} replace aria-current={key === kind ? "page" : undefined}>
-                {label} <small>{n}</small>
+                {label} <small>{count(n)}</small>
               </Link>
             ))}
           </nav>
@@ -163,22 +166,23 @@ export function SearchPage({ me }: { me: Me }) {
         </section>
       )}
       {shows("people") && people.length > 0 && (
-        <section className="search-kind" aria-label="People">
-          <h2>People</h2>
+        <section className="search-kind" aria-label={t("kinds.people")}>
+          <h2>{t("kinds.people")}</h2>
           <ul className="people-grid" role="list">
             {people.map((person) => {
-              const label = `${knownAs(person.role)} · ${person.works === 1 ? "1 title" : `${person.works} titles`}`;
+              const known = knownAs(person.role);
+              const works = t("titles", { count: person.works, shown: count(person.works) });
               return (
                 <li key={person.id} onClickCapture={() => recent.keep(query)}>
                   <Link
                     className="person-card"
                     to={`/people/${person.id}`}
-                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: "Search" } }}
-                    aria-label={`${person.name}, ${label.replace(" · ", ", ")}`}
+                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: t("title") } }}
+                    aria-label={t("person.label", { name: person.name, known, works })}
                   >
                     <Portrait name={person.name} photo={person.photo} className="person-card-photo" />
                     <strong>{person.name}</strong>
-                    <small>{label}</small>
+                    <small>{t("person.line", { known, works })}</small>
                   </Link>
                 </li>
               );
@@ -201,17 +205,18 @@ function editSearch() {
 
 /** With nothing typed: the recent searches, then the libraries to browse. */
 function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
+  const { t } = useTranslation("search");
   const libraries = useQuery(librariesQuery);
   return (
     <div className="search">
-      <h1>Search</h1>
-      <p className="search-hint">Type in the search field above: a film's name, or a few words of it.</p>
+      <h1>{t("title")}</h1>
+      <p className="search-hint">{t("start.hint")}</p>
       {recent.recent.length > 0 && (
         <section className="search-recent" aria-labelledby="recent-heading">
           <div className="heading">
-            <h2 id="recent-heading">Recent searches</h2>
+            <h2 id="recent-heading">{t("start.recent")}</h2>
             <button type="button" className="recent-clear" onClick={recent.clear}>
-              Clear all
+              {t("start.clearAll")}
             </button>
           </div>
           <ul className="recent-list">
@@ -221,7 +226,7 @@ function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
                   <Icon name="clock" />
                   <bdi>{q}</bdi>
                 </Link>
-                <button type="button" aria-label={`Remove “${q}” from recent searches`} title="Remove" onClick={() => recent.remove(q)}>
+                <button type="button" aria-label={t("start.removeQuery", { query: q })} title={t("start.remove")} onClick={() => recent.remove(q)}>
                   <Icon name="close" />
                 </button>
               </li>
@@ -231,7 +236,7 @@ function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
       )}
       {libraries.data && libraries.data.items.length > 0 && (
         <section className="search-browse" aria-labelledby="browse-heading">
-          <h2 id="browse-heading">Browse</h2>
+          <h2 id="browse-heading">{t("start.browse")}</h2>
           <p className="browse-links">
             {libraries.data.items.map((library) => (
               <Link key={library.id} to={`/libraries/${library.id}`}>
