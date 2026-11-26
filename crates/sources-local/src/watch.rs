@@ -1104,7 +1104,7 @@ mod tests {
         std::fs::rename(&other, &old).unwrap();
         let mut watcher = recording();
         watching.follow(&mut watcher, &lost(), true).unwrap();
-        assert_eq!(watcher.unwatched, [old.clone()], "the one moved away");
+        assert_eq!(watcher.unwatched, std::slice::from_ref(&old), "the one moved away");
         assert!(watcher.watched.contains(&old), "then the one there now");
         assert_eq!(held(&watching), 2);
     }
