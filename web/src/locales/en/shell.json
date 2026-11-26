@@ -20,7 +20,9 @@
   "userMenuFor": "User menu for {{name}}",
   "userMenu": "User menu",
   "accountOf": "Account: ",
-  "appearance": "Appearance",
+  "lightOrDark": "Light or dark",
+  "themeAndFonts": "Theme and fonts",
+  "themeAndFontsNow": "{{theme}} · {{fonts}}",
   "signingOut": "Signing out…",
   "signOut": "Sign out",
   "devices": {

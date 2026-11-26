@@ -7,7 +7,7 @@
   "areas": {
     "profile": {
       "name": "Profile",
-      "line": "Name, picture, languages and PIN."
+      "line": "Name, picture, theme and fonts, languages and PIN."
     },
     "notifications": {
       "name": "Notifications",
@@ -275,5 +275,40 @@
     "doneLine": "It shows in Apps and devices, where it can be ended.",
     "doneLineMain": "It shows in the account's Apps and devices, where its main profile can end it.",
     "another": "Enter another code"
+  },
+  "look": {
+    "title": "Appearance",
+    "line": "Your theme, fonts and text size, wherever you watch: other browsers, phones and the TV. Light or dark is up to each screen.",
+    "theme": "Theme",
+    "palettes": {
+      "bosh": "Deep greens",
+      "tide": "Sea blues",
+      "plum": "Dusky purples",
+      "cocoa": "Warm browns",
+      "slate": "Quiet grays"
+    },
+    "themeSaid": "{{name}} theme. Saved for {{profile}}.",
+    "size": "Text size",
+    "sizes": {
+      "standard": "Standard",
+      "larger": "Larger"
+    },
+    "sizeHint": "Larger steps up the text everywhere, with any font set. Titles stay as they are.",
+    "sizeSaid": "{{size}} text. Saved for {{profile}}.",
+    "fonts": "Fonts",
+    "fontLines": {
+      "bosh": "Bookish titles, rounded text",
+      "plain": "One rounded face throughout",
+      "clear": "Easiest to read: letters that look alike drawn apart",
+      "marquee": "Tall titles, like a cinema sign"
+    },
+    "fontsSaid": "{{name}} fonts. Saved for {{profile}}.",
+    "sampleTitle": "The film you watch next",
+    "lightOrDark": "Light or dark, on this browser",
+    "lightOrDarkHint": "Kept by this browser only, like the switch in the user menu.",
+    "resume": "Resume",
+    "play": "Play",
+    "myList": "My List",
+    "previewCaption": "As your film pages look"
   }
 }

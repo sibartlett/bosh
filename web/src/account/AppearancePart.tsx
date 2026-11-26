@@ -1,0 +1,273 @@
+// Account → Profile → Appearance (DESIGN.md#appearance; mockups/web/account.js):
+// the profile's theme, text size and font set, each drawn in itself, and
+// this browser's light or dark, beside a film page in small. Choosing saves
+// at once and redraws Bosh in it: the page itself is the preview. Only the
+// profile itself sees this, on its own page (accounts.md#appearance).
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
+import { workQuery, type Me, type WorkInfo } from "../api";
+import { duration } from "../format";
+import { homeQuery } from "../home";
+import { asError, Section, useSay } from "../settings/common";
+import { boshLook, fontSets, holdLook, known, palettes, savingFor, showProfileLook, textSizes, type Appearance, type TextSize } from "../shell/look";
+import { applyTheme, useTheme, type Theme } from "../shell/theme";
+import { Icon, Problem } from "../ui";
+import { profileQuery, type Profile } from "./data";
+import { Segmented } from "./parts";
+import { useProfileChange } from "./ProfileArea";
+import { meQuery } from "../signin/session";
+import "./look.css";
+
+/** Its address: the user menu's Theme and fonts row opens it. */
+export const appearanceId = "appearance";
+
+export function AppearancePart({ profile }: { profile: Profile }) {
+  const { t } = useTranslation(["account", "common"]);
+  const say = useSay();
+  const client = useQueryClient();
+  const change = useProfileChange(profile.id);
+  const [saved, setSaved] = useState(false);
+  const theme = useTheme();
+  const section = useArrivedAt();
+  // This tab's own choices while they're saved: each shows at once, the
+  // latest over the earlier, and the last answer replaces them.
+  const [chosen, setChosen] = useState<Appearance | null>(null);
+  const look = chosen ?? known(profile.appearance ?? boshLook);
+  const film = useFilm();
+  // Drawn as who's signed in, so the shell, the logo and this page redraw in it at once.
+  // Not once another profile is signed in, or no one is: an answer that comes late leaves their look alone.
+  const draw = (drawn: Appearance) => {
+    const me = client.getQueryState<Me>(meQuery.queryKey);
+    if (me?.error || me?.data?.profile.id !== profile.id) return;
+    showProfileLook(profile.id, drawn);
+    client.setQueryData<Me>(meQuery.queryKey, (me) => (me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me));
+  };
+  const save = (what: Partial<Appearance>, said: string) => {
+    const next = { ...look, ...what };
+    if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
+    setSaved(false);
+    // Held first, so nothing draws the profile's older look over this one.
+    const release = holdLook(profile.id);
+    setChosen(next);
+    draw(next);
+    // Each change is sent in turn (the profile's scope); only the last one's end redraws and says so.
+    change
+      .mutateAsync({ change: { appearance: what }, said })
+      .then((answer) => {
+        if (savingFor(profile.id) > 1) return;
+        draw(known(answer.appearance));
+        setSaved(true);
+        say(said);
+      })
+      .catch(() => {
+        if (savingFor(profile.id) > 1) return;
+        // Refused or not sent: drawn as the server last said.
+        const kept = client.getQueryData<Profile>(profileQuery(profile.id).queryKey) ?? profile;
+        draw(known(kept.appearance));
+      })
+      .finally(() => {
+        release();
+        if (savingFor(profile.id) === 0) setChosen(null);
+      });
+  };
+  const name = (list: "palettes" | "fontSets", value: string) => t(`common:${list}.${value}` as "common:palettes.bosh");
+  return (
+    <Section id="account-look" title={t("look.title")} saved={saved && !change.isPending}>
+      <div ref={section} id={appearanceId} className="look flex flex-col gap-4">
+        <p className="text-base text-ink-soft">{t("look.line")}</p>
+        <div className="look-layout">
+          <div className="look-choices">
+            <fieldset className="look-set">
+              <legend>{t("look.theme")}</legend>
+              <div className="look-themes">
+                {palettes.map((palette) => (
+                  <label key={palette} className="look-theme">
+                    <input
+                      type="radio"
+                      name="look-palette"
+                      value={palette}
+                      aria-label={`${name("palettes", palette)}: ${t(`look.palettes.${palette}` as "look.palettes.bosh")}`}
+                      checked={look.theme === palette}
+                      onChange={() => save({ theme: palette }, t("look.themeSaid", { name: name("palettes", palette), profile: profile.name }))}
+                    />
+                    {/* The palette on each half too: the built CSS stands in for light-dark()
+                        (older TVs lack it) by resolving each colour where its palette is set,
+                        so it's set again under each half's own light or dark. */}
+                    <span className="look-swatch" data-palette={palette} aria-hidden="true">
+                      <span className="look-half is-light" data-palette={palette}>
+                        <SwatchPage />
+                      </span>
+                      <span className="look-half is-dark" data-palette={palette}>
+                        <SwatchPage />
+                      </span>
+                    </span>
+                    <span className="look-check">
+                      <Icon name="check" />
+                    </span>
+                    <span className="look-name">{name("palettes", palette)}</span>
+                    <span className="look-line">{t(`look.palettes.${palette}` as "look.palettes.bosh")}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="flex flex-col gap-1.5">
+              <Segmented<TextSize>
+                legend={t("look.size")}
+                value={look.size}
+                choices={textSizes.map((size) => ({ value: size, label: t(`look.sizes.${size}` as "look.sizes.standard") }))}
+                onChange={(size) => save({ size }, t("look.sizeSaid", { size: t(`look.sizes.${size}` as "look.sizes.standard"), profile: profile.name }))}
+              />
+              <p className="text-sm text-muted">{t("look.sizeHint")}</p>
+            </div>
+            <fieldset className="look-set">
+              <legend>{t("look.fonts")}</legend>
+              <div className="look-fonts">
+                {fontSets.map((fonts) => (
+                  <label key={fonts} className="look-font">
+                    <input
+                      type="radio"
+                      name="look-fonts"
+                      value={fonts}
+                      checked={look.fonts === fonts}
+                      aria-label={`${name("fontSets", fonts)}: ${t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}`}
+                      onChange={() => save({ fonts }, t("look.fontsSaid", { name: name("fontSets", fonts), profile: profile.name }))}
+                    />
+                    <span className="look-font-sample" data-fonts={fonts} aria-hidden="true">
+                      <span className="look-font-title">{film.title ?? t("look.sampleTitle")}</span>
+                      {film.meta && <span className="look-font-text">{film.meta}</span>}
+                    </span>
+                    <span className="look-font-name" aria-hidden="true">
+                      <strong>{name("fontSets", fonts)}</strong> {t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}
+                    </span>
+                    <span className="look-check">
+                      <Icon name="check" />
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="flex flex-col gap-1.5">
+              <Segmented<Theme>
+                legend={t("look.lightOrDark")}
+                value={theme}
+                choices={(["system", "light", "dark"] as const).map((value) => ({ value, label: t(`common:themes.${value}`) }))}
+                onChange={(value) => {
+                  applyTheme(value);
+                }}
+              />
+              <p className="text-sm text-muted">{t("look.lightOrDarkHint")}</p>
+            </div>
+          </div>
+          <Preview film={film} />
+        </div>
+        {change.error && <Problem error={asError(change.error)} />}
+      </div>
+    </Section>
+  );
+}
+
+/** A little page in the theme: the sidebar, a title, two lines, a button and where you are. */
+function SwatchPage() {
+  return (
+    <>
+      <span className="lk-rail">
+        <i />
+        <i className="on" />
+        <i />
+      </span>
+      <span className="lk-body">
+        <i className="lk-title" />
+        <i className="lk-text" />
+        <i className="lk-text short" />
+        <span className="lk-row">
+          <i className="lk-btn" />
+          <i className="lk-chip" />
+        </span>
+      </span>
+    </>
+  );
+}
+
+type Film = { title?: string; meta?: string; summary?: string; backdrop?: string; director?: string; watched?: number };
+
+/**
+ * The profile's own hero film, for the samples and the preview: the one it
+ * was watching last, else the first on its Home with a backdrop. A limited
+ * profile's comes from what it may see, as its Home does.
+ */
+function useFilm(): Film {
+  const home = useQuery(homeQuery);
+  const rows = home.data?.rows ?? [];
+  const items = rows.flatMap((row) => row.items as WorkInfo[]);
+  const continuing = rows.find((row) => row.kind === "continue_watching")?.items[0] as WorkInfo | undefined;
+  const hero = continuing ?? items.find((w) => w.backdrop) ?? items[0];
+  const detail = useQuery({ ...workQuery(hero?.id ?? ""), enabled: Boolean(hero) });
+  if (!hero) return {};
+  const ms = detail.data?.duration_ms ?? hero.resume?.duration_ms;
+  const meta = [hero.year, ms ? duration(ms) : null, detail.data?.content_rating].filter((part) => part != null && part !== "").join(" · ");
+  const director = detail.data?.credits.find((c) => c.role === "director")?.name;
+  return {
+    title: hero.title,
+    meta: meta || undefined,
+    summary: hero.summary ? firstSentence(hero.summary) : undefined,
+    backdrop: hero.backdrop?.address ?? detail.data?.backdrop?.address,
+    director,
+    // How far in, when the profile is part-way through: the preview says Resume only then.
+    watched: hero.resume && ms ? Math.min(1, hero.resume.position_ms / ms) : undefined,
+  };
+}
+
+/** A summary's first sentence: by the language's own rules where the browser has them (not "Dr." alone), else to the first full stop. */
+function firstSentence(text: string): string {
+  if (typeof Intl.Segmenter === "function") {
+    const [first] = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+    if (first) return first.segment.trim();
+  }
+  return text.match(/^[\s\S]*?\.(?=\s|$)/)?.[0] ?? text;
+}
+
+/** A film's page in small, in the page's own theme and fonts: what Account's own page has none of. */
+function Preview({ film }: { film: Film }) {
+  const { t } = useTranslation(["account", "work"]);
+  const title = film.title ?? t("look.sampleTitle");
+  return (
+    <div className="look-preview" aria-hidden="true">
+      <div className="look-prev-art" style={film.backdrop ? { backgroundImage: `url("${film.backdrop}")` } : undefined}>
+        <span className="look-prev-art-title">{title}</span>
+        {film.watched !== undefined && (
+          <span className="look-prev-bar">
+            <i style={{ width: `${Math.round(film.watched * 100)}%` }} />
+          </span>
+        )}
+      </div>
+      <div className="look-prev-body">
+        <p className="look-prev-title">{title}</p>
+        {film.meta && <p className="look-prev-meta">{film.meta}</p>}
+        {film.summary && <p className="look-prev-text">{film.summary}</p>}
+        <span className="look-prev-actions">
+          <span className="look-prev-btn primary">
+            <Icon name="play" />
+            {film.watched !== undefined ? t("look.resume") : t("look.play")}
+          </span>
+          <span className="look-prev-btn">{t("look.myList")}</span>
+        </span>
+        {film.director && <span className="look-prev-link">{film.director}</span>}
+      </div>
+      <p className="look-prev-cap">{t("look.previewCaption")}</p>
+    </div>
+  );
+}
+
+/** Arriving at /account/profile/appearance scrolls to it, once, after the page's own scroll to the top. */
+function useArrivedAt() {
+  const ref = useRef<HTMLDivElement>(null);
+  const { pathname, key } = useLocation();
+  useEffect(() => {
+    if (!pathname.endsWith(`/${appearanceId}`)) return;
+    const frame = requestAnimationFrame(() => ref.current?.closest("section")?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, key]);
+  return ref;
+}

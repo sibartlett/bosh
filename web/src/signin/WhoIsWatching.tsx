@@ -15,6 +15,7 @@ import { api, call } from "../api";
 import { Button, Icon, Notice, Problem, Spinner } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
+import { dropLook } from "../shell/look";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
 import { picksQuery, serverQuery, useSwitchProfile, type Pick } from "./session";
 
@@ -39,6 +40,7 @@ export function WhoIsWatchingPage() {
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
       client.clear();
+      dropLook();
       navigate("/sign-in", { replace: true });
     },
   });

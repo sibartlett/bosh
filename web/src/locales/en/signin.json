@@ -1,5 +1,5 @@
 {
-  "appearance": "Appearance",
+  "lightOrDark": "Light or dark",
   "ended": {
     "passwordChanged": "You were signed out because your password was changed.",
     "withNewOne": "Sign in again with the new one.",
