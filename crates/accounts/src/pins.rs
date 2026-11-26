@@ -70,8 +70,7 @@ impl Accounts {
         if to.main || (to.role.is_admin() && !viewer.role.is_admin()) {
             return Ok(true);
         }
-        let mut conn = self.inner.db.read().acquire().await?;
-        Ok(self.limits().sees_more(&mut conn, viewer.profile, to.id).await?)
+        Ok(self.limits().sees_more(viewer.profile, to.id).await?)
     }
 
     /// Switches `viewer`'s session to `to`, another profile of its account,

@@ -308,3 +308,30 @@ fn a_summary_says_each_limit() {
         ]
     );
 }
+
+#[test]
+fn limits_kept_past_their_checks_never_lose_a_label() {
+    let many: Vec<String> =
+        (0..60).map(|n| format!("Label {n}")).chain(["label 0".to_owned(), "  ".to_owned()]).collect();
+    let limits = Limits { hidden: many.clone(), shown: vec!["x".repeat(80)], ..Limits::default() };
+    let kept = limits.clone().kept();
+    assert_eq!(kept.hidden.len(), 60, "each once, blanks dropped, none lost");
+    assert_eq!(kept.shown, [("x".repeat(80))]);
+    assert!(limits.cleaned().hidden.is_empty(), "cleaning can't keep the list whole");
+}
+
+#[test]
+fn doing_more_is_any_of_what_a_profile_may_do_past_seeing() {
+    let kid = Limits { live_tv: LiveTv { watch: false, record: false }, ..Limits::default() };
+    let teen = Limits::default();
+    assert!(Doing::of(&teen, None).more_than(&Doing::of(&kid, None)));
+    assert!(!Doing::of(&kid, None).more_than(&Doing::of(&teen, None)));
+    // The main profile's caps what its other profiles do.
+    assert!(!Doing::of(&teen, Some(&kid)).more_than(&Doing::of(&kid, None)));
+    let downloads = Limits { downloads: true, ..Limits::default() };
+    assert!(Doing::of(&downloads, None).more_than(&Doing::of(&teen, None)));
+    let fewer = Limits { streams: 1, ..Limits::default() };
+    assert!(Doing::of(&teen, None).more_than(&Doing::of(&fewer, None)));
+    assert!(Doing::everything().more_than(&Doing::of(&teen, None)));
+    assert!(!Doing::of(&teen, None).more_than(&Doing::of(&teen, None)));
+}

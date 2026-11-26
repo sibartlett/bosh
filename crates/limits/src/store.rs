@@ -12,7 +12,7 @@ use db::Db;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
-use crate::{Effective, Invalid, Limits, Month};
+use crate::{Doing, Effective, Invalid, Limits, Month};
 
 /// Why limits can't be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +25,14 @@ pub enum LimitsError {
     Open(#[from] db::DbError),
     #[error("the household can't be read: {0}")]
     Household(String),
+}
+
+impl LimitsError {
+    /// Whether limits couldn't be kept because their profile was deleted
+    /// meanwhile (`profile_limits` references `profiles`).
+    pub fn is_profile_gone(&self) -> bool {
+        matches!(self, Self::Db(sqlx::Error::Database(db)) if db.is_foreign_key_violation())
+    }
 }
 
 impl From<Invalid> for LimitsError {
@@ -127,10 +135,14 @@ impl ProfileLimits {
         profile: Uuid,
         limits: Limits,
     ) -> Result<(), LimitsError> {
-        if let Err(invalid) = limits.check_for_invitation(self.now()) {
-            tracing::warn!(%profile, "an invitation's limits are kept as they were made: {} ({})", invalid.field, invalid.why);
-        }
-        self.write_in(conn, profile, &limits.cleaned()).await
+        let limits = match limits.check_for_invitation(self.now()) {
+            Ok(()) => limits.cleaned(),
+            Err(invalid) => {
+                tracing::warn!(%profile, "an invitation's limits are kept as they were made: {} ({})", invalid.field, invalid.why);
+                limits.kept()
+            }
+        };
+        self.write_in(conn, profile, &limits).await
     }
 
     async fn write_in(&self, conn: &mut SqliteConnection, profile: Uuid, limits: &Limits) -> Result<(), LimitsError> {
@@ -176,6 +188,20 @@ impl ProfileLimits {
         .execute(&mut *conn)
         .await?;
         Ok(())
+    }
+
+    /// What `who` sees and may do now: everything for an administrator;
+    /// otherwise its own limits within its main profile's.
+    pub async fn seeing_and_doing(&self, who: Who) -> Result<(Effective, Doing), LimitsError> {
+        if who.admin {
+            return Ok((Effective::none(), Doing::everything()));
+        }
+        let own = self.of(who.profile).await?;
+        let ceiling = match who.ceiling() {
+            Some(main) => Some(self.of(main).await?),
+            None => None,
+        };
+        Ok((Effective::of(&own, ceiling.as_ref(), self.now()), Doing::of(&own, ceiling.as_ref())))
     }
 
     /// What applies to `who` now: nothing for an administrator; otherwise
@@ -256,20 +282,27 @@ impl Seer {
         self.limits.start_profile_in(conn, to, MainProfile { id: from, admin: main.admin }).await
     }
 
-    /// Whether `to` may see something `from` doesn't: another library, a
-    /// work past `from`'s age limit or with a label `from` hides
+    /// Whether `to` may see or do something `from` may not: another
+    /// library, a work past `from`'s age limit or with a label `from`
+    /// hides, Live TV, downloads, more streams, conversion
     /// (accounts.md#switching-profile). Each as its limits apply now, its
     /// main profile's included; roles are the household's to compare.
     /// `true` when it can't be told.
     pub async fn sees_more(&self, from: Uuid, to: Uuid) -> bool {
-        let (from, to) = match (self.effective(from, false).await, self.effective(to, false).await) {
-            (Ok(from), Ok(to)) => (from, to),
-            (Err(err), _) | (_, Err(err)) => {
-                tracing::warn!("whether a profile sees more than another can't be told: {err}");
-                return true;
-            }
+        let both = async {
+            let from = self.limits.seeing_and_doing(self.who(from).await?).await?;
+            let to = self.limits.seeing_and_doing(self.who(to).await?).await?;
+            Ok::<_, LimitsError>((from, to))
         };
-        !to.access.within(&from.access)
+        match both.await {
+            Ok(((from_sees, from_does), (to_sees, to_does))) => {
+                !to_sees.access.within(&from_sees.access) || to_does.more_than(&from_does)
+            }
+            Err(err) => {
+                tracing::warn!("whether a profile sees more than another can't be told: {err}");
+                true
+            }
+        }
     }
 }
 

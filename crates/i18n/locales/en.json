@@ -360,8 +360,7 @@
     "note": "A note has at most {{most}} characters.",
     "limits": "The limits can't be read.",
     "age": "An age limit is 0 to {{most}}.",
-    "rating": "A rating needs its country, as two letters, and its name.",
-    "label": "A label has 1 to {{most}} characters, and each list at most {{labels}}."
+    "rating": "A rating needs its country, as two letters, and its name."
   },
   "limits": {
     "invalid": {

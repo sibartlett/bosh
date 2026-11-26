@@ -267,6 +267,8 @@ pub(crate) async fn set_limits(
     if let Err(err) = state.seer.limits().set(asking.target.id, limits).await {
         return match err {
             limits::LimitsError::Invalid(invalid) => ApiError::invalid(invalid.field, invalid.why).into_response(),
+            // The profile was deleted since it was found.
+            err if err.is_profile_gone() => ApiError::not_found().into_response(),
             err => unreadable(err),
         };
     }

@@ -32,7 +32,8 @@ pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSi
 use limits::Window;
 pub use passwords::{HashError, Passwords, WeakPassword, check_password};
 pub use profile_limits::{
-    AGE_AT_MOST, AgeLimit, InvitationLimits, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink, ShowMode,
+    AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
+    ShowMode,
 };
 
 /// A session ends this long after it was last used...
@@ -237,8 +238,10 @@ pub enum Refused {
     Age,
     #[error("a rating needs its country and its name")]
     Rating,
-    #[error("a label has 1 to {NAME_AT_MOST} characters, and a list at most 100")]
+    #[error("a label needs 1 to {} characters, none of them unprintable", ::limits::LABEL_AT_MOST)]
     Label,
+    #[error("a list of labels has at most {}", ::limits::LABELS_AT_MOST)]
+    TooManyLabels,
 }
 
 /// Why something isn't allowed, for the API to say.

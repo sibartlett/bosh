@@ -246,7 +246,11 @@ so every rule that reads it compares ages.
   address. A used, withdrawn or expired code says so, and makes nothing.
 - An invitation's limits are kept with it, and given to the new main
   profile in the same step that makes the account. An administrator's
-  invitation carries none.
+  invitation carries none. Its labels are checked as a profile's limits
+  check them (at most 50 in each list, each 1 to 50 characters) when it's
+  made, so what's accepted is always within them. A rating Bosh no longer
+  knows when it's accepted is kept, and holds the profile to works for all
+  ages until the limit is chosen again.
 
 ## Passwords
 
@@ -414,7 +418,10 @@ account:
   needed.
 - To a profile that can see or do **more** (an administrator, a higher age
   limit, other libraries, fewer hidden labels, Live TV where the current one
-  has none): its PIN, if it has one. Without one, the switch asks nothing.
+  has none, downloads, more streams, conversion): its PIN, if it has one.
+  Without one, the switch asks nothing. Each profile's limits count as
+  they apply, within its main profile's; when that can't be told, the PIN
+  is asked.
 - From the account's **main profile**: never a PIN.
 - To the account's **main profile**: its PIN, if it has one, since it looks
   after the others (their PINs, sessions and profiles).

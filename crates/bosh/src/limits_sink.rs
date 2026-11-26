@@ -27,7 +27,7 @@ impl ProfileLimitsSink for LimitsSink {
         Box::pin(async move { self.0.start_profile_in(conn, from, to).await.map_err(db_error) })
     }
 
-    fn sees_more<'a>(&'a self, _: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool> {
+    fn sees_more<'a>(&'a self, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(async move { Ok(self.0.sees_more(from, to).await) })
     }
 }
@@ -148,6 +148,12 @@ mod tests {
         assert!(matches!(refused, Err(accounts::AccountsError::PinNeeded)), "{refused:?}");
         let as_teen = accounts::SessionViewer { profile: teen.id, main: false, ..priya };
         accounts.switch_profile(&as_teen, kid.id, None).await.unwrap();
+
+        // Doing more counts as seeing more: Live TV where the kid has none.
+        let no_tv = Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..own.clone() };
+        seer.limits().set(kid.id, Limits { age: Some(AgeLimit::Age { age: 12 }), ..no_tv }).await.unwrap();
+        assert!(seer.sees_more(kid.id, teen.id).await, "the teen watches Live TV");
+        assert!(!seer.sees_more(teen.id, kid.id).await);
 
         // A deleted profile's limits go with it.
         accounts.delete_profile(&priya, kid.id).await.unwrap();

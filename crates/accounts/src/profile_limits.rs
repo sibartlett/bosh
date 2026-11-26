@@ -13,10 +13,13 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
-use crate::{NAME_AT_MOST, Refused};
+use crate::Refused;
 
-/// The most labels in each of an invitation's lists.
-pub const LABELS_AT_MOST: usize = 100;
+/// The most labels in each of an invitation's lists: as many as a
+/// profile's limits keep, so what's accepted is always within them.
+pub const LABELS_AT_MOST: usize = ::limits::LABELS_AT_MOST;
+/// The most characters in a label, as a profile's limits keep it.
+pub const LABEL_AT_MOST: usize = ::limits::LABEL_AT_MOST;
 /// The oldest age a limit can be: past it, there's no limit.
 pub const AGE_AT_MOST: u8 = 21;
 
@@ -40,11 +43,13 @@ pub trait ProfileLimitsSink: Send + Sync + 'static {
     /// (accounts.md#limits: a new profile starts at its main profile's).
     fn copy<'a>(&'a self, conn: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, ()>;
 
-    /// Whether `to` sees more than `from` (other libraries, a higher age
-    /// limit, fewer hidden labels; accounts.md#switching-profile), so
-    /// switching from `from` asks for `to`'s PIN. Roles are the accounts'
-    /// own to compare. `true` when it can't be told.
-    fn sees_more<'a>(&'a self, conn: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool>;
+    /// Whether `to` sees or does more than `from` (other libraries, a
+    /// higher age limit, fewer hidden labels, Live TV or downloads where
+    /// `from` has none; accounts.md#switching-profile), so switching from
+    /// `from` asks for `to`'s PIN. Roles are the accounts' own to compare.
+    /// `true` when it can't be told. It reads on its own: no connection is
+    /// held while it does.
+    fn sees_more<'a>(&'a self, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool>;
 }
 
 /// No limits' part: new profiles start with none, and every switch to a
@@ -66,7 +71,7 @@ impl ProfileLimitsSink for NoLimits {
         Box::pin(std::future::ready(Ok(())))
     }
 
-    fn sees_more<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
+    fn sees_more<'a>(&'a self, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(std::future::ready(Ok(true)))
     }
 }
@@ -120,46 +125,49 @@ pub enum ShowMode {
 }
 
 impl InvitationLimits {
-    /// The limits, tidied (labels trimmed, each once), if they can be kept.
-    pub fn checked(mut self) -> Result<Self, Refused> {
+    /// The limits, tidied (labels trimmed, each once), if they can be kept;
+    /// otherwise the field that can't, and why.
+    pub fn checked(mut self) -> Result<Self, (&'static str, Refused)> {
         if let Some(libraries) = &mut self.libraries {
             libraries.sort_unstable();
             libraries.dedup();
         }
         match &mut self.age_limit {
-            Some(AgeLimit::Age { age }) if *age > AGE_AT_MOST => return Err(Refused::Age),
+            Some(AgeLimit::Age { age }) if *age > AGE_AT_MOST => return Err(("age_limit", Refused::Age)),
             Some(AgeLimit::Rating { country, rating }) => {
                 let c = country.trim().to_ascii_uppercase();
                 let r = rating.trim().to_owned();
                 let country_ok = c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase());
                 let rating_ok = !r.is_empty() && r.chars().count() <= 16 && !r.chars().any(char::is_control);
                 if !country_ok || !rating_ok {
-                    return Err(Refused::Rating);
+                    return Err(("age_limit", Refused::Rating));
                 }
                 (*country, *rating) = (c, r);
             }
             _ => {}
         }
-        self.labels_hidden = labels(self.labels_hidden)?;
-        self.labels_shown = labels(self.labels_shown)?;
+        self.labels_hidden = labels(self.labels_hidden).map_err(|why| ("labels_hidden", why))?;
+        self.labels_shown = labels(self.labels_shown).map_err(|why| ("labels_shown", why))?;
         Ok(self)
     }
 }
 
+/// A list of labels as a profile's limits check and keep them: trimmed,
+/// each once without regard to case, at most [`LABELS_AT_MOST`].
 fn labels(list: Vec<String>) -> Result<Vec<String>, Refused> {
-    if list.len() > LABELS_AT_MOST {
-        return Err(Refused::Label);
-    }
     let mut out: Vec<String> = Vec::with_capacity(list.len());
     for label in list {
         let label = label.trim();
         let chars = label.chars().count();
-        if chars == 0 || chars > NAME_AT_MOST || label.chars().any(char::is_control) {
+        if chars == 0 || chars > LABEL_AT_MOST || label.chars().any(char::is_control) {
             return Err(Refused::Label);
         }
-        if !out.iter().any(|seen| seen.to_lowercase() == label.to_lowercase()) {
+        if !out.iter().any(|seen| seen.eq_ignore_ascii_case(label)) {
             out.push(label.to_owned());
         }
+    }
+    if out.len() > LABELS_AT_MOST {
+        return Err(Refused::TooManyLabels);
     }
     Ok(out)
 }
@@ -184,11 +192,23 @@ mod tests {
         assert_eq!(limits.labels_hidden, ["Scary"]);
 
         let old = InvitationLimits { age_limit: Some(AgeLimit::Age { age: 22 }), ..Default::default() };
-        assert_eq!(old.checked(), Err(Refused::Age));
+        assert_eq!(old.checked(), Err(("age_limit", Refused::Age)));
         let nowhere = AgeLimit::Rating { country: "Britain".into(), rating: "12".into() };
-        assert_eq!(InvitationLimits { age_limit: Some(nowhere), ..Default::default() }.checked(), Err(Refused::Rating));
+        assert_eq!(
+            InvitationLimits { age_limit: Some(nowhere), ..Default::default() }.checked(),
+            Err(("age_limit", Refused::Rating))
+        );
         let blank = InvitationLimits { labels_shown: vec!["  ".into()], ..Default::default() };
-        assert_eq!(blank.checked(), Err(Refused::Label));
+        assert_eq!(blank.checked(), Err(("labels_shown", Refused::Label)));
+        let long = InvitationLimits { labels_hidden: vec!["x".repeat(LABEL_AT_MOST + 1)], ..Default::default() };
+        assert_eq!(long.checked(), Err(("labels_hidden", Refused::Label)));
+        let many: Vec<String> = (0..=LABELS_AT_MOST).map(|n| format!("label {n}")).collect();
+        let many = InvitationLimits { labels_shown: many, ..Default::default() };
+        assert_eq!(many.checked(), Err(("labels_shown", Refused::TooManyLabels)));
+        // Counted once each, as a profile's limits count them.
+        let twice: Vec<String> = (0..40).flat_map(|n| [format!("label {n}"), format!("LABEL {n}")]).collect();
+        let twice = InvitationLimits { labels_shown: twice, ..Default::default() }.checked().unwrap();
+        assert_eq!(twice.labels_shown.len(), 40);
     }
 
     #[test]

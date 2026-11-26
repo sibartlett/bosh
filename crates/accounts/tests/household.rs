@@ -48,7 +48,7 @@ impl ProfileLimitsSink for Recorder {
         Box::pin(std::future::ready(Ok(())))
     }
 
-    fn sees_more<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
+    fn sees_more<'a>(&'a self, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(std::future::ready(Ok(*self.more.lock().unwrap())))
     }
 }

@@ -23,6 +23,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+/// Labels as limits keep them: each list at most [`LABELS_AT_MOST`], each
+/// label at most [`LABEL_AT_MOST`] characters.
+pub use catalog::{LABEL_AT_MOST, LABELS_AT_MOST};
 pub use store::{Household, LimitsError, MainProfile, NoHousehold, ProfileLimits, Seer, Who};
 pub use words::{Line, LineKind, Reason, Verdict, check, summary};
 
@@ -284,6 +287,28 @@ impl Limits {
         self.check(now)
     }
 
+    /// As [`Limits::cleaned`], but never losing a label: for limits kept
+    /// though they don't pass [`Limits::check`], where cleaning would drop
+    /// a list it can't keep whole, and so hide less, or show more.
+    pub fn kept(mut self) -> Self {
+        let keep = |labels: &[String]| {
+            let mut out: Vec<String> = Vec::with_capacity(labels.len());
+            for label in labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+                if !out.iter().any(|seen| seen.eq_ignore_ascii_case(label)) {
+                    out.push(label.to_owned());
+                }
+            }
+            out
+        };
+        self.hidden = keep(&self.hidden);
+        self.shown = keep(&self.shown);
+        if let Some(ids) = self.libraries.as_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        self
+    }
+
     /// The limits with their labels trimmed and kept once each.
     pub fn cleaned(mut self) -> Self {
         self.hidden = catalog::clean_labels(&self.hidden).unwrap_or_default();
@@ -365,6 +390,63 @@ pub struct Playing {
 impl Default for Playing {
     fn default() -> Self {
         Self { streams: STREAMS, conversion: true, downloads: true }
+    }
+}
+
+/// Everything a profile may do past seeing works, its own limits within
+/// its main profile's: what a switch to it compares, with what it sees
+/// (accounts.md#switching-profile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Doing {
+    pub streams: u32,
+    pub conversion: bool,
+    pub downloads: bool,
+    pub away: bool,
+    away_quality: u8,
+    pub subtitles: bool,
+    pub live_tv: LiveTv,
+}
+
+impl Doing {
+    /// An administrator's: everything.
+    pub fn everything() -> Self {
+        Self {
+            streams: u32::MAX,
+            conversion: true,
+            downloads: true,
+            away: true,
+            away_quality: AwayQuality::Original.rank(),
+            subtitles: true,
+            live_tv: LiveTv { watch: true, record: true },
+        }
+    }
+
+    /// `own` within `ceiling`.
+    pub fn of(own: &Limits, ceiling: Option<&Limits>) -> Self {
+        let both = |f: fn(&Limits) -> bool| f(own) && ceiling.is_none_or(f);
+        Self {
+            streams: ceiling.map_or(own.streams, |c| own.streams.min(c.streams)),
+            conversion: both(|l| l.conversion),
+            downloads: both(|l| l.downloads),
+            away: both(|l| l.away),
+            away_quality: ceiling
+                .map_or(own.away_quality.rank(), |c| own.away_quality.rank().min(c.away_quality.rank())),
+            subtitles: both(|l| l.subtitles),
+            live_tv: LiveTv { watch: both(|l| l.live_tv.watch), record: both(|l| l.live_tv.record) },
+        }
+    }
+
+    /// Whether this may do anything `than` may not.
+    pub fn more_than(&self, than: &Self) -> bool {
+        let gained = |own: bool, other: bool| own && !other;
+        self.streams > than.streams
+            || gained(self.conversion, than.conversion)
+            || gained(self.downloads, than.downloads)
+            || gained(self.away, than.away)
+            || self.away_quality > than.away_quality
+            || gained(self.subtitles, than.subtitles)
+            || gained(self.live_tv.watch, than.live_tv.watch)
+            || gained(self.live_tv.record, than.live_tv.record)
     }
 }
 
