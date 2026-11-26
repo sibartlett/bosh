@@ -212,7 +212,8 @@ test("one taken by its title alone says how far off its year is", async () => {
   expect(said({ settled: "title" })).toBe("The year in the file name is 2026; this one is 2024. It's the only candidate with the same title.");
   expect(said({ settled: "year", parsed: undefined })).toBe("Its year is 2 years off the file name's. Of those with the same title, its year is nearest.");
   expect(settledText({ ...wish, settled: "title" } as typeof wish)).toBe("It's the only candidate with the same title.");
-  expect(said({ settled: "year", parsed: { title: "Beast", year: 2025 } })).toContain("Its year is 2 years off", "a name that says otherwise isn't quoted");
+  // A name that says otherwise isn't quoted.
+  expect(said({ settled: "year", parsed: { title: "Beast", year: 2025 } })).toContain("Its year is 2 years off");
   // The votes are against those as far off as it, not one further off.
   const off = (id: string, votes: number, years_off: number) => ({ ...wish.runners_up[0], id, votes, score: wish.chosen.score, years_off });
   const chosen = { ...beast.chosen, votes: 900 };
