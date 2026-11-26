@@ -395,7 +395,7 @@ export function FilePicker(props: { id: string; file: File | null; disabled?: bo
           over ? "border-primary" : props.missing ? "border-danger" : "border-line-control hover:border-ink-soft",
         )}
       >
-        <Icon name="up" className="size-7 shrink-0 text-ink-soft" />
+        <Icon name="upload" className="size-7 shrink-0 text-ink-soft" />
         <span className="grid min-w-0">
           <strong className="font-semibold [overflow-wrap:anywhere]">{props.file ? props.file.name : t("file.choose")}</strong>
           <small className="text-sm text-muted">{props.file ? size(props.file.size) : (props.hint ?? t("file.orDrop"))}</small>

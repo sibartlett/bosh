@@ -253,7 +253,7 @@ function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entr
         <h2 id="backups-list" className="sr-only">
           {t("list.title")}
         </h2>
-        <Button kind="quiet" icon="up" onClick={props.onFile} className="-ml-2">
+        <Button kind="quiet" icon="upload" onClick={props.onFile} className="-ml-2">
           {t("list.fromFile")}
         </Button>
       </div>
@@ -324,7 +324,7 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
       <span className="justify-self-end max-wide:col-start-2 max-wide:row-start-2">
         {!damaged && (
           <Button kind="secondary" className="min-h-9 px-3" aria-label={t("list.restoreNamed", { when: madeAt(entry.made) })} onClick={onRestore}>
-            {t("list.restore")}
+            {t("list.restoreAction")}
           </Button>
         )}
       </span>
@@ -423,12 +423,6 @@ function Where({ data }: { data: BackupsPage }) {
           autoComplete="off"
           className="min-w-[14rem] flex-1 [&_input]:font-mono"
           error={error}
-          hint={
-            <>
-              {data.folder_is_default ? t("where.inData") : null} {newest ? t("where.eachSize", { size: size(newest.size) }) : null}{" "}
-              {t("where.share")}
-            </>
-          }
           onChange={(event) => {
             setTyped(event.target.value);
             setProblem(undefined);
@@ -438,6 +432,9 @@ function Where({ data }: { data: BackupsPage }) {
           {t("where.save")}
         </Button>
       </form>
+      <p className="-mt-2 text-sm text-muted">
+        {data.folder_is_default ? t("where.inData") : null} {newest ? t("where.eachSize", { size: size(newest.size) }) : null} {t("where.share")}
+      </p>
       {!data.folder_is_default && (
         <Button kind="quiet" className="-ml-2 self-start" onClick={() => save.mutate(null)} disabled={save.isPending}>
           {t("where.backToData")}

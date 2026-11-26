@@ -45,7 +45,8 @@
     "atTime": ", {{time}}",
     "restoreNamed": "Restore the backup from {{when}}",
     "uploadsLeftOut_one": "One upload was left out: past the 2 GB limit.",
-    "uploadsLeftOut_other": "{{count, number}} uploads were left out: past the 2 GB limit."
+    "uploadsLeftOut_other": "{{count, number}} uploads were left out: past the 2 GB limit.",
+    "restoreAction": "Restore…"
   },
   "kind": {
     "manual": "Made with Back up now",
