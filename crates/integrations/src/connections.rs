@@ -2,7 +2,7 @@
 //! server lends it, its health checked on a schedule and kept on the
 //! [`HealthBoard`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -48,6 +48,10 @@ pub enum OpenFailed {
 struct Live {
     connection: Arc<dyn Connection>,
     budget: Budget,
+    /// The settings it opened with, so a change put back knows whether
+    /// what's open already has them.
+    config: Config,
+    secrets: Secrets,
 }
 
 #[derive(Default)]
@@ -64,14 +68,48 @@ struct State {
     /// Per connection, the number of the open or close that last decided
     /// it. An open that ends after a later one decided is let go, so one
     /// that started before (with settings since changed, perhaps) never
-    /// overtakes one that started after.
+    /// overtakes one that started after. Kept only while an open that
+    /// started before it is still going: one missing was decided before
+    /// every open still going started.
     decided: HashMap<Uuid, u64>,
+    /// The opens still going, by number: how many have each (one, but
+    /// counted all the same).
+    going: BTreeMap<u64, usize>,
 }
 
 impl State {
+    /// Numbers an open or close that decides at once.
     fn start(&mut self) -> u64 {
         self.started += 1;
         self.started
+    }
+
+    /// Numbers an open that decides when it ends, which it says with
+    /// [`State::end`].
+    fn begin(&mut self) -> u64 {
+        let turn = self.start();
+        *self.going.entry(turn).or_default() += 1;
+        turn
+    }
+
+    /// Open `turn` has ended.
+    fn end(&mut self, turn: u64) {
+        if let Some(count) = self.going.get_mut(&turn) {
+            *count -= 1;
+            if *count == 0 {
+                self.going.remove(&turn);
+            }
+        }
+        self.forget();
+    }
+
+    /// Lets go of what decided before every open still going started:
+    /// nothing is left to overtake it.
+    fn forget(&mut self) {
+        match self.going.keys().next().copied() {
+            Some(oldest) => self.decided.retain(|_, decided| *decided >= oldest),
+            None => self.decided.clear(),
+        }
     }
 
     /// Whether the open or close numbered `turn` may decide connection
@@ -125,6 +163,19 @@ pub struct Connections {
     inner: Arc<Inner>,
 }
 
+/// An open still going, numbered: it has ended when this is dropped,
+/// however it ends.
+struct Going {
+    inner: Arc<Inner>,
+    turn: u64,
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        self.inner.state.lock().unwrap_or_else(PoisonError::into_inner).end(self.turn);
+    }
+}
+
 /// Why a connection couldn't open, and the reason its health shows.
 type Failure = Box<(OpenFailed, Reason)>;
 
@@ -174,6 +225,12 @@ impl Connections {
         now_ms(&self.inner.context)
     }
 
+    /// Numbers an open that starts now.
+    fn begin(&self) -> Going {
+        let turn = self.state().begin();
+        Going { inner: self.inner.clone(), turn }
+    }
+
     /// The open connection `id`, if it is.
     pub fn get(&self, id: Uuid) -> Option<Arc<dyn Connection>> {
         self.state().open.get(&id).map(|live| live.connection.clone())
@@ -183,22 +240,21 @@ impl Connections {
     /// it found. A connection that can't open is closed and offline, with
     /// why, and tried again at each health check.
     pub async fn open(&self, id: Uuid) -> Result<Summary, OpenFailed> {
-        let turn = self.state().start();
-        self.open_as(id, turn, None, OnFailure::Close).await
+        self.open_as(id, self.begin(), None, OnFailure::Close).await
     }
 
-    /// Opens connection `id` as the open numbered `turn`, from `saved` or
+    /// Opens connection `id` as the open `going`, from `saved` or
     /// else what's saved now. One that opened after a later one decided
     /// is closed, and says what it found unless the connection has been
     /// removed meanwhile. A failure decides only with [`OnFailure::Close`].
     async fn open_as(
         &self,
         id: Uuid,
-        turn: u64,
+        going: Going,
         saved: Option<Saved>,
         on_failure: OnFailure,
     ) -> Result<Summary, OpenFailed> {
-        self.open_inner(id, turn, saved, on_failure).await.map_err(|failed| failed.0)
+        self.open_inner(id, going.turn, saved, on_failure).await.map_err(|failed| failed.0)
     }
 
     /// [`Connections::open_as`], with the reason a failure shows.
@@ -351,8 +407,8 @@ impl Connections {
             Err(StoreError::NotFound) => return Err(OpenFailed::NotFound),
             Err(err) => return Err(err.into()),
         };
-        let turn = self.state().start();
-        match self.open_inner(id, turn, None, OnFailure::Keep).await {
+        let going = self.begin();
+        match self.open_inner(id, going.turn, None, OnFailure::Keep).await {
             Ok(summary) => Ok((info, summary)),
             Err(failed) => {
                 let (err, reason) = *failed;
@@ -377,12 +433,15 @@ impl Connections {
                         // others back, so it opens what was put back, and
                         // every open after this one comes after it. One
                         // that can't be read waits for the health check.
-                        let turn = self.state().start();
+                        let going = self.begin();
                         match store.load(id).await {
+                            // What's open opened with what was put back (a
+                            // retry, meanwhile): nothing to open again.
+                            Ok(Some(saved)) if self.opened_with(id, &saved) => {}
                             Ok(Some(saved)) => {
                                 let connections = self.clone();
                                 tokio::spawn(async move {
-                                    let opened = connections.open_as(id, turn, Some(saved), OnFailure::Close).await;
+                                    let opened = connections.open_as(id, going, Some(saved), OnFailure::Close).await;
                                     if let Err(again) = opened {
                                         tracing::warn!(connection = %id, "a connection put back as it was doesn't open: {again}");
                                     }
@@ -421,6 +480,7 @@ impl Connections {
             }
             let turn = state.start();
             state.decide(id, turn);
+            state.forget();
             state.failed.insert(id);
             self.inner.board.set(id, Health::offline(reason), self.now_ms());
             state.open.remove(&id)
@@ -428,6 +488,11 @@ impl Connections {
         if let Some(previous) = previous {
             previous.connection.close().await;
         }
+    }
+
+    /// Whether connection `id` is open with the settings in `saved`.
+    fn opened_with(&self, id: Uuid, (_, config, secrets): &Saved) -> bool {
+        self.state().open.get(&id).is_some_and(|live| live.config == *config && live.secrets == *secrets)
     }
 
     /// Opens connection `id` from its saved settings; or why it can't.
@@ -469,8 +534,12 @@ impl Connections {
             log: Log::new(id, integration.id(), redactor),
             language: self.inner.language.clone(),
         };
+        let opened_with = (config.clone(), secrets.clone());
         match integration.open(cx, config, secrets).await {
-            Ok(opened) => Ok((Live { connection: opened.connection, budget }, opened.summary)),
+            Ok(opened) => {
+                let (config, secrets) = opened_with;
+                Ok((Live { connection: opened.connection, budget, config, secrets }, opened.summary))
+            }
             Err(err) => {
                 let reason = err.reason.clone();
                 Err(failure(err.into(), reason))
@@ -519,6 +588,7 @@ impl Connections {
             // An open still going when it closed stays closed.
             let turn = state.start();
             state.decide(id, turn);
+            state.forget();
             state.failed.remove(&id);
             let live = state.open.remove(&id);
             self.inner.board.remove(id);
@@ -545,8 +615,7 @@ impl Connections {
     pub async fn check_health(&self) {
         let failed: Vec<Uuid> = self.state().failed.iter().copied().collect();
         for id in failed {
-            let turn = self.state().start();
-            if let Err(err) = self.open_as(id, turn, None, OnFailure::Retry).await {
+            if let Err(err) = self.open_as(id, self.begin(), None, OnFailure::Retry).await {
                 tracing::debug!(connection = %id, "still can't open the connection: {err}");
             }
         }
@@ -600,5 +669,42 @@ impl Handler for HealthCheck {
             self.0.check_health().await;
             Ok(Done::Finished)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_decided_is_let_go_once_no_open_started_before_it() {
+        let mut state = State::default();
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        // Connections opened and removed, many times over, with nothing
+        // else going: nothing is kept.
+        for _ in 0..100 {
+            let turn = state.begin();
+            assert!(state.decide(a, turn));
+            state.end(turn);
+            let turn = state.start();
+            state.decide(a, turn);
+            state.forget();
+        }
+        assert!(state.decided.is_empty());
+
+        // An open still going keeps what decided after it started, so it
+        // can't overtake that.
+        let early = state.begin();
+        let close = state.start();
+        state.decide(a, close);
+        state.forget();
+        let later = state.begin();
+        assert!(state.decide(b, later));
+        state.end(later);
+        assert!(!state.decide(a, early), "a close after it decided");
+        assert_eq!(state.decided.len(), 2);
+        state.end(early);
+        assert!(state.decided.is_empty());
+        assert!(state.going.is_empty());
     }
 }

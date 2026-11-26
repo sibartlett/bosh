@@ -698,6 +698,42 @@ async fn a_change_put_back_opens_again_what_opened_with_it_meanwhile() {
 }
 
 #[tokio::test]
+async fn a_change_put_back_doesnt_open_again_what_a_retry_opened_with_the_same_settings() {
+    let s = setup().await;
+    let id = create(&s, "eu").await;
+    // It couldn't open at start, for a moment.
+    s.seen.fails.store(1, Ordering::SeqCst);
+    assert!(s.connections.open(id).await.is_err());
+    // The health check's retry reads "eu", then waits to open.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.seen.held.lock().unwrap() = Some((2, gate.clone()));
+    let retry = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.check_health().await }
+    });
+    until(|| s.seen.calls.load(Ordering::SeqCst) == 2).await;
+    // A change's open waits too, and will fail.
+    *s.seen.slow.lock().unwrap() = vec!["nowhere-slow".into()];
+    let change = tokio::spawn({
+        let connections = s.connections.clone();
+        async move { connections.change(id, None, json!({ "region": "nowhere-slow" })).await }
+    });
+    until(|| s.seen.waiting.load(Ordering::SeqCst) == 1).await;
+    // The retry opens with "eu" first.
+    gate.add_permits(1);
+    retry.await.unwrap();
+    let open = s.connections.get(id).expect("the retry opened it");
+    s.seen.gate.add_permits(1);
+    assert!(change.await.unwrap().is_err());
+    assert_eq!(region(&s, id).await, "eu", "put back");
+    // What's open already has what was put back: it isn't opened again.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(s.seen.calls.load(Ordering::SeqCst), 3);
+    assert!(Arc::ptr_eq(&s.connections.get(id).unwrap(), &open));
+    assert_eq!(s.seen.closed.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn a_connection_closed_while_it_opens_again_stays_closed() {
     let s = setup().await;
     let id = create(&s, "eu").await;
