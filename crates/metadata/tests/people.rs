@@ -704,7 +704,26 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
     // language): it stays until the new best is fetched, then goes.
     s.refresh(work, "949", |found| found.artwork.retain(|a| a.kind != "poster" || a.language.is_none())).await;
     assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
-    assert_eq!(fetch_all(&s).await, [("poster".to_owned(), "heat-plain.jpg".to_owned())]);
+    // Its blob lost, the best is fetched all the same, beside it.
+    let shown: String =
+        sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
+            .bind(work)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    s.catalog.blob_missing(shown.trim_start_matches("blob:")).await.unwrap();
+    let mut to_fetch: Vec<String> = s
+        .catalog
+        .artwork_to_fetch(None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.url.rsplit('/').next().unwrap().to_owned())
+        .collect();
+    to_fetch.sort();
+    assert_eq!(to_fetch, ["heat-plain.jpg", "poster949.jpg"]);
+    let plain = s.catalog.artwork_to_fetch(None, 10).await.unwrap().into_iter().find(|p| p.url.ends_with("plain.jpg"));
+    assert!(s.catalog.artwork_fetched(&plain.unwrap(), &"f".repeat(64), Some(1), Some(1)).await.unwrap());
     let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     assert_eq!(chosen(&s).await, [None]);
     assert_eq!(posters.len(), 1, "{posters:?}");

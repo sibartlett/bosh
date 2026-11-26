@@ -154,7 +154,7 @@ impl Refresher {
                     }
                 };
                 let found = Metadata { language: Some(detail.language.clone()), ..crate::metadata(&movie, country) };
-                match self.write(work, provider.provider(), &found).await? {
+                match self.write(library, work, provider.provider(), &found).await? {
                     Written::Matched | Written::KeptApart => refreshed.refreshed += 1,
                     Written::Merged { .. } => refreshed.merged += 1,
                     Written::Stale => refreshed.stale += 1,
@@ -172,17 +172,26 @@ impl Refresher {
 }
 
 impl Refresher {
-    /// Writes what the provider says of `work` now. A work that changed
-    /// while it was asked (edited, or its credits written by matching) is
-    /// written at its new revision: the answer is as new.
-    async fn write(&self, work: &MatchedWork, provider: &str, found: &Metadata) -> Result<Written, CatalogError> {
+    /// Writes what the provider says of `work`, of `library`, now. A work
+    /// that changed while it was asked (edited, or its credits written by
+    /// matching) is written at its new revision, the answer being as new,
+    /// if it's still one to refresh with the same ids.
+    async fn write(
+        &self,
+        library: Uuid,
+        work: &MatchedWork,
+        provider: &str,
+        found: &Metadata,
+    ) -> Result<Written, CatalogError> {
         let written = self.catalog.write_metadata(work.id, work.revision, provider, found, false).await?;
         if written != Written::Stale {
             return Ok(written);
         }
-        match self.catalog.work_revision(work.id).await? {
-            Some(revision) => self.catalog.write_metadata(work.id, revision, provider, found, false).await,
-            None => Ok(Written::Stale),
+        match self.catalog.matched_work(library, &work.kind, work.id).await? {
+            Some(now) if now.ids == work.ids => {
+                self.catalog.write_metadata(work.id, now.revision, provider, found, false).await
+            }
+            _ => Ok(Written::Stale),
         }
     }
 }

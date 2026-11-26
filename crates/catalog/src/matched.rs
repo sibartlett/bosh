@@ -278,6 +278,28 @@ impl Catalog {
         after: Option<Uuid>,
         limit: u32,
     ) -> Result<Vec<MatchedWork>, CatalogError> {
+        self.matched_in(library, kind, None, after, limit).await
+    }
+
+    /// `work`, if it's one of [`Catalog::matched_works`] of `library`
+    /// still: as it is now.
+    pub async fn matched_work(
+        &self,
+        library: Uuid,
+        kind: &str,
+        work: Uuid,
+    ) -> Result<Option<MatchedWork>, CatalogError> {
+        Ok(self.matched_in(library, kind, Some(work), None, 1).await?.pop())
+    }
+
+    async fn matched_in(
+        &self,
+        library: Uuid,
+        kind: &str,
+        only: Option<Uuid>,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<MatchedWork>, CatalogError> {
         let limit = i64::from(limit);
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
@@ -288,12 +310,13 @@ impl Catalog {
                                  JOIN libraries this ON this.id = ?1
                                  WHERE o.work_id = w.id AND o.library_id != ?1
                                    AND (l.language != this.language OR l.country != this.country))
-                 AND (?3 IS NULL OR w.id > ?3)
+                 AND (?3 IS NULL OR w.id > ?3) AND (?5 IS NULL OR w.id = ?5)
                ORDER BY w.id LIMIT ?4"#,
             library,
             kind,
             after,
-            limit
+            limit,
+            only
         )
         .fetch_all(&mut *read)
         .await?;
@@ -978,9 +1001,11 @@ async fn apply(
     if !replaced.is_empty() {
         details.insert("replaced".into(), Value::Object(replaced));
     }
+    // The text is in the library's language once the provider wrote it.
+    let wrote_text = !locked && (!sources.contains_key("title") || !sources.contains_key("summary"));
     let field_sources = Value::Object(sources).to_string();
     let details = Value::Object(details).to_string();
-    let language = found.language.clone().unwrap_or(current.language);
+    let language = found.language.clone().filter(|_| wrote_text).unwrap_or(current.language);
     let sort = sort_title(&title);
     sqlx::query!(
         "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'

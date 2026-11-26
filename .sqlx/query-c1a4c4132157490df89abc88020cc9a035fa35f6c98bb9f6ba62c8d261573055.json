@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision FROM works w\n               WHERE w.origin = 'provider' AND w.kind = ?2 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND NOT EXISTS (SELECT 1 FROM library_works o JOIN libraries l ON l.id = o.library_id\n                                 JOIN libraries this ON this.id = ?1\n                                 WHERE o.work_id = w.id AND o.library_id != ?1\n                                   AND (l.language != this.language OR l.country != this.country))\n                 AND (?3 IS NULL OR w.id > ?3) AND (?5 IS NULL OR w.id = ?5)\n               ORDER BY w.id LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c1a4c4132157490df89abc88020cc9a035fa35f6c98bb9f6ba62c8d261573055"
+}
