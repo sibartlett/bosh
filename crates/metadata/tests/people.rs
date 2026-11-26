@@ -529,12 +529,19 @@ async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
     assert_eq!(by_owner, [false, true], "the copy chosen for it is the owner's choice");
 }
 
+/// The works holding a copy, by the copies' work.
+async fn works_of_copies(s: &Setup) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT DISTINCT work_id FROM copies ORDER BY work_id").fetch_all(s.db.read()).await.unwrap()
+}
+
 #[tokio::test]
-async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
+async fn a_refresh_merges_a_work_into_another_holding_its_id() {
     let s = setup().await;
     let heat = s.add(1, "Heat", 1995).await;
     let ronin = s.add(2, "Ronin", 1998).await;
     s.run().await;
+    // Ronin came to hold Heat's IMDb id, and Heat's credits are asked for
+    // again: the refresh finds the two the same.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE work_ids SET work_id = ?2 WHERE work_id = ?1 AND provider = 'imdb'")
         .bind(heat)
@@ -545,31 +552,63 @@ async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
     sqlx::query("UPDATE works SET credits_refreshed = NULL WHERE id = ?1").bind(heat).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 
-    let seq = |s: &Setup| {
-        let db = s.db.clone();
-        async move {
-            sqlx::query_scalar::<_, i64>("SELECT seq FROM works WHERE id = ?1")
-                .bind(heat)
-                .fetch_one(db.read())
-                .await
-                .unwrap()
-        }
-    };
-    let before = seq(&s).await;
-    s.run().await;
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4, "its credits written all the same");
-    assert!(seq(&s).await > before, "and it's marked changed");
-    // A refresh there without credits leaves them.
-    let revision = s.catalog.work_revision(heat).await.unwrap().unwrap();
-    let movie =
-        metadata::provider(&s.connections).await.unwrap().unwrap().movie("949", "en-US").await.unwrap().unwrap();
-    let mut found = metadata::metadata(&movie, "US");
-    found.credits.clear();
-    s.catalog.write_metadata(heat, revision, "tmdb", &found, false).await.unwrap();
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    assert_eq!(s.run().await.merged, 1);
+    assert_eq!(s.catalog.work_revision(heat).await.unwrap(), None, "merged away");
+    assert_eq!(works_of_copies(&s).await, [ronin], "its copy went to the work holding the id");
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked, "not asked again");
+}
+
+#[tokio::test]
+async fn a_refresh_brings_a_work_waiting_with_its_id_to_it() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // A copy whose name gave Heat's IMDb id, not matched yet.
+    let waiting = s.add(2, "Heat Directors Cut", 1995).await;
+    s.sql("UPDATE work_ids SET work_id = ?1 WHERE provider = 'imdb'", waiting).await;
+
+    assert_eq!(s.refresh(heat, "949", |_| {}).await, catalog::Written::Merged { into: heat });
+    assert_eq!(s.catalog.work_revision(waiting).await.unwrap(), None, "the one waiting went");
+    assert_eq!(works_of_copies(&s).await, [heat]);
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert!(facts.ids.contains(&("imdb".into(), "tt0113277".into())), "{:?}", facts.ids);
+    assert_eq!(facts.origin, "provider");
+}
+
+#[tokio::test]
+async fn a_refresh_of_a_work_kept_apart_is_written_without_the_id_the_other_holds() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // One the provider finds nothing for, which waits.
+    let other = s.add(2, "Nothing Like It", 1950).await;
+    assert_eq!(s.run().await.waiting, 1);
+    s.sql("UPDATE work_ids SET work_id = ?1 WHERE provider = 'imdb'", other).await;
+    let (low, high) = if heat < other { (heat, other) } else { (other, heat) };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO works_apart (work_a, work_b) VALUES (?1, ?2)")
+        .bind(low)
+        .bind(high)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let written = s.refresh(heat, "949", |found| found.title = "Heat Again".into()).await;
+    assert_eq!(written, catalog::Written::KeptApart);
+    let facts = s.catalog.work_facts(&[heat, other]).await.unwrap();
+    assert!(!facts[&heat].ids.iter().any(|(p, _)| p == "imdb"), "the id stays the other's");
+    assert!(facts[&other].ids.iter().any(|(p, _)| p == "imdb"));
+    let title: String =
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(title, "Heat Again", "the rest is written");
+    // Its credits are written, so they aren't asked for again.
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked);
 }
 
 #[tokio::test]

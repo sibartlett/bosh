@@ -171,10 +171,13 @@ pub enum Written {
     /// The work is the provider's now.
     Matched,
     /// Another work had one of its ids: the work's copies (and anything
-    /// people had of it) moved there, and the work went.
+    /// people had of it) moved there, and the work went. A refresh that
+    /// finds the other waiting for its match brings that one to the work
+    /// instead: `into` is the work itself.
     Merged { into: Uuid },
     /// Another work has one of its ids, but the owner keeps the two apart:
-    /// it waits in Needs a match.
+    /// a match waits in Needs a match, and a refresh is written without
+    /// that id.
     KeptApart,
     /// The work changed or went meanwhile: nothing was written.
     Stale,
@@ -315,7 +318,10 @@ impl Catalog {
     /// match, or a choice in Needs a match). Another match replaces the
     /// ids the work had, and the provider's fields even where the new one
     /// has nothing; what the owner set stays. A work another already has
-    /// one of the ids of is merged into it, unless they're kept apart.
+    /// one of the ids of is merged into it, unless they're kept apart
+    /// (catalog.md#identity-and-ids); a refresh that finds the other still
+    /// waiting for its match brings that one here instead, and one kept
+    /// apart is refreshed without the id the other holds.
     pub async fn write_metadata(
         &self,
         work: Uuid,
@@ -357,45 +363,39 @@ impl Catalog {
             }
         }
         let written = match other {
-            Some(_) if !rematch => {
-                // Another work took one of its ids meanwhile: matching
-                // merges them, not a refresh. Its credits are written all
-                // the same, so they aren't asked for again and again.
-                let held = sqlx::query!(
-                    r#"SELECT language, refresh_locked AS "locked!: bool" FROM works WHERE id = ?1"#,
-                    work
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                if held.locked || found.credits.is_empty() {
-                    sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now)
-                        .execute(&mut *tx)
-                        .await?;
-                } else {
-                    let seq = next_seq(&mut tx).await?;
-                    write_credits(&mut tx, &self.context, work, provider, &held.language, &found.credits, seq, now)
-                        .await?;
-                    // Changed, for whatever lists it.
-                    sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+            Some(other) if kept_apart(&mut tx, work, other).await? => {
+                if rematch {
+                    return Ok(Written::KeptApart);
+                }
+                // A refresh writes what it can: the id stays the other's.
+                let seq = next_seq(&mut tx).await?;
+                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
+                Written::KeptApart
+            }
+            // A refresh found the work another holds an id of is still
+            // waiting for its match: that one is this one, and comes here
+            // (catalog.md#identity-and-ids), as matching would bring it.
+            Some(other) if !rematch && origin_of(&mut tx, other).await? == "unidentified" => {
+                let seq = next_seq(&mut tx).await?;
+                merge(&mut tx, other, work, seq, now).await?;
+                crate::local::local_artwork(&mut tx, &self.context, work).await?;
+                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
+                Written::Merged { into: work }
+            }
+            Some(into) => {
+                let seq = next_seq(&mut tx).await?;
+                if rematch {
+                    // The owner's choice goes with its copies (scanning.md#identifying).
+                    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work)
                         .execute(&mut *tx)
                         .await?;
                 }
-                tx.commit().await?;
-                return Ok(Written::Stale);
-            }
-            Some(into) if kept_apart(&mut tx, work, into).await? => return Ok(Written::KeptApart),
-            Some(into) => {
-                let seq = next_seq(&mut tx).await?;
-                // The owner's choice goes with its copies (scanning.md#identifying).
-                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut *tx).await?;
                 merge(&mut tx, work, into, seq, now).await?;
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata, as matching does.
-                let origin =
-                    sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", into).fetch_one(&mut *tx).await?;
-                if origin == "unidentified" {
-                    apply(&mut tx, &self.context, into, &row.kind, provider, found, true, seq, now).await?;
+                if origin_of(&mut tx, into).await? == "unidentified" {
+                    apply(&mut tx, &self.context, into, &row.kind, provider, found, rematch, seq, now).await?;
                 }
                 Written::Merged { into }
             }
@@ -529,6 +529,10 @@ pub(crate) async fn ids_of(
         .into_iter()
         .map(|row| (row.provider, row.value))
         .collect())
+}
+
+async fn origin_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<String, CatalogError> {
+    Ok(sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", work).fetch_one(&mut **tx).await?)
 }
 
 pub(crate) async fn kept_apart(tx: &mut Transaction<'static, Sqlite>, a: Uuid, b: Uuid) -> Result<bool, CatalogError> {

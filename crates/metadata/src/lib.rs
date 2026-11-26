@@ -284,8 +284,10 @@ impl Matcher {
                         continue;
                     }
                 };
-                if self.catalog.write_metadata(work.id, work.revision, own, &found, false).await? == Written::Matched {
-                    matched.credited += 1;
+                match self.catalog.write_metadata(work.id, work.revision, own, &found, false).await? {
+                    Written::Matched | Written::KeptApart => matched.credited += 1,
+                    Written::Merged { .. } => matched.merged += 1,
+                    Written::Stale => {}
                 }
             }
             if let Some(err) = failed {
