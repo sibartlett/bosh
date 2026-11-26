@@ -54,10 +54,13 @@ export function refusedWords(refusal: PinRefusal, name: string): { title: string
 
 /**
  * Focus to the PIN field for typing on: not on a touch screen, whose
- * keyboard would cover the number pad.
+ * keyboard would cover the number pad (a TV's opens only on OK). Whether
+ * it went there.
  */
-export function typeFocus(field: HTMLInputElement | null) {
-  if (globalThis.matchMedia?.("(pointer: fine)").matches ?? true) field?.focus();
+export function typeFocus(field: HTMLInputElement | null): boolean {
+  const typing = document.documentElement.classList.contains("tv") || (globalThis.matchMedia?.("(pointer: fine)").matches ?? true);
+  if (typing && field) field.focus();
+  return typing && !!field;
 }
 
 /** How long a resting PIN still rests, said: "Try again in 14 minutes." */
@@ -158,6 +161,9 @@ export function PinPad(props: {
   const { t } = useTranslation("profiles");
   const id = useId();
   const note = useId();
+  useEffect(() => {
+    if (props.autoFocus) typeFocus(props.inputRef.current);
+  }, []);
   const press = (key: (typeof keys)[number]) => {
     if (props.readOnly) return;
     props.onChange(key === "erase" ? props.value.slice(0, -1) : digits(props.value + key));
@@ -181,7 +187,6 @@ export function PinPad(props: {
         maxLength={6}
         autoComplete="off"
         aria-labelledby={props.labelledBy}
-        autoFocus={props.autoFocus}
         aria-describedby={note}
         aria-invalid={props.error ? true : undefined}
         readOnly={props.readOnly}

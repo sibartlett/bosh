@@ -19,7 +19,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, type Me } from "./api";
+import { api, call, Failure, type Me } from "./api";
 import { audioLabel, clock } from "./format";
 import { i18n, t } from "./i18n";
 import { Measurer } from "./measure";
@@ -457,7 +457,7 @@ export function PlayerPage(props: {
   } else if (error) {
     card = (
       <ErrorCard
-        problem={visible(problemOf(error), info.isSuccess, error)}
+        problem={visible(problemOf(error), !!info.data && !(info.error instanceof Failure && info.error.status === 404), error)}
         title={title}
         admin={admin}
         onRetry={() => {

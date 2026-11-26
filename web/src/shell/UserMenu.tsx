@@ -139,11 +139,12 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
     const chosen = props.picks.find((p) => p.id === switching.variables?.profile);
     if (!refusal || !chosen) return;
     // The faces were out of date: asked for again.
-    if (["needed", "gone", "stopped"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
     if (refusal.kind === "needed") setAsking(chosen);
-  }, [refusal?.kind]);
+  }, [switching.error]);
   const others = props.picks.filter((p) => !p.current);
-  if (!others.length) return null;
+  // What went wrong is said, though the profile it was about has gone.
+  if (!others.length && !refusal) return null;
   if (asking) {
     return (
       <AskPin
@@ -211,12 +212,14 @@ function AskPin(props: { pick: Pick; main?: Pick; onSwitched: (me: Me) => void; 
   const { pick } = props;
   const pin = usePinSwitch(pick.id, props.onSwitched);
   const titleId = useId();
+  const back = useRef<HTMLButtonElement>(null);
+  // Into the form, wherever focus was (the face chosen has gone).
   useEffect(() => {
-    typeFocus(pin.input.current);
+    if (!typeFocus(pin.input.current)) back.current?.focus();
   }, []);
   return (
     <form className="pin-menu gap-2 px-1 pt-1 pb-2" noValidate aria-labelledby={titleId} aria-busy={pin.pending || undefined} onSubmit={pin.submit}>
-      <button type="button" className="sw-back" onClick={props.onBack}>
+      <button ref={back} type="button" className="sw-back" onClick={props.onBack}>
         <Icon name="left" className="size-4" />
         {t("switcher.back")}
       </button>

@@ -31,7 +31,7 @@ export function WhoIsWatchingPage() {
   useEffect(() => {
     if (!refusal || !chosen) return;
     // The faces were out of date: asked for again.
-    if (["needed", "gone", "stopped"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
     if (refusal.kind === "needed") navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
