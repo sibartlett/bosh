@@ -198,6 +198,22 @@ test("each way a close call was settled is said", async () => {
   expect(said({ settled: "something_new" })).toBe("Other candidates scored the same.");
 });
 
+test("one taken by its title alone says how far off its year is", async () => {
+  const { settledText } = await import("./attention");
+  const beast = {
+    ...wish,
+    title: "Beast",
+    year: 2024,
+    parsed: { title: "Beast", year: 2026 },
+    chosen: { ...wish.chosen, title: "Beast", year: 2024, years_off: 2 },
+  };
+  const said = (more: Record<string, unknown>) => settledText({ ...beast, ...more } as typeof wish);
+  expect(said({ settled: "year" })).toBe("The year in the file name is 2026; this one is 2024. Of those with the same title, its year is nearest.");
+  expect(said({ settled: "title" })).toBe("The year in the file name is 2026; this one is 2024. It's the only candidate with the same title.");
+  expect(said({ settled: "year", parsed: undefined })).toBe("Its year is 2 years off the file name's. Of those with the same title, its year is nearest.");
+  expect(settledText({ ...wish, settled: "title" } as typeof wish)).toBe("It's the only candidate with the same title.");
+});
+
 test("saying a close call is right takes it off, said where it was", async () => {
   let kept = false;
   const sent = signedIn({

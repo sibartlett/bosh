@@ -111,8 +111,8 @@ pub struct CopyLengths {
 /// beside Needs a match for the owner to check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CloseCall {
-    /// What settled it: `score`, `runtime`, `votes`, `popularity` or
-    /// `order`.
+    /// What settled it: `score`, `title`, `runtime`, `year`, `votes`,
+    /// `popularity` or `order`.
     pub settled: String,
     /// The candidate taken.
     pub chosen: MatchCandidate,

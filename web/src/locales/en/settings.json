@@ -384,6 +384,8 @@
       "line": "Bosh matched these, but another candidate came close. They play as matched. Choose another here, open one to look closer, or say it's right.",
       "settled": {
         "score": "It scored {{score, number}}, a little ahead of the next at {{next, number}}.",
+        "title": "It's the only candidate with the same title.",
+        "year": "Of those with the same title, its year is nearest.",
         "runtimeIs": "Its runtime, {{minutes, number}} min, is the one close to this copy's.",
         "runtime": "Its runtime is the one close to this copy's.",
         "votesAre_one": "It has the most votes on TMDB: {{votes}}, against {{next}}.",
@@ -395,6 +397,9 @@
         "order_other": "TMDB listed it before the {{shown}} others that scored the same.",
         "other": "Other candidates scored the same."
       },
+      "yearGap": "The year in the file name is {{file}}; this one is {{year}}.",
+      "yearsOff_one": "Its year is {{shown}} year off the file name's.",
+      "yearsOff_other": "Its year is {{shown}} years off the file name's.",
       "over": "Over",
       "runnerUp": "{{name}} · {{provider}} {{id}}",
       "open": "Open",

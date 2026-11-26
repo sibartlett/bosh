@@ -51,6 +51,11 @@ fn movies() -> Vec<FakeMovie> {
         FakeMovie { popularity: 5.0, votes: 3, runtime: 12, ..FakeMovie::new(1_136_496, "Wish", "2023-03-01") },
         FakeMovie { popularity: 4.0, votes: 2400, runtime: 95, ..FakeMovie::new(1_022_796, "Wish", "2023-11-13") },
         FakeMovie { popularity: 0.6, votes: 1, runtime: 80, ..FakeMovie::new(1_257_708, "Wish", "2023-06-01") },
+        // Beast (2026) has none of its year: two of the same title from
+        // 2024, and one from 2016.
+        FakeMovie { popularity: 3.0, votes: 300, runtime: 146, ..FakeMovie::new(1_094_473, "The Beast", "2024-02-01") },
+        FakeMovie { popularity: 9.0, votes: 900, runtime: 93, ..FakeMovie::new(1_180_221, "Beast", "2024-05-01") },
+        FakeMovie { popularity: 1.0, votes: 50, runtime: 101, ..FakeMovie::new(829_402, "Beast", "2016-08-11") },
     ]
 }
 
@@ -303,6 +308,71 @@ async fn a_tie_waits_for_the_probe_for_a_while() {
     let matched = s.run().await;
     assert_eq!((matched.held, matched.matched), (0, 1), "{matched:?}");
     assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1022796"), "by votes, then");
+}
+
+/// Gives the work's copies a duration, as the probe would.
+async fn probed(s: &Setup, work: Uuid, minutes: i64) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+        .bind(work)
+        .bind(minutes * 60_000)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_title_alone_takes_one_a_few_years_off_as_a_close_call() {
+    let s = setup().await;
+    let beast = s.add("Beast", Some(2026), &[]).await;
+    probe_tried(&s, beast).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (1, 0), "{matched:?}");
+    assert_eq!(tmdb_of(&s, beast).await.as_deref(), Some("1180221"), "of the two from 2024, the most voted");
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    let call = &calls.items[0].call;
+    assert_eq!(call.settled, "votes");
+    let off: Vec<(&str, Option<i64>)> = call.chosen.reasons.iter().map(|r| (r.kind.as_str(), r.years_off)).collect();
+    assert_eq!(off, [("title_same", None), ("year_off", Some(2))], "it says how far off its year is");
+    let mut runners_up: Vec<&str> = call.runners_up.iter().map(|c| c.id.as_str()).collect();
+    runners_up.sort_unstable();
+    assert_eq!(runners_up, ["1094473", "829402"], "the others of the same title");
+}
+
+#[tokio::test]
+async fn the_title_alone_goes_by_the_runtime_where_the_copy_is_probed() {
+    let s = setup().await;
+    let beast = s.add("Beast", Some(2026), &[]).await;
+    probed(&s, beast, 145).await;
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, beast).await.as_deref(), Some("1094473"), "The Beast's 146 minutes");
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().items[0].call.settled, "runtime");
+
+    // One far off is taken when its runtime agrees.
+    let older = s.add("Beast", Some(2006), &[]).await;
+    probed(&s, older, 100).await;
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, older).await.as_deref(), Some("829402"), "ten years off, but 101 minutes");
+}
+
+#[tokio::test]
+async fn the_title_alone_doesnt_take_one_far_off_or_without_a_year() {
+    let s = setup().await;
+    let far = s.add("Beast", Some(2008), &[]).await;
+    let none = s.add("Beast", None, &[]).await;
+    probe_tried(&s, far).await;
+    probe_tried(&s, none).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (0, 2), "{matched:?}");
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn the_title_alone_waits_for_the_probe() {
+    let s = setup().await;
+    s.add("Beast", Some(2026), &[]).await;
+    assert_eq!(s.run().await.held, 1);
 }
 
 #[tokio::test]

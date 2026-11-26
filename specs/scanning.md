@@ -454,6 +454,18 @@ A copy's work is decided by the first of these that answers:
   year. Without a year, the only candidate with the same title is taken;
   namesakes wait for a match unless the runtime singles one out, or one
   has ten times the next one's votes, and at least 100.
+- **The title counts for more than the year**, as in Plex: with a year in
+  the name, when none can be taken by the rules above but candidates have
+  exactly the same title (or original title, folded), one of them is
+  taken all the same, always as a close call: the one whose runtime is
+  near the copy's (waiting for the probe as a tie does), then the one
+  whose year is nearest the name's, then by votes, popularity and the
+  provider's order. "Beast (2026)", against "The Beast" (2024) and
+  "Beast" (2024), is taken so. Still waiting: a copy with no candidate of
+  the same title, one without a year in its name (as above), and a
+  candidate more than five years off, or without a year, unless its
+  runtime agrees: a remake from another decade isn't taken by the name
+  alone.
 - Identifying a copy to a work that exists merges it there, as another
   copy; two works found to share an external id are merged
   ([catalog.md](catalog.md#identity-and-ids)).
@@ -475,8 +487,10 @@ their posters, years and why they scored as they did:
 - **Close calls** are listed quietly under the works waiting ("Matched,
   worth a look"), not counted in the tab's badge: each work matched
   without a clear lead, with what settled it (a score only a little
-  ahead, the runtime, votes, popularity or the provider's order), the
-  candidate taken and the runners-up. The work plays and browses as
+  ahead, the runtime, votes, popularity or the provider's order; taken
+  by the title alone, how far off its year is, and that it was the only
+  one with the title or the nearest year), the candidate taken and the
+  runners-up. The work plays and browses as
   matched. From the list the owner opens the work and uses Fix the match
   ([web.md](web.md#a-works-page)), chooses a runner-up in place, or says
   it's right; each takes it off the list, and makes the match the owner's

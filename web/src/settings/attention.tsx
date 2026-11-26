@@ -248,14 +248,30 @@ export function NeedsMatchPage() {
   );
 }
 
-/** What settled a close call, in words: what the server says, drawn. */
+/** What settled a close call, in words: what the server says, drawn. Taken by its title alone, how far off its year is first. */
 export function settledText(item: CloseCall): string {
+  const how = settledHow(item);
+  const off = item.chosen.years_off;
+  if (off == null || off < 2) return how;
+  const fileYear = item.parsed?.year;
+  const gap =
+    fileYear != null && item.chosen.year != null
+      ? translate("settings:attention.close.yearGap", { file: String(fileYear), year: String(item.chosen.year) })
+      : translate("settings:attention.close.yearsOff", { count: off, shown: count(off) });
+  return `${gap} ${how}`;
+}
+
+function settledHow(item: CloseCall): string {
   const { chosen, runners_up: others } = item;
   const alike = others.filter((other) => other.score === chosen.score);
   const shown = count(alike.length);
   switch (item.settled) {
     case "score":
       return translate("settings:attention.close.settled.score", { score: chosen.score, next: others[0]?.score ?? 0 });
+    case "title":
+      return translate("settings:attention.close.settled.title");
+    case "year":
+      return translate("settings:attention.close.settled.year");
     case "runtime":
       return chosen.runtime != null
         ? translate("settings:attention.close.settled.runtimeIs", { minutes: chosen.runtime })

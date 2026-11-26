@@ -53,9 +53,9 @@ struct Server {
 
 fn movies() -> Vec<FakeMovie> {
     vec![
-        FakeMovie { runtime: 93, popularity: 0.2, ..FakeMovie::new(829402, "Beast", "2022-08-11") },
-        FakeMovie { runtime: 118, ..FakeMovie::new(1094473, "The Beast", "2024-02-01") },
-        FakeMovie { runtime: 131, popularity: 0.5, ..FakeMovie::new(1180221, "Beast", "2024-05-01") },
+        FakeMovie { runtime: 93, popularity: 0.2, ..FakeMovie::new(829402, "Beast", "2016-08-11") },
+        FakeMovie { runtime: 118, ..FakeMovie::new(1094473, "The Beast", "2019-02-01") },
+        FakeMovie { runtime: 131, popularity: 0.5, ..FakeMovie::new(1180221, "Beast", "2019-05-01") },
         FakeMovie { imdb: Some("tt0113277"), ..FakeMovie::new(949, "Heat", "1995-12-15") },
         FakeMovie { votes: 3, ..FakeMovie::new(1136496, "Wish", "2023-03-01") },
         FakeMovie { votes: 2400, runtime: 95, ..FakeMovie::new(1022796, "Wish", "2023-11-13") },
@@ -63,7 +63,8 @@ fn movies() -> Vec<FakeMovie> {
 }
 
 /// A movie library with Beast (2026) in it, which TMDB has none of (two
-/// from 2024, one from 2022), and a TMDB connection.
+/// from 2019, one from 2016: too far off to be taken by the title alone),
+/// and a TMDB connection.
 async fn server(viewer: Viewer) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -111,9 +112,17 @@ async fn server(viewer: Viewer) -> Server {
     };
     let guess = Guess { kind: "movie", title: "Beast".into(), year: Some(2026), ids: Vec::new(), edition: None };
     let beast = catalog.add_copy(location, vec![part], &guess).await.unwrap();
+    // As though the probe had tried its file, matching doesn't wait for it.
+    let probed = async |sql: &'static str| {
+        let mut tx = db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    probed("UPDATE files SET probe_tries = 1").await;
     let matcher = Matcher::new(context.clone(), catalog.clone(), connections.clone());
     let matched = matcher.match_library(added.library.id, || false).await.unwrap();
     assert_eq!(matched.waiting, 1, "{matched:?}");
+    probed("UPDATE files SET probe_tries = 0").await;
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
@@ -207,14 +216,15 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     assert_eq!(item["tried"], "2026-11-18T11:06:40Z");
     let candidates = item["candidates"].as_array().unwrap();
     assert!(candidates.len() >= 2, "{candidates:?}");
-    // "The Beast" (2024) and "Beast" (2024) score alike: the same title
-    // once an article is left out, and a year two off: neither is taken.
+    // "The Beast" (2019) and "Beast" (2019) score alike: the same title
+    // once an article is left out, and a year seven off: neither is taken,
+    // even by the title alone.
     let best = &candidates[0];
     assert_eq!(best["provider"], "tmdb");
     assert!(matches!(best["id"].as_str(), Some("1094473" | "1180221")), "{best}");
     assert_eq!(best["score"], candidates[1]["score"]);
-    assert_eq!(best["year"], 2024);
-    assert_eq!((best["same_title"].as_bool(), best["years_off"].as_u64()), (Some(true), Some(2)));
+    assert_eq!(best["year"], 2019);
+    assert_eq!((best["same_title"].as_bool(), best["years_off"].as_u64()), (Some(true), Some(7)));
     let reasons: Vec<(&str, bool)> = best["reasons"]
         .as_array()
         .unwrap()
@@ -226,7 +236,7 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     let poster = best["poster"].as_str().unwrap();
     assert_eq!(poster, format!("/api/v1/metadata/posters/tmdb/poster{}.jpg", best["id"].as_str().unwrap()));
     let beast = candidates.iter().find(|c| c["id"] == "829402").unwrap();
-    assert_eq!(beast["reasons"][1], json!({ "kind": "year_off", "good": false, "years_off": 4 }));
+    assert_eq!(beast["reasons"][1], json!({ "kind": "year_off", "good": false, "years_off": 10 }));
 
     // One library's, or another's.
     let only = s.get(&format!("/api/v1/libraries/needs-match?library={}", s.library)).await;

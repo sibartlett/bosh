@@ -190,7 +190,10 @@ pub(crate) struct CloseCallInfo {
     matched: String,
     /// What settled it: `score` (it scored best, but not by much),
     /// `runtime` (only its runtime is near the copy's), `votes`,
-    /// `popularity` or `order` (the provider's). More may come.
+    /// `popularity` or `order` (the provider's); or, taken by its title
+    /// alone with a year more than one off (`chosen.years_off` says how
+    /// far), `title` (the only one with it) or `year` (the nearest year of
+    /// those with it), as well as `runtime` and the rest. More may come.
     settled: String,
     /// The candidate taken.
     chosen: CandidateInfo,
