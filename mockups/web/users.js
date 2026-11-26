@@ -13,7 +13,7 @@
     twoStepAll: false, sso: false,
     invites: [
       { id: 'inv-1', for: 'Sam, next door', role: 'member', libraries: ['library', 'shows'], age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Not for kids'], show: [], showOnly: false, home: false, made: '2026-11-24T19:40', expires: '2026-12-01', state: 'waiting', by: 'Simon' },
-      { id: 'inv-2', for: 'Grandma', role: 'member', libraries: 'all', age: { how: 'none' }, hide: ['Scary'], show: ['Family Night'], showOnly: false, home: false, made: '2026-11-20T10:05', expires: '2026-11-27', state: 'waiting', by: 'Jordan' },
+      { id: 'inv-2', for: 'Grandma', role: 'member', libraries: 'all', age: { how: 'none' }, hide: ['Scary'], show: [], showOnly: false, home: false, made: '2026-11-20T10:05', expires: '2026-11-27', state: 'waiting', by: 'Jordan' },
       { id: 'inv-3', for: 'Priya', role: 'member', libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, home: false, made: '2026-10-18T12:00', state: 'used', used: '2026-10-20T18:31', usedBy: 'priya.n', by: 'Simon' },
       { id: 'inv-4', for: 'Old flatmate', role: 'member', libraries: 'all', age: { how: 'none' }, home: false, made: '2026-10-01T09:00', expires: '2026-10-08', state: 'expired', by: 'Simon' },
     ],
@@ -51,16 +51,18 @@
       <p>${svg('key')}<span><strong>An account</strong> is a person who signs in, with their own password. <a href="#settings/users/invitations/new">Invite them</a> to make one.</span></p>
       <p>${svg('users')}<span><strong>A profile</strong> is someone watching on an account, like a child on a parent's, with their own progress and limits. They don't sign in: add one with <span class="kbd-ish">${svg('plus')}Profile</span> on the account.</span></p>
     </div>`;
+  // One row per account, for scanning: who, their role and whether they use two-step on the
+  // first line; how they sign in, profiles, home and last seen on a quiet second line. The
+  // rest (sessions, home's meaning, the danger zone) is on the account's page.
   function accountRow(a) {
     const m = mainOf(a), others = a.profiles.slice(1).map(id => profiles[id]);
-    const facts = [a.home ? `<span class="hh-fact">${svg('home')}Home</span>` : '', a.twoStep ? `<span class="hh-fact">${svg('lock')}Two-step</span>` : `<span class="hh-fact quiet">No two-step</span>`].join('');
+    const badges = a.disabled ? '<span class="pill away">Disabled</span>'
+      : `${m.role !== 'member' ? `<span class="pill role-${m.role}">${roleName[m.role]}</span>` : ''}${a.twoStep ? `<span class="pill two-step">${svg('lock')}Two-step</span>` : ''}`;
+    const line = [`<span class="mono-ish">${esc(a.sign)}</span>`, a.profiles.length > 1 ? `${a.profiles.length} profiles` : '', a.home ? 'Home' : '',
+      a.disabled ? `Disabled since ${A.when(a.disabled + 'T09:00')}` : a.seen === 'now' ? '<span class="acct-now">Watching now</span>' : `Seen ${A.when(a.seen)}`].filter(Boolean).join(' · ');
     return `<li class="acct-row${a.disabled ? ' is-disabled' : ''}"><a href="#settings/users/a/${a.id}" class="acct-link">
       <span class="acct-faces">${avatar(m)}${others.slice(0, 3).map(p => avatar(p, 'small')).join('')}${others.length > 3 ? `<span class="hh-avatar small more" aria-hidden="true">+${others.length - 3}</span>` : ''}</span>
-      <span class="acct-who"><strong>${esc(m.name)}</strong><span class="acct-sign">${esc(a.sign)}${a.profiles.length > 1 ? ` · ${a.profiles.length} profiles` : ''}</span></span>
-      <span class="acct-role">${a.disabled ? '<span class="pill away">Disabled</span>' : `<span class="pill role-${m.role}">${roleName[m.role]}</span>`}</span>
-      <span class="acct-facts">${a.disabled ? `<span class="hh-fact quiet">Since ${A.when(a.disabled + 'T09:00')}</span>` : facts}</span>
-      <span class="acct-seen${a.seen === 'now' ? ' now' : ''}">${a.disabled ? '' : seen(a.seen)}</span>
-      ${svg('right', 'nav-go')}</a>${a.disabled ? '<span class="acct-add"></span>' : `<button type="button" class="btn quiet small acct-add" data-add-profile="${a.id}" aria-label="Add a profile to ${esc(possessive(m.name))} account">${svg('plus')}<span aria-hidden="true">Profile</span></button>`}</li>`;
+      <span class="acct-who"><span class="acct-name"><strong>${esc(m.name)}</strong>${badges}</span><span class="acct-sign">${line}</span></span></a>${a.disabled ? '<span class="acct-add"></span>' : `<button type="button" class="btn quiet small acct-add" data-add-profile="${a.id}" aria-label="Add a profile to ${esc(possessive(m.name))} account">${svg('plus')}<span aria-hidden="true">Profile</span></button>`}</li>`;
   }
   function accountsPage() {
     const count = k => accounts.filter(a => k === 'admins' ? ['owner', 'admin'].includes(mainOf(a).role) && !a.disabled : k === 'away' ? !a.home && !a.disabled : k === 'no-two-step' ? !a.twoStep && !a.disabled : k === 'disabled' ? !!a.disabled : true).length;
@@ -163,7 +165,7 @@
   const ageText = age => age.how === 'none' ? 'No age limit' : age.how === 'age' ? `Up to age ${age.age}` : `Up to ${age.rating} (${H.systems[age.country].short})`;
   const libsText = l => l === 'all' ? 'Every library' : l.map(H.libName).join(', ');
   const quoted = a => a.map(x => `“${x}”`).join(', ');
-  const lblText = i => [i.hide?.length ? `Hides ${quoted(i.hide)}` : '', i.show?.length ? `${i.showOnly ? 'Shows only' : 'Shows'} ${quoted(i.show)}` : ''].filter(Boolean).join(' · ');
+  const lblText = i => [i.hide?.length ? `Hides ${quoted(i.hide)}` : '', i.show?.length && (i.showOnly || i.age.how !== 'none') ? `${i.showOnly ? 'Shows only' : 'Shows'} ${quoted(i.show)}` : ''].filter(Boolean).join(' · ');
   function invitationsPage() {
     const waiting = U.invites.filter(i => i.state === 'waiting'), done = U.invites.filter(i => i.state !== 'waiting');
     const row = i => `<li class="inv-row is-${i.state}" id="${i.id}">
@@ -197,7 +199,7 @@
         ${d.ageHow === 'rating' ? `<div class="row lim-row"><div class="field"><label for="inv-country">Ratings of</label><div class="control"><select id="inv-country">${Object.keys(H.systems).map(c => `<option${c === d.country ? ' selected' : ''}>${c}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field grow"><label for="inv-rating">Up to</label><div class="control"><select id="inv-rating">${H.systems[d.country].ratings.map(([r, , m]) => `<option value="${r}"${r === d.rating ? ' selected' : ''}>${r}: ${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${d.ageHow === 'age' ? `<div class="field num"><label for="inv-agen">Age</label><div class="stepper"><button type="button" data-inv-age="-1" aria-label="Younger">${svg('minus')}</button><input id="inv-agen" type="number" inputmode="numeric" min="0" max="21" value="${d.age}"><button type="button" data-inv-age="1" aria-label="Older">${svg('plus')}</button></div></div>` : ''}
         <p class="hint">A birthday that grows the limit can be set once they've joined.</p>
-        ${H.labelsBlock({ scope: 'inv', key: 'new', l: d, T: null, subj: null })}` : `<p class="hint">Administrators see every library and every rating.</p>`}
+        ${H.labelsBlock({ scope: 'inv', key: 'new', l: d, T: null, subj: null, hasAge: d.ageHow !== 'none' })}` : `<p class="hint">Administrators see every library and every rating.</p>`}
         <div class="switch-row"><label class="switch" for="inv-home"><input type="checkbox" role="switch" id="inv-home"${d.home ? ' checked' : ''} aria-describedby="inv-home-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Lives here</span></label><p class="hint" id="inv-home-desc">Can cast to the TVs and speakers on the home network.</p></div>
         <div class="field inv-exp"><label for="inv-exp">Works until</label><div class="control"><select id="inv-exp">${[['1', 'Tomorrow'], ['7', 'In a week (December 2)'], ['30', 'In 30 days (December 25)']].map(([v, t]) => `<option value="${v}"${d.expires === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${svg('down', 'chev')}</div><p class="hint">Or until it's used once, whichever comes first.</p></div>
         <div class="form-actions"><button class="btn primary">Make the invitation</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>

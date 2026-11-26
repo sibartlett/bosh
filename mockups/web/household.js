@@ -68,7 +68,7 @@
   if (big) more.forEach((name, i) => {
     const id = name.toLowerCase();
     profiles[id] = { name, role: i === 3 ? 'admin' : 'member', tone: 1 + (i % 4), main: true, account: id, limits: limits(i % 5 === 0 ? { libraries: ['library', 'shows'], streams: 2 } : {}) };
-    accounts.push({ id, sign: id, home: i % 6 === 0, twoStep: i % 3 === 0, seen: `2026-${i % 2 ? '11' : '10'}-${String(1 + (i * 7) % 27).padStart(2, '0')}T${String(9 + i % 12).padStart(2, '0')}:20`, created: '2026-10-21', disabled: i === 17 ? '2026-11-12' : undefined, profiles: [id] });
+    accounts.push({ id, sign: id, home: i % 6 === 0, twoStep: i % 3 === 0, seen: `2026-${i % 2 ? '11' : '10'}-${String(1 + (i * 7) % 24).padStart(2, '0')}T${String(9 + i % 12).padStart(2, '0')}:20`, created: '2026-10-21', disabled: i === 17 ? '2026-11-12' : undefined, profiles: [id] });
   });
   const accountOf = id => accounts.find(a => a.id === id);
   // A new id for a profile or account, taken by nothing else.
@@ -178,6 +178,8 @@
     const share = age === null ? 1 : age >= 18 ? .97 : age >= 15 ? .82 : age >= 12 ? .58 : age >= 8 ? .34 : .2;
     let n = 0;
     for (const [lib, works] of Object.entries(libraryWorks)) if (seesLib(l, lib)) n += Math.round(works * (lib === 'kids-movies' ? Math.min(1, share * 2.6) : share) * (l.unrated ? 1 : .96) * (1 - .03 * l.hide.length));
+    // Only works with the shown labels: a few dozen per label, not a share of the catalog.
+    if (l.showOnly && l.show.length) n = Math.min(n, 18 * l.show.length);
     return n;
   }
   const allWorks = Object.values(libraryWorks).reduce((a, b) => a + b, 0);
@@ -206,7 +208,7 @@
       lines.push(['unrated', l.unrated ? 'Unrated works too.' : `No unrated works${l.show.length && !l.ceilingHidesUnrated ? ', unless a label below shows them' : ''}.`]);
     }
     if (l.hide.length) lines.push(['hide', `Never anything labeled ${l.hide.join(' or ')}.`]);
-    if (l.show.length) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
+    if (l.show.length && (l.showOnly || age !== null)) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
     if (l.onlyShown) lines.push(['show', `${l.showOnly && l.show.length ? 'And also' : 'Only works'} labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
     return lines;
@@ -276,7 +278,7 @@
         ${how !== 'none' ? (T && topAge !== null && !T.unrated ? lsw('lim-unrated', 'Show unrated works', false, true, '') : A.sw('lim-unrated', 'Show unrated works', l.unrated, l.unrated ? 'Works with no rating show, as if rated for everyone.' : 'Works with no rating stay hidden, unless a label below shows them.')) : ''}
       </div>
     </section>
-    ${labelsBlock({ scope: 'lim', key: id, l, T, owner, subj: p.name, saved: savedNote('lbl') })}
+    ${labelsBlock({ scope: 'lim', key: id, l, T, owner, subj: p.name, saved: savedNote('lbl'), hasAge: ageOf(l) !== null || (T && ageOf(T) !== null) })}
     <section class="pb-section lim" aria-labelledby="lim-play-h">
       <div class="pb-head"><h2 id="lim-play-h">Playing</h2>${savedNote('play')}</div>
       <div class="field num"><label for="lim-streams">Streams at once</label><div class="stepper"><button type="button" data-lim-streams="-1" aria-label="Fewer streams">${svg('minus')}</button><input id="lim-streams" type="number" inputmode="numeric" min="1" max="${T ? T.streams : 20}" value="${l.streams}" aria-describedby="lim-streams-hint"><button type="button" data-lim-streams="1" aria-label="More streams"${T && l.streams >= T.streams ? ' aria-disabled="true"' : ''}>${svg('plus')}</button></div><p class="hint" id="lim-streams-hint">Default 3. ${T ? `At most ${T.streams}, as ${esc(owner.name)}.` : 'Each device playing is one.'}</p></div>
@@ -311,32 +313,39 @@
   // Collapsed while nothing is set, with a line saying so; open once labels
   // are set, so what's applied is in view. Toggling remembers the choice.
   const labelsOpen = {};
-  function labelsLine(l, T) {
+  function labelsLine(l, T, hasAge = true) {
     const hides = [...new Set([...(T ? T.hide : []), ...l.hide])].length, shows = l.show.length;
-    if (!hides && !shows) return 'None';
-    return [hides ? `Hides ${hides} ${hides === 1 ? 'label' : 'labels'}` : '', shows ? `Shows ${shows}${l.showOnly ? ', and nothing else' : ''}` : ''].filter(Boolean).join(' · ');
+    if (!hides && !(shows && (l.showOnly || hasAge))) return 'None';
+    return [hides ? `Hides ${hides} ${hides === 1 ? 'label' : 'labels'}` : '', shows && (l.showOnly || hasAge) ? (l.showOnly ? `Only works labeled ${l.show.map(x => `“${x}”`).join(' or ')}` : `Shows ${shows} past the age limit`) : ''].filter(Boolean).join(' · ');
   }
   // subj: the profile's name, or null for an invitation ("they").
-  function labelsBlock({ scope, key, l, T, owner, subj, saved = '' }) {
+  // hasAge: whether an age limit applies. Without one there's nothing to show "past", so the
+  // shown labels can only narrow: "Only show works with these labels".
+  function labelsBlock({ scope, key, l, T, owner, subj, saved = '', hasAge = true }) {
     const Who = subj ? esc(subj) : 'They', who = subj ? esc(subj) : 'them';
     const any = l.hide.length || l.show.length || (T && T.hide.length);
     const k = `${scope}:${key}`, open = labelsOpen[k] ?? !!any;
-    return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}">
+    return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}" data-lbl-age="${hasAge ? 'set' : 'none'}">
       <div class="pb-head"><h2 id="${scope}-lbl-h">Labels</h2>${saved}</div>
-      <p class="area-sub lbl-intro">${mock.admin ? 'Labels are your own tags on works, like “Scary” or “School”, added on a work\'s page.' : 'Labels are tags your server\'s administrators put on works, like “Scary” or “School”.'} Use them to keep some works from ${who}, or to let ${who} see some past the age limit. ${Who} never ${subj ? 'sees' : 'see'} the labels${mock.admin ? '' : ': only you and the administrators do'}.</p>
-      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? 'Done' : any ? 'Change' : 'Add labels'}</button></div>
+      <p class="area-sub lbl-intro">${mock.admin ? 'Labels are your own tags on works, like “Scary” or “School”, added on a work\'s page.' : 'Labels are tags your server\'s administrators put on works, like “Scary” or “School”.'} Use them to keep some works from ${who}, ${hasAge ? `or to let ${who} see some past the age limit` : `or to show ${who} only works with certain labels`}. ${Who} never ${subj ? 'sees' : 'see'} the labels${mock.admin ? '' : ': only you and the administrators do'}.</p>
+      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T, hasAge)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? 'Done' : any ? 'Change' : 'Add labels'}</button></div>
       <div class="lbl-body" id="${scope}-lbl-body"${open ? '' : ' hidden'}>
       <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg('close')}Hide works with these labels</h3>
         <p class="hint">${Who} never ${subj ? 'sees' : 'see'} them, whatever their rating.</p>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter(x => !T || !T.hide.includes(x))].map(x => chip(x, 'hide', T && T.hide.includes(x))).join('') || '<li class="lbl-none">None</li>'}</ul>
         ${addLabel('hide', l, T, scope)}</div>
-      <div class="lbl-group"><h3 id="${scope}-lbl-show-h">${svg('check')}Also show works with these labels</h3>
+      ${hasAge ? `<div class="lbl-group"><h3 id="${scope}-lbl-show-h">${svg('check')}Also show works with these labels</h3>
         <p class="hint">Even above the age limit, or unrated.</p>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-show-h">${l.show.map(x => chip(x, 'show')).join('') || '<li class="lbl-none">None</li>'}</ul>
         ${addLabel('show', l, T, scope)}
         ${l.show.length ? `<fieldset class="choice lbl-mode"><legend class="adm-sr">How works with these labels show</legend>
           <label><input type="radio" name="${scope}-show-mode" value="add"${l.showOnly ? '' : ' checked'}><span>As well as the rest<small>Along with everything else ${who} can see</small></span></label>
-          <label><input type="radio" name="${scope}-show-mode" value="only"${l.showOnly ? ' checked' : ''}><span>Instead of the rest<small>${Who} ${subj ? 'sees' : 'see'} only works with one of these labels</small></span></label></fieldset>` : ''}
+          <label><input type="radio" name="${scope}-show-mode" value="only"${l.showOnly ? ' checked' : ''}><span>Instead of the rest<small>${Who} ${subj ? 'sees' : 'see'} only works with one of these labels</small></span></label></fieldset>` : ''}`
+      : `<div class="lbl-group"><h3 id="${scope}-lbl-show-h">${svg('check')}Only show works with these labels</h3>
+        ${l.show.length && !l.showOnly ? '' : `<p class="hint">Leave it empty to show everything. With labels here, ${subj ? `${who} sees` : 'they see'} only works that have one of them.</p>`}
+        <ul class="lbl-chips${l.show.length && !l.showOnly ? ' is-idle' : ''}" aria-labelledby="${scope}-lbl-show-h">${l.show.map(x => chip(x, 'show')).join('') || '<li class="lbl-none">None</li>'}</ul>
+        ${addLabel('show', l, T, scope)}
+        ${l.show.length && !l.showOnly ? `<p class="lbl-idle">${svg('clock')}<span>These were set to show works past an age limit, and there's none now, so they change nothing until one is set. <button type="button" class="link-btn" data-lbl-only>Show only these works instead</button></span></p>` : ''}`}
       </div>
       <p class="lbl-wins">${svg('alert')}<span>If a work has labels in both lists, it stays hidden.${T ? ` And a label here can't show ${who} anything ${esc(possessive(owner.name))} own limits keep out.` : ''}</span></p>
       </div>
@@ -351,7 +360,7 @@
     const sc = labelScopes[box.dataset.lblScope], l = sc?.get(); if (!l) return false;
     const scope = box.dataset.lblScope;
     if (t.name === `${scope}-show-mode`) { l.showOnly = t.value === 'only'; sc.redraw(`[name=${scope}-show-mode][value=${t.value}]`); return true; }
-    if (t.dataset.lblAdd && t.value) { const k = t.dataset.lblAdd, v = t.value; l[k].push(v); sc.redraw(`#${scope}-lbl-add-${k}`, `${k === 'hide' ? 'Hiding' : 'Showing'} works labeled ${v}. Saved.`); return true; }
+    if (t.dataset.lblAdd && t.value) { const k = t.dataset.lblAdd, v = t.value; l[k].push(v); if (k === 'show' && l.show.length === 1) l.showOnly = box.dataset.lblAge === 'none'; sc.redraw(`#${scope}-lbl-add-${k}`, `${k === 'hide' ? 'Hiding' : 'Showing'} works labeled ${v}. Saved.`); return true; }
     return false;
   }
   function onLabelClick(t) {
@@ -365,10 +374,12 @@
       tg.textContent = open ? 'Done' : any ? 'Change' : 'Add labels';
       return true;
     }
+    const only = t.closest('[data-lbl-only]');
+    if (only) { const bx = only.closest('[data-lbl-scope]'), sc = labelScopes[bx.dataset.lblScope], l = sc?.get(); if (!l) return false; l.showOnly = true; sc.redraw(`#${bx.dataset.lblScope}-lbl-add-show`, 'Showing only works with these labels. Saved.'); return true; }
     const rm = t.closest('[data-lbl-remove]'), box = t.closest('[data-lbl-scope]');
     if (rm && box) {
       const scope = box.dataset.lblScope, sc = labelScopes[scope], l = sc?.get(); if (!l) return false;
-      const k = rm.dataset.lblRemove, v = rm.dataset.lbl; l[k] = l[k].filter(x => x !== v);
+      const k = rm.dataset.lblRemove, v = rm.dataset.lbl; l[k] = l[k].filter(x => x !== v); if (k === 'show' && !l.show.length) l.showOnly = false;
       sc.redraw(`#${scope}-lbl-add-${k}`, `Stopped ${k === 'hide' ? 'hiding' : 'showing'} works labeled ${v}. Saved.`); return true;
     }
     return false;

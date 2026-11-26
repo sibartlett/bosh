@@ -561,11 +561,15 @@ when they report an error the person caused, else `role="status"`.
 
 ### The account list
 
-Settings → Users (`index.html#settings/users`): one row per account with
-its main profile's face and the others' small beside it, the name and
-sign-in name, a role pill (Owner, Administrator; members have none), and
-quiet facts: two-step or not, away from home or home only, Disabled, last
-seen. Above 8 accounts a search field appears; a segmented filter (Everyone,
+Settings → Users (`index.html#settings/users`): one row per account, cut
+to what an administrator scans for. The main profile's face (the others'
+small beside it on the desk), then the name with a role pill (Owner or
+Administrator; members have none) and a **Two-step** badge where it's on
+(Disabled replaces both); under it one quiet line: sign-in name, how many
+profiles, Home, and last seen ("Watching now" in `primary-strong`). The
+row's **+ Profile** button ends it. Sessions, what Home means and the
+danger zone are on the account's page. The same two lines serve 3
+accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter (Everyone,
 Administrators, No two-step, Not home, Disabled, each with its count, an
 empty one left out) is there from the first account, so 3 accounts and 30
 read the same way (the mock's **30 accounts** switch).
@@ -574,7 +578,10 @@ Tabs: Accounts, Invitations (with its count), Sign-in and home.
 **Account or profile** is said where people choose. Above the list, two
 short lines: an account is a person who signs in (invite them); a profile
 is someone watching on an account, like a child on a parent's, who doesn't
-sign in. Each account's row ends with its own **+ Profile** button (named "Add a
+sign in. An inline reference to a button in running text ("add one with
++ Profile") is plain bold text on the sentence's baseline, its icon sized
+in `em` and sunk to the baseline: never a chip with its own line box.
+Each account's row ends with its own **+ Profile** button (named "Add a
 profile to Simon's account" for screen readers), beside the
 link to the account, so adding a profile never goes through Invite
 someone. Invite someone's page opens by saying it makes an account and
@@ -610,6 +617,15 @@ focus stays on it). The lists are
   select; shown labels take **As well as the rest** or **Instead of the
   rest**; and a closing line: "If a work has labels in both lists, it
   stays hidden."
+- **Labels follow the age limit.** Hiding works the same with or without
+  one (keeping “Scary” from an adult, say). Showing past the limit means
+  nothing without a limit, so with none the show list becomes **Only show
+  works with these labels** ("Leave it empty to show everything"), the
+  intro says "or to show Grandad only works with certain labels", and
+  labels left from a removed age limit say they change nothing until one
+  is set, with **Show only these works instead**. The summary row and
+  What Grandad sees leave idle labels out. A new invitation follows its
+  own age limit the same way.
 - **Beside it, What Kids sees** (sticky on the desk, first on a phone): the
   count of works the profile reaches and a bar of it against the whole
   server, the limits as plain sentences, and **Check a title**, which says

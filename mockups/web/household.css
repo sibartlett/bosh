@@ -415,8 +415,9 @@ body.is-restoring{overflow:hidden}
 .adm .acct-kinds p{display:flex;gap:10px;align-items:flex-start;margin:0;font-size:var(--text-sm);line-height:1.5;color:var(--color-ink-soft)}
 .adm .acct-kinds p>.adm-icon{flex:none;width:20px;height:20px;margin-top:1px;color:var(--color-ink-soft)}
 .adm .acct-kinds strong{color:var(--color-ink)}
-.adm .acct-kinds .kbd-ish{display:inline-flex;align-items:center;gap:2px;font-weight:600;color:var(--color-ink);white-space:nowrap}
-.adm .acct-kinds .kbd-ish .adm-icon{width:12px;height:12px}
+/* An inline reference to a button: plain text on the sentence's baseline, the icon sized and sunk to match */
+.adm .acct-kinds .kbd-ish{display:inline;font-weight:600;color:var(--color-ink);white-space:nowrap}
+.adm .acct-kinds .kbd-ish .adm-icon{display:inline;width:.95em;height:.95em;margin:0 .1em 0 0;vertical-align:-.12em;color:inherit}
 .adm .acct-row{display:flex;align-items:center;gap:8px}
 .adm .acct-row .acct-link{flex:1;min-width:0}
 .adm .acct-add{flex:none;min-width:96px;justify-content:center}
@@ -435,6 +436,23 @@ body.is-restoring{overflow:hidden}
   .adm .acct-kinds{grid-template-columns:1fr}
   .adm .acct-add{min-width:44px;min-height:44px;padding:0 8px}
 }
-@media(min-width:901px){.adm .acct-row .acct-link{grid-template-columns:120px minmax(130px,1.3fr) 112px minmax(150px,1.1fr) minmax(104px,.9fr) 16px;gap:14px}}
 .adm .inv-form .lbl-sec{max-width:40rem}
 .adm .dialog-lede a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}
+
+/* The account list, cut to what's scanned: who, role, two-step; the rest on one quiet line (round 3) */
+.adm .acct-row .acct-link{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:none;gap:14px;align-items:center;min-height:64px}
+.adm .acct-row .acct-faces{min-width:104px}
+.adm .acct-name{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.adm .acct-name strong{font-weight:500;font-size:var(--text-md)}
+.adm .acct-name .pill{font-size:var(--text-xs)}
+.adm .pill.two-step{display:inline-flex;align-items:center;gap:4px;background:transparent;border:1px solid var(--color-line);color:var(--color-ink-soft)}
+.adm .pill.two-step .adm-icon{width:12px;height:12px}
+.adm .acct-sign{white-space:normal}
+.adm .acct-now{color:var(--color-primary-strong);font-weight:500}
+.adm .acct-link:hover .acct-name strong{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:680px){.adm .acct-row .acct-faces{min-width:0}.adm .acct-row .acct-faces .hh-avatar.small,.adm .acct-row .acct-faces .more{display:none}}
+.adm .lbl-idle{display:flex;gap:8px;align-items:flex-start;margin:8px 0 0;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.adm .lbl-idle .adm-icon{flex:none;width:16px;height:16px;margin-top:2px}
+.adm .acct-row .acct-link>*{grid-area:auto}
+.adm .lbl-chips.is-idle .lbl-chip{background:var(--color-well);color:var(--color-ink-soft)}
+@media(min-width:681px){.adm .acct-row .acct-faces{min-width:0;width:136px;flex:none}}
