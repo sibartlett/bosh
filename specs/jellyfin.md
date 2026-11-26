@@ -363,9 +363,10 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   several sockets open, commands go to the newest; one closing leaves the
   others. Its state is its reports' (`/Sessions/Playing`, `/Progress`,
   `/Stopped`: the title, place, paused, volume, tracks; the tracks to
-  choose from are its copy's); a report for a title it stopped, or moved
-  on from by starting another, came late and changes nothing, nor does a
-  stop for a title other than the one playing. It takes `pause`, `resume`,
+  choose from are its copy's). Reports carry no order, so a late one is
+  judged: progress for a title it moved on from by starting another, or
+  from before where it stopped a title, changes nothing, nor does a stop
+  for a title other than the one playing. It takes `pause`, `resume`,
   `seek`, `next`, `previous` and `stop` (`Playstate`); `play` where it
   plays `Video` (`Play`, from the place asked or its profile's resume
   point, with the copy and tracks chosen; a title its profile may not see

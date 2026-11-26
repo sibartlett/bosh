@@ -736,7 +736,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let Some(work) = work.or(play.as_ref().map(|p| p.work)) else { return Ok(StatusCode::NO_CONTENT) };
     // A stop needs no place for the app's state as a target.
     if reported == Reported::Stopped && given.is_none() && play.is_none() {
-        jellyfin.app_reported(caller, None, AppReported::Stopped(work)).await;
+        jellyfin.app_reported(caller, None, AppReported::Stopped(work, None)).await;
         return Ok(StatusCode::NO_CONTENT);
     }
     let position = match (&play, given) {
@@ -760,7 +760,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         let copy = play.as_ref().map(|p| p.copy);
         let paused = state == PlayState::Paused;
         let app = match reported {
-            Reported::Stopped => AppReported::Stopped(work),
+            Reported::Stopped => AppReported::Stopped(work, Some(position)),
             Reported::Started => AppReported::Started(AppReport::of(body, work, position, paused)),
             _ => AppReported::Progress(AppReport::of(body, work, position, paused)),
         };

@@ -234,7 +234,14 @@ impl Apps {
     fn app(&mut self, inner: &Arc<Inner>, sign_in: &SignIn, name: &AppName) -> (&mut App, bool) {
         let seen = self.tick();
         if !self.by_token.contains_key(&sign_in.token) && self.by_token.len() >= APPS_AT_MOST {
-            let oldest = self.by_token.iter().filter(|(_, a)| a.sockets.is_empty()).min_by_key(|(_, a)| a.seen);
+            // Of those with no socket open, one that never said what it can
+            // do before one that did, which is a target again once its
+            // socket opens.
+            let oldest = self
+                .by_token
+                .iter()
+                .filter(|(_, a)| a.sockets.is_empty())
+                .min_by_key(|(_, a)| (a.capabilities.is_some(), a.seen));
             if let Some(oldest) = oldest.map(|(id, _)| *id) {
                 self.by_token.remove(&oldest);
             }
@@ -322,59 +329,60 @@ struct NowPlaying {
 }
 
 /// The works an app played and moved on from, by its reports, to tell a
-/// report that came late from one for what it plays now.
+/// report that came late from one for what it plays now. Reports carry no
+/// order of their own, so this is a judgment: a work replaced by another's
+/// start is over until it's started again; one stopped, over up to where
+/// it stopped (a restart, as on a change of version, goes on past it).
 #[derive(Debug, Default)]
 struct Plays {
     /// The work its latest `/Sessions/Playing` started.
     started: Option<Uuid>,
-    /// Works stopped, or replaced by another's start, since: the latest
-    /// few.
-    ended: Vec<Uuid>,
+    /// Works replaced by another's start since: the latest few.
+    replaced: Vec<Uuid>,
+    /// The work it last stopped, and where (unknown: anywhere).
+    stopped: Option<(Uuid, Option<i64>)>,
 }
 
-/// How many ended works an app's reports are checked against.
-const ENDED_AT_MOST: usize = 4;
+/// How many replaced works an app's reports are checked against.
+const REPLACED_AT_MOST: usize = 4;
 
 impl Plays {
-    /// A start is always taken; a progress report or stop for a work
-    /// that ended came late.
+    /// A start is always taken; progress for a work replaced, or from
+    /// before where it stopped, came late; so did a stop for one replaced.
     fn would_take(&self, reported: &AppReported) -> bool {
         match reported {
             AppReported::Started(_) => true,
-            AppReported::Progress(report) => !self.ended.contains(&report.work),
-            AppReported::Stopped(work) => !self.ended.contains(work),
+            AppReported::Progress(report) => {
+                let before_stop = match self.stopped {
+                    Some((work, at)) if work == report.work => at.is_none_or(|at| report.position_ms <= at),
+                    _ => false,
+                };
+                !self.replaced.contains(&report.work) && !before_stop
+            }
+            AppReported::Stopped(work, _) => !self.replaced.contains(work),
         }
     }
 
-    /// Takes a report, if it would be: what ended noted.
-    fn take(&mut self, reported: &AppReported) -> bool {
-        if !self.would_take(reported) {
-            return false;
+    /// Notes a start: the work it replaced is over.
+    fn started(&mut self, work: Uuid) {
+        self.replaced.retain(|w| *w != work);
+        if self.stopped.is_some_and(|(w, _)| w == work) {
+            self.stopped = None;
         }
-        match reported {
-            AppReported::Started(report) => {
-                self.ended.retain(|w| *w != report.work);
-                if let Some(before) = self.started.replace(report.work).filter(|w| *w != report.work) {
-                    self.end(before);
-                }
+        if let Some(before) = self.started.replace(work).filter(|w| *w != work) {
+            if self.replaced.len() >= REPLACED_AT_MOST {
+                self.replaced.remove(0);
             }
-            AppReported::Progress(_) => {}
-            AppReported::Stopped(work) => {
-                if self.started == Some(*work) {
-                    self.started = None;
-                }
-                self.end(*work);
-            }
+            self.replaced.push(before);
         }
-        true
     }
 
-    fn end(&mut self, work: Uuid) {
-        self.ended.retain(|w| *w != work);
-        if self.ended.len() >= ENDED_AT_MOST {
-            self.ended.remove(0);
+    /// Notes a stop that was taken.
+    fn stopped(&mut self, work: Uuid, at: Option<i64>) {
+        if self.started == Some(work) {
+            self.started = None;
         }
-        self.ended.push(work);
+        self.stopped = Some((work, at));
     }
 }
 
@@ -386,7 +394,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) enum AppReported {
     Started(AppReport),
     Progress(AppReport),
-    Stopped(Uuid),
+    /// Its work, and where it stopped where it said.
+    Stopped(Uuid, Option<i64>),
 }
 
 impl AppTarget {
@@ -453,14 +462,16 @@ impl AppTarget {
     /// it stopped or moved on from since came late, and changes nothing;
     /// nor does a stop for another work than the one its state names.
     fn reported(&self, reported: AppReported) -> bool {
-        if !lock(&self.plays).take(&reported) {
+        if !self.would_take(&reported) {
             return false;
         }
         let state = match reported {
-            AppReported::Stopped(work) => {
+            AppReported::Stopped(work, at) => {
                 if lock(&self.state).work.is_some_and(|playing| playing != work) {
                     return false;
                 }
+                // Noted only once taken: one for another work ends nothing.
+                lock(&self.plays).stopped(work, at);
                 TargetState::default()
             }
             AppReported::Started(report) | AppReported::Progress(report) => {
@@ -494,6 +505,11 @@ impl AppTarget {
     /// it: not one that came late.
     fn would_take(&self, reported: &AppReported) -> bool {
         lock(&self.plays).would_take(reported)
+    }
+
+    /// Notes that it started `work`, whatever becomes of the report.
+    fn started(&self, work: Uuid) {
+        lock(&self.plays).started(work);
     }
 
     /// Whether what's known of the work it plays is `work`'s, for `copy`.
@@ -827,6 +843,11 @@ impl Jellyfin {
     /// copy it plays, where its play is known.
     pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, reported: AppReported) {
         let Some(target) = self.apps().target(caller.token.id) else { return };
+        // A start is noted though what it plays can't be read: what it
+        // replaced is over all the same.
+        if let AppReported::Started(report) = &reported {
+            target.started(report.work);
+        }
         if !target.would_take(&reported) {
             return;
         }
@@ -1480,20 +1501,32 @@ mod tests {
     #[test]
     fn a_report_that_came_late_is_let_be() {
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let report =
-            |work| AppReport { work, position_ms: 0, paused: false, volume: None, audio: None, subtitles: None };
+        let progress = |work, position_ms| {
+            AppReported::Progress(AppReport {
+                work,
+                position_ms,
+                paused: false,
+                volume: None,
+                audio: None,
+                subtitles: None,
+            })
+        };
         let mut plays = Plays::default();
-        assert!(plays.take(&AppReported::Started(report(a))));
-        assert!(plays.take(&AppReported::Progress(report(a))));
+        plays.started(a);
+        assert!(plays.would_take(&progress(a, 10)));
         // On to B without a start the server took: its progress is taken.
-        assert!(plays.take(&AppReported::Progress(report(b))));
-        assert!(plays.take(&AppReported::Started(report(b))));
-        assert!(!plays.take(&AppReported::Progress(report(a))), "A was replaced");
-        assert!(plays.take(&AppReported::Stopped(b)));
-        assert!(!plays.take(&AppReported::Progress(report(b))), "B was stopped");
-        assert!(!plays.take(&AppReported::Stopped(b)), "once");
-        assert!(plays.take(&AppReported::Started(report(a))), "a start is always taken");
-        assert!(plays.take(&AppReported::Progress(report(a))));
+        assert!(plays.would_take(&progress(b, 0)));
+        plays.started(b);
+        assert!(!plays.would_take(&progress(a, 20)), "A was replaced");
+        assert!(!plays.would_take(&AppReported::Stopped(a, Some(20))), "A was replaced");
+        assert!(plays.would_take(&AppReported::Stopped(b, Some(500))));
+        plays.stopped(b, Some(500));
+        assert!(!plays.would_take(&progress(b, 400)), "from before B stopped");
+        assert!(plays.would_take(&progress(b, 510)), "B restarted, as on a change of version");
+        plays.stopped(a, None);
+        assert!(!plays.would_take(&progress(a, 9_000)), "stopped where it didn't say");
+        plays.started(a);
+        assert!(plays.would_take(&progress(a, 0)), "a start is always taken, and what it started");
     }
 
     #[test]
