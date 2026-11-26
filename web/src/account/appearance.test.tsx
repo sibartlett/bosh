@@ -238,6 +238,30 @@ test("quick choices, answered late, draw the latest, whatever the earlier answer
   expect(drawn()).toEqual({ palette: "tide", fonts: "clear", size: undefined });
 });
 
+test("a choice answered after switching profile leaves the new profile's look alone", async () => {
+  household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
+  // Simon's choice is answered only after the switch, with what the server answered when it was sent.
+  const served = globalThis.fetch;
+  const waiting: (() => void)[] = [];
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((input instanceof Request ? input.method : init?.method) !== "PATCH") return served(input, init);
+    const answer = served(input, init);
+    return new Promise<void>((go) => waiting.push(go)).then(() => answer);
+  });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await user.click(within(section).getByRole("radio", { name: /^Cocoa/ }));
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
+  waiting.shift()!();
+  await new Promise((later) => setTimeout(later, 50));
+  expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" });
+  expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual({ theme: "plum", fonts: "clear", size: "larger" });
+});
+
 test("signing out forgets the look, so the next page load starts at Bosh's own", async () => {
   household("simon", { simon: { theme: "plum", fonts: "marquee", size: "larger" }, kids: bosh }, { "POST /api/v1/auth/sign-out": () => ({ status: 204 }) });
   const user = userEvent.setup();

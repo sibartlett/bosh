@@ -31,6 +31,7 @@ import {
 } from "./backups";
 import { asError } from "./common";
 import { Facts, RestoreSteps, useHeldOpen, type Step } from "./restoring";
+import { dropLook } from "../shell/look";
 
 /** What's restored: a backup in the list, or a file uploaded and checked. */
 export type Target = { backup: BackupEntry } | { upload: Uploaded };
@@ -320,6 +321,7 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
       if (stop.signal.aborted) return;
       // What was shown came from the server as it was.
       client.clear();
+      dropLook();
       navigate("/sign-in", { replace: true, state: { signedOut: "restored" } });
     });
     return () => {

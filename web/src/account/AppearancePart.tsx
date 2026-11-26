@@ -38,7 +38,9 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   const look = chosen ?? known(profile.appearance ?? boshLook);
   const film = useFilm();
   // Drawn as who's signed in, so the shell, the logo and this page redraw in it at once.
+  // Not once another profile is signed in, or no one is: an answer that comes late leaves their look alone.
   const draw = (drawn: Appearance) => {
+    if (client.getQueryData<Me>(meQuery.queryKey)?.profile.id !== profile.id) return;
     showLook(drawn);
     client.setQueryData<Me>(meQuery.queryKey, (me) => (me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me));
   };
@@ -47,7 +49,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
     setSaved(false);
     setChosen(next);
-    showLook(next);
+    draw(next);
     saving.current += 1;
     const release = holdLook();
     // Each change is sent in turn (the profile's scope); only the last one's end redraws and says so.
@@ -210,7 +212,7 @@ function useFilm(): Film {
   return {
     title: hero.title,
     meta: meta || undefined,
-    summary: hero.summary ? (hero.summary.match(/^.*?\.(?=\s|$)/)?.[0] ?? hero.summary) : undefined,
+    summary: hero.summary ? (hero.summary.match(/^[\s\S]*?\.(?=\s|$)/)?.[0] ?? hero.summary) : undefined,
     backdrop: hero.backdrop?.address ?? detail.data?.backdrop?.address,
     director,
     // How far in, when the profile is part-way through: the preview says Resume only then.

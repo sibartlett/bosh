@@ -25,21 +25,25 @@ export function storedTheme(): Theme {
   }
 }
 
-/** Who shows the choice (the user menu, Appearance), told when it changes so they agree. */
+/** This page's choice: what's kept, then what's applied, even if keeping it is refused. */
+let current: Theme | undefined;
+/** Who shows the choice (the user menu, setup, Appearance), told when it changes so they agree. */
 const watchers = new Set<() => void>();
+const watch = (changed: () => void) => {
+  watchers.add(changed);
+  return () => {
+    watchers.delete(changed);
+  };
+};
+const snapshot = () => (current ??= storedTheme());
 
 /** This browser's choice, kept in step wherever it's shown. */
 export function useTheme(): Theme {
-  return useSyncExternalStore(
-    (changed) => {
-      watchers.add(changed);
-      return () => watchers.delete(changed);
-    },
-    storedTheme,
-  );
+  return useSyncExternalStore(watch, snapshot);
 }
 
 export function applyTheme(theme: Theme) {
+  current = theme;
   if (theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
   try {
@@ -49,4 +53,9 @@ export function applyTheme(theme: Theme) {
     // Storage refused: kept for this page only.
   }
   watchers.forEach((changed) => changed());
+}
+
+/** Forgets this page's choice, so the next look reads what's kept: for tests. */
+export function forgetTheme() {
+  current = undefined;
 }
