@@ -175,7 +175,7 @@
     "everywhereApps": "Every Jellyfin app signed in to your account stops at once. This browser stays signed in.",
     "everywhereConfirm": "Sign out everywhere else",
     "everywhereSaid": "Signed out everywhere else.",
-    "onlyThis": "Only this browser is signed in.",
+    "onlyThis": "No other browser is signed in.",
     "browsers": {
       "chrome": "Chrome",
       "edge": "Edge",

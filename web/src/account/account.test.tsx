@@ -399,7 +399,7 @@ test("sessions: where and when; one signed out, then everywhere else", async () 
   expect(screen.queryByRole("button", { name: /^Sign out Chrome/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: /^Sign out Safari on an iPhone/ }));
   await waitFor(() => expect(sentTo(sent, "DELETE /api/v1/account/sessions/s2")).toHaveLength(1));
-  expect(await screen.findByText("Only this browser is signed in.")).toBeTruthy();
+  expect(await screen.findByText("No other browser is signed in.")).toBeTruthy();
 });
 
 test("signing out everywhere else asks first, then leaves only this browser", async () => {
@@ -419,7 +419,7 @@ test("signing out everywhere else asks first, then leaves only this browser", as
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/sign-out-everywhere")).toHaveLength(1));
   expect(await screen.findByText("Signed out everywhere else.")).toBeTruthy();
   expect(screen.queryByText("Safari on an iPhone")).toBeNull();
-  expect(screen.getByText("Only this browser is signed in.")).toBeTruthy();
+  expect(screen.getByText("No other browser is signed in.")).toBeTruthy();
 });
 
 test("a session that couldn't be signed out says why", async () => {

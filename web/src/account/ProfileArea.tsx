@@ -46,6 +46,8 @@ export function useProfileChange(id: string) {
       call(api.PATCH("/api/v1/profiles/{id}", { params: { path: { id } }, body: change })),
     onSuccess: (answer) => {
       client.setQueryData(profileQuery(id).queryKey, answer);
+      // Another change answered meanwhile may be older than this one: asked again.
+      void client.invalidateQueries({ queryKey: profileQuery(id).queryKey });
       void client.invalidateQueries({ queryKey: ["account"] });
       void client.invalidateQueries({ queryKey: ["me"] });
     },
@@ -76,6 +78,7 @@ function WhoPart({ profile }: { profile: Profile }) {
     onSuccess: (answer, chosen) => {
       // Removed: only the picture changes, over whatever else changed meanwhile.
       client.setQueryData<Profile>(profileQuery(profile.id).queryKey, (was) => answer ?? (was && { ...was, picture: null }));
+      void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
       void client.invalidateQueries({ queryKey: ["account"] });
       setSaved(true);
       say(chosen ? t("profile.pictureSaid") : t("profile.pictureRemovedSaid"));
@@ -83,7 +86,8 @@ function WhoPart({ profile }: { profile: Profile }) {
   });
   const saveName = () => {
     const next = name.trim();
-    if (next === profile.name || (change.isPending && next === change.variables?.change.name)) return;
+    // Against what's being saved, while it's sent; else what's saved.
+    if (next === (change.isPending ? (change.variables?.change.name ?? profile.name) : profile.name)) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));
@@ -219,7 +223,8 @@ function LanguagesPart({ profile }: { profile: Profile }) {
         </div>
       )}
       <p className="text-sm text-muted">{t("profile.filmRemembers")}</p>
-      {change.error && !aboutFields(change.error) && <Problem error={asError(change.error)} />}
+      {/* What no field beside it says (a refused subtitles choice among them), said here. */}
+      {change.error && !(["language", "audio_language", "subtitle_language"] as const).some((f) => refused(f)) && <Problem error={asError(change.error)} />}
     </Section>
   );
 }
@@ -262,13 +267,10 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       setSaved(false);
       // An answer to an earlier ask mustn't put the old order back over this one.
       await client.cancelQueries({ queryKey: librariesQuery.queryKey });
-      const was = client.getQueryData(librariesQuery.queryKey);
       client.setQueryData(librariesQuery.queryKey, { items });
-      return { was };
     },
-    onError: (_error, _vars, context) => {
-      if (context?.was) client.setQueryData(librariesQuery.queryKey, context.was);
-    },
+    // A change that failed: the order as the server has it, whatever else was queued.
+    onError: () => void client.invalidateQueries({ queryKey: librariesQuery.queryKey }),
     onSuccess: (_answer, { said }) => {
       setSaved(true);
       say(said);

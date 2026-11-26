@@ -119,7 +119,10 @@ export function useHeldOpen(busy: boolean, close: () => void): { key: number; on
     key: shown,
     onClose: () => {
       if (!busy) close();
-      else requestAnimationFrame(() => setShown((n) => n + 1));
+      // Escape alone leaves it open; only a dialog the browser really shut comes back.
+      else requestAnimationFrame(() => {
+        if (!document.querySelector("dialog[open]")) setShown((n) => n + 1);
+      });
     },
   };
 }

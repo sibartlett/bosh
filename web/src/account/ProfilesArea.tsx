@@ -173,7 +173,8 @@ function EditParts({ profile }: { profile: Profile }) {
   const [saved, setSaved] = useState(false);
   const saveName = () => {
     const next = name.trim();
-    if (next === profile.name || (change.isPending && next === change.variables?.change.name)) return;
+    // Against what's being saved, while it's sent; else what's saved.
+    if (next === (change.isPending ? (change.variables?.change.name ?? profile.name) : profile.name)) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));
