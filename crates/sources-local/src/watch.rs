@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
@@ -104,6 +104,21 @@ struct Shared {
     /// How long a watch waits for a start to watch another folder
     /// ([`TURN_WAIT`]).
     turn_wait: Duration,
+    /// Waits on `started` for that long, or until no start is under way:
+    /// [`wait_for_start`], or a test's.
+    wait: WaitForStart,
+}
+
+/// Waits for a start under way to end, or [`Shared::turn_wait`]; whether
+/// it timed out.
+type WaitForStart = for<'a> fn(&'a Shared, MutexGuard<'a, bool>) -> (MutexGuard<'a, bool>, bool);
+
+fn wait_for_start<'a>(shared: &'a Shared, starting: MutexGuard<'a, bool>) -> (MutexGuard<'a, bool>, bool) {
+    let (starting, waited) = shared
+        .started
+        .wait_timeout_while(starting, shared.turn_wait, |starting| *starting)
+        .unwrap_or_else(PoisonError::into_inner);
+    (starting, waited.timed_out())
 }
 
 static SHARED: Shared = Shared {
@@ -114,6 +129,7 @@ static SHARED: Shared = Shared {
     started: Condvar::new(),
     progress: AtomicUsize::new(0),
     turn_wait: TURN_WAIT,
+    wait: wait_for_start,
 };
 
 impl Shared {
@@ -135,12 +151,9 @@ impl Shared {
         let mut starting = self.starting.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             let progress = self.progress.load(Ordering::Relaxed);
-            let waited;
-            (starting, waited) = self
-                .started
-                .wait_timeout_while(starting, self.turn_wait, |starting| *starting)
-                .unwrap_or_else(PoisonError::into_inner);
-            if !take || !waited.timed_out() || self.progress.load(Ordering::Relaxed) == progress {
+            let timed_out;
+            (starting, timed_out) = (self.wait)(self, starting);
+            if !take || !timed_out || self.progress.load(Ordering::Relaxed) == progress {
                 break;
             }
         }
@@ -336,7 +349,7 @@ impl Watching {
             // location would hold room for both meanwhile, which another
             // might be refused.
             let root = self.real.clone();
-            self.forget_unreached(&root, &BTreeSet::new());
+            self.forget_unreached(watcher, &root, &BTreeSet::new());
             return self.watch_under(watcher, &root);
         }
         match event.kind {
@@ -446,7 +459,7 @@ impl Watching {
                 // link): they make room first.
                 Err(_) if !pruned && self.under(path).any(|counted| !found.contains(counted)) => {
                     pruned = true;
-                    self.forget_unreached(path, &found);
+                    self.forget_unreached(watcher, path, &found);
                     self.hold(&folder)?
                 }
                 Err(err) => return Err(err),
@@ -482,26 +495,45 @@ impl Watching {
             }
         }
         let gone: Vec<PathBuf> = self.under(path).filter(|folder| !found.contains(*folder)).cloned().collect();
-        for folder in &gone {
-            self.release(folder);
-        }
+        let here = self.identities(&found);
+        self.let_go(watcher, &gone, &here);
         Ok(())
     }
 
-    /// Stops counting the folders counted under `path` that a walk from
-    /// it doesn't reach, leaving those in `found`.
-    fn forget_unreached(&mut self, path: &Path, found: &BTreeSet<PathBuf>) {
+    /// Stops watching and counting the folders counted under `path` that a
+    /// walk from it doesn't reach, leaving those in `found`.
+    fn forget_unreached(&mut self, watcher: &mut impl WatchFolder, path: &Path, found: &BTreeSet<PathBuf>) {
         let mut reached = BTreeSet::new();
+        let mut here = self.identities(found);
         let mut folders = vec![path.to_path_buf()];
         while let Some(folder) = folders.pop() {
             if self.watchable(&folder) {
                 folders.extend(subfolders(&folder));
+                here.extend(identity(&folder));
                 reached.insert(folder);
             }
         }
         let unreached: Vec<PathBuf> =
             self.under(path).filter(|folder| !reached.contains(*folder) && !found.contains(*folder)).cloned().collect();
-        for folder in &unreached {
+        self.let_go(watcher, &unreached, &here);
+    }
+
+    /// Which folders those counted in `folders` were when watched.
+    fn identities(&self, folders: &BTreeSet<PathBuf>) -> BTreeSet<(u64, u64)> {
+        folders.iter().filter_map(|folder| self.watched.get(folder).copied().flatten()).collect()
+    }
+
+    /// Stops counting `folders`, no longer reached, and watching those
+    /// that aren't among the folders `here`. One that is was reached
+    /// under another name (renamed only by case, where case doesn't
+    /// matter): the system holds one watch for the folder, which stopping
+    /// the old name's would stop. One gone took its watch with it.
+    fn let_go(&mut self, watcher: &mut impl WatchFolder, folders: &[PathBuf], here: &BTreeSet<(u64, u64)>) {
+        for folder in folders {
+            let still_here = self.watched.get(folder).copied().flatten().is_some_and(|which| here.contains(&which));
+            if !still_here {
+                watcher.unwatch_folder(folder);
+            }
             self.release(folder);
         }
     }
@@ -720,6 +752,7 @@ mod tests {
             started: Condvar::new(),
             progress: AtomicUsize::new(0),
             turn_wait,
+            wait: wait_for_start,
         }));
         shared.set_limit(limit);
         shared
@@ -1020,6 +1053,45 @@ mod tests {
     }
 
     #[test]
+    fn events_lost_stop_the_watches_of_folders_moved_out_of_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("Movies")).unwrap();
+        let mut watching = watching(&dir.path().join("Movies"), nothing_ignored());
+        let root = watching.real.clone();
+        let old = root.join("Old (2001)");
+        std::fs::create_dir_all(old.join("Extras")).unwrap();
+        watching.begin(&mut recording(), || None).unwrap();
+        // Moved out of the root while events were lost: the folders are
+        // still there, and still watched, but no longer the location's.
+        std::fs::rename(&old, dir.path().join("Old (2001)")).unwrap();
+        let mut watcher = recording();
+        watching.follow(&mut watcher, &lost(), true).unwrap();
+        watcher.unwatched.sort();
+        assert_eq!(watcher.unwatched, [old.clone(), old.join("Extras")]);
+        assert_eq!(held(&watching), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn events_lost_keep_the_watch_of_a_folder_renamed_only_by_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut watching = watching(dir.path(), nothing_ignored());
+        let root = watching.real.clone();
+        let (lower, upper) = (root.join("new (2002)"), root.join("New (2002)"));
+        std::fs::create_dir_all(lower.join("Extras")).unwrap();
+        watching.begin(&mut recording(), || None).unwrap();
+        std::fs::rename(&lower, &upper).unwrap();
+        let mut watcher = recording();
+        watching.follow(&mut watcher, &lost(), true).unwrap();
+        let left: Vec<_> = watching.watched.keys().cloned().collect();
+        assert_eq!(left, [root.clone(), upper.clone(), upper.join("Extras")]);
+        assert_eq!(held(&watching), 3);
+        // The old names are the same folders, whose one watch each
+        // stopping them would stop; where case matters, they're gone.
+        assert!(watcher.unwatched.is_empty(), "{:?}", watcher.unwatched);
+    }
+
+    #[test]
     fn events_lost_with_the_root_gone_end_the_watch() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Movies");
@@ -1107,6 +1179,69 @@ mod tests {
         std::fs::remove_dir(&root).unwrap();
         std::fs::rename(&other, &root).unwrap();
         assert!(watching.follow(&mut recording(), &lost(), true).is_err());
+    }
+
+    /// Another start watches three more folders while it's waited for,
+    /// one each wait, then stops.
+    fn others_start_watches_three_then_stops<'a>(
+        shared: &'a Shared,
+        starting: MutexGuard<'a, bool>,
+    ) -> (MutexGuard<'a, bool>, bool) {
+        if shared.progress.load(Ordering::Relaxed) < 3 {
+            shared.progress.fetch_add(1, Ordering::Relaxed);
+        }
+        (starting, true)
+    }
+
+    /// Another start ends as it's waited for.
+    fn others_start_ends<'a>(shared: &'a Shared, mut starting: MutexGuard<'a, bool>) -> (MutexGuard<'a, bool>, bool) {
+        shared.progress.fetch_add(1, Ordering::Relaxed);
+        *starting = false;
+        (starting, false)
+    }
+
+    /// One where another location's start is under way, its waits
+    /// driven by `wait`.
+    fn driven(wait: WaitForStart) -> &'static Shared {
+        Box::leak(Box::new(Shared {
+            held: AtomicUsize::new(0),
+            room: AtomicUsize::new(usize::MAX),
+            limit: AtomicUsize::new(0),
+            starting: Mutex::new(true),
+            started: Condvar::new(),
+            progress: AtomicUsize::new(0),
+            turn_wait: TURN_WAIT,
+            wait,
+        }))
+    }
+
+    #[test]
+    fn a_start_waits_while_another_keeps_watching_folders_then_goes_ahead() {
+        let shared = driven(others_start_watches_three_then_stops);
+        let turn = shared.wait_turn(true);
+        // Waited again after each of the three, and once more with none.
+        assert_eq!(shared.progress.load(Ordering::Relaxed), 3);
+        assert!(!turn.mine, "the stuck start keeps its turn");
+        drop(turn);
+        assert!(*shared.starting.lock().unwrap());
+    }
+
+    #[test]
+    fn a_watch_not_starting_waits_once_for_another_start() {
+        let shared = driven(others_start_watches_three_then_stops);
+        let turn = shared.wait_turn(false);
+        assert_eq!(shared.progress.load(Ordering::Relaxed), 1, "however the other gets on");
+        assert!(!turn.mine);
+    }
+
+    #[test]
+    fn a_start_takes_its_turn_once_another_ends() {
+        let shared = driven(others_start_ends);
+        let turn = shared.wait_turn(true);
+        assert_eq!(shared.progress.load(Ordering::Relaxed), 1);
+        assert!(turn.mine);
+        drop(turn);
+        assert!(!*shared.starting.lock().unwrap(), "its turn ends as it drops");
     }
 
     #[test]
