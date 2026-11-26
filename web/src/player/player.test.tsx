@@ -117,6 +117,17 @@ async function pickQuality(user: ReturnType<typeof userEvent.setup>, name: RegEx
   await user.click(screen.getByRole("radio", { name }));
 }
 
+/**
+ * The stream given its file, and the controls driving it. They take it a
+ * render or two after the file is set (the stream hands itself over in an
+ * effect, and the controls read it in another), so the renders those
+ * effects set off are let finish too.
+ */
+async function streaming() {
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await act(async () => {});
+}
+
 /** The stream made ready beside the one playing says it can play, and takes over. */
 async function takeOver() {
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
@@ -161,7 +172,7 @@ test("leaving the player keeps it playing in a corner, until it's closed", async
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   const playing = await screen.findByLabelText("Video");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
 
   await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
   expect(at.current).toBe("/works/w1");
@@ -213,7 +224,7 @@ test("a work played to its end reports a stop and offers to play again, as it wa
   const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0, copy: "c1", audio: 2 } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   // What the page chose counts once: a reload asks where to start.
   await vi.waitFor(() => expect(at.state).toEqual({ title: "Heat" }));
   video().dispatchEvent(new Event("ended"));
@@ -233,7 +244,7 @@ test("a copy chosen without audio stays when it plays again", async () => {
   const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, copy: "c2" } }) });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", copy: "c2", resume: true } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   video().dispatchEvent(new Event("ended"));
   await user.click(await screen.findByRole("button", { name: "Play again" }));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
@@ -312,7 +323,7 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
   });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(settings());
   expect(screen.getByRole("button", { name: /^Quality/ }).textContent).toMatch(/Automatic · Original/);
   await user.click(screen.getByRole("button", { name: /^Quality/ }));
@@ -348,7 +359,7 @@ test("a step of Automatic in a report's answer plays again at Automatic, and say
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { change: { quality: "4m", reason: "network" } } }),
   });
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   video().dispatchEvent(new Event("playing"));
   expect(await screen.findByText("Quality lowered to 4 Mbps 720p.")).toBeTruthy();
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
@@ -430,7 +441,7 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   const list = screen.getByRole("group", { name: "Subtitles" });
   expect(within(list).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Off", "English · SDH", "French · Forced"]);
@@ -479,7 +490,7 @@ test("subtitles the server refused aren't asked for again", async () => {
   });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   await user.click(screen.getByRole("radio", { name: "English · SDH" }));
   await screen.findByText(/That can't change now/);
@@ -503,7 +514,7 @@ test("subtitles the server left out aren't asked for again", async () => {
   });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   await user.click(screen.getByRole("radio", { name: "English" }));
   await takeOver();
@@ -527,7 +538,7 @@ test("other audio is a new stream, and stays with its copy", async () => {
   });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   const audio = screen.getByRole("group", { name: "Audio" });
   expect((within(audio).getByRole("radio", { name: "English 5.1" }) as HTMLInputElement).checked).toBe(true);
@@ -545,7 +556,7 @@ test("the speed and the subtitles' look are set from their menus, and the look i
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(settings());
   await user.click(screen.getByRole("button", { name: /^Playback speed/ }));
   await user.click(screen.getByRole("radio", { name: "1.5×" }));
@@ -580,7 +591,7 @@ test("the player's keys play, seek, change the volume and speed, and list themse
   });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Play"));
   play.mockClear();
 
@@ -628,7 +639,7 @@ test("the seek bar seeks by its keys, and says where it is", async () => {
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   const bar = screen.getByRole("slider", { name: "Seek" });
   // The bar follows the stream once the stream has taken over, a render or two after its file is set.
   await vi.waitFor(() => expect(bar.getAttribute("aria-valuetext")).toBe("2 minutes 5 seconds of 1 hour 40 minutes"));
@@ -646,7 +657,7 @@ test("the seek bar seeks by its keys, and says where it is", async () => {
 test("a cancelled drag on the seek bar doesn't seek; one let go seeks there", async () => {
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   const bar = screen.getByRole("slider", { name: "Seek" });
   await vi.waitFor(() => expect(bar.getAttribute("aria-valuenow")).toBe("125"));
   vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
@@ -690,7 +701,7 @@ test("the system's media controls get the title and drive the player", async () 
   );
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await vi.waitFor(() => expect((session.metadata as { init: { title: string } } | null)?.init.title).toBe("Heat"));
   act(() => handlers.get("seekforward")?.({}));
   expect(said()).toBe("2:15");
@@ -746,7 +757,7 @@ test("a work every copy of which is offline says so, and tries again", async () 
   await user.click(within(card).getByRole("button", { name: "Try again" }));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(plays(sent)[1]).toMatchObject({ start_ms: 0 });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -864,7 +875,7 @@ test("signing out stops what plays in the corner", async () => {
   });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
   await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
   await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -992,7 +1003,7 @@ test("a length the server doesn't know doesn't send seeks to the start", async (
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, duration_ms: null } }) });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Play"));
   await user.keyboard("l");
   expect(said()).toBe("2:15");
@@ -1036,7 +1047,7 @@ test("audio picked whose stream didn't get ready is asked for again, and kept on
   });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   await user.click(await screen.findByRole("radio", { name: "English Stereo · Commentary" }));
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
@@ -1065,7 +1076,7 @@ test("the menus wait while a change is asked for, and say only what was done", a
   });
   const user = userEvent.setup();
   start("/play/w1");
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  await streaming();
   await pickQuality(user, /^4 Mbps 720p/);
   // Asked, not yet answered: the choices wait.
   expect((screen.getByRole("radio", { name: /^2 Mbps/ }) as HTMLInputElement).disabled).toBe(true);
