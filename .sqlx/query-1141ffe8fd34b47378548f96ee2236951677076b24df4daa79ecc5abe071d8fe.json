@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT photo FROM people WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "photo",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "photo"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1141ffe8fd34b47378548f96ee2236951677076b24df4daa79ecc5abe071d8fe"
+}

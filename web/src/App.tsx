@@ -8,6 +8,7 @@ import type { Me } from "./api";
 import { HomePage } from "./home";
 import { PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
+import { PersonPage } from "./person";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
@@ -60,6 +61,8 @@ function Pages() {
           element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>}
         />
         <Route path="/works/:id" element={<WorkPage />} />
+        <Route path="/people/:id" element={<PersonPage />} />
+        <Route path="/people/:id/:role" element={<PersonPage />} />
         <Route
           path="/search"
           element={<WithMe>{(me) => <SearchPage me={me} />}</WithMe>}

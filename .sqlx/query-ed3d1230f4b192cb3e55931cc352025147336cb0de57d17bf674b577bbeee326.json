@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ed3d1230f4b192cb3e55931cc352025147336cb0de57d17bf674b577bbeee326"
+}

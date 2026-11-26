@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', ?2, ?3)\n                     ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f492ae6a5888d1f7e70973c99791e72c3fc1436be05d6933c06a0f6c18d310ae"
+}

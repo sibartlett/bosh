@@ -21,16 +21,31 @@ from its parts, and why a file couldn't be probed; and what fetching
 artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
 blob gone from the data folder fetched again; and pictures beside files,
-chosen as a work's `local` artwork over providers'. The blob store itself is
+chosen as a work's `local` artwork over providers'. Of
+[people](#people): a movie's cast (at most 50, in order) and crew
+(directors, writers, producers and composers, at most 30) from its
+provider, kept as people unique by their provider's id, replaced on each
+refresh and fetched for works matched before credits were; each person's
+photo fetched into the blob store as works' pictures are, and their
+biography, dates and birthplace fetched the first time their page is
+opened; their works a profile can see, and people found by name for
+[search](#search). Of [edits](#where-values-come-from): an administrator's
+value for a work's title, sort title, original title, release date, age
+rating, genres, tagline and summary, kept over refreshes with the value it
+replaced (kept up to date by them) to go back to; the owner's choice of
+poster and backdrop, kept over refreshes; and a match made by hand,
+merging into a work that already has the id chosen. The blob store itself is
 in `crates/metadata`. Of people's data: progress and watched state, and
 the subtitles a profile chose, kept on the show for an episode and on the
 work otherwise, by what the track is like. And [search](#search) of works, by their titles,
 sort and original titles and aliases (kept in `search_names` by
 triggers), as typed and through slips, with the index of slips built in
 the background and again at most every 30 seconds after a change, ranked
-as it says, Chinese and Japanese by characters. Not yet in search: people
-and characters, collections, Live TV, and profiles' limits (everyone sees
-works in every library).
+as it says, Chinese and Japanese by characters; and people credited in
+works a profile can see, by a word of their name starting with each word
+searched for (folded for case and accents), those in the most works
+first. Not yet in search: characters, collections, Live TV, and profiles'
+limits (everyone sees works in every library).
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -323,6 +338,12 @@ A refresh rewrites only fields whose current value came from a source it
 outranks or equals. The owner can lock a field without changing it, and
 unlock one to take the providers' value again.
 
+An edit keeps the value it replaced, with where that came from and when
+the edit was made, so the field can go back to it; a refresh brings that
+kept value up to date while the edit stays shown. A title edited also
+sorts by it, unless the sort title was edited too; a release date edited
+sets the year.
+
 ### Languages
 
 - Each library has a metadata language and country; works are fetched in
@@ -394,7 +415,14 @@ the administrator turns it off.
   are.
 - A **credit** links a person to a work: role (`cast`, `director`,
   `writer`, `author`, `narrator`, `host`, `composer`, …), character for
-  cast, and order.
+  cast, and order, with where it came from. A refresh replaces the
+  provider's credits whole, and leaves others.
+- People are matched by their provider's id, so the same person credited
+  in two works is one person. Their photo is fetched into the blob store
+  after works' pictures, with the same tries; their biography, dates and
+  birthplace when their page is first opened, in the library's language.
+- A person's page lists only their works the profile can see; a person
+  with none there is not found.
 - A music **artist** is a work, not a person, since it holds albums and is
   browsed like a show, and groups and bands fit it. An artist that is also
   a credited person (a singer who acts) can be linked to that person, by

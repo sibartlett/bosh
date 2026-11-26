@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL\n               RETURNING work_id AS \"work!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9399bbcc548d49c8ab6d55b005115d47d9652b2f7e6308fd217eae7f757652fa"
+}

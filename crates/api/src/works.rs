@@ -1,7 +1,8 @@
 //! What the web client's watching pages read (web.md#home,
 //! web.md#a-works-page): Home's rows as the server composes them
-//! (catalog.md#home-and-rows), and a work with its copies and what each
-//! offers to choose before it plays.
+//! (catalog.md#home-and-rows), and a work with its facts, its credits, its
+//! copies and what each offers to choose before it plays (and, for
+//! administrators, each copy's files).
 //!
 //! Home has Continue Watching and each library's Recently Added so far; My
 //! List, Live TV and the collections administrators pin join as they come.
@@ -19,7 +20,8 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{ResumeInfo, WorkInfo, cards};
+use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards};
+use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
 
 /// How many works Continue Watching holds.
@@ -122,6 +124,19 @@ pub(crate) struct WorkDetail {
     original_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
+    /// Its release, `YYYY-MM-DD`, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    /// Its genres, in the provider's order.
+    genres: Vec<String>,
+    /// Its age rating (`PG-13`) in the library's country, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content_rating: Option<String>,
+    /// Its providers' ids, by provider and then value.
+    ids: Vec<ProviderId>,
+    /// Who's in it and who made it: cast in order, then crew by role. A
+    /// person with several jobs has a credit for each.
+    credits: Vec<CreditInfo>,
     /// `provider` once matched online, `unidentified` while it's titled
     /// as its files' names say, or `owners_own`.
     origin: String,
@@ -187,6 +202,34 @@ pub(crate) struct CopyInfo {
     /// The subtitles that show unless others are asked for: the profile's
     /// choice for the work, else the file's flags. Null for none.
     subtitles: Option<i64>,
+    /// Its files, in the order it plays them: for administrators only,
+    /// and empty for everyone else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<FileInfo>,
+}
+
+/// A file of a copy, as Copies and files shows it to administrators.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FileInfo {
+    /// Where it is: its location's root and its path there.
+    path: String,
+    /// Bytes.
+    size: i64,
+    /// Whether it can be read now: its location reachable, the file there.
+    available: bool,
+    /// As the probe read it: `matroska`, `mp4`…
+    #[serde(skip_serializing_if = "Option::is_none")]
+    container: Option<String>,
+    /// Its video's codec, as FFprobe names it, once probed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video_codec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    /// Bits a second, once probed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bit_rate: Option<i64>,
 }
 
 /// An audio track of a copy.
@@ -229,14 +272,14 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match detail(&state, viewer.profile, id).await {
+    match detail(&state, viewer.profile, viewer.admin, id).await {
         Ok(Some(detail)) => Json(detail).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
 }
 
-async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<WorkDetail>, CatalogError> {
+async fn detail(state: &AppState, profile: Uuid, admin: bool, id: Uuid) -> Result<Option<WorkDetail>, CatalogError> {
     let catalog = &state.catalog;
     let Some(work) = catalog.work_to_play(id).await? else {
         return Ok(None);
@@ -275,9 +318,11 @@ async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<Work
                 subtitle_tracks: offer.subtitles.iter().map(SubtitleTrackInfo::from).collect(),
                 audio: offer.audio_plays,
                 subtitles: offer.subtitles_show,
+                files: if admin { copy.parts.iter().map(file_info).collect() } else { Vec::new() },
             }
         })
         .collect();
+    let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
     Ok(Some(WorkDetail {
         id: work.id,
         kind: work.kind,
@@ -285,6 +330,11 @@ async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<Work
         year: work.year,
         original_title: facts.original_title,
         summary: facts.summary,
+        date: facts.date,
+        genres: facts.genres,
+        content_rating: facts.content_rating,
+        ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
+        credits,
         origin: facts.origin,
         available: copies.iter().any(|c| c.available),
         poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
@@ -295,6 +345,26 @@ async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<Work
         duration_ms: work.copies.iter().find_map(|c| c.duration),
         copies,
     }))
+}
+
+/// A part's file, as administrators see it, with what its probe says of
+/// its video.
+fn file_info(part: &catalog::PartToPlay) -> FileInfo {
+    let probe = part.probe.as_deref().and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok());
+    let video = probe.as_ref().and_then(|p| {
+        p.get("streams")?.as_array()?.iter().find(|s| s.get("kind").and_then(|k| k.as_str()) == Some("video")).cloned()
+    });
+    let root = part.root.trim_end_matches('/');
+    FileInfo {
+        path: format!("{root}/{}", part.path),
+        size: part.size,
+        available: part.reachable,
+        container: part.container.clone(),
+        video_codec: video.as_ref().and_then(|v| v.get("codec")?.as_str().map(str::to_owned)),
+        width: part.width,
+        height: part.height,
+        bit_rate: probe.as_ref().and_then(|p| p.get("bitrate")?.as_i64()),
+    }
 }
 
 fn internal(err: &CatalogError) -> Response {

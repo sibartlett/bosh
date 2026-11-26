@@ -8,9 +8,11 @@ use uuid::Uuid;
 
 mod artwork;
 mod browse;
+mod edits;
 mod libraries;
 mod local;
 mod matched;
+mod people;
 mod played;
 mod probed;
 mod scanned;
@@ -21,9 +23,13 @@ pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
+pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
+pub use people::{
+    Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
+};
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
 };

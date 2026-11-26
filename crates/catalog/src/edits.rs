@@ -1,0 +1,640 @@
+//! What administrators change on a work by hand (catalog.md#where-values-come-from,
+//! catalog.md#artwork): a field edited becomes the owner's and stays through
+//! every refresh, with the value it replaced kept beside it (and kept up to
+//! date by refreshes) as the way back; and a picture chosen of a kind,
+//! which stays chosen over local and providers' pictures until the choice
+//! is cleared.
+//!
+//! The values replaced are kept in the work's `details`, under `replaced`:
+//! `{"title": {"value": "Heat", "source": "provider", "on": 1795000000000}}`.
+
+use serde_json::{Map, Value};
+use sqlx::{Sqlite, Transaction};
+use uuid::Uuid;
+
+use crate::scanned::sort_title;
+use crate::{Catalog, CatalogError, invalid, next_seq, now_ms};
+
+/// The fields an administrator may edit, in the order a form shows them.
+pub const EDITABLE: &[&str] =
+    &["title", "sort_title", "original_title", "date", "content_rating", "genres", "tagline", "summary"];
+
+/// One editable field of a work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldValue {
+    pub field: &'static str,
+    /// A string, a list of strings (genres) or null.
+    pub value: Value,
+    /// Where it came from: `owner`, `local`, `embedded`, `provider` or
+    /// `generated`.
+    pub source: String,
+    /// What an edit replaced, for the owner's.
+    pub replaced: Option<Replaced>,
+}
+
+/// The value an edit replaced.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Replaced {
+    pub value: Value,
+    pub source: String,
+    /// When the edit was made, in milliseconds since 1970.
+    pub on: Option<i64>,
+}
+
+/// A change to one field.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    /// The owner's value: a string, a list of strings for genres, or null
+    /// for none.
+    Set(Value),
+    /// Back to the value the owner's replaced.
+    Revert,
+}
+
+/// A picture a work has of a kind, to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkOption {
+    pub id: Uuid,
+    pub kind: String,
+    /// `local`, `embedded`, `provider` or `generated`.
+    pub source: String,
+    /// The language of its text; `None` without any.
+    pub language: Option<String>,
+    /// Its hash, once fetched.
+    pub hash: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// Shown now.
+    pub chosen: bool,
+    /// Chosen by the owner, rather than as catalog.md#artwork says.
+    pub by_owner: bool,
+    /// Where it can be fetched from, if it isn't yet.
+    pub url: Option<String>,
+}
+
+impl Catalog {
+    /// `work`'s editable fields, each with where its value came from; `None`
+    /// if there's no such work.
+    pub async fn work_fields(&self, work: Uuid) -> Result<Option<Vec<FieldValue>>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let fields = fields_of(&mut read, work).await?;
+        Ok(fields)
+    }
+
+    /// Makes `edits` to `work`'s fields, all or none; `None` if there's no
+    /// such work. A field set becomes the owner's; one reverted takes the
+    /// value the owner's replaced, and its source.
+    pub async fn edit_work(
+        &self,
+        work: Uuid,
+        edits: &[(String, Edit)],
+    ) -> Result<Option<Vec<FieldValue>>, CatalogError> {
+        // A value refused is said of its field.
+        let checked = edits
+            .iter()
+            .map(|(field, edit)| {
+                check(field, edit).map_err(|err| match (err, EDITABLE.iter().find(|f| **f == field.as_str())) {
+                    (CatalogError::Invalid { field: "value", why }, Some(named)) => {
+                        CatalogError::Invalid { field: named, why }
+                    }
+                    (err, _) => err,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let Some(fields) = fields_of(&mut tx, work).await? else {
+            return Ok(None);
+        };
+        let row =
+            sqlx::query!("SELECT field_sources, details FROM works WHERE id = ?1", work).fetch_one(&mut *tx).await?;
+        let mut sources = object(&row.field_sources);
+        let mut details = object(&row.details);
+        let mut replaced = match details.remove("replaced") {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        // A sort title cleared or taken back follows the title again,
+        // as the title is once every edit is written.
+        let mut sort_follows = false;
+        for (field, edit) in checked {
+            let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
+            if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {
+                sources.remove(field);
+                replaced.remove(field);
+                sort_follows = true;
+                continue;
+            }
+            let value = match edit {
+                Edit::Set(value) => {
+                    if current.source != "owner" {
+                        let mut entry = Map::new();
+                        entry.insert("value".into(), current.value.clone());
+                        entry.insert("source".into(), current.source.clone().into());
+                        entry.insert("on".into(), now.into());
+                        replaced.insert(field.to_owned(), Value::Object(entry));
+                    } else if let Some(Value::Object(entry)) = replaced.get_mut(field) {
+                        entry.insert("on".into(), now.into());
+                    }
+                    sources.insert(field.to_owned(), "owner".into());
+                    value
+                }
+                Edit::Revert => {
+                    if current.source != "owner" {
+                        continue;
+                    }
+                    let entry = match replaced.remove(field) {
+                        Some(Value::Object(entry)) => entry,
+                        _ => Map::new(),
+                    };
+                    match entry.get("source").and_then(Value::as_str) {
+                        Some(source) if source != "provider" && source != "owner" => {
+                            sources.insert(field.to_owned(), source.into());
+                        }
+                        _ => {
+                            sources.remove(field);
+                        }
+                    }
+                    entry.get("value").cloned().unwrap_or(Value::Null)
+                }
+            };
+            write_field(
+                &mut tx,
+                work,
+                field,
+                &value,
+                sources.get("sort_title").and_then(Value::as_str) == Some("owner"),
+            )
+            .await?;
+        }
+        if sort_follows && sources.get("sort_title").and_then(Value::as_str) != Some("owner") {
+            let title = sqlx::query_scalar!("SELECT title FROM works WHERE id = ?1", work).fetch_one(&mut *tx).await?;
+            let sort = sort_title(&title);
+            sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut *tx).await?;
+        }
+        if !replaced.is_empty() {
+            details.insert("replaced".into(), Value::Object(replaced));
+        }
+        let field_sources = Value::Object(sources).to_string();
+        let details = Value::Object(details).to_string();
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!(
+            "UPDATE works SET field_sources = ?2, details = ?3, revision = revision + 1, seq = ?4 WHERE id = ?1",
+            work,
+            field_sources,
+            details,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        let fields = fields_of(&mut tx, work).await?;
+        tx.commit().await?;
+        Ok(fields)
+    }
+
+    /// `work`'s pictures of `kinds`, to choose from: each kind's in the
+    /// order they'd be chosen in (local first, then the provider's by its
+    /// rank), the owner's own choice shown as the picture it copied.
+    pub async fn artwork_options(&self, work: Uuid, kinds: &[&str]) -> Result<Vec<ArtworkOption>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, chosen AS "chosen!: bool"
+               FROM artwork WHERE work_id = ?1
+               ORDER BY kind, source = 'owner' DESC, source = 'local' DESC, rank, id"#,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut options: Vec<ArtworkOption> = Vec::new();
+        let mut owners: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+        // The owner's choices, in case what they copied has gone since.
+        let mut chosen_by_owner: Vec<ArtworkOption> = Vec::new();
+        for row in rows {
+            if !kinds.contains(&row.kind.as_str()) {
+                continue;
+            }
+            if row.source == "owner" {
+                owners.push((row.kind.clone(), row.url.clone(), row.blob.clone()));
+                chosen_by_owner.push(ArtworkOption {
+                    id: row.id,
+                    hash: row.blob.as_deref().and_then(|b| b.strip_prefix("blob:")).map(str::to_owned),
+                    kind: row.kind,
+                    source: row.source,
+                    language: row.language,
+                    width: row.width,
+                    height: row.height,
+                    chosen: true,
+                    by_owner: true,
+                    url: row.url,
+                });
+                continue;
+            }
+            let owner = owners.iter().find(|(kind, _, _)| *kind == row.kind);
+            let same = owner.is_some_and(|(_, url, blob)| {
+                (url.is_some() && *url == row.url) || (row.url.is_none() && blob.is_some() && *blob == row.blob)
+            });
+            options.push(ArtworkOption {
+                id: row.id,
+                kind: row.kind,
+                source: row.source,
+                language: row.language,
+                hash: row.blob.as_deref().and_then(|b| b.strip_prefix("blob:")).map(str::to_owned),
+                width: row.width,
+                height: row.height,
+                chosen: if owner.is_some() { same } else { row.chosen },
+                by_owner: same,
+                url: row.url,
+            });
+        }
+        // A choice whose picture the work no longer lists (another match,
+        // or the provider dropped it) is listed itself, so it can be
+        // seen, and the choice given back.
+        for owned in chosen_by_owner {
+            if !options.iter().any(|o| o.kind == owned.kind && o.by_owner) {
+                let at = options.iter().position(|o| o.kind == owned.kind).unwrap_or(options.len());
+                options.insert(at, owned);
+            }
+        }
+        Ok(options)
+    }
+
+    /// Chooses `option` as `work`'s picture of `kind`, or with `None`
+    /// clears the owner's choice, so the picture is chosen as
+    /// catalog.md#artwork says. False if the work has no such picture.
+    pub async fn choose_artwork(&self, work: Uuid, kind: &str, option: Option<Uuid>) -> Result<bool, CatalogError> {
+        let mut tx = self.db.write().await?;
+        if let Some(option) = option {
+            let Some(picture) = sqlx::query!(
+                "SELECT url, blob, width, height, language FROM artwork
+                 WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
+                option,
+                work,
+                kind
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            else {
+                return Ok(false);
+            };
+            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
+                .execute(&mut *tx)
+                .await?;
+            let id = self.context.new_id();
+            sqlx::query!(
+                "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen)
+                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, 0, 1)",
+                id,
+                work,
+                kind,
+                picture.language,
+                picture.blob,
+                picture.url,
+                picture.width,
+                picture.height
+            )
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, work)
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some();
+            if !exists {
+                return Ok(false);
+            }
+            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
+                .execute(&mut *tx)
+                .await?;
+            let best = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = ?2
+                   ORDER BY source = 'local' DESC, source = 'embedded' DESC, source = 'provider' DESC, rank, id
+                   LIMIT 1"#,
+                work,
+                kind
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            sqlx::query!("UPDATE artwork SET chosen = (id IS ?3) WHERE work_id = ?1 AND kind = ?2", work, kind, best)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// One of `work`'s pictures to choose from, with where to fetch it from
+    /// if it isn't yet.
+    pub async fn artwork_option(&self, work: Uuid, id: Uuid) -> Result<Option<ArtworkOption>, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, chosen AS "chosen!: bool"
+               FROM artwork WHERE id = ?1 AND work_id = ?2"#,
+            id,
+            work
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|row| ArtworkOption {
+            id: row.id,
+            kind: row.kind,
+            by_owner: row.source == "owner",
+            source: row.source,
+            language: row.language,
+            hash: row.blob.as_deref().and_then(|b| b.strip_prefix("blob:")).map(str::to_owned),
+            width: row.width,
+            height: row.height,
+            chosen: row.chosen,
+            url: row.url,
+        }))
+    }
+
+    /// A picture to choose from was fetched, to show it: kept on its row
+    /// (and on the owner's copy of it). False if it changed meanwhile.
+    pub async fn option_fetched(
+        &self,
+        work: Uuid,
+        url: &str,
+        hash: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, CatalogError> {
+        let blob = format!("blob:{hash}");
+        let mut tx = self.db.write().await?;
+        let written = sqlx::query!(
+            "UPDATE artwork SET blob = ?3, width = ?4, height = ?5, fetch_tries = 0, fetch_retry_at = NULL,
+                 fetch_error = NULL
+             WHERE work_id = ?1 AND url = ?2 AND blob IS NULL",
+            work,
+            url,
+            blob,
+            width,
+            height
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if written > 0 {
+            let seq = next_seq(&mut tx).await?;
+            sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(written > 0)
+    }
+
+    /// The locations `work`'s copies' files are in: what scanning its
+    /// folder scans.
+    pub async fn work_locations(&self, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT f.location_id AS "l!: Uuid" FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+               JOIN files f ON f.id = p.file_id WHERE c.work_id = ?1"#,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+}
+
+fn object(json: &str) -> Map<String, Value> {
+    match serde_json::from_str::<Value>(json) {
+        Ok(Value::Object(map)) => map,
+        _ => Map::new(),
+    }
+}
+
+/// `edit` of `field`, checked: its field's name as [`EDITABLE`] has it, and
+/// a value it takes, trimmed.
+fn check(field: &str, edit: &Edit) -> Result<(&'static str, Edit), CatalogError> {
+    let Some(field) = EDITABLE.iter().copied().find(|f| *f == field) else {
+        return Err(invalid("field", "there's no such field to edit"));
+    };
+    let Edit::Set(value) = edit else {
+        return Ok((field, Edit::Revert));
+    };
+    let text = |value: &Value, at_most: usize| -> Result<Value, CatalogError> {
+        match value {
+            Value::Null => Ok(Value::Null),
+            Value::String(s) => {
+                let s = s.trim();
+                if s.chars().count() > at_most {
+                    return Err(invalid("value", "it's too long"));
+                }
+                Ok(if s.is_empty() { Value::Null } else { Value::String(s.to_owned()) })
+            }
+            _ => Err(invalid("value", "it isn't text")),
+        }
+    };
+    let value = match field {
+        "genres" => {
+            let Value::Array(list) = value else {
+                return Err(invalid("value", "genres are a list"));
+            };
+            if list.len() > 32 {
+                return Err(invalid("value", "there are too many genres"));
+            }
+            let mut genres: Vec<Value> = Vec::new();
+            for genre in list {
+                let genre = text(genre, 100)?;
+                if !genre.is_null() && !genres.contains(&genre) {
+                    genres.push(genre);
+                }
+            }
+            Value::Array(genres)
+        }
+        "summary" => text(value, 10_000)?,
+        "content_rating" => text(value, 16)?,
+        "date" => {
+            let date = text(value, 10)?;
+            if let Value::String(s) = &date
+                && !is_date(s)
+            {
+                return Err(invalid("value", "a date is YYYY-MM-DD"));
+            }
+            date
+        }
+        _ => text(value, 500)?,
+    };
+    if field == "title" && value.is_null() {
+        return Err(invalid("value", "a title can't be empty"));
+    }
+    Ok((field, Edit::Set(value)))
+}
+
+/// A `YYYY-MM-DD` date that's on a calendar.
+fn is_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num =
+        |r: std::ops::Range<usize>| s.get(r).filter(|p| p.bytes().all(|c| c.is_ascii_digit()))?.parse::<u32>().ok();
+    let (Some(year), Some(month), Some(day)) = (num(0..4), num(5..7), num(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1000..=9999).contains(&year) && (1..=days).contains(&day)
+}
+
+async fn fields_of(
+    read: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+) -> Result<Option<Vec<FieldValue>>, CatalogError> {
+    let Some(row) = sqlx::query!(
+        "SELECT title, sort_title, original_title, date, content_rating, tagline, summary, field_sources, details, origin
+         FROM works WHERE id = ?1",
+        work
+    )
+    .fetch_optional(&mut **read)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let genres = sqlx::query_scalar!(
+        "SELECT value FROM work_tags WHERE work_id = ?1 AND kind = 'genre' ORDER BY position, value",
+        work
+    )
+    .fetch_all(&mut **read)
+    .await?;
+    let sources = object(&row.field_sources);
+    let replaced = match object(&row.details).remove("replaced") {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    // A field not named is the provider's once matched, and made by the
+    // server before.
+    let unnamed = if row.origin == "provider" { "provider" } else { "generated" };
+    let text = |value: Option<String>| value.map_or(Value::Null, Value::String);
+    let values = [
+        ("title", Value::String(row.title)),
+        ("sort_title", Value::String(row.sort_title)),
+        ("original_title", text(row.original_title)),
+        ("date", text(row.date)),
+        ("content_rating", text(row.content_rating)),
+        ("genres", Value::Array(genres.into_iter().map(Value::String).collect())),
+        ("tagline", text(row.tagline)),
+        ("summary", text(row.summary)),
+    ];
+    Ok(Some(
+        values
+            .into_iter()
+            .map(|(field, value)| {
+                let source = sources.get(field).and_then(Value::as_str).unwrap_or(unnamed).to_owned();
+                let replaced =
+                    (source == "owner").then(|| replaced.get(field)).flatten().and_then(Value::as_object).map(
+                        |entry| Replaced {
+                            value: entry.get("value").cloned().unwrap_or(Value::Null),
+                            source: entry.get("source").and_then(Value::as_str).unwrap_or("provider").to_owned(),
+                            on: entry.get("on").and_then(Value::as_i64),
+                        },
+                    );
+                FieldValue { field, value, source, replaced }
+            })
+            .collect(),
+    ))
+}
+
+/// Writes `value` as `work`'s `field`, and what follows from it: a title's
+/// sort title (unless the owner set that), a date's year.
+async fn write_field(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    field: &str,
+    value: &Value,
+    sort_by_owner: bool,
+) -> Result<(), CatalogError> {
+    let text = value.as_str();
+    match field {
+        "title" => {
+            let Some(title) = text else { return Ok(()) };
+            let sort = if sort_by_owner { None } else { Some(sort_title(title)) };
+            sqlx::query!(
+                "UPDATE works SET title = ?2, sort_title = coalesce(?3, sort_title) WHERE id = ?1",
+                work,
+                title,
+                sort
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+        "sort_title" => {
+            // Cleared, it follows the title: written once every edit is.
+            let Some(sort) = text else { return Ok(()) };
+            sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut **tx).await?;
+        }
+        "original_title" => {
+            sqlx::query!("UPDATE works SET original_title = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;
+        }
+        "date" => {
+            let year = text.and_then(|d| d.get(..4)).and_then(|y| y.parse::<i64>().ok());
+            sqlx::query!("UPDATE works SET date = ?2, year = coalesce(?3, year) WHERE id = ?1", work, text, year)
+                .execute(&mut **tx)
+                .await?;
+        }
+        "content_rating" => {
+            sqlx::query!("UPDATE works SET content_rating = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;
+        }
+        "tagline" => {
+            sqlx::query!("UPDATE works SET tagline = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;
+        }
+        "summary" => {
+            sqlx::query!("UPDATE works SET summary = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;
+        }
+        "genres" => {
+            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'genre'", work)
+                .execute(&mut **tx)
+                .await?;
+            let genres = value.as_array().map(Vec::as_slice).unwrap_or_default();
+            for (position, genre) in genres.iter().filter_map(Value::as_str).enumerate() {
+                let position = i64::try_from(position).unwrap_or(i64::MAX);
+                sqlx::query!(
+                    "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', ?2, ?3)
+                     ON CONFLICT DO NOTHING",
+                    work,
+                    genre,
+                    position
+                )
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_on_a_calendar() {
+        assert!(is_date("1995-12-15"));
+        assert!(is_date("2024-02-29"));
+        for bad in ["2023-02-29", "1995-13-01", "1995-1-01", "95-12-15", "1995-12-1x", "1995/12/15", ""] {
+            assert!(!is_date(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn edits_are_checked_and_trimmed() {
+        assert_eq!(check("title", &Edit::Set(" Heat ".into())).unwrap(), ("title", Edit::Set("Heat".into())));
+        assert!(check("title", &Edit::Set("  ".into())).is_err());
+        assert!(check("runtime", &Edit::Set("1".into())).is_err());
+        assert!(check("date", &Edit::Set("15 Dec 1995".into())).is_err());
+        let genres = check("genres", &Edit::Set(serde_json::json!(["Crime", " Crime ", "", "Drama"]))).unwrap();
+        assert_eq!(genres.1, Edit::Set(serde_json::json!(["Crime", "Drama"])));
+        assert!(check("genres", &Edit::Set("Crime".into())).is_err());
+        assert_eq!(check("summary", &Edit::Set(Value::Null)).unwrap().1, Edit::Set(Value::Null));
+    }
+}

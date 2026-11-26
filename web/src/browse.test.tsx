@@ -25,7 +25,7 @@ const movies = { id: "l1", name: "Movies", kind: "movies" };
 const poster = (id: string) => ({ address: `/api/v1/works/${id}/artwork/poster?v=ab`, width: 780, height: 1170, hash: "ab" });
 
 function work(id: string, title: string, year: number | null, more: Record<string, unknown> = {}) {
-  return { id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], watched: false, ...more };
+  return { id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], genres: [], credits: [], watched: false, ...more };
 }
 
 /** A signed-in owner's server with the Movies library, and `routes`. */
@@ -143,6 +143,9 @@ const heatDetail = {
   available: true,
   watched: false,
   library: movies,
+  ids: [],
+  genres: [],
+  credits: [],
   duration_ms: 600_000,
   resume: { position_ms: 120_000, duration_ms: 600_000 },
   copies: [
@@ -212,6 +215,7 @@ test("search finds titles as the person types, and keeps what was sent", async (
       status: 200,
       body: {
         titles: url.searchParams.get("q") === "matirx" ? [{ id: "w1", kind: "movie", title: "The Matrix", year: 1999, available: true, watched: false, poster: poster("w1") }] : [],
+        people: [],
       },
     }),
   });

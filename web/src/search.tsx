@@ -1,14 +1,15 @@
 // Search (specs/web.md#search, DESIGN.md#the-shell): what the words in the
 // top bar find as they're typed, best first, the posters leading; with
-// nothing typed, the recent searches and the libraries to browse. Titles
-// are all the server finds so far; channels, people and collections join
-// it, each under its own heading.
+// nothing typed, the recent searches and the libraries to browse. Titles,
+// then people credited in them; channels and collections join them, each
+// under its own heading.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
 import { librariesQuery } from "./shell";
 import { GridSkeleton, PosterCard } from "./browse";
+import { knownAs, Portrait } from "./person";
 import { EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How long typing pauses before a search is sent. */
@@ -85,15 +86,16 @@ export function SearchPage({ me }: { me: Me }) {
       </div>
     );
   }
-  const titles = found.data.titles;
+  const { titles, people } = found.data;
+  const total = titles.length + people.length;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
-  if (titles.length === 0) {
+  if (total === 0) {
     return (
       <>
         {stale}
         <EmptyState icon="search" title={`No matches for “${query}”`} level={1} action={<Link to="/">Go to Home</Link>}>
-          Try a few words from a film's name, or its year.
+          Try a few words from a film's name, its year, or someone in it.
         </EmptyState>
       </>
     );
@@ -106,20 +108,46 @@ export function SearchPage({ me }: { me: Me }) {
           Results for “<bdi>{query}</bdi>”
         </h1>
         <p className="result-count" role="status">
-          {titles.length === 1 ? "1 match" : `${titles.length} matches`}
+          {total === 1 ? "1 match" : `${total} matches`}
         </p>
       </div>
-      <section className="search-kind" aria-label="Titles">
-        <h2>Titles</h2>
-        <ul className="poster-grid" role="list">
-          {titles.map((work) => (
-            // Opening a result keeps the search.
-            <li key={work.id} onClickCapture={() => recent.keep(query)}>
-              <PosterCard work={work} />
-            </li>
-          ))}
-        </ul>
-      </section>
+      {titles.length > 0 && (
+        <section className="search-kind" aria-label="Titles">
+          <h2>Titles</h2>
+          <ul className="poster-grid" role="list">
+            {titles.map((work) => (
+              // Opening a result keeps the search.
+              <li key={work.id} onClickCapture={() => recent.keep(query)}>
+                <PosterCard work={work} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {people.length > 0 && (
+        <section className="search-kind" aria-label="People">
+          <h2>People</h2>
+          <ul className="people-grid" role="list">
+            {people.map((person) => {
+              const label = `${knownAs(person.role)} · ${person.works === 1 ? "1 title" : `${person.works} titles`}`;
+              return (
+                <li key={person.id} onClickCapture={() => recent.keep(query)}>
+                  <Link
+                    className="person-card"
+                    to={`/people/${person.id}`}
+                    state={{ from: { href: `/search?q=${encodeURIComponent(query)}`, label: "Search" } }}
+                    aria-label={`${person.name}, ${label.replace(" · ", ", ")}`}
+                  >
+                    <Portrait name={person.name} photo={person.photo} className="person-card-photo" />
+                    <strong>{person.name}</strong>
+                    <small>{label}</small>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

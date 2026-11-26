@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO person_ids (provider, value, person_id) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "65d792e31bb76d5178ff2ba7e4c98ff8a489499567b7c45e3bf38f1af341606c"
+}

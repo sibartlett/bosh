@@ -218,7 +218,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             .schedule(scan::watch::walks_schedule())
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
-            .handler(fetcher)
+            .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())
             .handler(prober)
             .schedule(playback::Prober::schedule())
@@ -243,6 +243,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             auth,
         )
         .with_blobs(blobs)
+        .with_fetcher(fetcher)
         .with_playback(playback.clone())
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at

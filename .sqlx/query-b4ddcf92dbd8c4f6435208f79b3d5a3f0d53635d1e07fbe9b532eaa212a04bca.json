@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT field_sources FROM people WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "field_sources",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "field_sources"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b4ddcf92dbd8c4f6435208f79b3d5a3f0d53635d1e07fbe9b532eaa212a04bca"
+}

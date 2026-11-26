@@ -11,9 +11,18 @@ work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
 with the session's cookie until keyed addresses come), Home's rows (`/api/v1/home`: Continue Watching
 and each library's Recently Added), a work with its copies, the tracks
-each offers and the profile's place (`/api/v1/works/{id}`), the profile's
+each offers and the profile's place (`/api/v1/works/{id}`, with its
+release date, genres, age rating, ids and credits, and each copy's files
+for administrators), a person with their works the profile can see and
+their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
+work (its candidates, `/api/v1/metadata/candidates`, shared with Needs a
+match; matching it by hand, `POST /works/{id}/match`; its editable
+details, `GET` and `PATCH /works/{id}/fields`; its pictures to choose
+from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
+choice, `PUT /works/{id}/artwork/{kind}`; and scanning its folder,
+`POST /works/{id}/scan`), the profile's
 place and watched state in listings, searching works
-by their names (`/api/v1/search`, titles only so far), the folders on the
+by their names and people by theirs (`/api/v1/search`), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
 library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,
 where a language or country sent as `null` follows the server's again;
@@ -397,6 +406,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
 | Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
+| Matching by hand | `/metadata/candidates`, `/works/{id}/match` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
 | People's data | `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |

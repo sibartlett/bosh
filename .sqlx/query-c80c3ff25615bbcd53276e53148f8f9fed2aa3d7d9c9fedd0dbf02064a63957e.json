@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT person_id AS \"p!: Uuid\" FROM person_ids WHERE provider = ?1 AND value = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "person_ids",
+            "name": "person_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c80c3ff25615bbcd53276e53148f8f9fed2aa3d7d9c9fedd0dbf02064a63957e"
+}

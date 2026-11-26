@@ -72,6 +72,9 @@ const heat = {
   watched: false,
   duration_ms: 6_000_000,
   library: { id: "l1", name: "Movies", kind: "movies" },
+  ids: [],
+  genres: [],
+  credits: [],
   copies: [
     {
       id: "c1",

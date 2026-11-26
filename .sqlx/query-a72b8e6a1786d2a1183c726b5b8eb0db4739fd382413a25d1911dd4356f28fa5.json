@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET credits_refreshed = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a72b8e6a1786d2a1183c726b5b8eb0db4739fd382413a25d1911dd4356f28fa5"
+}

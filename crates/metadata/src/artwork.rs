@@ -1,6 +1,8 @@
 //! Fetching artwork (catalog.md#artwork): the [`FETCH`] job downloads each
-//! work's chosen picture of each kind into the [`Blobs`] store. So far the
-//! chosen one is always the provider's, as nothing else gives pictures yet.
+//! work's chosen picture of each kind into the [`Blobs`] store, then the
+//! photos of the people credited (catalog.md#people). A picture an
+//! administrator looks at to choose is fetched as they wait
+//! ([`Fetcher::fetch_now`]).
 //!
 //! Pictures come from where the provider said, which is untrusted: each is
 //! fetched through an [`OutsideClient`] that reaches only the public
@@ -22,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, ToFetch};
+use catalog::{Catalog, CatalogError, PhotoToFetch, ToFetch};
 use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Budget, Call, Limits, OutsideClient, OutsideError, Reach, Redactor, StatusCode};
@@ -134,8 +136,103 @@ impl Fetcher {
         }
     }
 
-    /// Fetches every chosen picture not fetched yet.
+    /// Fetches every chosen picture not fetched yet, then every person's
+    /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
+        let mut fetched = self.fetch_works(&stop).await?;
+        if fetched.stopped || fetched.slowed {
+            return Ok(fetched);
+        }
+        self.fetch_photos(&stop, &mut fetched).await?;
+        Ok(fetched)
+    }
+
+    /// Fetches the picture at `url` into the blob store now: its hash, width
+    /// and height, or why it couldn't be.
+    pub async fn fetch_now(&self, url: &str) -> Result<(String, u32, u32), String> {
+        match self.fetch(url).await {
+            Outcome::Kept { hash, width, height } => Ok((hash, width, height)),
+            Outcome::Failed(failure) => Err(failure.why),
+            Outcome::Later | Outcome::Skipped => Err("the server asked to slow down".into()),
+        }
+    }
+
+    async fn fetch_photos(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
+        let mut after = None;
+        loop {
+            if stop() {
+                fetched.stopped = true;
+                return Ok(());
+            }
+            let page = self.catalog.photos_to_fetch(after, PAGE).await?;
+            let Some(last) = page.last() else {
+                return Ok(());
+            };
+            after = Some(last.person);
+            let page = &page;
+            let full = &AtomicBool::new(false);
+            let outcomes: Vec<(usize, Outcome)> = stream::iter(0..page.len())
+                .map(|n| async move {
+                    let outcome = match page.get(n) {
+                        Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
+                        Some(photo) => self.fetch(&photo.url).await,
+                        None => Outcome::Skipped,
+                    };
+                    if let Outcome::Failed(Failure { store: true, .. }) = outcome {
+                        full.store(true, Ordering::Relaxed);
+                    }
+                    (n, outcome)
+                })
+                .buffer_unordered(AT_ONCE)
+                .collect()
+                .await;
+            let mut store = None;
+            for (n, outcome) in outcomes {
+                let Some(photo) = page.get(n) else { continue };
+                if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
+                    store = store.or_else(|| Some(why.clone()));
+                }
+                self.write_photo(photo, outcome, fetched).await?;
+            }
+            if let Some(why) = store {
+                tracing::warn!("photos can't be fetched until the blob store can be written: {why}");
+                return Err(FetchError::Blobs(why));
+            }
+            if fetched.slowed {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn write_photo(
+        &self,
+        photo: &PhotoToFetch,
+        outcome: Outcome,
+        fetched: &mut Fetched,
+    ) -> Result<(), CatalogError> {
+        match outcome {
+            Outcome::Kept { hash, .. } => {
+                if self.catalog.photo_fetched(photo, &hash).await? {
+                    fetched.fetched += 1;
+                } else {
+                    fetched.stale += 1;
+                }
+            }
+            Outcome::Failed(failure) => {
+                tracing::debug!(person = %photo.person, "a photo can't be fetched: {}", failure.why);
+                if self.catalog.photo_later(photo, failure.for_good).await? > 0 {
+                    fetched.failed += 1;
+                } else {
+                    fetched.stale += 1;
+                }
+            }
+            Outcome::Later => fetched.slowed = true,
+            Outcome::Skipped => {}
+        }
+        Ok(())
+    }
+
+    async fn fetch_works(&self, stop: &impl Fn() -> bool) -> Result<Fetched, FetchError> {
         let mut fetched = Fetched::default();
         let mut after = None;
         loop {

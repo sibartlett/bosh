@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET date = ?2, year = coalesce(?3, year) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "44ce13458d2d17e57e0c534a1f37ec0e43929e75886e8434f71f502823887e0c"
+}

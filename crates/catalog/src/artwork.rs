@@ -204,16 +204,39 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
-        let missing = BlobMissing { works: works.len() + local.works.len(), to_scan: local.locations };
-        if works.is_empty() && local.works.is_empty() {
-            tx.commit().await?;
-            return Ok(missing);
+        // An owner's choice of a picture with no address to fetch it from
+        // again (a local one) goes: the work's picture is chosen again.
+        let owned = sqlx::query_scalar!(
+            r#"DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL
+               RETURNING work_id AS "work!: Uuid""#,
+            blob
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for work in &owned {
+            crate::local::local_artwork(&mut tx, &self.context, *work).await?;
         }
         let mut works = works;
+        works.extend(owned);
+        let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
+        // People's photos too: fetched again by the same job.
+        let people = sqlx::query!(
+            "UPDATE people SET photo = NULL, photo_tries = 0, photo_retry_at = NULL
+             WHERE photo = ?1 AND photo_url IS NOT NULL",
+            blob
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let people = usize::try_from(people).unwrap_or(usize::MAX);
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
+        let missing = BlobMissing { works: works.len() + people, to_scan: local.locations };
+        if works.is_empty() {
+            tx.commit().await?;
+            return Ok(missing);
+        }
         // Their listings show no picture until it's fetched again.
         let seq = next_seq(&mut tx).await?;
         for work in &works {
@@ -227,8 +250,9 @@ impl Catalog {
 /// What [`Catalog::blob_missing`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlobMissing {
-    /// Works whose pictures changed: an address to fetch again, or a
-    /// provider's chosen in a local one's place, which may need fetching.
+    /// Works whose pictures changed (an address to fetch again, or a
+    /// provider's chosen in a local one's place, which may need fetching),
+    /// and people whose photos are to be fetched again.
     pub works: usize,
     /// Locations with a picture beside a file stored as the blob, to scan.
     pub to_scan: Vec<Uuid>,
