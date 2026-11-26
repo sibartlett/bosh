@@ -233,8 +233,8 @@ async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call()
     assert_eq!(call.path.as_deref(), Some("Wish 1.mkv"));
 
     // The owner says it's right: it's off the list, and stays matched.
-    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), [s.library]);
-    assert!(s.catalog.close_call_right(wish).await.unwrap().is_empty());
+    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), Some(vec![s.library]));
+    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), None);
     let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
         .bind(wish)
         .fetch_all(s.db.read())

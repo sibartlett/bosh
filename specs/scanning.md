@@ -446,9 +446,10 @@ A copy's work is decided by the first of these that answers:
   candidates' runtimes), TMDB's vote count (steadier than its
   popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
-  duration yet: a tie whose files the probe is yet to try waits for it,
-  up to 30 minutes after the copy arrived, then is settled without the
-  runtime. A `.strm` copy, probed at its first play, doesn't wait.
+  duration yet: a tie with a file the probe is yet to read (not tried, or
+  to be tried again) waits for it, up to 30 minutes after that file's copy
+  arrived, without asking the provider again meanwhile, then is settled
+  without the runtime. A `.strm` copy, probed at its first play, doesn't wait.
 - **Remakes and namesakes** ("Dune" 1984 and 2021) are told apart by the
   year. Without a year, the only candidate with the same title is taken;
   namesakes wait for a match unless the runtime singles one out, or one

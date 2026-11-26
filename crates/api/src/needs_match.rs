@@ -299,12 +299,12 @@ pub(crate) async fn close_call_right(
         return ApiError::not_found().into_response();
     };
     match state.catalog.close_call_right(work).await {
-        Ok(libraries) if libraries.is_empty() => {
-            ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response()
-        }
-        Ok(libraries) => {
+        Ok(None) => ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
+        Ok(Some(libraries)) => {
+            // Its libraries' works changed: other pages showing them, and
+            // the close calls, are read again.
             for library in libraries {
-                publish(&state, library);
+                state.hub.publish(crate::events::Event::works_changed(Some(library)));
             }
             StatusCode::NO_CONTENT.into_response()
         }

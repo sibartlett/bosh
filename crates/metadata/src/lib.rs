@@ -36,7 +36,7 @@ pub mod picture;
 pub mod refresh;
 pub mod score;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -151,9 +151,10 @@ pub struct Matcher {
     catalog: Catalog,
     connections: Connections,
     announcer: Announcer,
-    /// Works whose candidates tied while their files were yet to be probed:
-    /// not searched again until the probe has read them or the wait is over.
-    held: Mutex<HashSet<Uuid>>,
+    /// Works whose candidates tied while their files were yet to be probed,
+    /// at the revision they were read at, and when: not searched again
+    /// until the probe has read them, the wait is over, or they change.
+    held: Mutex<HashMap<Uuid, (i64, i64)>>,
 }
 
 /// What the provider said of one work.
@@ -270,17 +271,25 @@ impl Matcher {
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
             let (works, language, catalog, now) = (&works, language.as_str(), &self.catalog, self.now_ms());
-            let held: HashSet<Uuid> = self.held.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let held: HashMap<Uuid, (i64, i64)> = {
+                let wait = i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
+                let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+                // Those held longer than the wait (or gone meanwhile) go.
+                held.retain(|_, (_, at)| now.saturating_sub(*at) < wait && *at <= now);
+                held.clone()
+            };
             let held = &held;
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..works.len())
                 .map(|n| async move {
                     match works.get(n) {
                         // Held for the probe still: not asked of the provider again.
-                        Some(work) if held.contains(&work.id) => match catalog.copy_lengths(work.id).await {
-                            Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
-                            Ok(_) => (n, identify(provider, catalog, work, language, now).await),
-                            Err(err) => (n, Err(err.into())),
-                        },
+                        Some(work) if held.get(&work.id).is_some_and(|(revision, _)| *revision == work.revision) => {
+                            match catalog.copy_lengths(work.id).await {
+                                Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
+                                Ok(_) => (n, identify(provider, catalog, work, language, now).await),
+                                Err(err) => (n, Err(err.into())),
+                            }
+                        }
                         Some(work) => (n, identify(provider, catalog, work, language, now).await),
                         None => (n, Ok(Outcome::Waiting(Vec::new()))),
                     }
@@ -296,9 +305,13 @@ impl Matcher {
                 {
                     let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
                     match &outcome {
-                        Ok(Outcome::Later) => held.insert(work.id),
-                        _ => held.remove(&work.id),
-                    };
+                        Ok(Outcome::Later) => {
+                            held.entry(work.id).or_insert((work.revision, now)).0 = work.revision;
+                        }
+                        _ => {
+                            held.remove(&work.id);
+                        }
+                    }
                 }
                 match outcome {
                     Ok(Outcome::Found(movie, close)) => {
@@ -515,10 +528,12 @@ async fn find(
 
 /// Whether a work whose candidates tie waits for the probe: none of its
 /// copies has a duration yet, one of its files will be probed, and that
-/// file's copy arrived within [`WAIT_FOR_PROBE`] of `now`.
+/// file's copy arrived within [`WAIT_FOR_PROBE`] of `now` (one that seems
+/// to have arrived later than now, the clock gone back, isn't waited for).
 fn waits_for_probe(lengths: &CopyLengths, now: i64) -> bool {
     let wait = i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
-    lengths.durations.is_empty() && lengths.probing_since.is_some_and(|since| now.saturating_sub(since) < wait)
+    lengths.durations.is_empty()
+        && lengths.probing_since.is_some_and(|since| since <= now && now.saturating_sub(since) < wait)
 }
 
 /// What a search found.
@@ -537,8 +552,8 @@ enum Searched {
 /// year is taken at once; otherwise it's searched again without the year,
 /// and candidates that score alike are told apart by the copy's duration
 /// (asking the provider for their runtimes), their votes, popularity and
-/// order. A tie for a work added within [`WAIT_FOR_PROBE`] of `now`, whose
-/// files are yet to be probed, waits for the probe.
+/// order. A tie for a work with a file the probe is yet to read, whose copy
+/// arrived within [`WAIT_FOR_PROBE`] of `now`, waits for the probe.
 async fn search(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
@@ -717,7 +732,7 @@ impl Handler for Matcher {
                 Ok(matched) => matched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            if matched.matched + matched.merged + matched.waiting + matched.credited + matched.held > 0 {
+            if matched.matched + matched.merged + matched.waiting + matched.credited > 0 {
                 tracing::info!(
                     subject = job.subject,
                     matched = matched.matched,
