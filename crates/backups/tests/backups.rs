@@ -250,10 +250,10 @@ async fn without_a_passphrase_or_with_keys_replaced_the_keys_are_left_out() {
     let made = other.back_up(Kind::Manual).await.unwrap();
     let checked = backups::file::check(&made, true).await.unwrap();
     assert!(!checked.info.keys && checked.bundle.is_none(), "keys it doesn't have aren't held");
-    assert_eq!(
-        other.set_passphrase(Passphrase::new("too short".into())).await.unwrap_err().to_string(),
-        "Use at least 12 characters."
-    );
+    assert!(matches!(
+        other.set_passphrase(Passphrase::new("too short".into())).await,
+        Err(backups::BackupError::Invalid(backups::Invalid::PassphraseTooShort))
+    ));
 }
 
 #[tokio::test]

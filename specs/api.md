@@ -456,9 +456,13 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   player's own reason for refusing a command). The remote control
   socket's refusals are in the language chosen as it opened; its close
   reasons are diagnostics, in English, and clients go by the close code.
-  Each key the code uses is
-  in the English catalog, and each key in it is used: a test fails
-  otherwise, and when an error is made from words rather than a key.
+  While a server waits for a backup's keys it has no database open, so
+  its answers go by `Accept-Language` alone. Why a backup failed
+  (`failures[].error`, the `backups_changed` event's `error`) is kept as
+  it happened, in English, with what the system said in it. Each key
+  the code uses is in the English catalog, and each key in it is used: a
+  test fails otherwise, and when an error is made from words rather than
+  a key.
 - Metadata comes in the language the catalog has for the profile
   ([catalog.md](catalog.md#languages)).
 - A work's text says which language it is in (`language`, a [Language](#types)), as it can be the library's while the person's is

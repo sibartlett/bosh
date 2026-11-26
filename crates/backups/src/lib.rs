@@ -130,8 +130,8 @@ pub enum Change {
 pub enum BackupError {
     #[error("another backup or restore is running")]
     Busy,
-    #[error("{0}")]
-    Invalid(&'static str),
+    #[error(transparent)]
+    Invalid(#[from] Invalid),
     #[error("the backups folder {0} isn't there: mount it, or choose another")]
     NoFolder(PathBuf),
     #[error("can't use the backups folder {0}: {1}")]
@@ -144,6 +144,25 @@ pub enum BackupError {
     Db(#[from] DbError),
     #[error("the uploads to back up can't be listed: {0}")]
     Uploads(String),
+}
+
+/// Why a change to backups can't be made; the API words it for people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Invalid {
+    #[error("a time is minutes after midnight, 0 to 1439")]
+    DailyAt,
+    #[error("keep 1 to {} daily backups", KEEP_DAILY_AT_MOST)]
+    KeepDaily,
+    #[error("keep 0 to {} weekly backups", KEEP_WEEKLY_AT_MOST)]
+    KeepWeekly,
+    #[error("the folder isn't a full path on the server")]
+    FolderNotFull,
+    #[error("a passphrase needs at least {} characters", keys::PASSPHRASE_AT_LEAST)]
+    PassphraseTooShort,
+    #[error("a passphrase is {} bytes at most", keys::PASSPHRASE_AT_MOST)]
+    PassphraseTooLong,
+    #[error("the passphrase couldn't seal the keys")]
+    CantSeal,
 }
 
 impl From<sqlx::Error> for BackupError {
@@ -357,13 +376,13 @@ impl Backups {
     /// stay where they are.
     pub async fn change_settings(&self, change: SettingsChange) -> Result<Settings, BackupError> {
         if change.daily_at.is_some_and(|m| m >= 24 * 60) {
-            return Err(BackupError::Invalid("A time is minutes after midnight, 0 to 1439."));
+            return Err(BackupError::Invalid(Invalid::DailyAt));
         }
         if change.keep_daily.is_some_and(|n| n == 0 || n > KEEP_DAILY_AT_MOST) {
-            return Err(BackupError::Invalid("Keep 1 to 60 daily backups."));
+            return Err(BackupError::Invalid(Invalid::KeepDaily));
         }
         if change.keep_weekly.is_some_and(|n| n > KEEP_WEEKLY_AT_MOST) {
-            return Err(BackupError::Invalid("Keep 0 to 52 weekly backups."));
+            return Err(BackupError::Invalid(Invalid::KeepWeekly));
         }
         if let Some(Some(folder)) = &change.folder {
             check_folder(folder, self.inner.context.new_id()).await?;
@@ -423,7 +442,7 @@ impl Backups {
             .await
             .ok()
             .flatten()
-            .ok_or(BackupError::Invalid("The passphrase couldn't seal the keys."))?;
+            .ok_or(BackupError::Invalid(Invalid::CantSeal))?;
         let now = self.now();
         let (memory, passes, lanes) = (i64::from(bundle.memory_kib), i64::from(bundle.passes), i64::from(bundle.lanes));
         let mut tx = self.inner.db.write().await?;
@@ -672,7 +691,7 @@ impl Backups {
 /// takes a file.
 async fn check_folder(folder: &Path, probe: Uuid) -> Result<(), BackupError> {
     if !folder.is_absolute() {
-        return Err(BackupError::Invalid("Enter a full path on the server."));
+        return Err(BackupError::Invalid(Invalid::FolderNotFull));
     }
     if !tokio::fs::metadata(folder).await.is_ok_and(|m| m.is_dir()) {
         return Err(BackupError::NoFolder(folder.to_owned()));

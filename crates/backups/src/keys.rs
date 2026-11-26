@@ -85,12 +85,12 @@ impl Passphrase {
     }
 
     /// Whether it can be set: 12 characters at least, 1,024 bytes at most.
-    pub fn check(&self) -> Result<(), &'static str> {
+    pub fn check(&self) -> Result<(), crate::Invalid> {
         if self.0.chars().count() < PASSPHRASE_AT_LEAST {
-            return Err("Use at least 12 characters.");
+            return Err(crate::Invalid::PassphraseTooShort);
         }
         if self.0.len() > PASSPHRASE_AT_MOST {
-            return Err("Use 1,024 bytes at most.");
+            return Err(crate::Invalid::PassphraseTooLong);
         }
         Ok(())
     }

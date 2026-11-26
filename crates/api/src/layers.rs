@@ -39,13 +39,19 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     let span = tracing::info_span!("request", %id, method = %request.method(), route = tracing::field::Empty);
     let started = state.context.clock().elapsed();
     let path = request.uri().path().to_owned();
-    // Only the API writes words; the web client's files have none.
-    let language = if is_api(&path) {
+    let stopping = is_api(&path) && *state.stopping.borrow();
+    // Only the API writes words; the web client's files have none. A
+    // stopping server's database may be closing, so the request alone
+    // says the language then.
+    let language = if stopping {
+        let asked = request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok());
+        Some(language::Lang(i18n::asked(None, asked).unwrap_or(i18n::ENGLISH)))
+    } else if is_api(&path) {
         Some(language::choose(&state, request.headers()).instrument(span.clone()).await)
     } else {
         None
     };
-    let mut response = if is_api(&path) && *state.stopping.borrow() {
+    let mut response = if stopping {
         ApiError::unavailable_stopping().into_response()
     } else {
         request.extensions_mut().insert(id);
