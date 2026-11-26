@@ -503,8 +503,9 @@ async fn jobs_of_a_kind_waiting_for_later_are_hurried() {
         s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
     })
     .await;
-    assert_eq!(jobs.hurry("test.other").await.unwrap(), 0, "only its own kind");
-    assert_eq!(jobs.hurry("test.step").await.unwrap(), 1);
+    assert_eq!(jobs.hurry("test.other", None).await.unwrap(), 0, "only its own kind");
+    assert_eq!(jobs.hurry("test.step", Some("other")).await.unwrap(), 0, "only its own subject");
+    assert_eq!(jobs.hurry("test.step", Some("later")).await.unwrap(), 1);
     until("it ran again, before its wait", async || s.handler.log().len() == 4).await;
     let job = jobs.list(1).await.unwrap().remove(0);
     assert_eq!(job.class, Class::Upkeep, "its class stays");

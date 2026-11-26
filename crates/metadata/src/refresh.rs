@@ -13,7 +13,9 @@
 //! and goes on from where it stopped. A work also in a library of
 //! another language or country is left as it is, as its text is one row
 //! for both. Without a provider to ask, the run waits until one is added
-//! or changed ([`crate::queue_all`] hurries it), or a week as a backstop.
+//! or changed ([`crate::queue_all`] hurries it), or a week as a backstop;
+//! an hour when one is saved but not open yet (the server starting, or it
+//! couldn't open and is tried again), as nothing hurries it then.
 //! Not yet: refreshing on a schedule, or when asked.
 
 use std::sync::Arc;
@@ -35,6 +37,8 @@ const BATCH: u32 = 32;
 /// How long a run that found no provider to ask waits to try again, if
 /// adding one doesn't wake it first ([`crate::queue_all`]).
 pub const NO_PROVIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+/// How long a run waits when a provider is saved but isn't open yet.
+pub const PROVIDER_CLOSED_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// Works asked of the provider at once; its budget holds the rest.
 const AT_ONCE: usize = 8;
 
@@ -68,6 +72,8 @@ pub struct Refreshed {
     pub asked_in: String,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
+    /// Of those, one is saved, but isn't open yet.
+    pub provider_closed: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
 }
@@ -112,6 +118,7 @@ impl Refresher {
         }
         let Some(provider) = crate::provider(&self.connections).await? else {
             refreshed.no_provider = true;
+            refreshed.provider_closed = crate::provider_saved(&self.connections).await?;
             return Ok(());
         };
         let provider = provider.as_ref();
@@ -222,9 +229,13 @@ async fn ask(
 }
 
 /// Queues refreshing `library`'s matched works, as when its language or
-/// country changes.
+/// country changes: one waiting for a provider runs again now, in case
+/// there's one since.
 pub async fn queue(jobs: &jobs::Jobs, library: Uuid) -> Result<(), db::DbError> {
-    jobs.queue(REFRESH, &library.to_string(), Class::Upkeep, false).await
+    let subject = library.to_string();
+    jobs.queue(REFRESH, &subject, Class::Upkeep, false).await?;
+    jobs.hurry(REFRESH, Some(&subject)).await?;
+    Ok(())
 }
 
 impl Handler for Refresher {
@@ -272,8 +283,10 @@ impl Handler for Refresher {
             }
             if refreshed.no_provider {
                 // The language changed all the same: once there's a
-                // provider, the works follow it. Adding one wakes this.
-                return Ok(Done::After(NO_PROVIDER_WAIT));
+                // provider, the works follow it. Adding one wakes this;
+                // one opening that was saved already doesn't.
+                let wait = if refreshed.provider_closed { PROVIDER_CLOSED_WAIT } else { NO_PROVIDER_WAIT };
+                return Ok(Done::After(wait));
             }
             Ok(Done::Finished)
         })

@@ -784,13 +784,16 @@ async fn write_provider_artwork(
     let passing = now.saturating_add(i64::try_from(FETCH_AGAIN_AT_MOST.as_millis()).unwrap_or(i64::MAX));
     let longest =
         now.saturating_add(i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX));
-    let addresses = Value::from(pictures.iter().map(|p| p.url.clone()).collect::<Vec<_>>()).to_string();
+    // Each picture by its kind and address, apart by a character no kind
+    // has: one listed only under another kind isn't listed.
+    let addresses =
+        Value::from(pictures.iter().map(|p| format!("{}\u{1f}{}", p.kind, p.url)).collect::<Vec<_>>()).to_string();
     // One shown stays until the provider's best takes over from it, last
     // (a refresh in another language lists other pictures); another match
     // takes it away at once.
     sqlx::query!(
         "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'
-             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))
+             AND (url IS NULL OR kind || char(31) || url NOT IN (SELECT value FROM json_each(?2)))
              AND (?3 OR chosen = 0 OR blob IS NULL)",
         work,
         addresses,
@@ -800,7 +803,7 @@ async fn write_provider_artwork(
     .await?;
     sqlx::query!(
         "UPDATE artwork SET rank = ?3 WHERE work_id = ?1 AND source = 'provider'
-             AND url NOT IN (SELECT value FROM json_each(?2))",
+             AND kind || char(31) || url NOT IN (SELECT value FROM json_each(?2))",
         work,
         addresses,
         UNLISTED

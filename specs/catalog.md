@@ -363,7 +363,8 @@ sets the year.
   refresh (Upkeep, going on from where it stopped). A work also in a
   library of another language or country keeps the text it has. With no
   TMDB connection, the refresh waits until one is added or changed, and
-  runs then.
+  runs then; one saved but not open yet (the server starting, or it
+  couldn't open) is looked for again within the hour.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has

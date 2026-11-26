@@ -266,6 +266,36 @@ async fn credits_are_caught_up_in_the_language_the_works_text_is_in() {
     assert_eq!((title.as_str(), language.as_str()), ("Heat", "en"), "its text stays in English");
     let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
     assert_eq!(facts.rating_country.as_deref(), Some("US"), "rated for the English library's country");
+
+    // And in a British library too: it stays rated for the US, as it was.
+    let uk = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "UK".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(3), root: "/uk".into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
+    )
+    .bind(uk)
+    .bind(heat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.matcher.match_library(uk, || false).await.unwrap().credited, 1);
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert_eq!(facts.rating_country.as_deref(), Some("US"));
 }
 
 #[tokio::test]
@@ -1012,6 +1042,18 @@ async fn a_persons_own_details_name_them_over_their_credits() {
 }
 
 #[tokio::test]
+async fn a_refresh_with_no_provider_saved_says_so() {
+    let s = setup().await;
+    let connection = s.connections.store().list().await.unwrap()[0].id;
+    s.connections.close(connection).await;
+    assert!(s.connections.store().delete(connection).await.unwrap());
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert!(refreshed.no_provider && !refreshed.provider_closed, "{refreshed:?}");
+}
+
+#[tokio::test]
 async fn a_refresh_without_a_provider_waits_until_one_is_added() {
     let s = setup().await;
     let heat = s.add(1, "Heat", 1995).await;
@@ -1042,7 +1084,11 @@ async fn a_refresh_without_a_provider_waits_until_one_is_added() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(parked().await, "it waits, not due again within the hour");
+    assert!(parked().await, "it waits for the provider to open");
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert!(refreshed.no_provider && refreshed.provider_closed, "saved, but not open: {refreshed:?}");
 
     s.connections.open(connection).await.unwrap();
     metadata::queue_all(&jobs, jobs::Class::Waiting).await.unwrap();

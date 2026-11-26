@@ -116,10 +116,11 @@ pub struct WithoutCredits {
     pub ids: Vec<(String, String)>,
     pub revision: i64,
     /// The language its text is in, and the country of a library that
-    /// holds it in that language (the one asked about first): what it's
-    /// asked for in, so catching up its credits leaves its text's
-    /// language as it is. Where no library holds it in that language any
-    /// more, the library asked about's.
+    /// holds it in that language (one in the country of its age rating
+    /// first, then the one asked about): what it's asked for in, so
+    /// catching up its credits leaves its text's language, and its
+    /// rating's country, as they are. Where no library holds it in that
+    /// language any more, the library asked about's.
     pub language: String,
     pub country: String,
 }
@@ -487,7 +488,7 @@ impl Catalog {
                LEFT JOIN libraries held ON held.id = (
                    SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id
                    WHERE o.work_id = w.id AND l.language = w.language
-                   ORDER BY l.id != ?1, l.id LIMIT 1)
+                   ORDER BY l.country IS NOT w.rating_country, l.id != ?1, l.id LIMIT 1)
                WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'
                  AND w.refresh_locked = 0
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
