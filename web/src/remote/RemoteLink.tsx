@@ -1,5 +1,6 @@
-// Holds the remote socket (./socket) while someone's signed in, as their
-// profile: a new profile connects afresh. A remote's Play opens the player
+// Holds the remote socket (./socket) while someone's signed in. A switch of
+// profile keeps it: the server switches it in place, at once when it's this
+// page that switched (`profileSwitched`). A remote's Play opens the player
 // here at the work, as this browser's own Play would, so it plays with this
 // browser's session and its reports keep the profile's place
 // (specs/playback.md#sessions). The other commands are the player's.
@@ -8,7 +9,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Opened } from "../player/store";
 import { meQuery } from "../signin/session";
-import { startRemote, type PlayCommand } from "./socket";
+import { profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
   const client = useQueryClient();
@@ -20,8 +21,14 @@ export function RemoteLink() {
   go.current = navigate;
   const outside = pathname === "/sign-in" || pathname === "/setup" || pathname.startsWith("/setup/");
   const profile = !outside && !me.error ? me.data?.profile.id : undefined;
+  const signedIn = !!profile;
+  const was = useRef(profile);
   useEffect(() => {
-    if (!profile) return;
+    if (profile && was.current && profile !== was.current) profileSwitched();
+    was.current = profile;
+  }, [profile]);
+  useEffect(() => {
+    if (!signedIn) return;
     return startRemote({
       onPlay: (command: PlayCommand) => {
         const opened: Opened = {
@@ -34,7 +41,8 @@ export function RemoteLink() {
         go.current(`/play/${command.work}`, { state: opened });
       },
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
+      onProfile: () => void client.invalidateQueries({ queryKey: ["me"] }),
     });
-  }, [profile, client]);
+  }, [signedIn, client]);
   return null;
 }
