@@ -465,6 +465,526 @@
         "x-access": "session"
       }
     },
+    "/api/v1/cast": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Casts a work to a device, as the caller's profile: playback's decision\nwith the device's profile, from the resume point unless told. Answers\nonce the device plays, within 3 minutes; a cast before on the device\nends then.",
+        "operationId": "cast",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "It plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CastStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a cast",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device or work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`pairing_needed`: the AirPlay device wants a PIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_castable`: the device doesn't play it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many casts to the device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/devices": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The devices to cast to, and whether casting works: the server looks\nagain when its last look is over 30 seconds old. None while casting is\noff or no device can reach the server.",
+        "operationId": "list_cast_devices",
+        "responses": {
+          "200": {
+            "description": "The devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CastDevices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/devices/{id}/pairing": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Pairs with an AirPlay device, with the PIN it shows: the pairing is the\nserver's, for every cast, until forgotten. 5 wrong PINs in 15 minutes\nat most.",
+        "operationId": "pair_cast_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Paired"
+          },
+          "400": {
+            "description": "The body isn't a PIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such AirPlay device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_pin`, or `invalid`: not a PIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong PINs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cast_failed`: pairing didn't finish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/devices/{id}/pin": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Has an AirPlay device show a PIN, to pair with: at most every 3\nseconds.",
+        "operationId": "show_cast_pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It shows one"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such AirPlay device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Asked less than 3 seconds ago",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cast_failed`: it didn't show one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/sessions": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The casts playing for the caller's account.",
+        "operationId": "list_cast_sessions",
+        "responses": {
+          "200": {
+            "description": "The casts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CastSession"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/sessions/{id}/command": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Sends a command to a cast of the caller's account.",
+        "operationId": "command_cast",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The cast's session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastCommandBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Sent"
+          },
+          "400": {
+            "description": "The body isn't a command",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such cast",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_castable`: volume to an AirPlay device, which keeps it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/streams/{key}/{file}": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "An AirPlay cast's playlists (casting.md#subtitles): `subtitled.m3u8`,\nthe stream's playlist naming its text subtitles, and `subtitles.m3u8`,\ntheirs. Keyed by the cast's stream key, as its stream is; they answer\nonly while the cast starts or plays.",
+        "operationId": "get_cast_stream",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The cast's stream key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`subtitled.m3u8` or `subtitles.m3u8`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The playlist",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such cast or file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "tags": [
@@ -2286,6 +2806,381 @@
           },
           "404": {
             "description": "There's no such poster, or it can't be fetched now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/airplay-pairings": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The server's AirPlay pairings.",
+        "operationId": "list_airplay_pairings",
+        "responses": {
+          "200": {
+            "description": "The pairings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AirPlayPairing"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/airplay-pairings/{device_id}": {
+      "delete": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Forgets an AirPlay pairing: the device wants a PIN again, unless it's\nopen to everyone on its network.",
+        "operationId": "forget_airplay_pairing",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "The id the device announces",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pairing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/devices": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The devices added by address.",
+        "operationId": "list_added_devices",
+        "responses": {
+          "200": {
+            "description": "The devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AddedDevice"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Adds a device by address, for networks mDNS doesn't cross (VLANs, a\nDocker bridge network): it's kept once it answers as a Google Cast or\nAirPlay device that shows video.",
+        "operationId": "add_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedDevice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an address of the local network, or no device answers there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/devices/{id}": {
+      "delete": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Forgets a device added by address.",
+        "operationId": "forget_added_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The added device's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/settings": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Whether casting is on, and whether devices can reach the server.",
+        "operationId": "get_network_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Turns casting on or off. Off, the devices found are forgotten and casts\nplaying stop; devices added by address and pairings stay.",
+        "operationId": "change_network_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -4469,6 +5364,20 @@
           }
         }
       },
+      "AddDevice": {
+        "type": "object",
+        "description": "A device to add.",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Its IP address on the local network, with a port or not (Google\nCast's 8009, then AirPlay's 7000, are tried)."
+          }
+        },
+        "additionalProperties": false
+      },
       "AddedConnection": {
         "type": "object",
         "description": "A connection added: what it is, and what opening it found.",
@@ -4486,6 +5395,69 @@
               "type": "object"
             },
             "description": "What opening it found, as keys the client translates\n(`tmdb.key` with `which`: `own` or `project`)."
+          }
+        }
+      },
+      "AddedDevice": {
+        "type": "object",
+        "description": "A device added by address.",
+        "required": [
+          "id",
+          "device",
+          "name",
+          "protocol",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address and port it answers on."
+          },
+          "device": {
+            "type": "string",
+            "description": "Its id among the devices to cast to."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The row's id, to forget it by."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "`cast` or `airplay`."
+          }
+        }
+      },
+      "AirPlayPairing": {
+        "type": "object",
+        "description": "An AirPlay pairing.",
+        "required": [
+          "device_id",
+          "name",
+          "paired"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The id the device announces."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name when it was paired."
+          },
+          "paired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970."
           }
         }
       },
@@ -5022,6 +5994,252 @@
           "stop",
           "volume"
         ]
+      },
+      "CastBody": {
+        "type": "object",
+        "description": "What to cast, and where.",
+        "required": [
+          "device",
+          "work"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio track, by stream index; left out, the profile's choice."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device's id, as the device list gives it."
+          },
+          "start_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where it starts, in milliseconds; left out, the resume point."
+          },
+          "subtitles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subtitle track, by stream index, or null for none; left out,\nthe profile's choice."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A movie, episode or home video."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CastCommandBody": {
+        "type": "object",
+        "description": "A command to a cast.",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/CastCommandName"
+          },
+          "position_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `seek`: where to, in milliseconds."
+          },
+          "volume": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For `volume`: 0 to 100.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "CastCommandName": {
+        "type": "string",
+        "enum": [
+          "play",
+          "pause",
+          "seek",
+          "stop",
+          "volume"
+        ]
+      },
+      "CastDevice": {
+        "type": "object",
+        "description": "A device to cast to.",
+        "required": [
+          "id",
+          "name",
+          "protocol",
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "boolean",
+            "description": "Added by address by an administrator."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its id: its protocol, a colon, and the id it announces."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The name its owner gave it."
+          },
+          "paired": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "An AirPlay device the server may play on without a PIN: paired, or\nopen to everyone on the network. False until it's known; null for\na Google Cast device."
+          },
+          "pin_digits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The digits of the PIN an AirPlay device shows, where known.",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": "string",
+            "description": "`cast` or `airplay`."
+          }
+        }
+      },
+      "CastDevices": {
+        "type": "object",
+        "required": [
+          "status",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CastDevice"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/NetworkStatus"
+          }
+        }
+      },
+      "CastSession": {
+        "type": "object",
+        "description": "A cast playing.",
+        "required": [
+          "session",
+          "device",
+          "device_name",
+          "profile",
+          "work",
+          "title",
+          "state",
+          "position_ms",
+          "subtitles_left_out"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The profile that cast it."
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "description": "`buffering`, `playing` or `paused`."
+          },
+          "subtitles_left_out": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "volume": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "0 to 100, as a Google Cast device last said it.",
+            "minimum": 0
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CastStarted": {
+        "type": "object",
+        "description": "A cast that plays.",
+        "required": [
+          "session",
+          "device",
+          "method",
+          "subtitles_left_out"
+        ],
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "description": "`direct`, `remux`, `audio` or `transcode`."
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its playback session."
+          },
+          "subtitles_left_out": {
+            "type": "boolean",
+            "description": "An AirPlay device plays without the subtitles asked for: no stream\nnaming them could start."
+          }
+        }
       },
       "Command": {
         "oneOf": [
@@ -5638,7 +6856,12 @@
           "wrong_passphrase",
           "unavailable",
           "other_profile",
-          "not_supported"
+          "not_supported",
+          "not_castable",
+          "pairing_needed",
+          "cast_unreachable",
+          "cast_failed",
+          "wrong_pin"
         ]
       },
       "EventType": {
@@ -6360,6 +7583,43 @@
           }
         }
       },
+      "NetworkChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays.",
+        "properties": {
+          "casting": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Casting to the network's devices: off, the server neither looks for\nthem nor lists, casts to or pairs with one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NetworkStatus": {
+        "type": "object",
+        "description": "Whether devices can be cast to, and why not.",
+        "required": [
+          "casting",
+          "reachable",
+          "docker_bridge"
+        ],
+        "properties": {
+          "casting": {
+            "type": "boolean",
+            "description": "Casting is turned on (Settings → Network)."
+          },
+          "docker_bridge": {
+            "type": "boolean",
+            "description": "The server runs in Docker without the host's network, which\ndiscovery doesn't cross: use the host network, or add devices by\naddress."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "The server listens on an address devices may reach: not while it\nlistens only on its own computer."
+          }
+        }
+      },
       "NewConnectionRequest": {
         "type": "object",
         "required": [
@@ -6475,6 +7735,20 @@
             "minimum": 0
           }
         }
+      },
+      "PairingBody": {
+        "type": "object",
+        "description": "A PIN typed.",
+        "required": [
+          "pin"
+        ],
+        "properties": {
+          "pin": {
+            "type": "string",
+            "description": "The PIN the device shows (an Apple TV's has 4 digits), or the\npassword set in a TV's settings."
+          }
+        },
+        "additionalProperties": false
       },
       "ParsedName": {
         "type": "object",
@@ -9107,6 +10381,10 @@
     {
       "name": "remote",
       "description": "Remote control: the account's players, and commands to them"
+    },
+    {
+      "name": "cast",
+      "description": "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"
     }
   ],
   "x-websockets": {

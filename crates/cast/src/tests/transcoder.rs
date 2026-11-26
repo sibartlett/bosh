@@ -1,0 +1,359 @@
+//! A fake transcoder, as playback's tests have it (crates/playback/tests/common),
+//! a file ending `.mp4` probed as MP4: it answers `GET /v1/info`, `POST /v1/probe`, HLS jobs
+//! (`POST /v1/jobs`, their files, `DELETE`), `POST /v1/hold` and text
+//! subtitles (`POST /v1/subtitles`) as the real one does, to its token
+//! alone, and remembers what it was asked.
+
+#![allow(dead_code)]
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use transcoder_api::{
+    API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
+    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
+    VideoCodec, VideoMode, VideoPlan,
+};
+
+/// Where the fake looks for the token it takes: given, or read from a file
+/// each time (the managed transcoder's, made at its start).
+#[derive(Clone)]
+pub enum Token {
+    Is(String),
+    InFile(PathBuf),
+}
+
+/// A file's sound, by the end of its path: (end, codec, channels, sample
+/// rate).
+pub type Audio = (String, String, i64, Option<i64>);
+
+/// A file's video, by the end of its path: (end, codec, width, height); a
+/// codec `hevc-hdr10` is HEVC Main 10 in HDR10.
+pub type Video = (String, String, i64, i64);
+
+#[derive(Clone)]
+pub struct Fake {
+    pub token: Token,
+    pub probe_version: u32,
+    pub ffprobe: bool,
+    pub asked: Arc<Mutex<Vec<String>>>,
+    /// Jobs made, by id, and those still running.
+    pub jobs: Arc<Mutex<Vec<(String, JobRequest)>>>,
+    pub running: Arc<Mutex<Vec<String>>>,
+    pub holds: Arc<Mutex<u32>>,
+    pub touches: Arc<Mutex<u32>>,
+    /// The jobs touched, in order.
+    pub touched: Arc<Mutex<Vec<String>>>,
+    /// Files, by the end of their path, whose video is another codec and
+    /// size: (end, codec, width, height).
+    pub videos: Arc<Mutex<Vec<Video>>>,
+    /// Files, by the end of their path, whose sound is another: its codec
+    /// (`none`, no sound), channels and sample rate.
+    pub audios: Arc<Mutex<Vec<Audio>>>,
+    /// A copy of video asked for is converted: its keyframes aren't read
+    /// yet, say.
+    pub copies_converted: Arc<Mutex<bool>>,
+    /// Jobs are made in another number of segments.
+    pub segment_count: Arc<Mutex<u32>>,
+    /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
+    pub hdr_hardware: bool,
+    /// Files, by the end of their path, whose subtitles it can't read now.
+    pub unreadable_subtitles: Arc<Mutex<Vec<String>>>,
+    /// The most jobs it runs at once.
+    pub max_jobs: u32,
+    /// Subtitle tracks asked for.
+    pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
+    /// It converts sound at the rate asked for: older transcoders don't.
+    pub sample_rate: bool,
+}
+
+impl Fake {
+    pub fn new(token: &str) -> Self {
+        Self {
+            token: Token::Is(token.into()),
+            probe_version: 1,
+            ffprobe: true,
+            asked: Arc::default(),
+            jobs: Arc::default(),
+            running: Arc::default(),
+            holds: Arc::default(),
+            touches: Arc::default(),
+            touched: Arc::default(),
+            videos: Arc::default(),
+            audios: Arc::default(),
+            copies_converted: Arc::default(),
+            segment_count: Arc::new(Mutex::new(600)),
+            unreadable_subtitles: Arc::default(),
+            hdr_hardware: false,
+            max_jobs: 8,
+            subtitles: Arc::default(),
+            sample_rate: true,
+        }
+    }
+
+    pub fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// Serves it on a loopback port.
+    pub async fn serve(self) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = axum::Router::new()
+            .route("/v1/info", get(info))
+            .route("/v1/probe", post(probe))
+            .route("/v1/jobs", post(create_job))
+            .route("/v1/jobs/{id}", axum::routing::delete(delete_job))
+            .route("/v1/jobs/{id}/touch", post(touch_job))
+            .route("/v1/jobs/{id}/{file}", get(job_file))
+            .route("/v1/hold", post(hold))
+            .route("/v1/subtitles", post(subtitles))
+            .with_state(self);
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        addr
+    }
+
+    fn allows(&self, headers: &HeaderMap) -> bool {
+        let token = match &self.token {
+            Token::Is(token) => token.clone(),
+            Token::InFile(path) => std::fs::read_to_string(path).unwrap_or_default(),
+        };
+        let presented = headers.get("authorization").and_then(|v| v.to_str().ok());
+        !token.is_empty() && presented == Some(&format!("Bearer {token}"))
+    }
+}
+
+fn error(status: StatusCode, code: &str) -> Response {
+    (status, Json(ErrorBody { code: code.into(), message: format!("{code}!") })).into_response()
+}
+
+async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    Json(TranscoderInfo {
+        name: "bosh-transcoder".into(),
+        version: "0.0.0".into(),
+        api_version: API_VERSION,
+        capabilities: Capabilities {
+            ffprobe_available: fake.ffprobe,
+            probe_version: fake.probe_version,
+            fmp4_segments: true,
+            subtitle_burn_image: true,
+            subtitle_burn_text: true,
+            hdr_transcode: fake.hdr_hardware,
+            audio_sample_rate: fake.sample_rate,
+            encoders: if fake.hdr_hardware {
+                vec![EncoderInfo {
+                    name: "hevc_nvenc".into(),
+                    codec: VideoCodec::Hevc,
+                    hardware: true,
+                    accel: HwAccel::Nvenc,
+                    main10: true,
+                    low_power: false,
+                }]
+            } else {
+                Vec::new()
+            },
+            ..Capabilities::default()
+        },
+        limits: Limits { max_jobs: fake.max_jobs, max_hw_jobs: 0 },
+        ..TranscoderInfo::default()
+    })
+    .into_response()
+}
+
+/// A file named `broken` FFprobe rejects; one named `asleep` times out;
+/// any other is an hour of HEVC with English audio, English subtitles in
+/// SubRip and French ones in PGS, unless its video is another in `videos`.
+async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<ProbeRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.asked.lock().unwrap().push(request.path.clone());
+    if request.path.contains("broken") {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
+    }
+    if request.path.contains("asleep") {
+        return error(StatusCode::GATEWAY_TIMEOUT, "timeout");
+    }
+    let (codec, width, height) = fake
+        .videos
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(end, ..)| request.path.ends_with(end.as_str()))
+        .map_or(("hevc".to_owned(), 1920, 1080), |(_, codec, w, h)| (codec.clone(), *w, *h));
+    let (audio, channels, sample_rate) = fake
+        .audios
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(end, ..)| request.path.ends_with(end.as_str()))
+        .map_or(("aac".to_owned(), 2, None), |(_, codec, channels, rate)| (codec.clone(), *channels, *rate));
+    let hdr = codec == "hevc-hdr10";
+    let codec = if hdr { "hevc".to_owned() } else { codec };
+    let mut info = MediaInfo {
+        container: Some(if request.path.ends_with(".mp4") { "mp4" } else { "mkv" }.into()),
+        duration_ms: Some(3_600_000),
+        bitrate: Some(8_000_000),
+        streams: vec![
+            MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec,
+                width: Some(width),
+                height: Some(height),
+                profile: hdr.then(|| "Main 10".into()),
+                bit_depth: hdr.then_some(10),
+                dynamic_range: hdr.then_some(DynamicRange::Hdr10),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: audio.clone(),
+                language: Some("eng".into()),
+                channels: Some(channels),
+                sample_rate,
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 2,
+                kind: StreamKind::Subtitle,
+                codec: "subrip".into(),
+                language: Some("eng".into()),
+                title: Some("English".into()),
+                text_based: Some(true),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 3,
+                kind: StreamKind::Subtitle,
+                codec: "hdmv_pgs_subtitle".into(),
+                language: Some("fre".into()),
+                text_based: Some(false),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    if audio == "none" {
+        info.streams.retain(|s| s.kind != StreamKind::Audio);
+    }
+    Json(info).into_response()
+}
+
+/// A job for any input but one named `broken`.
+async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<JobRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if request.input.contains("broken") {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
+    }
+    let mut jobs = fake.jobs.lock().unwrap();
+    let id = format!("job{}", jobs.len() + 1);
+    jobs.push((id.clone(), request.clone()));
+    fake.running.lock().unwrap().push(id.clone());
+    let created = JobCreated {
+        id,
+        duration_ms: request.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(3_600_000),
+        segment_seconds: request.segment_seconds.unwrap_or(4.0),
+        segment_count: *fake.segment_count.lock().unwrap(),
+        segment_format: request.segment_format,
+        video: request.video.as_ref().map(|v| VideoPlan {
+            mode: if *fake.copies_converted.lock().unwrap() { VideoMode::Transcode } else { v.mode },
+            ..VideoPlan::default()
+        }),
+        variants: u32::try_from(request.variants.len()).unwrap(),
+        ..JobCreated::default()
+    };
+    (StatusCode::CREATED, Json(created)).into_response()
+}
+
+async fn delete_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let mut running = fake.running.lock().unwrap();
+    match running.iter().position(|j| *j == id) {
+        Some(i) => {
+            running.remove(i);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        None => error(StatusCode::NOT_FOUND, "job_not_found"),
+    }
+}
+
+/// A playlist names its segments; a segment is its name's bytes.
+async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file)): Path<(String, String)>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if !fake.running.lock().unwrap().contains(&id) {
+        return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    match file.as_str() {
+        "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
+        "index.m3u8" => (
+            [("content-type", "application/vnd.apple.mpegurl")],
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n\
+             #EXTINF:6.000,\n0.ts\n#EXT-X-ENDLIST\n",
+        )
+            .into_response(),
+        name if name.ends_with(".ts") => ([("content-type", "video/mp2t")], format!("segment {name}")).into_response(),
+        name if name.ends_with(".m4s") => {
+            ([("content-type", "video/iso.segment")], format!("segment {name}")).into_response()
+        }
+        _ => error(StatusCode::NOT_FOUND, "not_found"),
+    }
+}
+
+async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if !fake.running.lock().unwrap().contains(&id) {
+        return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    *fake.touches.lock().unwrap() += 1;
+    fake.touched.lock().unwrap().push(id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    *fake.holds.lock().unwrap() += 1;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// A text track's cues, the first of them only when `partial`; or a
+/// subtitle file's (`stream_index` left out), whole.
+async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<SubtitleRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.subtitles.lock().unwrap().push(request.clone());
+    if fake.unreadable_subtitles.lock().unwrap().iter().any(|end| request.path.ends_with(end.as_str())) {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "busy");
+    }
+    let a_file = request.stream_index.is_none() && request.path.ends_with(".srt");
+    if request.stream_index != Some(2) && !a_file {
+        return error(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    let complete = if request.partial { "0" } else { "1" };
+    (
+        [("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, complete)],
+        "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n",
+    )
+        .into_response()
+}

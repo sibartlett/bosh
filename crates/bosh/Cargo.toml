@@ -16,6 +16,7 @@ accounts.workspace = true
 api.workspace = true
 axum.workspace = true
 backups.workspace = true
+cast.workspace = true
 catalog.workspace = true
 clap.workspace = true
 context.workspace = true

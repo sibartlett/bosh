@@ -1,0 +1,260 @@
+//! Text subtitles for an AirPlay device (casting.md#subtitles): its player
+//! shows only subtitles the stream's playlist names, so a cast that shows
+//! some gets a playlist of its own that names them beside the stream's
+//! variants, and a playlist of one segment, the session's WebVTT, for them.
+//! Both are answered at the cast's own keyed addresses, while it plays, and
+//! point at the session's keyed stream, whole.
+
+/// The group the subtitles are in.
+const GROUP: &str = "subs";
+/// A stream's playlist read at most.
+pub const PLAYLIST_AT_MOST: usize = 1024 * 1024;
+/// What a variant is said to need when the stream's playlist has no
+/// variants to say it.
+const BANDWIDTH: u64 = 20_000_000;
+
+/// What the subtitles are called in the player's menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    /// As BCP 47 has it, where the track says.
+    pub language: Option<String>,
+}
+
+/// The stream's playlist `playlist` (at `stream`, the address its
+/// relative addresses are of, ending in `/`), naming the subtitles at
+/// `subtitles`: its addresses made whole, the subtitles' group added, and
+/// each variant given it. A media playlist (one size, no variants) is
+/// named as the one variant of a playlist made here, at `entry`.
+pub fn playlist(playlist: &str, stream: &str, entry: &str, subtitles: &str, named: &Named) -> String {
+    let media = media_line(subtitles, named);
+    let mut out = String::with_capacity(playlist.len() + 512);
+    out.push_str("#EXTM3U\n");
+    if !playlist.contains("#EXT-X-STREAM-INF") {
+        out.push_str(&media);
+        out.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={BANDWIDTH},SUBTITLES=\"{GROUP}\"\n"));
+        out.push_str(&whole(stream, entry));
+        out.push('\n');
+        return out;
+    }
+    let mut named_them = false;
+    for line in playlist.lines().map(str::trim_end) {
+        if line == "#EXTM3U" || line.is_empty() {
+            continue;
+        }
+        if let Some(attributes) = line.strip_prefix("#EXT-X-STREAM-INF:") {
+            if !named_them {
+                out.push_str(&media);
+                named_them = true;
+            }
+            // A variant names one group of subtitles: ours replaces any.
+            let kept: Vec<&str> = split_attributes(attributes).filter(|a| !a.starts_with("SUBTITLES=")).collect();
+            out.push_str(&format!("#EXT-X-STREAM-INF:{},SUBTITLES=\"{GROUP}\"\n", kept.join(",")));
+        } else if line.starts_with("#EXT-X-MEDIA:") && line.contains("TYPE=SUBTITLES") {
+            // The stream's own subtitles, if any, give way.
+        } else if line.starts_with('#') {
+            out.push_str(&whole_uri_attribute(line, stream));
+            out.push('\n');
+        } else {
+            out.push_str(&whole(stream, line));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The subtitles' playlist: one segment, the WebVTT at `vtt`, as long as
+/// the work (`duration_ms`).
+pub fn subtitles(vtt: &str, duration_ms: i64) -> String {
+    let seconds = (duration_ms.max(1000) as f64) / 1000.0;
+    format!(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n\
+         #EXTINF:{seconds:.3},\n{vtt}\n#EXT-X-ENDLIST\n",
+        seconds.ceil() as i64
+    )
+}
+
+fn media_line(uri: &str, named: &Named) -> String {
+    let language = named.language.as_deref().map(|l| format!(",LANGUAGE=\"{}\"", quoted(l, 35))).unwrap_or_default();
+    format!(
+        "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"{GROUP}\",NAME=\"{}\"{language},DEFAULT=YES,AUTOSELECT=YES,\
+         FORCED=NO,URI=\"{}\"\n",
+        quoted(&named.name, 100),
+        quoted(uri, usize::MAX)
+    )
+}
+
+/// Text fit for a quoted attribute, `at_most` characters: no quotes or
+/// line breaks.
+fn quoted(text: &str, at_most: usize) -> String {
+    text.chars().filter(|c| *c != '"' && !c.is_control()).take(at_most).collect()
+}
+
+/// ISO 639-2 codes with a two-letter one, which players' menus prefer
+/// (BCP 47 takes the shortest).
+const TWO_LETTERS: &[(&str, &str)] = &[
+    ("ara", "ar"),
+    ("ces", "cs"),
+    ("cze", "cs"),
+    ("dan", "da"),
+    ("deu", "de"),
+    ("ger", "de"),
+    ("ell", "el"),
+    ("gre", "el"),
+    ("eng", "en"),
+    ("spa", "es"),
+    ("fin", "fi"),
+    ("fra", "fr"),
+    ("fre", "fr"),
+    ("heb", "he"),
+    ("hin", "hi"),
+    ("hun", "hu"),
+    ("ita", "it"),
+    ("jpn", "ja"),
+    ("kor", "ko"),
+    ("nld", "nl"),
+    ("dut", "nl"),
+    ("nor", "no"),
+    ("pol", "pl"),
+    ("por", "pt"),
+    ("ron", "ro"),
+    ("rum", "ro"),
+    ("rus", "ru"),
+    ("swe", "sv"),
+    ("tha", "th"),
+    ("tur", "tr"),
+    ("ukr", "uk"),
+    ("vie", "vi"),
+    ("zho", "zh"),
+    ("chi", "zh"),
+];
+
+/// A track's language as a player is told it: BCP 47, two letters where
+/// the language has them (`fre-CA` as `fr-CA`).
+pub fn language(code: &str) -> String {
+    let code = code.trim().replace('_', "-");
+    let (first, rest) = code.split_once('-').map_or((code.as_str(), None), |(f, r)| (f, Some(r)));
+    let first = first.to_ascii_lowercase();
+    let first = TWO_LETTERS.iter().find(|(three, _)| *three == first).map_or(first.as_str(), |(_, two)| two).to_owned();
+    match rest {
+        Some(rest) => format!("{first}-{rest}"),
+        None => first,
+    }
+}
+
+/// `uri` made whole against `stream` (which ends in `/`).
+fn whole(stream: &str, uri: &str) -> String {
+    if uri.starts_with("http://") || uri.starts_with("https://") {
+        return uri.to_owned();
+    }
+    if let Some(rest) = uri.strip_prefix('/') {
+        // From the server's root: the scheme and host of `stream`.
+        let root = stream.find("://").and_then(|at| stream[at + 3..].find('/').map(|slash| &stream[..at + 3 + slash]));
+        return format!("{}/{rest}", root.unwrap_or(stream.trim_end_matches('/')));
+    }
+    format!("{stream}{uri}")
+}
+
+/// A tag's `URI="…"` made whole.
+fn whole_uri_attribute(line: &str, stream: &str) -> String {
+    let Some(at) = line.find("URI=\"") else { return line.to_owned() };
+    let start = at + 5;
+    let Some(len) = line[start..].find('"') else { return line.to_owned() };
+    format!("{}{}{}", &line[..start], whole(stream, &line[start..start + len]), &line[start + len..])
+}
+
+/// A tag's attributes, commas inside quotes kept.
+fn split_attributes(attributes: &str) -> impl Iterator<Item = &str> {
+    let mut parts = Vec::new();
+    let (mut quoted, mut from) = (false, 0);
+    for (i, c) in attributes.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                parts.push(&attributes[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&attributes[from..]);
+    parts.into_iter().filter(|p| !p.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STREAM: &str = "http://192.0.2.1:8096/api/v1/streams/KEY/";
+
+    fn named() -> Named {
+        Named { name: "English \"SDH\"".into(), language: Some("en".into()) }
+    }
+
+    #[test]
+    fn a_multivariant_playlist_names_the_subtitles_for_every_variant() {
+        let master = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n\
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Main\",URI=\"audio/index.m3u8\"\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS=\"avc1.640028,mp4a.40.2\",RESOLUTION=1920x1080\n\
+            v0/index.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64001f,mp4a.40.2\",SUBTITLES=\"old\"\n\
+            /api/v1/streams/KEY/v1/index.m3u8\n";
+        let out = playlist(
+            master,
+            STREAM,
+            "master.m3u8",
+            "http://192.0.2.1:8096/api/v1/cast/streams/K/subtitles.m3u8",
+            &named(),
+        );
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "#EXTM3U");
+        assert!(lines.contains(&"#EXT-X-VERSION:7"));
+        assert!(lines.contains(&"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Main\",URI=\"http://192.0.2.1:8096/api/v1/streams/KEY/audio/index.m3u8\""));
+        let media = lines.iter().filter(|l| l.starts_with("#EXT-X-MEDIA:TYPE=SUBTITLES")).collect::<Vec<_>>();
+        assert_eq!(media.len(), 1);
+        assert!(media[0].contains("NAME=\"English SDH\",LANGUAGE=\"en\""));
+        assert!(media[0].ends_with("URI=\"http://192.0.2.1:8096/api/v1/cast/streams/K/subtitles.m3u8\""));
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with("#EXT-X-STREAM-INF")).copied().collect::<Vec<_>>(),
+            [
+                "#EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS=\"avc1.640028,mp4a.40.2\",RESOLUTION=1920x1080,SUBTITLES=\"subs\"",
+                "#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64001f,mp4a.40.2\",SUBTITLES=\"subs\"",
+            ]
+        );
+        assert!(lines.contains(&"http://192.0.2.1:8096/api/v1/streams/KEY/v0/index.m3u8"));
+        assert!(lines.contains(&"http://192.0.2.1:8096/api/v1/streams/KEY/v1/index.m3u8"));
+    }
+
+    #[test]
+    fn a_media_playlist_is_named_as_the_one_variant() {
+        let media = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n";
+        let out = playlist(media, STREAM, "master.m3u8", "S", &Named { name: "Français".into(), language: None });
+        assert_eq!(
+            out,
+            "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Français\",DEFAULT=YES,AUTOSELECT=YES,\
+             FORCED=NO,URI=\"S\"\n#EXT-X-STREAM-INF:BANDWIDTH=20000000,SUBTITLES=\"subs\"\n\
+             http://192.0.2.1:8096/api/v1/streams/KEY/master.m3u8\n"
+        );
+    }
+
+    #[test]
+    fn languages_are_told_in_two_letters_where_they_have_them() {
+        assert_eq!(language("eng"), "en");
+        assert_eq!(language("fre-CA"), "fr-CA");
+        assert_eq!(language("pt_BR"), "pt-BR");
+        assert_eq!(language("tlh"), "tlh");
+    }
+
+    #[test]
+    fn a_long_address_is_named_whole() {
+        let uri = format!("http://192.0.2.1:8096/api/v1/cast/streams/{}/subtitles.m3u8", "k".repeat(64));
+        assert!(media_line(&uri, &named()).contains(&format!("URI=\"{uri}\"")));
+    }
+
+    #[test]
+    fn the_subtitles_are_one_segment_as_long_as_the_work() {
+        let out = subtitles("http://h/api/v1/streams/KEY/subtitles.vtt", 5_400_500);
+        assert!(out.contains("#EXT-X-TARGETDURATION:5401\n"));
+        assert!(out.contains("#EXTINF:5400.500,\nhttp://h/api/v1/streams/KEY/subtitles.vtt\n#EXT-X-ENDLIST"));
+    }
+}

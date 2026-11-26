@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM cast_devices WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ddabfd9203b4314294ea8ed6b6201bcff4735bc278e77bf3ec8fc4fd36bed0d3"
+}

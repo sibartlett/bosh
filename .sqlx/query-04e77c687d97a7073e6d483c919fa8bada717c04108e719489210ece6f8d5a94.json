@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT nonce, sealed FROM cast_airplay_pairings WHERE device_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "nonce",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "cast_airplay_pairings",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "sealed",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "cast_airplay_pairings",
+            "name": "sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "04e77c687d97a7073e6d483c919fa8bada717c04108e719489210ece6f8d5a94"
+}

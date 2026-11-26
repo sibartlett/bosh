@@ -1,0 +1,144 @@
+//! Whether devices can reach the server (casting.md#network): they fetch
+//! the stream themselves, so the server must listen on an address of their
+//! network. The address a device gets is the server's own on the way to it,
+//! on the port it listens on.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+
+/// Where the server listens.
+#[derive(Debug, Clone, Copy)]
+pub struct Listening {
+    pub address: SocketAddr,
+    /// Devices on this computer are taken as reachable: tests' fake devices.
+    pub loopback: bool,
+}
+
+impl Listening {
+    /// Whether a device on the network may reach the server at all: not
+    /// while it listens only on this computer (behind a reverse proxy).
+    pub fn reachable(&self) -> bool {
+        self.loopback || !self.address.ip().is_loopback()
+    }
+
+    /// The address the device at `device` fetches from: `http://` and the
+    /// server's address on the way to it. `None` when it listens on another
+    /// address than that one, or only on this computer.
+    pub fn base_url(&self, device: SocketAddr) -> Option<String> {
+        if !self.reachable() {
+            return None;
+        }
+        let ip = toward(device)?;
+        let listened = self.address.ip();
+        // Listening on every address of one family: `0.0.0.0` takes no
+        // IPv6 device, while `[::]` takes IPv4 ones too where the system
+        // lets it (most do).
+        let every = listened.is_unspecified() && (listened.is_ipv6() || ip.is_ipv4());
+        if !(every || listened == ip) {
+            return None;
+        }
+        if ip.is_loopback() && !self.loopback {
+            return None;
+        }
+        Some(format!("http://{}", SocketAddr::new(ip, self.address.port())))
+    }
+}
+
+/// This computer's address on the way to `device`: a UDP socket connected
+/// to it sends nothing, but takes the address the route gives.
+fn toward(device: SocketAddr) -> Option<IpAddr> {
+    let any: SocketAddr = match device {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
+    };
+    let socket = UdpSocket::bind(any).ok()?;
+    socket.connect(device).ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
+/// Whether an address is one of a local network, where a device may be
+/// added by address: private, link-local, or unique-local. `loopback`
+/// takes this computer's too (tests).
+pub fn local(ip: IpAddr, loopback: bool) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || (loopback && v4.is_loopback()),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || (loopback && v6.is_loopback())
+        }
+    }
+}
+
+/// Whether the server runs in Docker (or Podman) without the host's
+/// network: in a container, with every address of its own in a bridge
+/// network's range (172.16.0.0/12), where mDNS doesn't reach the home
+/// network.
+pub fn docker_bridge() -> bool {
+    let contained = std::path::Path::new("/.dockerenv").exists() || std::path::Path::new("/run/.containerenv").exists();
+    contained && bridged(&own_v4())
+}
+
+/// Whether `addresses` (not loopback) are all a bridge network's.
+fn bridged(addresses: &[Ipv4Addr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|ip| ip.octets()[0] == 172 && (ip.octets()[1] & 0xf0) == 16)
+}
+
+/// This computer's IPv4 addresses, but loopback.
+pub fn own_v4() -> Vec<Ipv4Addr> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(v4) => Some(v4),
+            IpAddr::V6(_) => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_on_this_computer_alone_is_unreachable() {
+        let only_here = Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: false };
+        assert!(!only_here.reachable());
+        assert_eq!(only_here.base_url("127.0.0.1:8009".parse().unwrap()), None);
+        let everywhere = Listening { address: "0.0.0.0:8096".parse().unwrap(), loopback: false };
+        assert!(everywhere.reachable());
+        // A device on this computer is no device on the network.
+        assert_eq!(everywhere.base_url("127.0.0.1:8009".parse().unwrap()), None);
+        let tests = Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: true };
+        assert_eq!(tests.base_url("127.0.0.1:8009".parse().unwrap()).as_deref(), Some("http://127.0.0.1:8096"));
+    }
+
+    #[test]
+    fn a_device_of_the_other_family_gets_no_address_where_nothing_listens() {
+        let v4 = Listening { address: "0.0.0.0:8096".parse().unwrap(), loopback: true };
+        assert_eq!(v4.base_url("[::1]:7000".parse().unwrap()), None);
+        let v6 = Listening { address: "[::]:8096".parse().unwrap(), loopback: true };
+        assert_eq!(v6.base_url("127.0.0.1:8009".parse().unwrap()).as_deref(), Some("http://127.0.0.1:8096"));
+    }
+
+    #[test]
+    fn devices_are_added_only_at_local_addresses() {
+        for ip in ["192.168.1.20", "10.0.0.5", "172.16.4.1", "169.254.3.3", "fd00::1", "fe80::1"] {
+            assert!(local(ip.parse().unwrap(), false), "{ip}");
+        }
+        for ip in ["8.8.8.8", "127.0.0.1", "::1", "2001:db8::1", "0.0.0.0", "224.0.0.251"] {
+            assert!(!local(ip.parse().unwrap(), false), "{ip}");
+        }
+        assert!(local("127.0.0.1".parse().unwrap(), true));
+    }
+
+    #[test]
+    fn a_bridge_network_is_told_from_a_home_one() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        assert!(bridged(&[ip("172.17.0.2")]));
+        assert!(bridged(&[ip("172.18.0.3"), ip("172.31.255.1")]));
+        assert!(!bridged(&[ip("172.17.0.2"), ip("192.168.1.10")]), "host network");
+        assert!(!bridged(&[ip("192.168.1.10")]));
+        assert!(!bridged(&[ip("172.32.0.1")]));
+        assert!(!bridged(&[]));
+    }
+}

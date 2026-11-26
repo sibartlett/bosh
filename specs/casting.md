@@ -1,6 +1,19 @@
 # Casting
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far, in `crates/cast` (from
+Pley at commit 63a0e7d90): finding Google Cast and AirPlay devices by mDNS
+and by address, their models and profiles, casting a movie, episode, home
+video or extra as the caster's profile with the session followed by asking
+the device, subtitles, AirPlay pairing, the [Network](#network) checks and
+the [Security](#security) rules; the routes `/api/v1/cast…` (devices,
+casting, PINs and pairing, sessions and their commands, and the
+subtitled playlists AirPlay devices fetch by key) and, for
+administrators, `/api/v1/network/…` with Settings → Network's casting
+part. Until accounts can be marked home (phase 1b), the profiles of the
+owner's account are the household. Not yet: DLNA TVs, Live TV, music,
+shows and seasons (Next Up), the end after 45 seconds of nothing fetched,
+commands sent while a cast loads, the shared cast menu, and the setup's
+question.
 Meets CAST-1 to CAST-7 in the [overview](overview.md#casting-cast). Starts
 from Pley's casting (its `cast` and `airplay` modules and the Casting part
 of its API doc), which is brought over; DLNA TVs are new, and under
@@ -58,7 +71,7 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   and the formats its `ConnectionManager` lists. The model decides what the
   device plays ([below](#what-each-device-plays)).
 - **Added by address**: an administrator can add a device by its IP address,
-  for networks mDNS and SSDP don't cross (VLANs, a Docker bridge network).
+  for networks mDNS and SSDP don't cross (VLANs).
   The server checks it is a Cast, AirPlay or DLNA device and keeps it.
 - **On or off**: casting to devices is a setting (Settings → Network). Off
   by default; the first-run setup asks whether to turn it on, explaining
@@ -160,8 +173,9 @@ them by model, as Pley does. Each model is a device profile for playback:
 - The pairing is the server's, for every home profile's casts, and stays
   until an administrator forgets it or the device is unpaired or reset. Its
   keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).
-- Wrong PINs: 5 in 15 minutes, then `too_many_requests`; a new PIN is shown
-  at most every 3 seconds.
+- A wrong PIN answers `wrong_pin` (422). Wrong PINs: 5 in 15 minutes per
+  device, then `too_many_requests`; a new PIN is shown at most every 3
+  seconds.
 - A device open to everyone on its network needs no PIN.
 
 ## DLNA TVs
@@ -241,10 +255,11 @@ Jellyfin's apps cast by themselves, without the server's devices:
   address they reach. While it listens only on its own computer (behind a
   reverse proxy there), it doesn't look for devices and casts answer
   `cast_unreachable`; the cast menu says why.
-- Discovery doesn't cross a Docker bridge network: Docker's host network,
-  or adding devices by address, makes casting work there. The setup and the
-  cast menu say so when the server sees it runs in Docker without the host
-  network.
+- Discovery doesn't cross a Docker bridge network, and a device can't
+  reach the server's address on one: Docker's host network makes casting
+  work there. Settings → Network and the cast menu say so when the server
+  sees it runs in Docker without the host network
+  ([deploy/docker](../deploy/docker/README.md#casting)).
 - The addresses a device gets are keyed, expiring
   ([api.md](api.md#media-addresses)), on the server's local address, never
   carrying a token.

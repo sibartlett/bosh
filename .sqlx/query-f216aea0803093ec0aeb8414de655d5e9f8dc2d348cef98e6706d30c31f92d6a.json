@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT casting AS \"casting: bool\" FROM cast_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "casting: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cast_settings",
+            "name": "casting"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f216aea0803093ec0aeb8414de655d5e9f8dc2d348cef98e6706d30c31f92d6a"
+}

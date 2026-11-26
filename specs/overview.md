@@ -429,7 +429,7 @@ interfaces settle before they're split.
 | `bosh-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
 | `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, cast sessions), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
-| `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
+| `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `catalog`, `db`; `live` with Live TV |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
 | `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
 | `transcoder-api` | The protocol's types, shared by the server and the transcoder | Neither part's code |

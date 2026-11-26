@@ -9,7 +9,8 @@ from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
 menu with Appearance and Sign out, Settings (Libraries and Playback
-whole, and of Server and Connections what setup lets you skip; the other
+whole, of Network casting's part (on or off, devices added by address,
+AirPlay pairings), and of Server and Connections what setup lets you skip; the other
 areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
 work but the hero with a × that takes it off with Undo under the

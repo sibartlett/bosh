@@ -44,7 +44,12 @@ export const areas: Record<AreaId, Area> = {
     line: "Its name, language and country, identity, updates, storage, and restarting.",
     built: true,
   },
-  network: { id: "network", name: "Network", line: "Watching away from home, addresses and relays.", built: false },
+  network: {
+    id: "network",
+    name: "Network",
+    line: "Casting to TVs on your network; later, watching away from home, addresses and relays.",
+    built: true,
+  },
   connections: {
     id: "connections",
     name: "Connections",

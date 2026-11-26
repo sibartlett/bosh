@@ -11,6 +11,7 @@
 mod artwork;
 mod auth;
 pub mod backups;
+mod casting;
 mod connections;
 mod error;
 pub mod events;
@@ -20,6 +21,7 @@ mod layers;
 mod libraries;
 mod manage;
 mod needs_match;
+mod network;
 mod people;
 mod play;
 mod problems;
@@ -71,6 +73,9 @@ pub const REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
 /// transcoder's job, up to a minute for a copy, and another copy may be
 /// tried.
 pub const PLAY_TIME_LIMIT: Duration = Duration::from_secs(150);
+/// What casting may take: the device plays within 3 minutes, or the cast
+/// stops ([`cast::CAST_WITHIN`]).
+pub const CAST_TIME_LIMIT: Duration = Duration::from_secs(200);
 /// How long `/health/ready` waits for the database.
 const READY_WAIT: Duration = Duration::from_secs(2);
 
@@ -148,6 +153,8 @@ pub(crate) struct Inner {
     pub(crate) fetcher: OnceLock<Arc<metadata::Fetcher>>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
+    /// Set once the server casts ([`Api::with_casting`]).
+    pub(crate) casting: OnceLock<cast::Casting>,
     /// The scanner and the watcher, for scans' progress and how each
     /// location finds changes ([`Api::with_scans`]).
     pub(crate) scans: OnceLock<(Arc<scan::Scanner>, Arc<scan::watch::Watcher>)>,
@@ -230,6 +237,7 @@ impl Api {
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
+            casting: OnceLock::new(),
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
@@ -262,6 +270,14 @@ impl Api {
     pub fn with_playback(self, playback: playback::Playback) -> Self {
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
+        self
+    }
+
+    /// Casts to the network's devices through `casting`: without it,
+    /// casting answers `unavailable`.
+    pub fn with_casting(self, casting: cast::Casting) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.casting.set(casting);
         self
     }
 
@@ -394,6 +410,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
+        (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
@@ -445,11 +462,24 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(play::report))
         .routes(routes!(backups::list, backups::back_up_now))
         .routes(routes!(backups::change))
+        .routes(routes!(casting::devices))
+        .routes(routes!(casting::show_pin))
+        .routes(routes!(casting::pair))
+        .routes(routes!(casting::sessions))
+        .routes(routes!(casting::command))
+        .routes(routes!(network::get_settings, network::change_settings))
+        .routes(routes!(network::list_devices, network::add_device))
+        .routes(routes!(network::forget_device))
+        .routes(routes!(network::list_pairings))
+        .routes(routes!(network::forget_pairing))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
+        // A cast answers once the device plays, up to 3 minutes.
+        .routes(routes!(casting::cast))
+        .route_layer(axum::middleware::from_fn(layers::cast_time_limit))
         // Uploads take as long as the file does, checking a backup reads
         // all of it, a restore checks one and backs up first, and setting
         // the passphrase waits for a backup running.
@@ -462,7 +492,8 @@ fn routes() -> OpenApiRouter<AppState> {
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
         .routes(routes!(remote::socket))
-        .routes(routes!(play::stream));
+        .routes(routes!(play::stream))
+        .routes(routes!(casting::stream));
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))
         .routes(routes!(ready))

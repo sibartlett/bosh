@@ -160,6 +160,11 @@ pub(crate) async fn play_time_limit(request: Request, next: Next) -> Response {
     limited(PLAY_TIME_LIMIT, request, next).await
 }
 
+/// Casting's longer limit ([`crate::CAST_TIME_LIMIT`]).
+pub(crate) async fn cast_time_limit(request: Request, next: Next) -> Response {
+    limited(crate::CAST_TIME_LIMIT, request, next).await
+}
+
 async fn limited(limit: std::time::Duration, request: Request, next: Next) -> Response {
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,

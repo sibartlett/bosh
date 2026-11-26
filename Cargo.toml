@@ -16,6 +16,7 @@ publish = false
 accounts = { path = "crates/accounts" }
 api = { path = "crates/api" }
 backups = { path = "crates/backups" }
+cast = { path = "crates/cast" }
 catalog = { path = "crates/catalog" }
 context = { path = "crates/context" }
 db = { path = "crates/db" }

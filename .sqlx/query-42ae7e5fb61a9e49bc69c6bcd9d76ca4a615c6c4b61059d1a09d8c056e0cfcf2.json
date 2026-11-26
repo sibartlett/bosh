@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cast_airplay_pairings (device_id, name, nonce, sealed, paired) VALUES (?1, ?2, ?3, ?4, ?5)\n         ON CONFLICT (device_id) DO UPDATE SET name = excluded.name, nonce = excluded.nonce,\n             sealed = excluded.sealed, paired = excluded.paired",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "42ae7e5fb61a9e49bc69c6bcd9d76ca4a615c6c4b61059d1a09d8c056e0cfcf2"
+}

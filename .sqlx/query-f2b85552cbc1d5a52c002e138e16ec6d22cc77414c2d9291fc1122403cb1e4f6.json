@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM profiles WHERE account_id = ?1 AND role = 1) AS \"owners!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "owners!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f2b85552cbc1d5a52c002e138e16ec6d22cc77414c2d9291fc1122403cb1e4f6"
+}

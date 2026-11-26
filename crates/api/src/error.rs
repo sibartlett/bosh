@@ -66,6 +66,16 @@ pub enum ErrorCode {
     OtherProfile,
     /// The player can't be told that (api.md#remote-control).
     NotSupported,
+    /// The cast's device doesn't play the work (casting.md#casting-a-title).
+    NotCastable,
+    /// An AirPlay device wants a PIN: pair with it, then cast again.
+    PairingNeeded,
+    /// The server listens on no address the device can reach.
+    CastUnreachable,
+    /// The device didn't play the cast, or not in time.
+    CastFailed,
+    /// The PIN typed isn't the one the device shows.
+    WrongPin,
 }
 
 impl ErrorCode {
@@ -75,6 +85,8 @@ impl ErrorCode {
             Self::Invalid
             | Self::NotPlayable
             | Self::NotSupported
+            | Self::NotCastable
+            | Self::WrongPin
             | Self::BackupDamaged
             | Self::BackupNewer
             | Self::PassphraseNeeded
@@ -85,13 +97,13 @@ impl ErrorCode {
             }
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict => StatusCode::CONFLICT,
+            Self::Conflict | Self::PairingNeeded => StatusCode::CONFLICT,
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::TooManyRequests | Self::LimitReached => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Unavailable | Self::CastUnreachable | Self::CastFailed => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }
