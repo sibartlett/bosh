@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.account_id AS \"account: Uuid\", p.name, p.role, p.main AS \"main: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\", pp.updated AS picture,\n                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE ?1 IS NULL OR p.account_id = ?1\n               ORDER BY p.main DESC, p.created, p.id",
+  "query": "SELECT p.id AS \"id: Uuid\", p.account_id AS \"account: Uuid\", p.name, p.role, p.main AS \"main: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\", pp.updated AS picture,\n                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,\n                      p.theme, p.fonts, p.text_size\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE ?1 IS NULL OR p.account_id = ?1\n               ORDER BY p.main DESC, p.created, p.id",
   "describe": {
     "columns": [
       {
@@ -129,6 +129,39 @@
             "name": "created"
           }
         }
+      },
+      {
+        "name": "theme",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "theme"
+          }
+        }
+      },
+      {
+        "name": "fonts",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "fonts"
+          }
+        }
+      },
+      {
+        "name": "text_size",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "text_size"
+          }
+        }
       }
     ],
     "parameters": {
@@ -146,8 +179,11 @@
       true,
       false,
       true,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "5e84944d30c2cca404a08cc5fa3f1d77bc0084bca2d1101e28e86bdc21193d8b"
+  "hash": "fe3d7bce8f7b1e2c03567e0887c02758a8c7e2f4ce743bd1320672faca108257"
 }

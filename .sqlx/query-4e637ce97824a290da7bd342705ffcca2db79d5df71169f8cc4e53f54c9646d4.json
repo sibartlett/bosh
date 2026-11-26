@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,39 @@
             "name": "updated"
           }
         }
+      },
+      {
+        "name": "theme",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "theme"
+          }
+        }
+      },
+      {
+        "name": "fonts",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "fonts"
+          }
+        }
+      },
+      {
+        "name": "text_size",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "text_size"
+          }
+        }
       }
     ],
     "parameters": {
@@ -79,8 +112,11 @@
       false,
       false,
       false,
-      true
+      true,
+      false,
+      false,
+      false
     ]
   },
-  "hash": "f4f326e36fb4ae9a12b325c16aa66902e9cb1a437e019fa252c2d52dae5f4f3d"
+  "hash": "4e637ce97824a290da7bd342705ffcca2db79d5df71169f8cc4e53f54c9646d4"
 }

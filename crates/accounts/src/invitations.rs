@@ -350,6 +350,7 @@ impl Accounts {
             main: true,
             password_change_needed: false,
             picture: None,
+            appearance: crate::household::Appearance::default(),
         };
         Ok(SignedIn { token, me })
     }

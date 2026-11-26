@@ -267,6 +267,9 @@ pub(crate) struct ProfileInfo {
     /// Its picture's address; none without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     picture: Option<String>,
+    /// Its theme, font set and text size, for the client to draw in before
+    /// anything else (accounts.md#appearance).
+    appearance: crate::household::AppearanceView,
 }
 
 /// The server, as someone signed in to it sees it.
@@ -340,6 +343,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             role: me.role.into(),
             main: me.main,
             picture: crate::household::picture_address(me.profile, me.picture),
+            appearance: me.appearance.into(),
         },
         server: MeServer { owner, country },
     }
@@ -435,6 +439,7 @@ fn refused(why: Refused) -> Text {
         Refused::Pin => Text::new("auth.pinDigits"),
         Refused::Language => Text::new("household.language"),
         Refused::Subtitles => Text::new("household.subtitles"),
+        Refused::Appearance => Text::new("household.appearance"),
         Refused::Picture => Text::new("household.picture"),
         Refused::Role => Text::new("household.role"),
         Refused::Expiry => Text::new("invitations.days").with("most", accounts::invitations::DAYS_AT_MOST),
@@ -464,6 +469,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::PinNotYours => "household.pinNotYours",
         Forbid::PasswordChangeNeeded => "auth.passwordChangeNeeded",
         Forbid::QuickConnectOff => "quickConnect.off",
+        Forbid::AppearanceNotYours => "household.appearanceNotYours",
     })
 }
 
@@ -483,6 +489,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::PinNotYours => "pin_not_yours",
         Forbid::PasswordChangeNeeded => "password_change_needed",
         Forbid::QuickConnectOff => "quick_connect_off",
+        Forbid::AppearanceNotYours => "appearance_not_yours",
     }
 }
 
