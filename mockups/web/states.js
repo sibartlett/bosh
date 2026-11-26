@@ -161,7 +161,7 @@ function rawPage(raw, show) {
 function unavailableNotice() {
   const where = mock.admin && offlineLocation
     ? `Its files are in <span class="raw-path">${escapeText(offlineLocation.path)}</span>, which the server hasn't been able to reach since ${clock(offlineLocation.offlineSince)}.`
-    : 'Its files are in a folder the server can\'t reach right now.';
+    : `Its files are in a folder the server can't reach right now. ${escapeText((Object.values(sampleProfiles).find(p => p.role === 'Owner') || { name: 'Whoever runs this server' }).name)}, who runs this server, can bring it back.`;
   return `<div class="state-notice is-unavailable" id="unavailable-note">${draw(paths.unavailable)}<div><p><strong>Can't play right now.</strong> ${where} Nothing has been removed: it plays again when the folder is back.</p>
   <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<a href="#settings/libraries">See the location in Settings</a>' : ''}</p></div></div>`;
 }

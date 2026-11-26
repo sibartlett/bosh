@@ -16,7 +16,7 @@ Contents: [Principles](#principles) · [Tokens](#tokens) ·
 [Type and spacing](#type-and-spacing) · [Layout](#layout) ·
 [Components](#components) · [Patterns](#patterns) · [Motion](#motion) ·
 [Focus and keyboard](#focus-and-keyboard) · [Icons and the brand](#icons-and-the-brand) ·
-[Mapping to the stack](#mapping-to-the-stack) · [Open questions](#open-questions)
+[Mapping to the stack](#mapping-to-the-stack) · [Settled with the owner](#settled-with-the-owner) · [Open questions](#open-questions)
 
 ## Principles
 
@@ -218,8 +218,9 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
   for wide forms; Appearance at the sidebar's foot on setup. Sign-in's
-  panels are centered; setup's start level with the sidebar's step list, so the title
-  stays put from step to step. On phones the sidebar becomes a band at the
+  panels are centered; setup's start level with the sidebar's step list, and
+  restoring's at first start at the same height, so the title stays put
+  from step to step. On phones the sidebar becomes a band at the
   top.
 - **Fields side by side** share their rows, so the controls line up
   however their labels wrap; they stack on phones.
@@ -635,7 +636,8 @@ focus stays on it). The lists are
   their main profile's limits. Where the main profile has a limit, the
   editor opens with a notice saying so ("Priya's own limits are as far as
   Mila can go", then those limits) and choices past them are grayed out,
-  not hidden.
+  not hidden. That includes the role: a profile can't be made an
+  administrator while its main profile is a member, and the hint says why.
 
 ### Shown once
 
@@ -731,11 +733,13 @@ A profile with limits sees a smaller server, never a fenced one. Home, the
 sidebar's libraries, search, collections, playlists and a work's page all
 come from the same works, so their counts agree, and the Availability
 filter and a library's count match. Nothing says what's left out: an
-address the profile can't see answers "Nothing here", as one that doesn't
-exist does. A copy it can't reach doesn't exist for it either: Toy Story
+address the profile can't see, a work's page or its player, answers
+"Nothing here", as one that doesn't exist does, with nothing in the
+sidebar marked as where you are. A copy it can't reach doesn't exist for it either: Toy Story
 5's 4K copy in Movies leaves no trace for Kids, whose only copy is on an
 unplugged disk, so for Kids it's unavailable (with no folder path: that's
-for administrators). Only administrators and an account's main profile
+for administrators), and the notice names who can bring it back ("Simon,
+who runs this server"). Only administrators and an account's main profile
 see labels, limits and birthdays; a child's profile never does, in an
 error or anywhere else. A conversion or streams limit can be named in a
 playback error, since it's about the device, not the person; an age limit
@@ -905,21 +909,20 @@ What the mockup uses, and the rules for the client:
   `signin.html` and again under `.adm` in `admin.css`; four spinners); the
   client has one of each.
 
+## Settled with the owner
+
+- **A birthday limit's month**: the limit goes up on the first of the
+  birthday's month, a few weeks early at most, and the editor says so
+  where the birthday is set. Only the month and year are kept.
+- **Invitations' limits**: an invitation carries the role (Member, or
+  Administrator when the owner makes it), libraries, a fixed age limit (a
+  rating or an age) and labels. That's enough; a birthday is set once
+  they've joined.
+- **Home** stays an account's setting, not a profile's: on the account's
+  page and, for all accounts at once, on Sign-in and home.
+- **The restore's notice** says how many people are watching, never who.
+
 ## Open questions
 
-- **A birthday limit's month**: it goes up on the first of the birthday's
-  month, so a child born late in a month gets the next age early. Only
-  the month and year are kept, on purpose; is that early enough to
-  matter?
-- **Invitations' limits**: an invitation sets libraries, a fixed age limit
-  (a rating or an age) and labels, hidden and shown, so nothing waits on
-  someone remembering to set them after a slow acceptance. A birthday is
-  still set once they've joined, since the invitation can't know whose it
-  is. Is that the right line?
-- **Home only**: an account's home setting is on the account's page and,
-  for all accounts at once, on Sign-in and home. Should it move to each
-  profile, as Watch away from home does?
-- **The restore's notice of who's watching** names a count, not who: is a
-  name useful there, or too much?
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

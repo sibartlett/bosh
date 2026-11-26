@@ -15,6 +15,7 @@
     archive: 'M3.5 4.5h17v4h-17z M5 8.5v11h14v-11 M10 12h4',
     upload: 'M12 15.5V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5',
     shield: 'M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z M9 12l2 2 4-4',
+    hidden: 'M3.5 3.5l17 17 M10.4 6.1A9 9 0 0 1 12 6c5 0 8.5 4 9.5 6-.5 1-1.4 2.3-2.7 3.4 M6.7 7.7C4.7 9 3.2 10.8 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-.9 M9.9 9.9a3 3 0 0 0 4.2 4.2',
     users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c1.9.7 3.1 2.4 3.5 5.2',
   });
 
@@ -219,7 +220,7 @@
     const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ') || 'No library';
     return `${libs} · ${age === null ? 'Any rating' : `Up to ${l.age.how === 'rating' ? l.age.rating : age}${l.age.how === 'birthday' ? ', growing' : ''}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? 'label' : 'labels'} hidden` : ''}`;
   }
-  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'close', show: 'check', play: 'tv' };
+  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'hidden', show: 'check', play: 'tv' };
   function seenPanel(id) {
     const p = profiles[id], n = seenCount(effective(id));
     return `<aside class="seen-panel" aria-labelledby="seen-h">
@@ -238,7 +239,7 @@
 
   /* ---------- The limits editor ---------- */
 
-  const chip = (label, kind, locked) => `<li class="lbl-chip ${kind}${locked ? ' locked' : ''}">${svg(kind === 'hide' ? 'close' : 'check')}<span>${esc(label)}</span>${locked ? `<span class="adm-sr">, set by the main profile</span>${svg('lock', 'lbl-lock')}` : `<button type="button" class="lbl-x" data-lbl-remove="${kind}" data-lbl="${esc(label)}" aria-label="Stop ${kind === 'hide' ? 'hiding' : 'showing'} ${esc(label)}">${svg('close')}</button>`}</li>`;
+  const chip = (label, kind, locked) => `<li class="lbl-chip ${kind}${locked ? ' locked' : ''}">${svg(kind === 'hide' ? 'hidden' : 'check')}<span>${esc(label)}</span>${locked ? `<span class="adm-sr">, set by the main profile</span>${svg('lock', 'lbl-lock')}` : `<button type="button" class="lbl-x" data-lbl-remove="${kind}" data-lbl="${esc(label)}" aria-label="Stop ${kind === 'hide' ? 'hiding' : 'showing'} ${esc(label)}">${svg('close')}</button>`}</li>`;
   const savedNote = key => `<span class="saved-note" id="saved-lim-${key}" hidden>${svg('check')}Saved</span>`;
   const later = text => `<span class="pill later-pill">${svg('clock')}${text}</span>`;
 
@@ -273,7 +274,7 @@
         ${how === 'none' ? `<p class="hint">${name} sees every work, whatever its rating.</p>` : ''}
         ${how === 'rating' ? `<p class="hint lim-means">The rating a work was given where it was rated counts: an “A” means all ages in Denmark and adults in India.</p><div class="row lim-row"><div class="field"><label for="lim-country">Ratings of</label><div class="control"><select id="lim-country">${Object.keys(systems).map(c => `<option${c === l.age.country ? ' selected' : ''}>${c}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field grow"><label for="lim-rating">Up to</label><div class="control"><select id="lim-rating">${ratingOpts(l.age.country)}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${how === 'age' ? `<p class="hint lim-means">For anyone who doesn't think in ratings. Each country's rating is read as the age it stands for.</p><div class="field num"><label for="lim-age">Age</label><div class="stepper"><button type="button" data-lim-age="-1" aria-label="Younger">${svg('minus')}</button><input id="lim-age" type="number" inputmode="numeric" min="0" max="${T && topAge !== null ? topAge : 21}" value="${l.age.age}"><button type="button" data-lim-age="1" aria-label="Older"${T && topAge !== null && l.age.age >= topAge ? ' aria-disabled="true"' : ''}>${svg('plus')}</button></div></div>` : ''}
-        ${how === 'birthday' ? `<p class="hint lim-means">The limit grows up with ${name}: a year older on the first of the birthday's month, until 21. Only the month and year are kept, never the day.</p><div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from({ length: 22 }, (_, i) => today.y - i).map(y => { const past = T && topAge !== null && ageOf({ age: { how: 'birthday', month: l.age.month, year: y } }) > topAge; return `<option${l.age.year === y ? ' selected' : ''}${past ? ' disabled' : ''}>${y}${past ? ` (above ${esc(owner.name)})` : ''}</option>`; }).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
+        ${how === 'birthday' ? `<p class="hint lim-means">The limit grows up with ${name}: it goes up a year on the first of the month they were born in, so up to a few weeks early, and stops at 21. Only the month and year are kept, never the day.</p><div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from({ length: 22 }, (_, i) => today.y - i).map(y => { const past = T && topAge !== null && ageOf({ age: { how: 'birthday', month: l.age.month, year: y } }) > topAge; return `<option${l.age.year === y ? ' selected' : ''}${past ? ' disabled' : ''}>${y}${past ? ` (above ${esc(owner.name)})` : ''}</option>`; }).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${ageNote}
         ${how !== 'none' ? (T && topAge !== null && !T.unrated ? lsw('lim-unrated', 'Show unrated works', false, true, '') : A.sw('lim-unrated', 'Show unrated works', l.unrated, l.unrated ? 'Works with no rating show, as if rated for everyone.' : 'Works with no rating stay hidden, unless a label below shows them.')) : ''}
       </div>
@@ -330,7 +331,7 @@
       <p class="area-sub lbl-intro">${mock.admin ? 'Labels are your own tags on works, like “Scary” or “School”, added on a work\'s page.' : 'Labels are tags your server\'s administrators put on works, like “Scary” or “School”.'} Use them to keep some works from ${who}, ${hasAge ? `or to let ${who} see some past the age limit` : `or to show ${who} only works with certain labels`}. ${Who} never ${subj ? 'sees' : 'see'} the labels${mock.admin ? '' : ': only you and the administrators do'}.</p>
       <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T, hasAge)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? 'Done' : any ? 'Change' : 'Add labels'}</button></div>
       <div class="lbl-body" id="${scope}-lbl-body"${open ? '' : ' hidden'}>
-      <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg('close')}Hide works with these labels</h3>
+      <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg('hidden')}Hide works with these labels</h3>
         <p class="hint">${Who} never ${subj ? 'sees' : 'see'} them, whatever their rating.</p>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter(x => !T || !T.hide.includes(x))].map(x => chip(x, 'hide', T && T.hide.includes(x))).join('') || '<li class="lbl-none">None</li>'}</ul>
         ${addLabel('hide', l, T, scope)}</div>
@@ -347,7 +348,7 @@
         ${addLabel('show', l, T, scope)}
         ${l.show.length && !l.showOnly ? `<p class="lbl-idle">${svg('clock')}<span>These were set to show works past an age limit, and there's none now, so they change nothing until one is set. <button type="button" class="link-btn" data-lbl-only>Show only these works instead</button></span></p>` : ''}`}
       </div>
-      <p class="lbl-wins">${svg('alert')}<span>If a work has labels in both lists, it stays hidden.${T ? ` And a label here can't show ${who} anything ${esc(possessive(owner.name))} own limits keep out.` : ''}</span></p>
+      ${l.hide.length && l.show.length || T ? `<p class="lbl-wins">${svg('alert')}<span>${l.hide.length && l.show.length ? 'If a work has labels in both lists, it stays hidden.' : ''}${T ? `${l.hide.length && l.show.length ? ' And a' : 'A'} label here can't show ${who} anything ${esc(possessive(owner.name))} own limits keep out.` : ''}</span></p>` : ''}
       </div>
     </section>`;
   }

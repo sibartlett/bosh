@@ -485,7 +485,7 @@ function errorFor(kind) {
   return {
     'not-playable': notPlayable(it, name, 'server', '1080p'),
     'not-playable-profile': notPlayable(it, name, 'profile', null),
-    'unavailable': { title: `${name} is unavailable`, message: mock.admin ? `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.` : 'Its folder can’t be reached right now. It plays again when the folder is back.', retry: 'Try again' },
+    'unavailable': { title: `${name} is unavailable`, message: mock.admin ? `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.` : `Its folder can’t be reached right now. It plays again when the folder is back: ${escapeText((Object.values(sampleProfiles).find(p => p.role === 'Owner') || { name: 'whoever runs this server' }).name)}, who runs this server, can bring it back.`, retry: 'Try again' },
     'no-transcoder': { title: `${name} can’t start right now`, message: 'This copy needs converting for this browser, and the transcoder isn’t answering.', retry: 'Try again' },
     'limit': { title: 'Too many streams', message: 'This server is playing 4 streams, as many as it allows at once. Try again when one ends.', retry: 'Try again' },
     'ended': { title: 'Playback stopped', message: 'This playback session ended on the server. It may have restarted.', retry: `Play again from ${fmt(P.time)}` },
@@ -607,7 +607,7 @@ function setInert(on) {
 }
 function open(parts) {
   const item = itemFor(parts);
-  if (!item) { location.replace('#home'); return; }
+  if (!item) return; // kids.js answers it: Nothing here
   const same = P.item && P.item.key === item.key && P.state !== 'idle';
   P.open = true; P.mini = false;
   setInert(true);

@@ -229,7 +229,8 @@ Two places, each for its own kind of setting:
 - **From the web client**: Settings → Backups → Restore, choosing a backup
   in the list or uploading one; the server checks it, asks for the
   passphrase if it holds keys, makes a backup of the present state, and
-  restarts on the restored one.
+  restarts on the restored one. Its warning says how many people are
+  watching now (their playback stops), never who.
 - **By hand**, with the server stopped: copy the backup to
   `bosh.db` (removing `-wal` and `-shm`), and start. The server sees
   a backup, takes the uploaded pictures out of it into `blobs/`, and, if

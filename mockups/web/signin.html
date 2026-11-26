@@ -133,6 +133,7 @@ main:focus{outline:0}
 .field input.has-toggle{padding-right:80px}
 .reveal{position:absolute;right:6px;height:36px;padding:0 12px;border:0;border-radius:var(--radius-sm);background:transparent;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
 .reveal:hover{background:var(--color-well);color:var(--color-ink)}
+.field input.sr-only{width:1px;height:1px;padding:0;border:0}
 .field input::placeholder{color:var(--color-muted);opacity:1}
 .hint{margin-top:6px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 .field-error{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font:500 var(--text-sm)/1.45 var(--font-sans);color:var(--color-danger)}
@@ -607,7 +608,7 @@ const notices={
  offline:['trouble','info',"Can't reach the server. Check your connection, then try again."],
  elsewhere:['trouble','info','You were signed out because your password was changed. Sign in again with the new one.'],
  'elsewhere-admin':['trouble','info','An administrator signed you out of this browser. Sign in again to keep watching.'],
- restored:['good','check',"The server was restored from its backup of November 23 at 3:00 AM, and everyone was signed out. Sign in again: with the password you had then."]
+ restored:['good','check',"The server was restored from its backup of November 24 at 3:00 AM, and everyone was signed out. Sign in again: with the password you had then."]
 };
 const noticeHTML=kind=>{const[,ic,text]=notices[kind];return `${icon(ic)}<p>${text}</p>`;};
 
@@ -735,16 +736,16 @@ const screens={
  // Restoring on a new server's first start (ops.md → Restoring): the setup
  // code proves it's the owner, then the file, its passphrase, and the restart.
  restore(route){
-  const facts=`<dl class="facts-list"><div><dt>Server</dt><dd>Simon's server</dd></div><div><dt>Made</dt><dd>November 23 at 3:00 AM, by Bosh 0.1.0</dd></div><div><dt>Holds</dt><dd>5 accounts, 3 libraries, and the server's keys</dd></div></dl>`;
+  const facts=`<dl class="facts-list"><div><dt>Server</dt><dd>Simon's server</dd></div><div><dt>Made</dt><dd>November 24 at 3:00 AM, by Bosh 0.1.0</dd></div><div><dt>Holds</dt><dd>5 accounts, 3 libraries, and the server's keys</dd></div></dl>`;
   if(route.step==='going'){
    const steps=[['Checking the backup','Opens on this version'],['Unlocking the keys',''],['Putting it in place',''],['Starting the restored server','Usually under a minute']];
    const at=Number(route.extra||1);
-   return `<div class="panel wide"><h1 tabindex="-1">Restoring Simon's server</h1><p class="lede">Back to November 23 at 3:00 AM. Pictures and previews are fetched and made again afterward, in the background.</p>
+   return `<div class="panel wide"><h1 tabindex="-1">Restoring Simon's server</h1><p class="lede">Back to November 24 at 3:00 AM. Pictures and previews are fetched and made again afterward, in the background.</p>
     <ol class="restore-steps" aria-live="polite">${steps.map(([t,sub],i)=>`<li class="${i<at?'done':i===at?'now':''}">${i<at?icon('check'):i===at?spinner:'<span class="dot"></span>'}<span><strong>${t}</strong>${i<=at&&sub?`<small>${sub}</small>`:''}</span></li>`).join('')}</ol></div>`;
   }
   if(route.step==='keys') return `<div class="panel wide">
    <h1 tabindex="-1">Unlock the backup's keys</h1>
-   <p class="lede">Bosh started from a backup copied into place: Simon's server, as it was on November 23 at 3:00 AM. The server's keys are in it, locked with the backup's passphrase. Nothing else happens until they're unlocked, or you go on without them.</p>
+   <p class="lede">Bosh started from a backup copied into place: Simon's server, as it was on November 24 at 3:00 AM. The server's keys are in it, locked with the backup's passphrase. Nothing else happens until they're unlocked, or you go on without them.</p>
    <form id="restore-keys-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label><div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="rk-code-hint"></div><p class="hint" id="rk-code-hint">From the server's log, as at first start. It proves you're the one running it.</p></div>
     ${field({id:'restore-pass',label:'Backup passphrase',type:'password',auto:'off',toggle:true})}
@@ -936,7 +937,7 @@ function parse(){
 function render(){
  const route=parse();
  renderSide(route);
- screen.classList.toggle('steps-page',route.page==='setup');
+ screen.classList.toggle('steps-page',route.page==='setup'||route.page==='restore');
  screen.innerHTML=screens[route.page](route);
  screen.firstElementChild.classList.add('enter');
  const titles={signin:'Sign in',setup:'Setup','two-step':'Two-step sign-in',profiles:"Who's watching?",pin:'Enter PIN',invite:'Invitation',ready:'Ready',restore:'Restore','choose-password':'Choose a password'};

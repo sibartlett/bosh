@@ -54,10 +54,14 @@
 // A work's address that the profile can't see answers as one that doesn't
 // exist, for everyone: "Nothing here", never "hidden".
 renderHooks.push(parts => {
-  if (!['title', 'show'].includes(parts[0]) || !parts[1]) return;
-  const known = parts[0] === 'title' ? films.some(f => f[0] === parts[1]) : shows.some(s => s.id === parts[1]);
+  if (!['title', 'show', 'play'].includes(parts[0]) || !parts[1]) return;
+  const known = parts[0] === 'title' ? films.some(f => f[0] === parts[1])
+    : parts[0] === 'show' ? shows.some(s => s.id === parts[1])
+    : films.some(f => f[0] === parts[1]) || shows.some(s => s.id === parts[1]);
   if (known) return;
   document.title = 'Bosh · Nothing here';
+  // Nowhere in the sidebar is where you are.
+  document.querySelectorAll('#destinations a[aria-current], .mobile-home[aria-current]').forEach(a => a.removeAttribute('aria-current'));
   view.className = 'library';
   view.innerHTML = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your libraries. Search for what you were after, or go back Home.', '<a class="empty-action" href="#home">Go to Home</a>', 'h1');
 });

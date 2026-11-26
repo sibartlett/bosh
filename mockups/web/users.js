@@ -137,12 +137,14 @@
     if (!a || !p || p.account !== aid) return notFound();
     H.use(pid);
     const m = mainOf(a), canRole = viewerIsOwner() && p.role !== 'owner';
+    // Narrow, never widen: a profile can't be an administrator over a main profile that isn't one.
+    const noAdmin = !p.main && m.role === 'member' && p.role !== 'admin';
     const roleBlock = `<section class="pb-section" aria-labelledby="pr-h">
       <div class="pb-head"><h2 id="pr-h">Role</h2><span class="saved-note" id="saved-role" hidden>${svg('check')}Saved</span></div>
       ${p.role === 'owner' ? `<p class="area-sub">${esc(p.name)} owns this server: everything an administrator does, and making administrators. There's one owner.</p>`
         : `<fieldset class="seg role-seg"><legend>${esc(p.name)} is</legend><div class="seg-track">
-          ${[['member', 'Member'], ['admin', 'Administrator']].map(([v, t]) => `<label><input type="radio" name="prof-role" value="${v}"${p.role === v ? ' checked' : ''}${canRole ? '' : ' disabled'}><span>${t}</span></label>`).join('')}</div></fieldset>
-        <p class="hint role-hint">${canRole ? (p.role === 'admin' ? 'Manages libraries, accounts and the server, and sees everyone\'s activity. Administrators have no limits.' : 'Watches what the limits below allow.') : `Only ${esc(ownerName())}, the owner, makes or unmakes administrators.`}</p>
+          ${[['member', 'Member'], ['admin', 'Administrator']].map(([v, t]) => `<label><input type="radio" name="prof-role" value="${v}"${p.role === v ? ' checked' : ''}${canRole && !(noAdmin && v === 'admin') ? '' : ' disabled'}><span>${t}</span></label>`).join('')}</div></fieldset>
+        <p class="hint role-hint">${canRole && noAdmin ? `Watches what the limits below allow. ${esc(p.name)} can't be an administrator while ${esc(m.name)}, the account's main profile, is a member.` : canRole ? (p.role === 'admin' ? 'Manages libraries, accounts and the server, and sees everyone\'s activity. Administrators have no limits.' : 'Watches what the limits below allow.') : `Only ${esc(ownerName())}, the owner, makes or unmakes administrators.`}</p>
         ${p.role === 'admin' && viewerIsOwner() && p.main ? `<div class="hand-over"><p><strong>Hand ownership to ${esc(p.name)}.</strong> ${esc(p.name)} becomes the owner, and you stay an administrator. It asks for your password.</p><button type="button" class="btn secondary" data-hand-over="${pid}">Hand over ownership…</button></div>` : ''}`}
     </section>`;
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>

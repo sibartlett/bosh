@@ -143,6 +143,8 @@ a.prof-row:hover .nav-go{color:var(--color-ink)}
 .lbl-chip.locked{padding-right:12px}
 .lbl-chip .lbl-lock{width:14px;height:14px;opacity:.8}
 .lbl-x{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--radius-full);background:transparent;color:inherit;cursor:pointer}
+.lbl-x{position:relative}
+.lbl-x::after{content:'';position:absolute;inset:-8px}
 .lbl-x:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
 .lbl-x .adm-icon{width:14px;height:14px}
 .lbl-none{font-size:var(--text-sm);color:var(--color-muted);padding:6px 0}
@@ -227,8 +229,8 @@ a.prof-row:hover .nav-go{color:var(--color-ink)}
 .inv-made .facts{margin:0}
 
 /* Users → Sign-in and home */
-.si-who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0;font-size:var(--text-sm);color:var(--color-ink-soft)}
-.si-who .adm-icon{width:16px;height:16px}
+.si-who{display:block;margin:12px 0 0;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.si-who .adm-icon{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
 .si-who a{color:var(--color-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .si-apps{margin-top:12px}
 .sso-set{border:0;margin:16px 0 0;padding:0;min-width:0;display:grid;gap:14px;max-width:760px}
@@ -334,6 +336,8 @@ a.prof-row:hover .nav-go{color:var(--color-ink)}
 /* Restoring: the question, then its own screen */
 .rs-checking{display:flex;gap:10px;align-items:center;margin:16px 0 0;color:var(--color-ink-soft)}
 .rs-facts{margin:16px 0 0}
+.adm .rs-facts dd{flex-wrap:nowrap}
+.adm .rs-facts dd .adm-icon{flex:none}
 .rs-replaces{padding:16px;border-radius:var(--radius-md);background:var(--color-danger-soft)}
 .rs-replaces h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 var(--text-base) var(--font-sans);color:var(--color-ink)}
 .rs-replaces h3 .adm-icon{color:var(--color-danger)}
