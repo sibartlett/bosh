@@ -46,6 +46,16 @@ fn movies() -> Vec<FakeMovie> {
             original_title: "Le Fabuleux Destin d'Amélie Poulain",
             ..FakeMovie::new(194, "Amélie", "2001-04-25")
         },
+        // Wish (2023): Disney's, and smaller films of the same title and
+        // year, the short one first in TMDB's order.
+        FakeMovie { popularity: 5.0, votes: 3, runtime: 12, ..FakeMovie::new(1_136_496, "Wish", "2023-03-01") },
+        FakeMovie { popularity: 4.0, votes: 2400, runtime: 95, ..FakeMovie::new(1_022_796, "Wish", "2023-11-13") },
+        FakeMovie { popularity: 0.6, votes: 1, runtime: 80, ..FakeMovie::new(1_257_708, "Wish", "2023-06-01") },
+        // Beast (2026) has none of its year: two of the same title from
+        // 2024, and one from 2016.
+        FakeMovie { popularity: 3.0, votes: 300, runtime: 146, ..FakeMovie::new(1_094_473, "The Beast", "2024-02-01") },
+        FakeMovie { popularity: 9.0, votes: 900, runtime: 93, ..FakeMovie::new(1_180_221, "Beast", "2024-05-01") },
+        FakeMovie { popularity: 1.0, votes: 50, runtime: 101, ..FakeMovie::new(829_402, "Beast", "2016-08-11") },
     ]
 }
 
@@ -187,6 +197,213 @@ async fn a_movie_is_matched_by_its_title_and_year() {
     assert_eq!(s.fake.requests(), asked, "and nothing asked");
 }
 
+/// The probe has tried `work`'s files, and couldn't read how long they are.
+async fn probe_tried(s: &Setup, work: Uuid) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE files SET probe_tries = 1 WHERE id IN
+           (SELECT p.file_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id WHERE c.work_id = ?1)",
+    )
+    .bind(work)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The work's TMDB id, if it has one.
+async fn tmdb_of(s: &Setup, work: Uuid) -> Option<String> {
+    let facts = s.catalog.work_facts(&[work]).await.unwrap().remove(&work)?;
+    facts.ids.into_iter().find(|(p, _)| p == "tmdb").map(|(_, id)| id)
+}
+
+#[tokio::test]
+async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    probe_tried(&s, wish).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (1, 0), "{matched:?}");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"), "Disney's, the most voted");
+    assert_eq!(s.catalog.waiting_works(None).await.unwrap().total, 0, "not waiting");
+
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!(calls.total, 1);
+    let call = &calls.items[0];
+    assert_eq!((call.work, call.call.settled.as_str()), (wish, "votes"));
+    assert_eq!((call.call.chosen.id.as_str(), call.call.chosen.votes), ("1022796", Some(2400)));
+    let mut runners_up: Vec<&str> = call.call.runners_up.iter().map(|c| c.id.as_str()).collect();
+    runners_up.sort_unstable();
+    assert_eq!(runners_up, ["1136496", "1257708"]);
+    assert_eq!(call.path.as_deref(), Some("Wish 1.mkv"));
+
+    // The owner says it's right: it's off the list, and stays matched.
+    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), Some(vec![s.library]));
+    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), None);
+    let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
+        .bind(wish)
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(by_owner, [true], "the owner's choice now");
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"));
+}
+
+#[tokio::test]
+async fn the_runtime_breaks_a_tie_when_the_copy_is_probed() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    // Its file probed: 13 minutes, the short film's length.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+        .bind(wish)
+        .bind(13 * 60_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"));
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!(calls.items[0].call.settled, "runtime");
+    assert_eq!(calls.items[0].call.chosen.runtime, Some(12));
+    // The movie asked for its runtime wasn't asked for again.
+    let asked = s.fake.paths().iter().filter(|p| p.ends_with("/movie/1136496")).count();
+    assert_eq!(asked, 1, "{:?}", s.fake.paths());
+
+    // Fixing the match settles the close call.
+    let revision = s.catalog.work_revision(wish).await.unwrap().unwrap();
+    let found = Metadata { ids: vec![("tmdb".into(), "1022796".into())], title: "Wish".into(), ..Metadata::default() };
+    assert_eq!(s.catalog.write_metadata(wish, revision, "tmdb", &found, true).await.unwrap(), Written::Matched);
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn a_tie_waits_for_the_probe_for_a_while() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    let matched = s.run().await;
+    assert_eq!((matched.held, matched.matched, matched.waiting), (1, 0, 0), "{matched:?}");
+    assert_eq!(s.catalog.waiting_works(None).await.unwrap().total, 0, "not left waiting either");
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await.held, 1);
+    assert_eq!(s.fake.requests(), asked, "held, it isn't searched for again");
+    // Probed meanwhile: the runtime settles it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+        .bind(wish)
+        .bind(13 * 60_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"));
+
+    // A probe that never comes is waited for only so long.
+    let other = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    let matched = s.run().await;
+    assert_eq!((matched.held, matched.matched), (0, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1022796"), "by votes, then");
+}
+
+/// Gives the work's copies a duration, as the probe would.
+async fn probed(s: &Setup, work: Uuid, minutes: i64) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+        .bind(work)
+        .bind(minutes * 60_000)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_title_alone_takes_one_a_few_years_off_as_a_close_call() {
+    let s = setup().await;
+    let beast = s.add("Beast", Some(2026), &[]).await;
+    probe_tried(&s, beast).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (1, 0), "{matched:?}");
+    assert_eq!(tmdb_of(&s, beast).await.as_deref(), Some("1180221"), "of the two from 2024, the most voted");
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    let call = &calls.items[0].call;
+    assert_eq!(call.settled, "votes");
+    let off: Vec<(&str, Option<i64>)> = call.chosen.reasons.iter().map(|r| (r.kind.as_str(), r.years_off)).collect();
+    assert_eq!(off, [("title_same", None), ("year_off", Some(2))], "it says how far off its year is");
+    let mut runners_up: Vec<&str> = call.runners_up.iter().map(|c| c.id.as_str()).collect();
+    runners_up.sort_unstable();
+    assert_eq!(runners_up, ["1094473", "829402"], "the others of the same title");
+}
+
+#[tokio::test]
+async fn the_title_alone_goes_by_the_runtime_where_the_copy_is_probed() {
+    let s = setup().await;
+    let beast = s.add("Beast", Some(2026), &[]).await;
+    probed(&s, beast, 145).await;
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, beast).await.as_deref(), Some("1094473"), "The Beast's 146 minutes");
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().items[0].call.settled, "runtime");
+
+    // One far off is taken when its runtime agrees.
+    let older = s.add("Beast", Some(2006), &[]).await;
+    probed(&s, older, 100).await;
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, older).await.as_deref(), Some("829402"), "ten years off, but 101 minutes");
+}
+
+#[tokio::test]
+async fn the_title_alone_doesnt_take_one_far_off_or_without_a_year() {
+    let s = setup().await;
+    let far = s.add("Beast", Some(2008), &[]).await;
+    let none = s.add("Beast", None, &[]).await;
+    probe_tried(&s, far).await;
+    probe_tried(&s, none).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.waiting), (0, 2), "{matched:?}");
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn the_title_alone_waits_for_the_probe() {
+    let s = setup().await;
+    s.add("Beast", Some(2026), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+}
+
+#[tokio::test]
+async fn a_clear_lead_isnt_a_close_call() {
+    let s = setup().await;
+    s.add("heat", Some(1995), &[]).await;
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn works_waiting_are_decided_again_with_the_rules_of_the_day() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    probe_tried(&s, wish).await;
+    // As the old rules left it: waiting, tried a moment ago.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO match_attempts (work_id, tried, provider) VALUES (?1, ?2, 'tmdb')")
+        .bind(wish)
+        .bind(1_795_000_000_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.run().await, Matched::default(), "not asked again at once");
+    s.clock.advance(TRY_AGAIN_AFTER + Duration::from_secs(1));
+    assert_eq!(s.run().await.matched, 1, "the weekly try decides it again");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"));
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 1);
+}
+
 #[tokio::test]
 async fn a_run_that_changes_a_librarys_works_says_so() {
     let s = setup().await;
@@ -229,9 +446,11 @@ async fn an_id_tmdb_doesnt_know_waits_for_the_owner() {
 async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
     let s = setup().await;
     let dune = s.add("Dune", None, &[]).await;
+    probe_tried(&s, dune).await;
     let matched = s.run().await;
     assert_eq!((matched.matched, matched.waiting), (0, 1), "{matched:?}");
     assert_eq!(s.works().await, vec![("Dune".into(), None, "unidentified".into())]);
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0, "nor taken as a close call");
     let candidates: String = sqlx::query_scalar("SELECT candidates FROM match_attempts WHERE work_id = ?")
         .bind(dune)
         .fetch_one(s.db.read())
@@ -254,6 +473,7 @@ async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
 async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
     let s = setup().await;
     let dune = s.add("Dune", None, &[]).await;
+    probe_tried(&s, dune).await;
     assert_eq!(s.run().await.waiting, 1);
     let asked = s.fake.requests();
     assert_eq!(s.run().await, Matched::default(), "not asked again at once");

@@ -3025,6 +3025,127 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/close-calls": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The works matched by a close call, in every library or one, the latest\nfirst, at most 100: matched, and listed for the owner to check.",
+        "operationId": "list_close_calls",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Only this library's.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The close calls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseCallList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`library` isn't an id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/close-calls/{work}/right": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Says a close call is right: it leaves the list, and the work keeps its\nmatch as the owner's, never second-guessed by a scan or a match after.\nFixing the match from the work's page takes it off too.",
+        "operationId": "close_call_right",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work matched by a close call",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It's off the list"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The work has no close call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries/needs-match": {
       "get": {
         "tags": [
@@ -9296,6 +9417,15 @@
             },
             "description": "Why it scored as it did, signal by signal."
           },
+          "runtime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its runtime in minutes, where matching asked for it.",
+            "minimum": 0
+          },
           "same_title": {
             "type": "boolean",
             "description": "Its title, or original title, is the one searched for, folded for\ncase, accents, punctuation and articles."
@@ -9308,6 +9438,15 @@
           },
           "title": {
             "type": "string"
+          },
+          "votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many have rated it on the provider, where matching kept it: what\ntells namesakes apart.",
+            "minimum": 0
           },
           "year": {
             "type": [
@@ -9569,6 +9708,98 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "CloseCallInfo": {
+        "type": "object",
+        "description": "A work matched by a close call (scanning.md#needs-a-match).",
+        "required": [
+          "id",
+          "library",
+          "title",
+          "matched",
+          "settled",
+          "chosen",
+          "runners_up"
+        ],
+        "properties": {
+          "chosen": {
+            "$ref": "#/components/schemas/CandidateInfo",
+            "description": "The candidate taken."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work's id: it plays and browses as matched."
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryName"
+          },
+          "matched": {
+            "type": "string",
+            "description": "When it was matched."
+          },
+          "parsed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ParsedName",
+                "description": "What that file's name says."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first file, by its whole path, when it has one."
+          },
+          "runners_up": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateInfo"
+            },
+            "description": "The others that came near, best first."
+          },
+          "settled": {
+            "type": "string",
+            "description": "What settled it: `score` (it scored best, but not by much),\n`runtime` (only its runtime is near the copy's), `votes`,\n`popularity` or `order` (the provider's); or, taken by its title\nalone with a year more than one off (`chosen.years_off` says how\nfar), `title` (the only one with it) or `year` (the nearest year of\nthose with it), as well as `runtime` and the rest. More may come."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title and year, as matched."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "CloseCallList": {
+        "type": "object",
+        "description": "The close calls, the latest first.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloseCallInfo"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every close call: more than are listed when there are over 100.",
+            "minimum": 0
           }
         }
       },

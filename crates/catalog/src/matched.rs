@@ -91,6 +91,33 @@ pub struct MatchCandidate {
     pub poster: Option<String>,
     /// Why it scored as it did, best signals first.
     pub reasons: Vec<MatchReason>,
+    /// How many have rated it on the provider, where that was given.
+    pub votes: Option<i64>,
+    /// Its runtime in minutes, where it was asked for.
+    pub runtime: Option<i64>,
+}
+
+/// How long a work's copies are, as far as the probe has read them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CopyLengths {
+    /// The durations of its copies that have one, in milliseconds.
+    pub durations: Vec<i64>,
+    /// When the newest copy with a file the probe is yet to read arrived,
+    /// in milliseconds since 1970; `None` when there's no such file.
+    pub probing_since: Option<i64>,
+}
+
+/// A match taken without a clear lead (scanning.md#needs-a-match): listed
+/// beside Needs a match for the owner to check.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CloseCall {
+    /// What settled it: `score`, `title`, `runtime`, `year`, `votes`,
+    /// `popularity` or `order`.
+    pub settled: String,
+    /// The candidate taken.
+    pub chosen: MatchCandidate,
+    /// The others that came near, best first.
+    pub runners_up: Vec<MatchCandidate>,
 }
 
 /// One reason a candidate scored as it did (scanning.md#needs-a-match):
@@ -131,6 +158,12 @@ impl MatchCandidate {
             })
             .collect();
         entry.insert("reasons".into(), Value::Array(reasons));
+        if let Some(votes) = self.votes {
+            entry.insert("votes".into(), votes.into());
+        }
+        if let Some(runtime) = self.runtime {
+            entry.insert("runtime".into(), runtime.into());
+        }
         Value::Object(entry)
     }
 
@@ -140,32 +173,34 @@ impl MatchCandidate {
         let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(text) else {
             return Vec::new();
         };
+        entries.iter().filter_map(Self::from_json).collect()
+    }
+
+    /// One kept as JSON; `None` if it can't be read.
+    pub(crate) fn from_json(entry: &Value) -> Option<Self> {
         let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
-        entries
-            .iter()
-            .filter_map(|entry| {
-                Some(Self {
-                    id: text(entry, "id")?,
-                    title: text(entry, "title")?,
-                    year: entry.get("year").and_then(Value::as_i64),
-                    score: entry.get("score").and_then(Value::as_i64).unwrap_or(0),
-                    poster: text(entry, "poster"),
-                    reasons: entry
-                        .get("reasons")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|r| {
-                            Some(MatchReason {
-                                kind: text(r, "kind")?,
-                                good: r.get("good").and_then(Value::as_bool).unwrap_or(false),
-                                years_off: r.get("years_off").and_then(Value::as_i64),
-                            })
-                        })
-                        .collect(),
+        Some(Self {
+            id: text(entry, "id")?,
+            title: text(entry, "title")?,
+            year: entry.get("year").and_then(Value::as_i64),
+            score: entry.get("score").and_then(Value::as_i64).unwrap_or(0),
+            poster: text(entry, "poster"),
+            reasons: entry
+                .get("reasons")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    Some(MatchReason {
+                        kind: text(r, "kind")?,
+                        good: r.get("good").and_then(Value::as_bool).unwrap_or(false),
+                        years_off: r.get("years_off").and_then(Value::as_i64),
+                    })
                 })
-            })
-            .collect()
+                .collect(),
+            votes: entry.get("votes").and_then(Value::as_i64),
+            runtime: entry.get("runtime").and_then(Value::as_i64),
+        })
     }
 }
 
@@ -340,6 +375,20 @@ impl Catalog {
         provider: &str,
         found: &Metadata,
     ) -> Result<Written, CatalogError> {
+        self.write_match_with(work, provider, found, None).await
+    }
+
+    /// [`Catalog::write_match`], and, for a match taken without a clear
+    /// lead, the close call to list for the owner to check: kept with the
+    /// work matched (not one it merged into, whose match was settled
+    /// already).
+    pub async fn write_match_with(
+        &self,
+        work: &Unmatched,
+        provider: &str,
+        found: &Metadata,
+        close: Option<&CloseCall>,
+    ) -> Result<Written, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         if !as_read(&mut tx, work).await? {
@@ -382,11 +431,40 @@ impl Catalog {
             None => {
                 let seq = next_seq(&mut tx).await?;
                 apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
+                if let Some(close) = close {
+                    crate::close_calls::record(&mut tx, work.id, provider, close, now).await?;
+                }
                 Written::Matched
             }
         };
         tx.commit().await?;
         Ok(written)
+    }
+
+    /// How long `work`'s copies are, as far as the probe has read them:
+    /// for telling namesakes apart by their runtime.
+    pub async fn copy_lengths(&self, work: Uuid) -> Result<CopyLengths, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let durations = sqlx::query_scalar!(
+            r#"SELECT duration AS "d!: i64" FROM copies WHERE work_id = ?1 AND duration IS NOT NULL ORDER BY added, id"#,
+            work
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        // A file the probe is yet to read, and will: not tried yet, or
+        // tried again later (couldn't be read now); not a `.strm` file
+        // (probed at its first play), not missing, its folder online.
+        let probing_since = sqlx::query_scalar!(
+            r#"SELECT MAX(c.added) AS "a: i64" FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+               WHERE c.work_id = ?1 AND f.probe IS NULL AND f.probe_error IS NULL
+                 AND (f.probe_tries = 0 OR f.probe_retry_at IS NOT NULL)
+                 AND f.strm_address IS NULL AND f.missing_since IS NULL AND l.reachable = 1"#,
+            work
+        )
+        .fetch_one(&mut *read)
+        .await?;
+        Ok(CopyLengths { durations, probing_since })
     }
 
     /// Writes what `provider` says the work `work` is, if it's still at
@@ -423,6 +501,8 @@ impl Catalog {
         }
         if rematch {
             sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut *tx).await?;
+            // The owner has looked: a close call is settled.
+            sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
         }
         let mut other = None;
         for (id_provider, value) in &found.ids {

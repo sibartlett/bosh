@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"l!: Uuid\" FROM library_works WHERE work_id = ?1 ORDER BY library_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "l!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f51dfbb22e49dc5a666d249bbe9f275d24e5611d073e4a0f9ece819d7e51a2a0"
+}

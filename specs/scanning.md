@@ -12,9 +12,10 @@ beside them. In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
-language, on a schedule and after a library is added or scanned; works
-that can't be matched on their own wait, with their candidates, and are
-tried again after a week; each matched work's chosen poster and backdrop
+language, on a schedule and after a library is added or scanned; matches
+taken without a clear lead (ties broken by runtime, votes, popularity and
+TMDB's order) kept as close calls to check; works that can't be matched
+wait, with their candidates, and are tried again after a week; each matched work's chosen poster and backdrop
 fetched into the blob store, as a job after matching and on a schedule,
 from the public internet only, kept only if it's a JPEG, PNG, WebP or
 GIF, and tried again later, waiting longer each time, when it can't be.
@@ -432,12 +433,40 @@ A copy's work is decided by the first of these that answers:
 | Music | Track count and lengths against a release's; the artist's name |
 | Books | Author and narrator; the duration against the book's |
 
-- **Taken automatically** only when the best candidate scores high and
-  well ahead of the next; otherwise the copy waits in
-  [Needs a match](#needs-a-match), showing its name from the path. A
-  guess is never made for the person to undo.
+- **Taken automatically** as Plex and Pley take matches: whenever the best
+  candidate has the same title and a year at most one off, even when
+  another scores as well. Fifteen points (of 90) ahead of the next, it's a
+  sure match; nearer, it's a **close call**: taken, and listed beside
+  [Needs a match](#needs-a-match) to check, with what settled it and the
+  runners-up. Otherwise the copy waits in Needs a match, showing its name
+  from the path.
+- **Ties**, among the candidates with the same top score, are broken in
+  order by the runtime (the copy's duration within 10 % of the
+  candidate's, where both are known: the provider is asked for the tied
+  candidates' runtimes), TMDB's vote count (steadier than its
+  popularity), its popularity, and last its own order. The probe runs as
+  its own job, so a copy matched soon after its scan often has no
+  duration yet: a tie with a file the probe is yet to read (not tried, or
+  to be tried again) waits for it, up to 30 minutes after that file's copy
+  arrived, without asking the provider again meanwhile, then is settled
+  without the runtime. A `.strm` copy, probed at its first play, doesn't wait.
 - **Remakes and namesakes** ("Dune" 1984 and 2021) are told apart by the
-  year and runtime; without a year, the copy waits for a match.
+  year. Without a year, the only candidate with the same title is taken;
+  namesakes wait for a match unless the runtime singles one out, or one
+  has ten times the next one's votes, and at least 100.
+- **The title counts for more than the year**, as in Plex: with a year in
+  the name, when none can be taken by the rules above but candidates have
+  exactly the same title (or original title, folded), one of them is
+  taken all the same, always as a close call: the one whose runtime is
+  near the copy's (waiting for the probe as a tie does), then the one
+  whose year is nearest the name's, then by votes, popularity and the
+  provider's order. "Beast (2026)", against "The Beast" (2024) and
+  "Beast" (2024), is taken so. Still waiting: a copy with no candidate of
+  the same title, one without a year in its name (as above), and a
+  candidate more than five years off, or without a year, unless its
+  runtime agrees: a remake from another decade isn't taken by the name
+  alone. One whose runtime is known not to agree isn't taken so, and one
+  whose runtime agrees comes before one whose isn't known.
 - Identifying a copy to a work that exists merges it there, as another
   copy; two works found to share an external id are merged
   ([catalog.md](catalog.md#identity-and-ids)).
@@ -456,8 +485,21 @@ their posters, years and why they scored as they did:
 - A choice applies to the copy's folder where its other files are alike
   (the rest of a show's episodes).
 - Copies waiting are browsable, marked, and play like any other.
+- **Close calls** are listed quietly under the works waiting ("Matched,
+  worth a look"), not counted in the tab's badge: each work matched
+  without a clear lead, with what settled it (a score only a little
+  ahead, the runtime, votes, popularity or the provider's order; taken
+  by the title alone, how far off its year is, and that it was the only
+  one with the title or the nearest year), the candidate taken and the
+  runners-up. The work plays and browses as
+  matched. From the list the owner opens the work and uses Fix the match
+  ([web.md](web.md#a-works-page)), chooses a runner-up in place, or says
+  it's right; each takes it off the list, and makes the match the owner's
+  (`copies.work_by_owner`), never second-guessed after. A close call that matched a work into one already matched
+  (by an id it shares) isn't listed: that work's match was settled.
 - **Tried again**: a work waiting with candidates is tried again after a
-  week. A work the provider found nothing for (no candidates at all, or an
+  week, with the rules as they are then; an upgrade that changes them
+  (as the close calls' did) has the works waiting tried again at once. A work the provider found nothing for (no candidates at all, or an
   id it doesn't know) is looked up again a day after it was added, then
   each time after as long again as it had been in the library when last
   looked up, so the waits about double, at most 30 days apart, as Pley's
@@ -510,6 +552,11 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   one chosen is refused, and its candidates stay.
 - **Mark as the owner's own** keeps the name from the path, likewise
   marked as the owner's.
+- The close calls are `/libraries/close-calls`, and `…/{work}/right`
+  says one is right; they're kept apart from the attempts
+  (`match_close_calls`), and Fix the match's write of a match chosen by
+  hand clears the work's. Each candidate also keeps its vote count, and
+  its runtime where it was asked for.
 - Not yet: Undo after a choice, and shows, where a choice would go to the
   rest of a season's episodes.
 

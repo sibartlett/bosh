@@ -410,6 +410,8 @@ struct SearchResult {
     #[serde(default)]
     popularity: Option<f64>,
     #[serde(default)]
+    vote_count: Option<u32>,
+    #[serde(default)]
     poster_path: Option<String>,
 }
 
@@ -421,6 +423,7 @@ impl SearchResult {
             original_title: self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: self.release_date.as_deref().and_then(year_of),
             popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            votes: self.vote_count.unwrap_or(0),
             poster: self
                 .poster_path
                 .as_deref()

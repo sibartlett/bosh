@@ -328,6 +328,7 @@
       "label": "Parsed from the path"
     },
     "itemLine": "{{library}} · {{files}} · Looked up {{when}}. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
+    "itemLineAgain": "{{library}} · {{files}} · To be looked up again. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
     "alsoMatch_one": "Also match the {{shown}} other file named alike in {{folder}}",
     "alsoMatch_other": "Also match the {{shown}} other files named alike in {{folder}}",
     "other": {
@@ -377,6 +378,46 @@
       "asking": "Asking…",
       "tryNamed": "Try {{name}} again now",
       "tryNow": "Try again now"
+    },
+    "close": {
+      "title": "Matched, worth a look",
+      "line": "Bosh matched these, but another candidate came close. They play as matched. Choose another here, open one to look closer, or say it's right.",
+      "settled": {
+        "score": "It scored {{score, number}}, a little ahead of the next at {{next, number}}.",
+        "title": "It's the only candidate with the same title.",
+        "year": "Of those with the same title, its year is nearest.",
+        "runtimeIs": "Its runtime, {{minutes, number}} min, is the one close to this copy's.",
+        "runtime": "Its runtime is the one close to this copy's.",
+        "votesAre_one": "It has the most votes on TMDB: {{votes}}, against {{next}}.",
+        "votesAre_other": "It has the most votes on TMDB: {{votes}}, against {{next}}.",
+        "votes": "It has the most votes on TMDB.",
+        "popularity_one": "It's the most popular on TMDB of the {{shown}} other that scored the same.",
+        "popularity_other": "It's the most popular on TMDB of the {{shown}} others that scored the same.",
+        "order_one": "TMDB listed it before the {{shown}} other that scored the same.",
+        "order_other": "TMDB listed it before the {{shown}} others that scored the same.",
+        "other": "Other candidates scored the same."
+      },
+      "yearGap": "The year in the file name is {{file}}; this one is {{year}}.",
+      "yearsOff_one": "Its year is {{shown}} year off the file name's.",
+      "yearsOff_other": "Its year is {{shown}} years off the file name's.",
+      "over": "Over",
+      "runnerUp": "{{name}} · {{provider}} {{id}}",
+      "open": "Open",
+      "openNamed": "Open {{name}}",
+      "right": "It's right",
+      "rightNamed": "{{name}} is right",
+      "keeping": "Keeping…",
+      "kept": "Kept as matched",
+      "keptSaid": "{{name}} is kept as matched.",
+      "others": "The others that came close to {{name}}",
+      "runtime": "{{minutes, number}} min",
+      "votes_one": "{{shown}} vote",
+      "votes_other": "{{shown}} votes",
+      "choose": "Choose instead",
+      "chooseNamed": "Choose {{name}} instead",
+      "chosen": "Matched to {{name}} instead. Bosh is fetching its details.",
+      "chosenSaid": "Matched to {{name}} instead. Bosh is fetching its details.",
+      "chosenFact": "The one chosen: {{fact}}."
     }
   }
 }
