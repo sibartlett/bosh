@@ -887,17 +887,30 @@ progress::-moz-progress-bar {
     font-size: var(--text-heading);
     line-height: var(--text-heading--line-height);
   }
-  .sheet-main {
+  /* The poster and the title side by side; below them, across the
+     sheet, the actions, the story and the side facts (the mockup). */
+  .sheet-main,
+  .sheet-side {
     display: contents;
+  }
+  .sheet-poster {
+    grid-column: 1;
+    grid-row: 1;
   }
   .sheet-info {
     grid-column: 2;
+    grid-row: 1;
     padding-top: 12px;
   }
-  .sheet-actions,
-  .sheet-actions,
-  .story {
+  .sheet-main > :not(.sheet-info),
+  .sheet-side dl {
     grid-column: 1 / -1;
+  }
+  .sheet-side dl {
+    order: 1;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-line);
   }
 }
 /* Where the row of actions is narrow, Play takes its width (DESIGN.md). */

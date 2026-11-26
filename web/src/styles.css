@@ -125,13 +125,20 @@
     min-height: 100dvh;
   }
 
-  /* Headings in the display face; the pages size them. */
+  /* Headings in the display face; the pages size their h2s. */
   h1,
   h2 {
     font-family: var(--font-display);
     font-weight: 400;
     letter-spacing: -0.035em;
     text-wrap: balance;
+  }
+  /* A page's title (tokens.css, --text-title), as the mockup has it:
+     a work's, a person's, a library's and Search's. Titles drawn with
+     utilities (Settings, Account, signing in) say their own size. */
+  h1 {
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
   }
   button:not(:disabled) {
     cursor: pointer;
