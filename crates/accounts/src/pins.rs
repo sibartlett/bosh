@@ -59,12 +59,15 @@ impl Accounts {
 
     /// Whether switching from `viewer`'s profile to `to`, of the same
     /// account, asks for `to`'s PIN: never from the main profile, never to
-    /// a profile without one; else when `to` sees or does more.
+    /// a profile without one; always to the main profile; else when `to`
+    /// sees or does more.
     pub(crate) async fn asks_pin(&self, viewer: &SessionViewer, to: &Profile) -> Result<bool, AccountsError> {
         if to.id == viewer.profile || viewer.main || !to.has_pin {
             return Ok(false);
         }
-        if to.role.is_admin() && !viewer.role.is_admin() {
+        // The main profile looks after the others (their PINs, sessions and
+        // profiles): it always does more than they do.
+        if to.main || (to.role.is_admin() && !viewer.role.is_admin()) {
             return Ok(true);
         }
         let mut conn = self.inner.db.read().acquire().await?;

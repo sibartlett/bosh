@@ -368,6 +368,8 @@ account:
   limit, other libraries, fewer hidden labels, Live TV where the current one
   has none): its PIN, if it has one. Without one, the switch asks nothing.
 - From the account's **main profile**: never a PIN.
+- To the account's **main profile**: its PIN, if it has one, since it looks
+  after the others (their PINs, sessions and profiles).
 - So an administrator profile without a PIN opens from the account's other
   profiles, to watch as it (its libraries, no age limit, its history and
   My List); a household that doesn't want that sets a PIN on it. Its

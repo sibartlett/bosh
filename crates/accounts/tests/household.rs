@@ -135,6 +135,12 @@ async fn a_pin_is_asked_only_when_the_profile_sees_more() {
     *s.limits.more.lock().unwrap() = true;
     let refused = s.accounts.switch_profile(&as_kid, teen.id, None).await;
     assert!(matches!(refused, Err(AccountsError::PinNeeded)), "{refused:?}");
+
+    // The main profile looks after the others: its PIN is always asked.
+    *s.limits.more.lock().unwrap() = false;
+    s.accounts.set_pin(&sam, sam.profile, "1234").await.unwrap();
+    let refused = s.accounts.switch_profile(&as_kid, sam.profile, None).await;
+    assert!(matches!(refused, Err(AccountsError::PinNeeded)), "{refused:?}");
 }
 
 #[tokio::test]
