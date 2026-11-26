@@ -445,14 +445,15 @@ mod tests {
     /// A case's time counts its input's making and its test together.
     #[test]
     fn a_case_is_timed_whole() {
-        let time = Duration::from_millis(600);
+        let time = Duration::from_secs(1);
         let failed = std::panic::catch_unwind(|| {
-            // Each well within the time, the two of them well past it.
-            let slow = move |_: &mut Rng| std::thread::sleep(time * 3 / 4);
-            check_with("slow", 1, SEED, time, slow, |_| usize::MAX, move |_| std::thread::sleep(time * 3 / 4));
+            // Each within the time, the two of them far past it: the case is
+            // late only if its start is told 0.8 s late.
+            let slow = move |_: &mut Rng| std::thread::sleep(time * 9 / 10);
+            check_with("slow", 1, SEED, time, slow, |_| usize::MAX, move |_| std::thread::sleep(time * 9 / 10));
         });
         let report = failed.unwrap_err().downcast::<String>().unwrap();
-        assert!(report.contains("still running after 600ms"), "{report}");
+        assert!(report.contains("still running after 1s"), "{report}");
     }
 
     /// A Debug that writes on after it's cut is cut still.
