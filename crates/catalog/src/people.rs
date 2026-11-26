@@ -474,7 +474,8 @@ fn folded(name: &str) -> String {
 
 /// Writes `credits` as `work`'s provider's, in place of those it had from
 /// providers (the owner's stay), each person found by `provider`'s id for
-/// them or added.
+/// them or added. A person's name follows their credits until their own
+/// details are fetched, which name them from then on.
 #[allow(clippy::too_many_arguments, reason = "one transaction's parts")]
 pub(crate) async fn write_credits(
     tx: &mut Transaction<'static, Sqlite>,
@@ -500,7 +501,7 @@ pub(crate) async fn write_credits(
             Some(person) => {
                 sqlx::query!(
                     "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3, folded = ?4
-                     WHERE id = ?1 AND (name != ?2 OR folded != ?4)
+                     WHERE id = ?1 AND (name != ?2 OR folded != ?4) AND refreshed IS NULL
                        AND json_extract(field_sources, '$.name') IS NOT 'owner'",
                     person,
                     credit.name,

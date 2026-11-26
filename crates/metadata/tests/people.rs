@@ -529,8 +529,28 @@ async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
     sqlx::query("UPDATE works SET credits_refreshed = NULL WHERE id = ?1").bind(heat).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 
+    let seq = |s: &Setup| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT seq FROM works WHERE id = ?1")
+                .bind(heat)
+                .fetch_one(db.read())
+                .await
+                .unwrap()
+        }
+    };
+    let before = seq(&s).await;
     s.run().await;
     assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4, "its credits written all the same");
+    assert!(seq(&s).await > before, "and it's marked changed");
+    // A refresh there without credits leaves them.
+    let revision = s.catalog.work_revision(heat).await.unwrap().unwrap();
+    let movie =
+        metadata::provider(&s.connections).await.unwrap().unwrap().movie("949", "en-US").await.unwrap().unwrap();
+    let mut found = metadata::metadata(&movie, "US");
+    found.credits.clear();
+    s.catalog.write_metadata(heat, revision, "tmdb", &found, false).await.unwrap();
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked, "not asked again");
@@ -549,6 +569,16 @@ async fn a_refresh_chooses_the_providers_best_again_and_tries_a_failed_picture_a
     .await;
     // TMDB now lists the French poster first.
     s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.as_deref() != Some("fr"))).await;
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    let chosen: Vec<Option<&str>> = posters.iter().filter(|o| o.chosen).map(|o| o.language.as_deref()).collect();
+    assert_eq!(chosen, [Some("fr")]);
+    // One fetched stays: it isn't swapped for one that may never come.
+    s.sql(
+        "UPDATE artwork SET blob = 'blob:' || hex(randomblob(32)) WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1",
+        work,
+    )
+    .await;
+    s.refresh(work, "949", |_| {}).await;
     let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     let chosen: Vec<Option<&str>> = posters.iter().filter(|o| o.chosen).map(|o| o.language.as_deref()).collect();
     assert_eq!(chosen, [Some("fr")]);
@@ -597,4 +627,20 @@ async fn an_owners_choice_of_a_picture_beside_the_file_goes_with_its_blob() {
     let options = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     assert!(options.iter().all(|o| !o.by_owner), "{options:?}");
     assert_eq!(options.iter().filter(|o| o.chosen).map(|o| o.language.as_deref()).collect::<Vec<_>>(), [Some("en")]);
+}
+
+#[tokio::test]
+async fn a_persons_own_details_name_them_over_their_credits() {
+    let s = setup().await;
+    let ronin = s.add(1, "Ronin", 1998).await;
+    s.run().await;
+    let de_niro = s.person("Robert De Niro").await;
+    assert!(metadata::people::fetch_person(&s.catalog, &s.connections, de_niro).await.unwrap());
+    s.sql("UPDATE people SET name = 'Robert De Niro Jr.' WHERE refreshed IS NOT NULL AND ?1 IS NOT NULL", ronin).await;
+    s.refresh(ronin, "8195", |_| {}).await;
+    assert_eq!(
+        s.catalog.person(de_niro).await.unwrap().unwrap().name,
+        "Robert De Niro Jr.",
+        "the credit's name doesn't win"
+    );
 }

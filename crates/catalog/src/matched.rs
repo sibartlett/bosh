@@ -287,13 +287,17 @@ impl Catalog {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                if held.locked {
+                if held.locked || found.credits.is_empty() {
                     sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now)
                         .execute(&mut *tx)
                         .await?;
                 } else {
                     let seq = next_seq(&mut tx).await?;
                     write_credits(&mut tx, &self.context, work, provider, &held.language, &found.credits, seq, now)
+                        .await?;
+                    // Changed, for whatever lists it.
+                    sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+                        .execute(&mut *tx)
                         .await?;
                 }
                 tx.commit().await?;
@@ -583,7 +587,7 @@ pub(crate) fn rank(source: &str) -> u8 {
 /// Writes `pictures` as `work`'s provider's, in their order. A picture it
 /// had already, by its address, keeps what was fetched of it; those the
 /// provider no longer lists go. The provider's best is then chosen where
-/// nothing else is.
+/// nothing else is, or only a picture of the provider's not fetched yet.
 async fn write_provider_artwork(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
@@ -638,14 +642,15 @@ async fn write_provider_artwork(
         }
     }
     // The provider's best is chosen, unless the owner's, a local or the
-    // file's own picture is.
+    // file's own picture is, or one of the provider's that's fetched: a
+    // picture shown isn't swapped for one that may never come.
     for kind in kinds {
         sqlx::query!(
             "UPDATE artwork SET chosen = (id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2
                                                 AND source = 'provider' ORDER BY rank, id LIMIT 1))
              WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
                AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1
-                               AND a.source != 'provider')",
+                               AND (a.source != 'provider' OR a.blob IS NOT NULL))",
             work,
             kind
         )
