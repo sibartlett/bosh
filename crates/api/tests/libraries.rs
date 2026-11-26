@@ -74,8 +74,9 @@ async fn server(viewer: Option<Viewer>) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
-        .with_scans(scanner.clone(), watcher);
+    let api =
+        Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
+            .with_scans(scanner.clone(), watcher);
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Shows")).unwrap();
