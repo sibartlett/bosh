@@ -73,9 +73,12 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 const BURST: f64 = 40.0;
 const PER_SECOND: f64 = 20.0;
 /// Messages refused for the pace before the socket is closed. Each refusal
-/// counts one, each message let through takes one off, so a client that
-/// keeps on past its pace gets there however its messages are spaced.
-const REFUSED_AT_MOST: u32 = 100;
+/// counts one, and `REFUSALS_FORGIVEN` a second are taken off with time, so
+/// a client that keeps on at more than a quarter past its pace gets there
+/// (at twice its pace, in about seven seconds), and one that went over once
+/// starts afresh after a quiet while.
+const REFUSED_AT_MOST: f64 = 100.0;
+const REFUSALS_FORGIVEN: f64 = 5.0;
 
 /// The socket's messages and close codes, for the OpenAPI document's
 /// `x-websockets`, by the socket's path.
@@ -391,6 +394,54 @@ impl Pace {
     }
 }
 
+/// Refusals for the pace, forgiven with time ([`REFUSED_AT_MOST`]).
+#[derive(Default)]
+struct Refusals {
+    count: f64,
+    at: Duration,
+    /// Whether the last message was refused: only the first of a run of
+    /// refusals is said, but for commands.
+    refusing: bool,
+}
+
+impl Refusals {
+    fn forgive(&mut self, now: Duration) {
+        let since = now.saturating_sub(self.at).as_secs_f64();
+        self.at = now;
+        self.count = (self.count - since * REFUSALS_FORGIVEN).max(0.0);
+    }
+
+    fn allowed(&mut self, now: Duration) {
+        self.forgive(now);
+        self.refusing = false;
+    }
+
+    /// Counts a refusal: whether it's the first of a run, or `None` when
+    /// it's one too many.
+    fn refused(&mut self, now: Duration) -> Option<bool> {
+        self.forgive(now);
+        self.count += 1.0;
+        if self.count >= REFUSED_AT_MOST {
+            return None;
+        }
+        Some(!std::mem::replace(&mut self.refusing, true))
+    }
+}
+
+/// A message's `type` and `id`, read without keeping the rest.
+#[derive(Deserialize)]
+struct Peek {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    id: Option<u64>,
+}
+
+/// A command message's own `id`, read cheaply, if `text` is one that has it.
+fn peek_command_id(text: &str) -> Option<u64> {
+    let peek = serde_json::from_str::<Peek>(text).ok()?;
+    if peek.kind.as_deref() == Some("command") { peek.id } else { None }
+}
+
 /// One socket's side.
 struct Remote {
     state: AppState,
@@ -403,11 +454,7 @@ struct Remote {
     /// The targets this client was told of, so it's told when one goes.
     shown: HashSet<Uuid>,
     pace: Pace,
-    /// Messages refused for the pace, less those let through since.
-    refused: u32,
-    /// Whether the last message was refused for the pace: only the first
-    /// of a run of refusals is said.
-    refusing: bool,
+    refused: Refusals,
     /// Checks since anything came from the client.
     silent: u32,
 }
@@ -437,8 +484,7 @@ impl Remote {
             player: None,
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
-            refused: 0,
-            refusing: false,
+            refused: Refusals::default(),
             silent: 0,
         }
     }
@@ -552,17 +598,7 @@ impl Remote {
     /// counts as using the session, as a request does; the timed check
     /// doesn't, so an idle tab doesn't keep a session alive.
     async fn still_signed_in(&self, used: bool) -> Next {
-        // Used: the session is touched as it's checked. None there is
-        // signed out, or the database couldn't say: the check below tells
-        // them apart.
-        if used && let Some(now) = self.state.auth.viewer(&self.headers).await {
-            return if now.account == self.viewer.account && now.profile == self.viewer.profile {
-                Next::Carry
-            } else {
-                Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed.")
-            };
-        }
-        match self.state.auth.check(&self.headers).await {
+        match self.state.auth.check(&self.headers, used).await {
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account && now.profile == self.viewer.profile => Next::Carry,
             Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed."),
@@ -570,26 +606,26 @@ impl Remote {
     }
 
     /// `None` when a message may come now; else what's said, or the close
-    /// for a client that keeps on. Checked before the message is read, so
-    /// a refused message costs nothing to speak of; `text` is read only
-    /// for the first refusal of a run, which alone is said (naming the
-    /// command it refused, if it was one), so refusals don't make as many
+    /// for a client that keeps on. Checked before the message is read: a
+    /// refused one is only peeked at for a command's `id`. A command's
+    /// refusal is said, by its id, for the remote waiting on it; other
+    /// refusals only the first of a run, so refusals don't make as many
     /// messages as they refuse.
     fn paced(&mut self, text: Option<&str>) -> Option<Next> {
-        if self.pace.allows(self.state.context.clock().elapsed()) {
-            self.refused = self.refused.saturating_sub(1);
-            self.refusing = false;
+        let now = self.state.context.clock().elapsed();
+        if self.pace.allows(now) {
+            self.refused.allowed(now);
             return None;
         }
-        self.refused += 1;
-        if self.refused >= REFUSED_AT_MOST {
+        let Some(first) = self.refused.refused(now) else {
             return Some(Next::Close(CLOSE_POLICY, "Too many messages."));
-        }
-        if std::mem::replace(&mut self.refusing, true) {
-            return Some(Next::Carry);
-        }
-        let id = text.and_then(|text| command_id(&serde_json::from_str::<Value>(text).ok()?));
-        Some(Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down.")))
+        };
+        let id = text.and_then(peek_command_id);
+        Some(if first || id.is_some() {
+            Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down."))
+        } else {
+            Next::Carry
+        })
     }
 
     async fn message(
@@ -786,5 +822,35 @@ mod tests {
         let allowed = (0..100).filter(|_| pace.allows(Duration::ZERO)).count();
         assert_eq!(allowed as f64, BURST);
         assert!(pace.allows(Duration::from_millis(100)), "refilled as time goes");
+    }
+    #[test]
+    fn refusals_are_forgiven_with_time() {
+        let mut refusals = Refusals::default();
+        let at = Duration::from_secs;
+        // The first of a run is said; then not, until one is let through.
+        assert_eq!(refusals.refused(at(0)), Some(true));
+        assert_eq!(refusals.refused(at(0)), Some(false));
+        refusals.allowed(at(0));
+        assert_eq!(refusals.refused(at(0)), Some(true));
+        // 99 at once: the next is one too many...
+        for _ in 3..98 {
+            refusals.refused(at(0));
+        }
+        assert_eq!(refusals.refused(at(0)), Some(false));
+        assert_eq!(refusals.refused(at(0)), None);
+        // ...but after a quiet while it starts afresh.
+        let mut later = Refusals::default();
+        for _ in 0..95 {
+            later.refused(at(0));
+        }
+        later.allowed(at(60));
+        assert!(later.refused(at(60)).is_some() && later.count < 2.0);
+    }
+
+    #[test]
+    fn a_refused_command_is_peeked_at_for_its_id() {
+        assert_eq!(peek_command_id(r#"{"type":"command","id":7,"target":"x","command":{"type":"pause"}}"#), Some(7));
+        assert_eq!(peek_command_id(r#"{"type":"state","id":7}"#), None);
+        assert_eq!(peek_command_id("not json"), None);
     }
 }

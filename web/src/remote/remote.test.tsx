@@ -297,6 +297,16 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-2", command: { type: "play", work: "w1" } });
 
+  // Another tab on that device, on another profile, doesn't take its place.
+  socket.say({ type: "target", target: { ...laptop, id: "t-a-tab", name: "A tab", reachable: false, state: { playing: "idle" } } });
+  socket.say({ type: "target_gone", id: "t-laptop-2" });
+  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-3" } });
+  await user.click(await screen.findByRole("button", { name: "Play on Firefox on Linux" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-3" });
+  socket.say({ type: "target_gone", id: "t-a-tab" });
+  socket.say({ type: "target_gone", id: "t-laptop-3" });
+  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2" } });
+
   // Switched to another profile: Play says so.
   socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2", reachable: false, state: { playing: "idle" } } });
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy());

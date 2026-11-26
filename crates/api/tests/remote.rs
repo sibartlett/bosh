@@ -57,7 +57,11 @@ impl Auth for ByName {
     fn check<'a>(
         &'a self,
         headers: &'a HeaderMap,
+        used: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        if used {
+            self.2.fetch_add(1, Ordering::SeqCst);
+        }
         if self.1.load(Ordering::SeqCst) {
             return Box::pin(std::future::ready(Err(())));
         }
@@ -76,6 +80,7 @@ struct Server {
     api: Api,
     address: SocketAddr,
     auth: ByName,
+    clock: Arc<ManualClock>,
 }
 
 /// A server whose sockets check their sign-in and ping every second.
@@ -89,7 +94,8 @@ async fn server_checking(every: Duration) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
@@ -111,7 +117,7 @@ async fn server_checking(every: Duration) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, api, address, auth }
+    Server { _dir: dir, api, address, auth, clock }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -463,8 +469,8 @@ async fn refusals_name_the_command() {
     .await;
     let refused = next(&mut socket).await;
     assert_eq!((refused["id"].clone(), refused["code"].clone()), (json!(3), json!("bad_request")));
-    // Past the pace: the first refusal of the run is said, by its id, and
-    // not the rest.
+    // Past the pace: each refused command is said, by its id, for the
+    // remote waiting on it.
     for n in 0..60u64 {
         say(
             &mut socket,
@@ -473,14 +479,28 @@ async fn refusals_name_the_command() {
         .await;
     }
     let mut paced = Vec::new();
-    while let Ok(Some(Ok(Message::Text(text)))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await
-    {
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await {
+        let Message::Text(text) = message else { continue };
         let answer: Value = serde_json::from_str(&text).unwrap();
         if answer["message"] == "Too many messages. Slow down." {
             paced.push(answer["id"].as_u64().unwrap());
         }
     }
-    assert!(paced.len() == 1 && paced[0] > 100, "{paced:?}");
+    // The clock stands still here: none is let through after the burst.
+    assert!(paced.len() >= 20 && paced == (paced[0]..160).collect::<Vec<_>>(), "{paced:?}");
+    // Other refusals, only the first of a run: a second on, 20 are let
+    // through (each refused as unreadable), then 5 aren't.
+    server.clock.advance(Duration::from_secs(1));
+    for _ in 0..25 {
+        socket.send(Message::Binary(vec![0; 8].into())).await.unwrap();
+    }
+    let mut codes = Vec::new();
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await {
+        let Message::Text(text) = message else { continue };
+        codes.push(serde_json::from_str::<Value>(&text).unwrap()["code"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(codes.iter().filter(|c| *c == "bad_request").count(), 20, "{codes:?}");
+    assert_eq!(codes.iter().filter(|c| *c == "too_many_requests").count(), 1, "{codes:?}");
 }
 
 #[tokio::test]
@@ -488,26 +508,21 @@ async fn a_client_past_its_pace_is_closed_however_it_spaces_its_messages() {
     let server = server().await;
     let mut socket = connect(&server, "sam").await;
     next(&mut socket).await;
-    // Fast enough that most are refused, slow enough that the pace lets
-    // one through now and then.
-    let (mut out, mut back) = socket.split();
-    let sending = tokio::spawn(async move {
-        while out.send(Message::Binary(vec![0; 8].into())).await.is_ok() {
-            tokio::time::sleep(Duration::from_millis(2)).await;
+    // Twice its pace: every other message is refused.
+    let mut sent = 0;
+    let closed = loop {
+        server.clock.advance(Duration::from_millis(25));
+        say(&mut socket, json!({ "type": "state", "state": { "playing": "idle" } })).await;
+        sent += 1;
+        assert!(sent < 1000, "still open");
+        let next = tokio::time::timeout(Duration::from_millis(20), socket.next()).await;
+        if let Ok(Some(Ok(Message::Close(frame)))) = next {
+            break frame.map(|f| u16::from(f.code));
         }
-    });
-    let closed = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            match back.next().await {
-                Some(Ok(Message::Close(frame))) => return frame.map(|f| u16::from(f.code)),
-                Some(Ok(_)) => {}
-                _ => return None,
-            }
-        }
-    })
-    .await;
-    sending.abort();
-    assert_eq!(closed.unwrap(), Some(1008));
+    };
+    assert_eq!(closed, Some(1008));
+    // 40 at once, then 20 a second: about seven seconds of refusals.
+    assert!((200..400).contains(&sent), "{sent}");
 }
 
 #[tokio::test]
@@ -516,8 +531,8 @@ async fn what_a_client_asks_counts_as_using_its_sign_in_and_the_timed_check_does
     let mut socket = connect(&server, "sam").await;
     next(&mut socket).await;
     let connected = server.auth.used();
-    // Two checks (a third unanswered would close it: nothing reads here).
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    // A few checks, answered as it reads.
+    let _ = tokio::time::timeout(Duration::from_millis(350), async { while socket.next().await.is_some() {} }).await;
     assert_eq!(server.auth.used(), connected, "checks didn't use it");
     hello(&mut socket, "Laptop").await;
     assert_eq!(server.auth.used(), connected + 1);

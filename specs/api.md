@@ -392,14 +392,15 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   it's sent `announced` with its id, and `command`s for it, each with an
   `id` it answers with `answer` (`ok`, and a `message` when not); a player
   that doesn't answer within 5 seconds is reported as not answering, and
-  a command still waiting to go to it then isn't sent late. A
+  a command of its still queued on the server then isn't sent (one
+  already on its way may still be carried out). A
   remote sends `command` with its own `id` and a target, answered `done`
   once the player answered, or `error` (the API's codes; a refusal
   carries the command's `id` when it could be read). An account has at
   most 32 players open; a client may send 20 messages a second (bursts of
-  40), up to 64 KiB each. Only the first refusal of a run is said, and a
-  client is closed (1008) at 100 refusals, each message let through
-  taking one off.
+  40), up to 64 KiB each. A refused command is answered by its `id`;
+  other refusals only the first of a run. A client is closed (1008) at
+  100 refusals, five a second forgiven with time.
 - **Profiles until phase 1b**: a command reaches a player on the sender's
   own profile only. Another profile's player of the same account is
   listed (`reachable: false`, its name only: its state is shown idle) and

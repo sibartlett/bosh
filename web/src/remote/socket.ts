@@ -340,10 +340,12 @@ export function playsOn(of: Remote = remote): Target | null {
 function listedChosen(of: Remote): Target | undefined {
   const chosen = of.chosen;
   if (!chosen) return undefined;
-  return (
-    of.targets.find((t) => t.id === chosen.id) ??
-    (chosen.device ? of.targets.find((t) => t.kind === "player" && t.device === chosen.device) : undefined)
-  );
+  const byId = of.targets.find((t) => t.id === chosen.id);
+  if (byId || !chosen.device) return byId;
+  // Reconnected with a new id: its device's player, one on this profile
+  // first (the device may have a tab on another too).
+  const onDevice = of.targets.filter((t) => t.kind === "player" && t.device === chosen.device);
+  return onDevice.find((t) => t.reachable) ?? onDevice[0];
 }
 
 /**
