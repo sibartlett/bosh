@@ -823,307 +823,6 @@
         "x-access": "session"
       }
     },
-    "/api/v1/libraries/needs-match/{work}/candidates/{candidate}/poster": {
-      "get": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "A candidate's poster, small, fetched from the provider the first time\nit's asked for and kept.",
-        "operationId": "get_needs_match_poster",
-        "parameters": [
-          {
-            "name": "work",
-            "in": "path",
-            "description": "The work waiting",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "candidate",
-            "in": "path",
-            "description": "The candidate's id, as its `poster` address has it",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The poster",
-            "content": {
-              "image/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/PictureBytes"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "There's no such candidate, or it has no poster that can be fetched",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/libraries/needs-match/{work}/choose": {
-      "post": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Matches a work waiting to the work the provider knows by `id`, as the\nowner's choice, which later scans and matches keep; with `alike`, the\nworks named alike in its folder too. Its details are fetched at once,\nand its pictures follow.",
-        "operationId": "choose_needs_match",
-        "parameters": [
-          {
-            "name": "work",
-            "in": "path",
-            "description": "The work waiting",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChooseRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Matched",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChoiceInfo"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a choice",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The work isn't waiting for a match",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "It changed meanwhile, or it's kept apart from that work",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The provider has no such work",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "There's no provider to ask, or it can't be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/libraries/needs-match/{work}/lookup": {
-      "post": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Looks up a work waiting by the id a provider knows it by; what's found\nbecomes its one candidate, and none is found for an id the provider\ndoesn't know.",
-        "operationId": "look_up_needs_match",
-        "parameters": [
-          {
-            "name": "work",
-            "in": "path",
-            "description": "The work waiting",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LookUpRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "What was found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CandidateList"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a look-up",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The work isn't waiting for a match",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "It changed meanwhile",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The provider or id can't be used, or the provider doesn't know it",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "There's no provider to ask, or it can't be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/libraries/needs-match/{work}/own": {
       "post": {
         "tags": [
@@ -1179,120 +878,6 @@
           },
           "409": {
             "description": "It changed meanwhile",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/libraries/needs-match/{work}/search": {
-      "post": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Searches the provider again for a work waiting, by another title or\nyear; what's found becomes its candidates, scored against what was\nsearched for.",
-        "operationId": "search_needs_match",
-        "parameters": [
-          {
-            "name": "work",
-            "in": "path",
-            "description": "The work waiting",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "What was found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CandidateList"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a search",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The work isn't waiting for a match",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "It changed meanwhile",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The title or year can't be used",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "There's no provider to ask, or it can't be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -2239,14 +1824,14 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Searches the movie libraries' provider (TMDB) for movies that may be\nthe one titled so, scored as matching scores them. For Fix the match on\na work's page and Needs a match alike.",
+        "summary": "Searches the movie libraries' provider (TMDB) for movies that may be\nthe one titled so, scored as matching scores them, with why; or, given\n`provider` and `id`, looks the one movie up. For Fix the match on a\nwork's page and Needs a match alike.",
         "operationId": "search_candidates",
         "parameters": [
           {
             "name": "title",
             "in": "query",
-            "description": "The title to search for.",
-            "required": true,
+            "description": "The title to search for; or, instead, `provider` and `id`.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -2259,6 +1844,24 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "description": "Looks a work up by its id instead of searching: `tmdb`, or `imdb`\n(looked up on TMDB).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The provider's id: `949`, or `tt0113277`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -2313,8 +1916,90 @@
               }
             }
           },
+          "422": {
+            "description": "The title, year, provider or id can't be used, or the provider has no work with that id; `details.fields` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/metadata/posters/{provider}/{file}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A candidate's poster, small: fetched from the provider through Bosh,\nfrom the public internet only, and kept in the blob store.",
+        "operationId": "get_candidate_poster",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The provider: `tmdb`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The picture's name, as a candidate's `poster` address has it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The poster",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such poster, or it can't be fetched now",
             "content": {
               "application/json": {
                 "schema": {
@@ -3613,7 +3298,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Makes a work the one a provider's id names: its details, artwork and\ncredits replaced by that work's, what was edited by hand kept. A work\nwaiting in Needs a match is matched the same way. Another work that's\nalready the one named takes this one's copies.",
+        "summary": "Makes a work the one a provider's id names: its details, artwork and\ncredits replaced by that work's, what was edited by hand kept. A work\nwaiting in Needs a match is matched the same way, and with `alike` the\nworks named alike beside it too. Another work that's already the one\nnamed takes this one's copies. The choice is the owner's: later scans\nand matches keep it.",
         "operationId": "match_work",
         "parameters": [
           {
@@ -4018,7 +3703,8 @@
           "kind",
           "title",
           "score",
-          "same_title"
+          "same_title",
+          "reasons"
         ],
         "properties": {
           "id": {
@@ -4035,9 +3721,23 @@
               "null"
             ]
           },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its poster, small, served through Bosh, when it has one."
+          },
           "provider": {
             "type": "string",
             "description": "`tmdb`."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasonInfo"
+            },
+            "description": "Why it scored as it did, signal by signal."
           },
           "same_title": {
             "type": "boolean",
@@ -4085,43 +3785,6 @@
             "description": "Best first."
           }
         }
-      },
-      "ChoiceInfo": {
-        "type": "object",
-        "description": "What a choice did.",
-        "required": [
-          "work",
-          "alike"
-        ],
-        "properties": {
-          "alike": {
-            "type": "integer",
-            "description": "How many works named alike went with it.",
-            "minimum": 0
-          },
-          "work": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The work it's in now: itself, or one it was merged into, as another\ncopy."
-          }
-        }
-      },
-      "ChooseRequest": {
-        "type": "object",
-        "required": [
-          "id"
-        ],
-        "properties": {
-          "alike": {
-            "type": "boolean",
-            "description": "Whether the works named alike in its folder are that work too."
-          },
-          "id": {
-            "type": "string",
-            "description": "The provider's id of the work it is: a candidate's, or any."
-          }
-        },
-        "additionalProperties": false
       },
       "ConnectionChangeRequest": {
         "type": "object",
@@ -5107,24 +4770,6 @@
           }
         }
       },
-      "LookUpRequest": {
-        "type": "object",
-        "required": [
-          "provider",
-          "id"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The provider's id: `577922` on TMDB, `tt6723592` on IMDb."
-          },
-          "provider": {
-            "type": "string",
-            "description": "`tmdb` or `imdb`."
-          }
-        },
-        "additionalProperties": false
-      },
       "LoweredFor": {
         "type": "string",
         "enum": [
@@ -5140,6 +4785,10 @@
           "id"
         ],
         "properties": {
+          "alike": {
+            "type": "boolean",
+            "description": "For a work waiting in Needs a match: the works named alike in its\nfolder, also waiting, are that work too."
+          },
           "id": {
             "type": "string",
             "description": "The provider's id: `949`, or `tt0113277`."
@@ -5155,9 +4804,15 @@
         "description": "What a match made by hand did.",
         "required": [
           "work",
-          "merged"
+          "merged",
+          "alike"
         ],
         "properties": {
+          "alike": {
+            "type": "integer",
+            "description": "How many works named alike went with it.",
+            "minimum": 0
+          },
           "merged": {
             "type": "boolean",
             "description": "The work went into another."
@@ -6032,7 +5687,8 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -6351,27 +6007,6 @@
             "format": "int64"
           }
         }
-      },
-      "SearchRequest": {
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "properties": {
-          "title": {
-            "type": "string",
-            "description": "The title to search for: 1 to 500 characters."
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Only works from about this year, when given."
-          }
-        },
-        "additionalProperties": false
       },
       "SearchResults": {
         "type": "object",

@@ -476,8 +476,13 @@ their posters, years and why they scored as they did:
   looked up, and it's tried at the next run once the budget's back-off
   allows.
 
-Built for movies, in `crates/api` (`needs_match.rs`) over the catalog and
-the matcher:
+Built for movies. The list and Mark as the owner's own are Needs a
+match's own (`crates/api`, `needs_match.rs`); searching, entering an id,
+choosing and the candidates' posters are shared with a work page's Fix the
+match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
+`/metadata/posters/…` and `/works/{id}/match` (`manage.rs`), over
+`metadata::fix` and the catalog's one write of a match chosen by hand
+(`write_metadata`):
 
 - The list is the works waiting, newest first, at most 100, each with its
   first file's path, what `scan::names` reads from that file's name, its
@@ -486,15 +491,20 @@ the matcher:
   the last attempt kept. Each candidate keeps its poster's address and why
   it scored as it did: the title the same, partly or different, the year
   the same, one off, so many off or unknown, or looked up by its id.
-- A candidate's poster is fetched on demand, from the public internet
-  only, kept as a blob, and served by Bosh, so the page loads no picture
-  from elsewhere.
+- A candidate's poster is served by Bosh by its name alone
+  (`/metadata/posters/tmdb/{file}`): the provider makes the address,
+  small, it's fetched from the public internet only and kept as a blob,
+  so a page loads no picture from elsewhere and no address an asker
+  gives is fetched.
 - **Search again** and **enter an id** (TMDB, or IMDb through TMDB's find)
-  replace the candidates the work keeps; an id found counts 100.
+  ask the provider now and show what it found, each with why it scored
+  so; an id found counts 100. What the work keeps changes only at the
+  matcher's next try.
 - **Choose** writes the match as the owner's (`copies.work_by_owner`), so
   no later scan or match second-guesses it, for the work and, when asked,
-  each work named alike in its folder; its details and artwork are then
-  fetched as any match's are.
+  each work named alike in its folder still waiting; its details and
+  artwork are then fetched as any match's are. A work kept apart from the
+  one chosen is refused, and its candidates stay.
 - **Mark as the owner's own** keeps the name from the path, likewise
   marked as the owner's.
 - Not yet: Undo after a choice, and shows, where a choice would go to the

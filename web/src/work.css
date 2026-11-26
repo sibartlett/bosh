@@ -387,12 +387,31 @@
 }
 .cand {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 16px;
   align-items: start;
   padding: 12px;
   border-radius: var(--radius-md);
   background: var(--color-sunken);
+}
+.cand-poster {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: var(--color-tint-soft);
+  color: var(--color-primary-soft);
+}
+.cand-poster svg {
+  width: 24px;
+  height: 24px;
+}
+.cand-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .cand.is-current {
   box-shadow: inset 0 0 0 2px var(--color-primary-soft);
@@ -774,8 +793,12 @@
     padding-inline: 4px;
   }
   .cand {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     gap: 12px;
+  }
+  .cand > button {
+    grid-column: 2;
+    justify-self: start;
   }
   .probe > div {
     grid-template-columns: 1fr;

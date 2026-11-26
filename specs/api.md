@@ -15,8 +15,10 @@ each offers and the profile's place (`/api/v1/works/{id}`, with its
 release date, genres, age rating, ids and credits, and each copy's files
 for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
-work (its candidates, `/api/v1/metadata/candidates`, shared with Needs a
-match; matching it by hand, `POST /works/{id}/match`; its editable
+work (its candidates by title or by id, `/api/v1/metadata/candidates`,
+with their posters served by Bosh, `/api/v1/metadata/posters/…`, shared
+with Needs a match; matching it by hand, `POST /works/{id}/match`, with
+the works named alike in its folder when it's waiting; its editable
 details, `GET` and `PATCH /works/{id}/fields`; its pictures to choose
 from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
 choice, `PUT /works/{id}/artwork/{kind}`; and scanning its folder,
@@ -30,9 +32,8 @@ where a language or country sent as `null` follows the server's again;
 (`GET /api/v1/libraries/{id}/scan`, for anyone signed in), and for
 administrators scanning or forgetting one of its folders
 (`/locations/{location}/scan`, `/forget`), the works waiting for a match
-and choosing, searching, looking up or owning one
-(`/api/v1/libraries/needs-match/…`, with each candidate's poster served
-by Bosh), and the files with problems
+and owning one (`/api/v1/libraries/needs-match`, `/{work}/own`; searching,
+looking up and choosing are the shared routes above), and the files with problems
 (`/api/v1/libraries/problems`, `/{file}/retry`), the server's name, language
 and country (`/api/v1/server/settings`, saved together or not at all), how
 it plays (`/api/v1/playback/settings`), the integrations
@@ -415,7 +416,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
 | Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
-| Matching by hand | `/metadata/candidates`, `/works/{id}/match` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
+| Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
 | People's data | `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |

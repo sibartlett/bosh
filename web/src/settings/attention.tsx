@@ -248,9 +248,9 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
   const choose = useMutation({
     mutationFn: (candidate: Candidate) =>
       call(
-        api.POST("/api/v1/libraries/needs-match/{work}/choose", {
-          params: { path: work },
-          body: { id: candidate.id, alike: item.alike > 0 && alike },
+        api.POST("/api/v1/works/{id}/match", {
+          params: { path: { id: item.id } },
+          body: { provider: candidate.provider, id: candidate.id, alike: item.alike > 0 && alike },
         }),
       ),
     onSuccess: (answer, candidate) => {
@@ -275,9 +275,9 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
         `${item.title} is now your own. It keeps the name from its path; fill in the rest on its page.`,
       ),
   });
-  const found = (answer: { candidates: Candidate[] }) => {
-    setCandidates(answer.candidates);
-    say(answer.candidates.length === 0 ? "Nothing found." : `Found ${answer.candidates.length} ${answer.candidates.length === 1 ? "candidate" : "candidates"}.`);
+  const found = (answer: { items: Candidate[] }) => {
+    setCandidates(answer.items);
+    say(answer.items.length === 0 ? "Nothing found." : `Found ${answer.items.length} ${answer.items.length === 1 ? "candidate" : "candidates"}.`);
   };
 
   const parsed: [string, string][] = [
@@ -339,26 +339,27 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
 /** Searching again, entering an id, and marking it as the owner's own. */
 function OtherWays(props: {
   item: Waiting;
-  onFound: (answer: { candidates: Candidate[] }) => void;
+  onFound: (answer: { items: Candidate[] }) => void;
   own: { mutate: () => void; isPending: boolean; error: unknown };
 }) {
   const { item } = props;
   const id = useId();
-  const work = { work: item.id };
+  const library = item.library.id;
   const [title, setTitle] = useState(item.parsed.title);
   const [year, setYear] = useState(item.parsed.year != null ? String(item.parsed.year) : "");
   const [provider, setProvider] = useState("tmdb");
   const [entered, setEntered] = useState("");
   const [yearWrong, setYearWrong] = useState(false);
   const [titleEmpty, setTitleEmpty] = useState(false);
+  // The same search and look-up as a work page's Fix the match.
   const search = useMutation({
-    mutationFn: (body: { title: string; year?: number }) =>
-      call(api.POST("/api/v1/libraries/needs-match/{work}/search", { params: { path: work }, body })),
+    mutationFn: (query: { title: string; year?: number }) =>
+      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, library } } })),
     onSuccess: props.onFound,
   });
   const lookUp = useMutation({
-    mutationFn: (body: { provider: string; id: string }) =>
-      call(api.POST("/api/v1/libraries/needs-match/{work}/lookup", { params: { path: work }, body })),
+    mutationFn: (query: { provider: string; id: string }) =>
+      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, library } } })),
     onSuccess: props.onFound,
   });
   const searchAgain = (event: FormEvent) => {

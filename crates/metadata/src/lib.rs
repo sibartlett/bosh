@@ -30,7 +30,6 @@ pub mod fix;
 pub mod people;
 pub mod picture;
 pub mod score;
-mod waiting;
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -46,7 +45,7 @@ use uuid::Uuid;
 pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
 pub use crate::blobs::Blobs;
 use crate::score::Decision;
-pub use crate::waiting::{Chosen, Searched};
+pub use metadata_api::picture_file;
 
 /// The job that matches works not yet identified: its subject is a
 /// library's id, or empty for every library.
@@ -122,7 +121,7 @@ impl Matcher {
         }
     }
 
-    pub(crate) async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
+    async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
         Ok(provider(&self.connections).await?)
     }
 
@@ -410,9 +409,8 @@ fn candidate(scored: &score::Scored<'_>) -> MatchCandidate {
         id: scored.candidate.id.clone(),
         title: scored.candidate.title.clone(),
         year: scored.candidate.year.map(i64::from),
-        score: scored.score,
+        score: i64::from(score::percent(scored.score)),
         poster: scored.candidate.poster.clone(),
-        poster_blob: None,
         reasons: scored
             .reasons
             .iter()

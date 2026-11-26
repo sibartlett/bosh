@@ -44,7 +44,7 @@ const beast = {
       title: "Beast",
       year: 2026,
       score: 72,
-      poster: "/api/v1/libraries/needs-match/w1/candidates/31313830323231/poster",
+      poster: "/api/v1/metadata/posters/tmdb/abc.jpg",
       reasons: [
         { kind: "title_same", good: true },
         { kind: "year_same", good: true },
@@ -148,14 +148,14 @@ test("choosing a candidate matches the works named alike too, and says so where 
   let chosen = false;
   const sent = signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting(chosen ? [] : [beast]),
-    "POST /api/v1/libraries/needs-match/w1/choose": () => {
+    "POST /api/v1/works/w1/match": () => {
       chosen = true;
-      return { status: 200, body: { work: "w1", alike: 2 } };
+      return { status: 200, body: { work: "w1", merged: false, alike: 2 } };
     },
   });
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByRole("button", { name: "Choose Beast (2026)" }));
-  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/choose")[0]?.body).toEqual({ id: "1180221", alike: true });
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "1180221", alike: true });
   const list = screen.getByRole("list", { name: "Works waiting for a match" });
   expect(await within(list).findByText(/with the 2 other files named alike\. Bosh is fetching its details/)).toBeTruthy();
   // The list is read again; what was chosen stays, said, and the count goes.
@@ -168,12 +168,12 @@ test("choosing a candidate matches the works named alike too, and says so where 
 test("left unticked, a choice is the one work's alone", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting([beast]),
-    "POST /api/v1/libraries/needs-match/w1/choose": () => ({ status: 200, body: { work: "w1", alike: 0 } }),
+    "POST /api/v1/works/w1/match": () => ({ status: 200, body: { work: "w1", merged: false, alike: 0 } }),
   });
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByRole("checkbox", { name: /Also match the 2 other files/ }));
   await userEvent.click(screen.getByRole("button", { name: "Choose The Beast (2023)" }));
-  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/choose")[0]?.body).toEqual({ id: "760104", alike: false });
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "760104", alike: false });
   const list = screen.getByRole("list", { name: "Works waiting for a match" });
   expect(await within(list).findByText(/Bosh is fetching its details/)).toBeTruthy();
   expect(within(list).queryByText(/other files named alike\./)).toBeNull();
@@ -182,13 +182,18 @@ test("left unticked, a choice is the one work's alone", async () => {
 test("searching again and entering an id find other candidates", async () => {
   const heat = { provider: "tmdb", id: "949", title: "Heat", year: 1995, score: 95, reasons: [{ kind: "title_same", good: true }, { kind: "year_same", good: true }] };
   const entered = { provider: "tmdb", id: "577922", title: "Tenet", year: 2020, score: 100, reasons: [{ kind: "entered", good: true }] };
-  const sent = signedIn({
+  // The search a work page's Fix the match uses too.
+  const asked: Record<string, string>[] = [];
+  signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting([beast]),
-    "POST /api/v1/libraries/needs-match/w1/search": (body) =>
-      (body as { year?: number }).year === 99
-        ? { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { year: "Enter a year from 1870 on." } } } }
-        : { status: 200, body: { candidates: [heat] } },
-    "POST /api/v1/libraries/needs-match/w1/lookup": () => ({ status: 200, body: { candidates: [entered] } }),
+    "GET /api/v1/metadata/candidates": (_, url) => {
+      const query = Object.fromEntries(url.searchParams);
+      asked.push(query);
+      if (query.year === "99") {
+        return { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { year: "Enter a year from 1870 on." } } } };
+      }
+      return { status: 200, body: { items: query.id ? [entered] : [heat] } };
+    },
   });
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByText("Not these? Search again, enter an id, or mark it as your own"));
@@ -197,7 +202,7 @@ test("searching again and entering an id find other candidates", async () => {
   await userEvent.clear(title);
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(await screen.findByText("Enter a title to search for.")).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/search")).toHaveLength(0);
+  expect(asked).toHaveLength(0);
 
   await userEvent.type(title, "Heat");
   await userEvent.clear(year);
@@ -208,14 +213,14 @@ test("searching again and entering an id find other candidates", async () => {
   await userEvent.clear(year);
   await userEvent.type(year, "1995");
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
-  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/search").at(-1)?.body).toEqual({ title: "Heat", year: 1995 });
+  expect(asked.at(-1)).toEqual({ title: "Heat", year: "1995", library: "l1" });
   expect(await screen.findByRole("button", { name: "Choose Heat (1995)" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Choose Beast (2026)" })).toBeNull();
 
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Provider" }), "imdb");
   await userEvent.type(screen.getByRole("textbox", { name: "Id" }), " tt6723592 ");
   await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/lookup")[0]?.body).toEqual({ provider: "imdb", id: "tt6723592" });
+  expect(asked.at(-1)).toEqual({ provider: "imdb", id: "tt6723592", library: "l1" });
   expect(await screen.findByText("Looked up by its id")).toBeTruthy();
 });
 
@@ -237,7 +242,7 @@ test("a work with no candidates offers the other ways at once, and can be marked
 test("a choice the server refuses says why, and nothing changes", async () => {
   signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting([beast]),
-    "POST /api/v1/libraries/needs-match/w1/choose": () => ({
+    "POST /api/v1/works/w1/match": () => ({
       status: 503,
       body: { code: "unavailable", message: "TMDB can't be reached just now. Try again in a minute." },
     }),

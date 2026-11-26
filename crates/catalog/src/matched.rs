@@ -85,8 +85,6 @@ pub struct MatchCandidate {
     pub score: i64,
     /// Where the provider keeps its poster, small.
     pub poster: Option<String>,
-    /// That poster in the blob store, once it's been shown.
-    pub poster_blob: Option<String>,
     /// Why it scored as it did, best signals first.
     pub reasons: Vec<MatchReason>,
 }
@@ -114,9 +112,6 @@ impl MatchCandidate {
         entry.insert("score".into(), self.score.into());
         if let Some(poster) = &self.poster {
             entry.insert("poster".into(), poster.clone().into());
-        }
-        if let Some(blob) = &self.poster_blob {
-            entry.insert("poster_blob".into(), blob.clone().into());
         }
         let reasons = self
             .reasons
@@ -151,7 +146,6 @@ impl MatchCandidate {
                     year: entry.get("year").and_then(Value::as_i64),
                     score: entry.get("score").and_then(Value::as_i64).unwrap_or(0),
                     poster: text(entry, "poster"),
-                    poster_blob: text(entry, "poster_blob"),
                     reasons: entry
                         .get("reasons")
                         .and_then(Value::as_array)
@@ -266,29 +260,6 @@ impl Catalog {
         provider: &str,
         found: &Metadata,
     ) -> Result<Written, CatalogError> {
-        self.write_match_as(work, provider, found, false).await
-    }
-
-    /// Writes what `provider` says `work` is, as [`Self::write_match`]
-    /// does, chosen by an administrator: its copies are the work's by the
-    /// owner, never second-guessed by a later scan or match
-    /// (scanning.md#identifying).
-    pub async fn write_owners_match(
-        &self,
-        work: &Unmatched,
-        provider: &str,
-        found: &Metadata,
-    ) -> Result<Written, CatalogError> {
-        self.write_match_as(work, provider, found, true).await
-    }
-
-    async fn write_match_as(
-        &self,
-        work: &Unmatched,
-        provider: &str,
-        found: &Metadata,
-        by_owner: bool,
-    ) -> Result<Written, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         if !as_read(&mut tx, work).await? {
@@ -312,18 +283,10 @@ impl Catalog {
         }
         let written = match other {
             Some(into) if kept_apart(&mut tx, work.id, into).await? => {
-                // The matcher's own attempt is recorded, with nothing to
-                // offer; an administrator's choice refused leaves the
-                // candidates as they were, to choose another.
-                if !by_owner {
-                    record_attempt(&mut tx, work.id, provider, Some(&[]), now).await?;
-                }
+                record_attempt(&mut tx, work.id, provider, Some(&[]), now).await?;
                 Written::KeptApart
             }
             Some(into) => {
-                if by_owner {
-                    owners_copies(&mut tx, work.id).await?;
-                }
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
@@ -337,9 +300,6 @@ impl Catalog {
                 Written::Merged { into }
             }
             None => {
-                if by_owner {
-                    owners_copies(&mut tx, work.id).await?;
-                }
                 let seq = next_seq(&mut tx).await?;
                 apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
                 Written::Matched
@@ -579,7 +539,7 @@ pub(crate) async fn kept_apart(tx: &mut Transaction<'static, Sqlite>, a: Uuid, b
         .is_some())
 }
 
-pub(crate) async fn record_attempt(
+async fn record_attempt(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     provider: &str,

@@ -339,7 +339,7 @@ async fn an_administrator_fixes_the_match_from_candidates() {
     // so Heat's copy goes there.
     let uri = format!("/api/v1/works/{}/match", s.heat);
     let result = s.json(OWNER, Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "8195" }))).await;
-    assert_eq!(result, json!({ "work": s.ronin.to_string(), "merged": true }));
+    assert_eq!(result, json!({ "work": s.ronin.to_string(), "merged": true, "alike": 0 }));
 
     let uri = format!("/api/v1/works/{}/match", s.ronin);
     let bad = s.send(Some(OWNER), Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "../x" }))).await;
@@ -347,7 +347,7 @@ async fn an_administrator_fixes_the_match_from_candidates() {
     let unknown = s.send(Some(OWNER), Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "5" }))).await;
     assert_eq!(unknown.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let result = s.json(OWNER, Method::POST, &uri, Some(json!({ "provider": "imdb", "id": "tt0113277" }))).await;
-    assert_eq!(result, json!({ "work": s.ronin.to_string(), "merged": false }));
+    assert_eq!(result, json!({ "work": s.ronin.to_string(), "merged": false, "alike": 0 }));
     let work = s.json(SAM, Method::GET, &format!("/api/v1/works/{}", s.ronin), None).await;
     assert_eq!(work["title"], "Heat");
 }

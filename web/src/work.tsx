@@ -856,6 +856,9 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
               const why = reasons(c);
               return (
                 <li key={`${c.provider}-${c.id}`} className={isCurrent ? "cand is-current" : "cand"}>
+                  <span className="cand-poster">
+                    {c.poster ? <img src={c.poster} alt="" loading="lazy" /> : <Icon name="movie" />}
+                  </span>
                   <div>
                     <h3 className="cand-title">
                       {c.title}

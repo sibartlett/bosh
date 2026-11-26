@@ -367,6 +367,10 @@ impl MetadataProvider for Client {
                 .unwrap_or_default())
         })
     }
+
+    fn small_picture(&self, file: &str) -> Option<String> {
+        small_picture(file)
+    }
 }
 
 /// A TMDB id: digits.
@@ -766,6 +770,12 @@ fn is_imdb_name(id: &str) -> bool {
 
 /// A picture's path as TMDB gives it: `/` and a file name, nothing that
 /// could lead elsewhere.
+/// Where TMDB keeps the picture named `file`, small.
+fn small_picture(file: &str) -> Option<String> {
+    let path = format!("/{file}");
+    is_picture_path(&path).then(|| format!("{IMAGES}w185{path}"))
+}
+
 fn is_picture_path(path: &str) -> bool {
     path.len() <= 100
         && path.strip_prefix('/').is_some_and(|name| {
@@ -881,5 +891,13 @@ mod tests {
         assert!(is_imdb("tt0113277"));
         assert!(!is_imdb("tt"));
         assert!(!is_imdb("nm0000158"));
+    }
+
+    #[test]
+    fn a_small_picture_is_only_one_tmdb_names() {
+        assert_eq!(small_picture("abc.jpg").as_deref(), Some("https://image.tmdb.org/t/p/w185/abc.jpg"));
+        for bad in ["", ".hidden", "a/b.jpg", "a?b.jpg"] {
+            assert_eq!(small_picture(bad), None, "{bad}");
+        }
     }
 }

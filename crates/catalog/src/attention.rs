@@ -11,7 +11,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::local::local_artwork;
-use crate::matched::{MatchCandidate, as_read, ids_of, owners_copies, record_attempt};
+use crate::matched::{MatchCandidate, as_read, ids_of, owners_copies};
 use crate::scanned::{availability, remove_empty_copies};
 use crate::search::fold;
 use crate::{Catalog, CatalogError, Unmatched, next_seq, now_ms};
@@ -273,45 +273,6 @@ impl Catalog {
             files: i64::try_from(files.len()).unwrap_or(i64::MAX),
             alike,
         }))
-    }
-
-    /// The candidates for `work`, waiting, are now `candidates` (a search
-    /// again, an id entered). False if it isn't waiting as it was read.
-    pub async fn replace_candidates(
-        &self,
-        work: &Unmatched,
-        provider: &str,
-        candidates: &[MatchCandidate],
-    ) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
-        let mut tx = self.db.write().await?;
-        let still = as_read(&mut tx, work).await?;
-        if still {
-            record_attempt(&mut tx, work.id, provider, Some(candidates), now).await?;
-            tx.commit().await?;
-        }
-        Ok(still)
-    }
-
-    /// Keeps `blob` as the poster of `work`'s candidate `candidate`, once
-    /// fetched to be shown. Nothing happens if it's gone meanwhile.
-    pub async fn set_candidate_poster(&self, work: Uuid, candidate: &str, blob: &str) -> Result<(), CatalogError> {
-        let mut tx = self.db.write().await?;
-        let Some(text) = sqlx::query_scalar!("SELECT candidates FROM match_attempts WHERE work_id = ?1", work)
-            .fetch_optional(&mut *tx)
-            .await?
-        else {
-            return Ok(());
-        };
-        let mut candidates = MatchCandidate::list_from(&text);
-        let Some(found) = candidates.iter_mut().find(|c| c.id == candidate) else { return Ok(()) };
-        found.poster_blob = Some(blob.to_owned());
-        let text = serde_json::Value::Array(candidates.iter().map(MatchCandidate::to_json).collect()).to_string();
-        sqlx::query!("UPDATE match_attempts SET candidates = ?2 WHERE work_id = ?1", work, text)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     /// Makes `work`, waiting as it was read, the owner's own

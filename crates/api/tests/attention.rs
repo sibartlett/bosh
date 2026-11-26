@@ -1,5 +1,6 @@
 //! What Settings → Libraries shows administrators beyond the libraries
-//! themselves: Needs a match and its choices, files with problems, each
+//! themselves: Needs a match and its choices (through the candidate search
+//! and the match a work's page uses too), files with problems, each
 //! folder's facts and forgetting an offline one's files, and a library's
 //! scan.
 
@@ -42,7 +43,6 @@ struct Server {
     catalog: Catalog,
     connections: Connections,
     matcher: Arc<Matcher>,
-    blobs: metadata::Blobs,
     api: Api,
     library: Uuid,
     location: Uuid,
@@ -116,8 +116,8 @@ async fn server(viewer: Viewer) -> Server {
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let api =
         Api::new(context, db.clone(), accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed(viewer)))
-            .with_blobs(blobs.clone());
-    Server { _dir: dir, db, catalog, connections, matcher, blobs, api, library: added.library.id, location, beast }
+            .with_blobs(blobs);
+    Server { _dir: dir, db, catalog, connections, matcher, api, library: added.library.id, location, beast }
 }
 
 impl Server {
@@ -161,9 +161,7 @@ async fn members_are_refused_all_but_the_scan() {
     let (beast, library, location) = (s.beast, s.library, s.location);
     let file = Uuid::from_u128(9);
     let posts = [
-        (format!("/api/v1/libraries/needs-match/{beast}/search"), Some(json!({ "title": "Beast" }))),
-        (format!("/api/v1/libraries/needs-match/{beast}/lookup"), Some(json!({ "provider": "tmdb", "id": "1" }))),
-        (format!("/api/v1/libraries/needs-match/{beast}/choose"), Some(json!({ "id": "1094473" }))),
+        (format!("/api/v1/works/{beast}/match"), Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))),
         (format!("/api/v1/libraries/needs-match/{beast}/own"), None),
         (format!("/api/v1/libraries/problems/{file}/retry"), None),
         (format!("/api/v1/libraries/{library}/locations/{location}/forget"), None),
@@ -174,7 +172,8 @@ async fn members_are_refused_all_but_the_scan() {
     }
     for uri in [
         "/api/v1/libraries/needs-match".to_owned(),
-        format!("/api/v1/libraries/needs-match/{beast}/candidates/31/poster"),
+        "/api/v1/metadata/candidates?title=Beast".to_owned(),
+        "/api/v1/metadata/posters/tmdb/poster1094473.jpg".to_owned(),
         "/api/v1/libraries/problems".to_owned(),
     ] {
         assert_eq!(s.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN, "{uri}");
@@ -210,6 +209,7 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     assert!(matches!(best["id"].as_str(), Some("1094473" | "1180221")), "{best}");
     assert_eq!(best["score"], candidates[1]["score"]);
     assert_eq!(best["year"], 2026);
+    assert_eq!((best["same_title"].as_bool(), best["years_off"].as_u64()), (Some(true), Some(0)));
     let reasons: Vec<(&str, bool)> = best["reasons"]
         .as_array()
         .unwrap()
@@ -217,8 +217,9 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
         .map(|r| (r["kind"].as_str().unwrap(), r["good"].as_bool().unwrap()))
         .collect();
     assert_eq!(reasons, vec![("title_same", true), ("year_same", true)]);
+    // Served through Bosh, as the candidate search's are.
     let poster = best["poster"].as_str().unwrap();
-    assert!(poster.starts_with(&format!("/api/v1/libraries/needs-match/{}/candidates/", s.beast)), "{poster}");
+    assert_eq!(poster, format!("/api/v1/metadata/posters/tmdb/poster{}.jpg", best["id"].as_str().unwrap()));
     let beast = candidates.iter().find(|c| c["id"] == "829402").unwrap();
     assert_eq!(beast["reasons"][1], json!({ "kind": "year_off", "good": false, "years_off": 4 }));
 
@@ -230,57 +231,47 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
 }
 
 #[tokio::test]
-async fn searching_again_and_entering_an_id_give_new_candidates() {
+async fn searching_again_and_entering_an_id_give_candidates_with_why() {
     let s = server(OWNER).await;
-    let uri = format!("/api/v1/libraries/needs-match/{}/search", s.beast);
-    let found = s.send(Method::POST, &uri, Some(json!({ "title": "Heat", "year": 1995 }))).await;
-    assert_eq!(found.status(), StatusCode::OK);
-    let found = json(found).await;
-    assert_eq!(found["candidates"][0]["id"], "949", "{found}");
-    // Kept: the list shows them now.
+    let library = s.library;
+    let found = s.get(&format!("/api/v1/metadata/candidates?title=Heat&year=1995&library={library}")).await;
+    let heat = &found["items"][0];
+    assert_eq!(heat["id"], "949", "{found}");
+    assert_eq!(heat["reasons"], json!([{ "kind": "title_same", "good": true }, { "kind": "year_same", "good": true }]));
+    assert_eq!(heat["poster"], "/api/v1/metadata/posters/tmdb/poster949.jpg");
+    // A search is the provider's answer now: what's kept for the work
+    // waiting stays.
     let list = s.get("/api/v1/libraries/needs-match").await;
-    assert_eq!(list["items"][0]["candidates"][0]["id"], "949");
-    for bad in [json!({ "title": " " }), json!({ "title": "Beast", "year": 12 })] {
-        let answer = s.send(Method::POST, &uri, Some(bad.clone())).await;
+    assert_ne!(list["items"][0]["candidates"][0]["id"], "949");
+    for bad in ["title=%20", "title=Beast&year=12", "year=1995"] {
+        let answer = s.send(Method::GET, &format!("/api/v1/metadata/candidates?{bad}"), None).await;
         assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
 
-    let uri = format!("/api/v1/libraries/needs-match/{}/lookup", s.beast);
-    let found = json(s.send(Method::POST, &uri, Some(json!({ "provider": "imdb", "id": "tt0113277" }))).await).await;
-    assert_eq!(found["candidates"][0]["id"], "949", "{found}");
-    assert_eq!(found["candidates"][0]["reasons"], json!([{ "kind": "entered", "good": true }]));
-    // An id TMDB doesn't know says so, and leaves the candidates as they were.
-    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "424242" }))).await;
+    let found = s.get(&format!("/api/v1/metadata/candidates?provider=imdb&id=tt0113277&library={library}")).await;
+    assert_eq!(found["items"][0]["id"], "949", "{found}");
+    assert_eq!(found["items"][0]["reasons"], json!([{ "kind": "entered", "good": true }]));
+    // An id TMDB doesn't know says so.
+    let answer = s.send(Method::GET, "/api/v1/metadata/candidates?provider=tmdb&id=424242", None).await;
     assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(json(answer).await["details"]["fields"]["id"], "TMDB has no movie with that id.");
-    let kept = s.get("/api/v1/libraries/needs-match").await;
-    assert_eq!(kept["items"][0]["candidates"][0]["id"], "949", "{kept}");
-    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "imdb", "id": "tt9999999" }))).await;
+    let answer = s.send(Method::GET, "/api/v1/metadata/candidates?provider=imdb&id=tt9999999", None).await;
     assert_eq!(json(answer).await["details"]["fields"]["id"], "TMDB has no movie with that IMDb id.");
-    for bad in [json!({ "provider": "tvdb", "id": "1" }), json!({ "provider": "imdb", "id": "949" })] {
-        let answer = s.send(Method::POST, &uri, Some(bad.clone())).await;
+    for bad in ["provider=tvdb&id=1", "provider=imdb&id=949", "provider=tmdb"] {
+        let answer = s.send(Method::GET, &format!("/api/v1/metadata/candidates?{bad}"), None).await;
         assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
-    // A work not waiting.
-    let answer = s
-        .send(
-            Method::POST,
-            &format!("/api/v1/libraries/needs-match/{}/search", Uuid::from_u128(5)),
-            Some(json!({ "title": "x" })),
-        )
-        .await;
-    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn a_choice_is_the_owners_and_kept() {
     let s = server(OWNER).await;
-    let uri = format!("/api/v1/libraries/needs-match/{}/choose", s.beast);
-    let answer = s.send(Method::POST, &uri, Some(json!({ "id": "424242" }))).await;
+    let uri = format!("/api/v1/works/{}/match", s.beast);
+    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "424242" }))).await;
     assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "TMDB has no such movie");
-    let answer = s.send(Method::POST, &uri, Some(json!({ "id": "1094473", "alike": true }))).await;
+    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))).await;
     assert_eq!(answer.status(), StatusCode::OK);
-    assert_eq!(json(answer).await, json!({ "work": s.beast.to_string(), "alike": 0 }));
+    assert_eq!(json(answer).await, json!({ "work": s.beast.to_string(), "merged": false, "alike": 0 }));
     assert_eq!(s.origin(s.beast).await, "provider");
     let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
         .bind(s.beast)
@@ -289,8 +280,9 @@ async fn a_choice_is_the_owners_and_kept() {
         .unwrap();
     assert_eq!(by_owner, vec![true]);
     assert_eq!(s.get("/api/v1/libraries/needs-match").await["total"], 0);
-    // It's gone from the list: choosing again finds nothing waiting.
-    assert_eq!(s.send(Method::POST, &uri, Some(json!({ "id": "1094473" }))).await.status(), StatusCode::NOT_FOUND);
+    // And kept: matching passes it by.
+    let matched = s.matcher.match_library(s.library, || false).await.unwrap();
+    assert_eq!(matched.matched + matched.waiting, 0, "{matched:?}");
 }
 
 #[tokio::test]
@@ -332,8 +324,8 @@ async fn a_choice_goes_to_the_works_named_alike_in_its_folder() {
     assert_eq!(alike(s.beast), 1, "{list}");
     assert_eq!(alike(others[1]), 0);
 
-    let uri = format!("/api/v1/libraries/needs-match/{}/choose", s.beast);
-    let answer = s.send(Method::POST, &uri, Some(json!({ "id": "1094473", "alike": true }))).await;
+    let uri = format!("/api/v1/works/{}/match", s.beast);
+    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))).await;
     assert_eq!(answer.status(), StatusCode::OK);
     assert_eq!(json(answer).await["alike"], 1);
     let left = s.get("/api/v1/libraries/needs-match").await;
@@ -376,8 +368,8 @@ async fn a_choice_of_a_work_kept_apart_is_refused_and_its_candidates_stay() {
         .unwrap();
     tx.commit().await.unwrap();
 
-    let uri = format!("/api/v1/libraries/needs-match/{}/choose", s.beast);
-    let answer = s.send(Method::POST, &uri, Some(json!({ "id": "1180221" }))).await;
+    let uri = format!("/api/v1/works/{}/match", s.beast);
+    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1180221" }))).await;
     assert_eq!(answer.status(), StatusCode::CONFLICT);
     let list = s.get("/api/v1/libraries/needs-match").await;
     let item = list["items"].as_array().unwrap().iter().find(|i| i["id"] == s.beast.to_string()).unwrap().clone();
@@ -399,26 +391,17 @@ async fn a_work_made_the_owners_own_keeps_its_name_and_isnt_asked_again() {
 }
 
 #[tokio::test]
-async fn a_candidates_poster_is_served_once_kept() {
+async fn a_candidates_poster_is_only_one_the_provider_names() {
     let s = server(OWNER).await;
-    let list = s.get("/api/v1/libraries/needs-match").await;
-    let address = list["items"][0]["candidates"][0]["poster"].as_str().unwrap().to_owned();
-    // A poster kept, as a first showing keeps it: the fake's addresses
-    // aren't on the public internet, so it's put there by hand.
-    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0".to_vec();
-    let hash = s.blobs.put(png.clone()).await.unwrap();
-    let first = list["items"][0]["candidates"][0]["id"].as_str().unwrap();
-    s.catalog.set_candidate_poster(s.beast, first, &hash).await.unwrap();
-    let answer = s.send(Method::GET, &address, None).await;
-    assert_eq!(answer.status(), StatusCode::OK);
-    assert_eq!(answer.headers()["content-type"], "image/png");
-    assert_eq!(answer.into_body().collect().await.unwrap().to_bytes().to_vec(), png);
+    // Only a picture's name, for the provider that's connected: never an
+    // address of the asker's.
     for missing in [
-        format!("/api/v1/libraries/needs-match/{}/candidates/3939/poster", s.beast),
-        format!("/api/v1/libraries/needs-match/{}/candidates/zz/poster", s.beast),
-        format!("/api/v1/libraries/needs-match/{}/candidates/31/poster", Uuid::from_u128(5)),
+        "/api/v1/metadata/posters/tvdb/poster949.jpg",
+        "/api/v1/metadata/posters/tmdb/.hidden",
+        "/api/v1/metadata/posters/tmdb/a%2Fb.jpg",
+        "/api/v1/metadata/posters/tmdb/a%3Fb.jpg",
     ] {
-        assert_eq!(s.send(Method::GET, &missing, None).await.status(), StatusCode::NOT_FOUND, "{missing}");
+        assert_eq!(s.send(Method::GET, missing, None).await.status(), StatusCode::NOT_FOUND, "{missing}");
     }
 }
 

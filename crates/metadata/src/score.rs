@@ -81,6 +81,11 @@ impl Reason {
     }
 }
 
+/// A score as a share of [`BEST`]: 0 to 100.
+pub fn percent(points: i64) -> u8 {
+    u8::try_from((points.max(0) * 100 / BEST).min(100)).unwrap_or(100)
+}
+
 /// How `candidate` scores as the work titled `title`, of `year`, and why.
 pub fn explain(title: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
     score(&fold(title), year, candidate)

@@ -363,8 +363,9 @@ What it shows and in what order comes with the work from the server:
   copy's edition, and see each copy's files and how they probe (folded
   away at the foot of the page until opened).
   Fix the match lists the provider's candidates for the work's title and
-  year, best first, each with its score out of 100 and why (the title
-  matches or differs, how many years off), the current match marked and
+  year, best first, each with its poster (served by Bosh), its score out
+  of 100 and why (the title matches or differs, how many years off), the
+  current match marked and
   not chosen again; below them, searching again with another title or
   year, and entering an id (TMDB's, or IMDb's looked up on TMDB). A work
   matched to one already in the libraries joins it, and the page goes
@@ -679,7 +680,8 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   work waiting with its path, what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
-  where the work was. Not yet: Background work, which waits for the
+  where the work was. Its search, look-up and choice are Fix the match's
+  routes. Not yet: Background work, which waits for the
   server's ([scanning.md](scanning.md#background-work)), and Undo after
   a choice.
 
