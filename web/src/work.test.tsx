@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "./testing";
@@ -532,4 +532,132 @@ test("a chosen picture the work no longer lists is shown as the choice, and can 
   expect((within(poster).getByRole("radio", { name: "Your choice, 1000 × 1500" }) as HTMLInputElement).checked).toBe(true);
   await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
   await vi.waitFor(() => expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: null }));
+});
+
+const waitingTenet = { id: "w1", library: { id: "l1", name: "Movies" }, title: "Tenet", year: 2026, path: "/media/Movies/Tenet (2020)/Tenet.mkv", parsed: { title: "Tenet" }, files: 1, alike: 0, tried: "2026-11-24T09:31:00Z", candidates: [] };
+
+test("a work waiting for a match says so to administrators, named from its file, with the way to Needs a match", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 1, items: [waitingTenet] } }),
+  });
+  start("/works/w1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
+  expect(await screen.findByText("Named from its file")).toBeTruthy();
+  expect(screen.getByText("Not matched yet.")).toBeTruthy();
+  expect(screen.getByText(/Bosh couldn't tell which movie this is, so it shows the name from its file\. It plays like any other\./)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See it in Needs a match" }).getAttribute("href")).toBe("/settings/libraries/match");
+  expect(screen.queryByText("Details on the way.")).toBeNull();
+});
+
+test("a work not yet tried with the provider is on its way, even to an administrator; one that can't play doesn't say it plays", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [], available: false } }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 0, items: [] } }),
+  });
+  start("/works/w1");
+  expect(await screen.findByText("Details on the way.")).toBeTruthy();
+  expect(screen.getByText("Bosh is fetching this movie's poster and summary.")).toBeTruthy();
+  expect(screen.queryByText("Not matched yet.")).toBeNull();
+  expect(screen.queryByText("Named from its file")).toBeNull();
+});
+
+test("when Needs a match can't be had, an administrator is told the work's details are on the way", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+  });
+  start("/works/w1");
+  expect(await screen.findByText("Details on the way.")).toBeTruthy();
+  expect(screen.queryByText("Not matched yet.")).toBeNull();
+});
+
+test("to a watcher, a work waiting for a match is one whose details are on the way", async () => {
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }) }, member);
+  start("/works/w1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
+  expect(screen.getByText("Details on the way.")).toBeTruthy();
+  expect(screen.getByText("Bosh is fetching this movie's poster and summary. It plays already.")).toBeTruthy();
+  expect(screen.queryByText("Not matched yet.")).toBeNull();
+  expect(screen.queryByText("Named from its file")).toBeNull();
+  expect(screen.queryByRole("link", { name: "See it in Needs a match" })).toBeNull();
+});
+
+/** Tenet with its only copy in a folder that's offline. */
+const [tenetCopy] = tenet.copies;
+const offlineTenet = {
+  ...tenet,
+  available: false,
+  copies: [{ ...tenetCopy, available: false, files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Movies 4K/Tenet (2020)/Tenet.mkv", available: false })) }],
+};
+const location = (id: string, root: string, more: Record<string, unknown> = {}) => ({
+  id,
+  root,
+  connection: "c",
+  reachable: true,
+  files: 1,
+  watched: true,
+  walk_every_hours: 24,
+  last_scanned: null,
+  offline_since: null,
+  ...more,
+});
+const libraryWith = (locations: unknown[]) => ({ status: 200, body: { ...movies, language: "en", country: "US", language_follows: true, country_follows: true, locations } });
+
+test("an unavailable work tells an administrator which folder can't be reached, and since when", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: offlineTenet }),
+    "GET /api/v1/libraries/l1": () =>
+      libraryWith([location("o1", "/media/Movies"), location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" })]),
+  });
+  start("/works/w1");
+  expect(await screen.findByText("Can't play right now.")).toBeTruthy();
+  const why = screen.getByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in \/media/));
+  expect(why.textContent).toBe(
+    "Its files are in /media/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025. Nothing has been removed: it plays again when the folder is back.",
+  );
+  expect(screen.getByRole("link", { name: "See the location in Settings" }).getAttribute("href")).toBe("/settings/libraries");
+});
+
+test("a folder gone offline since the folders were last asked for is named, not a minute late", async () => {
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: gone ? offlineTenet : tenet }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o2", "/media/Movies 4K", gone ? { reachable: false, offline_since: "2025-11-20T08:00:00Z" } : {})]),
+  });
+  const { client } = start("/works/w1");
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1")).toBe(true));
+  gone = true;
+  await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
+  const why = await screen.findByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in \/media\/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025\./));
+});
+
+test("copies in several offline folders name each, and since when", async () => {
+  const second = { ...tenetCopy!, id: "c2", available: false, files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Old/Tenet.mkv", available: false })) };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [...offlineTenet.copies, second] } }),
+    "GET /api/v1/libraries/l1": () =>
+      libraryWith([
+        location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" }),
+        location("o3", "/media/Old", { reachable: false }),
+      ]),
+  });
+  start("/works/w1");
+  const why = await screen.findByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in folders/));
+  expect(why.textContent).toBe(
+    "Its files are in folders the server can't reach: /media/Movies 4K since Nov 20, 2025 and /media/Old. Nothing has been removed: it plays again when the folders are back.",
+  );
+  expect(screen.getByRole("link", { name: "See the locations in Settings" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Still can't play: the folders are still out of reach.")).toBeTruthy();
+});
+
+test("a watcher isn't told which folder, nor offered Settings", async () => {
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] } }) }, member);
+  start("/works/w1");
+  expect(await screen.findByText("Its files are in a folder the server can't reach right now. Nothing has been removed: it plays again when the folder is back.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /See the location/ })).toBeNull();
 });

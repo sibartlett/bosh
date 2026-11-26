@@ -1,10 +1,19 @@
 // Settings → Libraries for administrators: its tabs, Needs a match, Files
 // with problems, a library's scan on its card, and its folders' rows.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { at, events, me, serve, start, type Handler } from "../testing";
+import { Icon, type IconName } from "../ui";
+
+/** The path an icon draws, to tell which icon a page shows. */
+function drawn(name: IconName): string | null {
+  const { container, unmount } = render(<Icon name={name} />);
+  const d = container.querySelector("path")?.getAttribute("d") ?? null;
+  unmount();
+  return d;
+}
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const folder = {
@@ -413,4 +422,38 @@ test("an offline folder says what that means, is checked again, and its files ca
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(1);
   await waitFor(() => expect(screen.queryByText(/Offline since/)).toBeNull());
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("an offline folder's row has a quiet Offline pill and its folder's icon, not the indicator's danger", async () => {
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ reachable: false, offline_since: "2026-11-20T08:00:00Z" }) }) });
+  start("/settings/libraries");
+  const row = (await screen.findByText("/media/Movies")).closest("li") as HTMLElement;
+  const pill = within(row).getByText("Offline");
+  expect(pill.className).toContain("bg-well");
+  expect(pill.className).not.toContain("bg-danger");
+  expect(row.querySelector("svg path")?.getAttribute("d")).toBe(drawn("folder"));
+});
+
+test("a folder on a share has the disk's icon", async () => {
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ root: "//nas/media/Movies" }) }) });
+  start("/settings/libraries");
+  const row = (await screen.findByText("//nas/media/Movies")).closest("li") as HTMLElement;
+  expect(within(row).getByText("Online").className).toContain("bg-tint-soft");
+  expect(row.querySelector("svg path")?.getAttribute("d")).toBe(drawn("disk"));
+});
+
+test("a show waiting for a match has the TV's icon, a film the movie's", async () => {
+  const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/needs-match": () =>
+      waiting([
+        { ...beast, candidates: [] },
+        { ...beast, id: "w2", title: "Severance", library: { id: "l2", name: "TV Shows" }, path: "/media/TV/Severance/Season 1/Severance.S01E01.mkv", candidates: [] },
+      ]),
+  });
+  start("/settings/libraries/match");
+  const show = await screen.findByRole("heading", { level: 2, name: /Severance/ });
+  await waitFor(() => expect(show.querySelector("path")?.getAttribute("d")).toBe(drawn("tv")));
+  expect(screen.getByRole("heading", { level: 2, name: /Beast/ }).querySelector("path")?.getAttribute("d")).toBe(drawn("movie"));
 });

@@ -12,6 +12,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
+import { libraryQuery } from "../folders";
 import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
@@ -24,12 +25,7 @@ import { serverSettingsQuery } from "./ServerArea";
 type Detail = components["schemas"]["LibraryDetailInfo"];
 type Folder = components["schemas"]["LocationInfo"];
 
-export function libraryQuery(id: string) {
-  return {
-    queryKey: ["settings", "library", id],
-    queryFn: () => call(api.GET("/api/v1/libraries/{id}", { params: { path: { id } } })),
-  };
-}
+export { libraryQuery };
 
 const kinds: { kind: string; label: string }[] = [
   { kind: "movies", label: "Movies" },
@@ -316,14 +312,14 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   return (
     <li className="flex flex-col gap-2 rounded-sm bg-sunken px-3 py-2">
       <div className="flex min-h-9 flex-wrap items-center gap-3">
-        <Icon name="libraries" className="size-5 text-muted" />
+        <Icon name={folderIcon(folder.root)} className="size-5 text-muted" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-mono text-sm break-all">{folder.root}</span>
           <span className="text-sm text-muted">
             {finds} · Last scanned {when(folder.last_scanned)} · {files}
           </span>
         </div>
-        <Badge tone={folder.reachable ? "state" : "danger"}>{folder.reachable ? "Online" : "Offline"}</Badge>
+        <Badge tone={folder.reachable ? "ok" : "away"}>{folder.reachable ? "Online" : "Offline"}</Badge>
       </div>
       {!folder.reachable && (
         <Notice
@@ -377,12 +373,17 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   );
 }
 
+/** A folder's icon: a disk for one on a share, a folder for one on this computer (mockups/web/admin.js). */
+function folderIcon(root: string): "disk" | "folder" {
+  return /^(\/\/|\\\\)|^[a-z][a-z0-9+.-]*:\/\//i.test(root) ? "disk" : "folder";
+}
+
 function FolderRow({ root, reachable, children }: { root: string; reachable?: boolean; children?: ReactNode }) {
   return (
     <li className="flex min-h-11 flex-wrap items-center gap-3 rounded-sm bg-sunken px-3 py-1">
-      <Icon name="libraries" className="size-5 text-muted" />
+      <Icon name={folderIcon(root)} className="size-5 text-muted" />
       <span className="min-w-0 flex-1 font-mono text-sm break-all">{root}</span>
-      {reachable !== undefined && <Badge tone={reachable ? "state" : "danger"}>{reachable ? "Online" : "Offline"}</Badge>}
+      {reachable !== undefined && <Badge tone={reachable ? "ok" : "away"}>{reachable ? "Online" : "Offline"}</Badge>}
       {children}
     </li>
   );

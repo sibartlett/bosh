@@ -5,11 +5,12 @@
 // none of whose copies can be reached says so beneath, and that nothing has
 // been removed, with Try again (mockups/web/states.js, the unavailable
 // notice).
-import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Me } from "./api";
-import { timeLeft } from "./format";
+import { workQuery, type CopyInfo, type Me } from "./api";
+import { folderOf, useFolders, type Folder } from "./folders";
+import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { Button, Icon, Menu, Notice } from "./ui";
 
@@ -121,16 +122,46 @@ export function PlayButton(props: {
   );
 }
 
+/** The folders out of reach that a work's copies are in, each once. */
+export function offlineFolders(copies: readonly CopyInfo[], folders: readonly Folder[]): Folder[] {
+  const found = new Map<string, Folder>();
+  for (const copy of copies) {
+    if (copy.available) continue;
+    for (const file of copy.files ?? []) {
+      if (file.available) continue;
+      const folder = folderOf(file.path, folders);
+      if (folder && !folder.reachable) found.set(folder.id, folder);
+    }
+  }
+  return [...found.values()];
+}
+
+/** "/volume1/media/Movies, which the server hasn't been able to reach since today at 9:41 PM" */
+function outOfReach(folder: Folder) {
+  return (
+    <>
+      <span className="font-mono break-all">{folder.root}</span>
+      {folder.offline_since ? `, which the server hasn't been able to reach since ${when(folder.offline_since)}` : ", which the server can't reach right now"}
+    </>
+  );
+}
+
 /**
  * Why Play does nothing: no copy can be reached. Nothing has been removed,
- * and Try again asks the server again. An administrator also gets the way
- * to the locations in Settings; which folder, and since when, the server
- * doesn't say yet.
+ * and Try again asks the server again. An administrator is also told which
+ * folder can't be reached and since when, matching the copies' files to
+ * the library's folders, with the way to them in Settings.
  */
 function Unavailable({ work }: { work: string }) {
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
+  // The work's page has its copies already, and isn't asked again for
+  // them; elsewhere they're asked for.
+  const detail = useQuery({ ...workQuery(work), enabled: admin, staleTime: 30_000 });
+  // Which folder is offline now, not a minute ago.
+  const folders = useFolders(admin, true);
+  const offline = admin ? offlineFolders(detail.data?.copies ?? [], folders) : [];
   const [trying, setTrying] = useState(false);
   // Asked again and still unavailable (else this is gone): it's said.
   const [still, setStill] = useState(false);
@@ -140,6 +171,8 @@ function Unavailable({ work }: { work: string }) {
     await Promise.all([
       client.refetchQueries({ queryKey: ["work", work] }),
       client.refetchQueries({ queryKey: ["home"] }),
+      // Whether its folders are back.
+      ...(admin ? [client.refetchQueries({ queryKey: ["settings", "library"] })] : []),
     ]);
     setTrying(false);
     setStill(true);
@@ -155,15 +188,32 @@ function Unavailable({ work }: { work: string }) {
           <Button kind="secondary" icon="refresh" busy={trying && "Trying…"} onClick={() => void retry()}>
             Try again
           </Button>
-          {admin && <Link to="/settings/libraries">See the locations in Settings</Link>}
+          {admin && <Link to="/settings/libraries">{offline.length === 1 ? "See the location in Settings" : "See the locations in Settings"}</Link>}
         </span>
       }
     >
       <p id={`${work}-unavailable`}>
-        Its files are in a folder the server can't reach right now. Nothing has been removed: it plays again when the folder is back.
+        {offline.length === 0 ? (
+          "Its files are in a folder the server can't reach right now."
+        ) : offline.length === 1 ? (
+          <>Its files are in {outOfReach(offline[0]!)}.</>
+        ) : (
+          <>
+            Its files are in folders the server can't reach:{" "}
+            {offline.map((folder, i) => (
+              <Fragment key={folder.id}>
+                {i > 0 && (i === offline.length - 1 ? " and " : ", ")}
+                <span className="font-mono break-all">{folder.root}</span>
+                {folder.offline_since && ` since ${when(folder.offline_since)}`}
+              </Fragment>
+            ))}
+            .
+          </>
+        )}{" "}
+        Nothing has been removed: it plays again when {offline.length > 1 ? "the folders are" : "the folder is"} back.
       </p>
       <p role="status" className="text-sm">
-        {still && !trying ? "Still can't play: the folder is still out of reach." : ""}
+        {still && !trying ? `Still can't play: ${offline.length > 1 ? "the folders are" : "the folder is"} still out of reach.` : ""}
       </p>
     </Notice>
   );

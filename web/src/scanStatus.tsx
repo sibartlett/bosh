@@ -115,12 +115,20 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
         </span>
         <div className="min-w-0 flex-1">
           <h2 id={id} className="font-display text-subheading">
-            {running ? `First scan of ${library.name}` : `First scan of ${library.name} finished`}
+            {running ? (
+              `First scan of ${library.name}`
+            ) : (
+              // Several may finish: screen readers hear which.
+              <>
+                <span aria-hidden="true">First scan finished</span>
+                <span className="sr-only">{`First scan of ${library.name} finished`}</span>
+              </>
+            )}
           </h2>
           <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-soft">
             {running ? (
               <>
-                <span>{scanLeft(status.seconds_left)}</span>
+                <span>{status.seconds_left == null ? "Working out how long it will take" : scanLeft(status.seconds_left)}</span>
                 <span aria-hidden="true" className="text-faint @max-[34rem]:hidden">
                   ·
                 </span>
@@ -128,7 +136,7 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
               </>
             ) : (
               <span>
-                {count(status.files)} {status.files === 1 ? "file is" : "files are"} ready.
+                {count(status.files)} {status.files === 1 ? "file" : "files"} in {library.name} {status.files === 1 ? "is" : "are"} ready.
               </span>
             )}
           </p>
