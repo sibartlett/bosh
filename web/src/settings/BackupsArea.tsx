@@ -20,13 +20,15 @@ import { useHeldOpen } from "./restoring";
 const whileRunning = 2000;
 /** How long after a run is over its backup or failure is waited for. */
 const recordedWithin = 10_000;
+/** How long a run asked for is waited for, never seen under way and leaving nothing. */
+const neverStarted = 60_000;
 
 export function BackupsArea() {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const say = useSay();
   // Back up now was pressed: the backups listed then, and the last failure, to tell when it's done.
-  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean; overAt?: number } | null>(null);
+  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean; askedAt: number; overAt?: number } | null>(null);
   const page = useQuery({
     ...backupsQuery,
     refetchInterval: (query) => (query.state.data?.running || asked ? whileRunning : false),
@@ -40,7 +42,7 @@ export function BackupsArea() {
     mutationFn: () => call(api.POST("/api/v1/server/backups")),
     onMutate: () => {
       setFlash(null);
-      setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false });
+      setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false, askedAt: Date.now() });
     },
     onSuccess: () => {
       say(t("now.started"));
@@ -76,7 +78,7 @@ export function BackupsArea() {
       // so a few more answers are waited for before giving up quietly.
       if (asked.overAt === undefined) setAsked({ ...asked, overAt: Date.now() });
       else if (Date.now() - asked.overAt > recordedWithin) setAsked(null);
-    }
+    } else if (Date.now() - asked.askedAt > neverStarted) setAsked(null);
   }, [asked, data, page.dataUpdatedAt, say, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
@@ -393,6 +395,7 @@ function Where({ data }: { data: BackupsPage }) {
     onSuccess: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
       setTyped(answer.folder);
+      setProblem(undefined);
       setSaved(true);
       say(t("where.saved"));
     },
@@ -568,6 +571,7 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
           onChange={(event) => {
             setFirst(event.target.value);
             setProblems((was) => ({ ...was, first: undefined }));
+            if (serverSaid) set.reset();
           }}
         />
         <Field

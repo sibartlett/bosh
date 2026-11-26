@@ -6,7 +6,7 @@
 // restored.
 import { api, call, Failure } from "../api";
 import { date } from "../format";
-import { answers, confirmAdministration } from "../confirm/confirmation";
+import { answers, confirmAdministration, isAsking } from "../confirm/confirmation";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
@@ -67,8 +67,11 @@ export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uplo
     const before = answers();
     let response = await send();
     if (setupCode === undefined && (await confirmationRequired(response))) {
+      // As `api` does: confirmed meanwhile, it goes again without asking;
+      // cancelled meanwhile, it isn't asked about again, unless another asking is open.
       const now = answers();
-      const confirmed = now.confirmations !== before.confirmations || (await confirmAdministration());
+      const cancelled = now.cancellations !== before.cancellations && !isAsking();
+      const confirmed = now.confirmations !== before.confirmations || (!cancelled && (await confirmAdministration()));
       if (confirmed) response = await send();
     }
     const body: unknown = await response.json().catch(() => undefined);

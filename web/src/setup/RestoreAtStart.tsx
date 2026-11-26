@@ -12,6 +12,7 @@ import { size } from "../format";
 import {
   callWithCode,
   codeOf,
+  longerAfter,
   madeAt,
   noteRestored,
   startedOnBackup,
@@ -37,6 +38,8 @@ export function RestoreAtStart() {
   // What sent it back to the start: the code refused, or the upload gone.
   const [refused, setRefused] = useState<Refused | null>(null);
   const [gone, setGone] = useState(false);
+  // Kept through a refused restore; a wrong one goes.
+  const [passphrase, setPassphrase] = useState("");
   // A wait the server set ends on its own: the lock goes with it.
   const until = refused !== null && "locked" in refused ? refused.until : null;
   useEffect(() => {
@@ -54,6 +57,11 @@ export function RestoreAtStart() {
     onSuccess: () => noteRestored(uploaded!.backup.made),
     onError: (error) => {
       const status = error instanceof Failure ? error.status : 0;
+      // No answer: it may be restoring all the same, so it's waited for.
+      if (status === 0) {
+        noteRestored(uploaded!.backup.made);
+        return;
+      }
       if (status === 403 || status === 429) {
         setRefused(refusal(error));
         setStage("start");
@@ -61,7 +69,10 @@ export function RestoreAtStart() {
         setGone(true);
         setUploaded(null);
         setStage("start");
-      } else setStage("check");
+      } else {
+        if (codeOf(error) === "wrong_passphrase") setPassphrase("");
+        setStage("check");
+      }
     },
   });
   const title = stage === "start" ? t("restore.startPageTitle") : stage === "going" ? t("restore.goingPageTitle") : t("restore.checkPageTitle");
@@ -88,6 +99,8 @@ export function RestoreAtStart() {
         <Check
           uploaded={uploaded}
           error={restore.error}
+          passphrase={passphrase}
+          setPassphrase={setPassphrase}
           onRestore={(passphrase) => restore.mutate(passphrase === undefined ? {} : { passphrase })}
           onWithoutKeys={() => setStage("nokeys")}
           onAnother={() => {
@@ -110,7 +123,7 @@ export function RestoreAtStart() {
         <Going
           facts={uploaded.backup}
           keys={uploaded.backup.keys && !restore.variables?.without_keys}
-          ready={restore.isSuccess}
+          ready={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)}
           from={1}
         />
       )}
@@ -151,7 +164,7 @@ function Start(props: {
   }, [wrong, refused]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (upload.isPending) return;
+    if (upload.isPending || locked) return;
     const now = { code: codeProblem(props.code), file: !file };
     setProblem(now);
     if (now.code) return codeField.current?.querySelector("input")?.focus();
@@ -231,10 +244,10 @@ function Start(props: {
 }
 
 /** The backup checked: its facts, its passphrase, and what comes after. */
-function Check(props: { uploaded: Uploaded; error: unknown; onRestore: (passphrase?: string) => void; onWithoutKeys: () => void; onAnother: () => void }) {
+function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onRestore: (passphrase?: string) => void; onWithoutKeys: () => void; onAnother: () => void }) {
   const { t } = useTranslation("setup");
   const facts = props.uploaded.backup;
-  const [passphrase, setPassphrase] = useState("");
+  const { passphrase, setPassphrase } = props;
   const [missing, setMissing] = useState(false);
   const field = useRef<HTMLDivElement>(null);
   const code = codeOf(props.error);
@@ -348,7 +361,7 @@ export function Going(props: { facts: Uploaded["backup"]; keys: boolean; ready: 
   useEffect(() => {
     if (!props.ready) return;
     const stop = new AbortController();
-    const slow = setTimeout(() => setLonger(true), 3 * 60_000);
+    const slow = setTimeout(() => setLonger(true), longerAfter);
     void waitForRestart(startedOnBackup, stop.signal).then(() => {
       if (stop.signal.aborted) return;
       client.setQueryData(setupQuery.queryKey, { needed: false, keys_needed: false });

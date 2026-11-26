@@ -36,6 +36,8 @@ type Answer = { passphrase?: string; withoutKeys?: boolean };
 
 export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target; onCancel: () => void; onUploadGone: () => void }) {
   const [going, setGoing] = useState<{ facts: BackupFacts; answer: Answer } | null>(null);
+  // Kept through a refused restore; a wrong one goes.
+  const [passphrase, setPassphrase] = useState("");
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
       callWithCode(
@@ -51,17 +53,26 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
     // Back to the question, which says what went wrong; an upload the
     // server no longer has (it restarted, or another replaced it) is chosen again.
-    onError: (error) => {
+    onError: (error, sent) => {
+      // No answer (a proxy's time ran out, say): it may be restoring all
+      // the same, so the screen stays and waits for the server.
+      if (error instanceof Failure && error.status === 0) {
+        noteRestored(sent.facts.made);
+        return;
+      }
+      if (codeOf(error) === "wrong_passphrase") setPassphrase("");
       setGoing(null);
       if ("upload" in target && error instanceof Failure && error.status === 404) onUploadGone();
     },
   });
-  if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess} backedUpFirst={restore.data?.backed_up_first ?? null} />;
+  if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)} backedUpFirst={restore.data?.backed_up_first ?? null} />;
   return (
     <Ask
       target={target}
       known={restore.variables?.facts}
       error={restore.error}
+      passphrase={passphrase}
+      setPassphrase={setPassphrase}
       onCancel={onCancel}
       onRestore={(facts, answer) => {
         restore.reset();
@@ -72,7 +83,7 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
 }
 
 /** The question: the backup checked, its facts, its passphrase, and what's replaced. */
-function Ask(props: { target: Target; known?: BackupFacts; error: unknown; onCancel: () => void; onRestore: (facts: BackupFacts, answer: Answer) => void }) {
+function Ask(props: { target: Target; known?: BackupFacts; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onCancel: () => void; onRestore: (facts: BackupFacts, answer: Answer) => void }) {
   const { t } = useTranslation("backups");
   const id = "backup" in props.target ? props.target.backup.id : null;
   const check = useQuery({
@@ -110,7 +121,7 @@ function Ask(props: { target: Target; known?: BackupFacts; error: unknown; onCan
         </>
       )}
       {facts && !withoutKeys && (
-        <Question facts={facts} error={props.error} onCancel={props.onCancel} onWithoutKeys={() => setWithoutKeys(true)} onRestore={(answer) => props.onRestore(facts, answer)} />
+        <Question facts={facts} error={props.error} passphrase={props.passphrase} setPassphrase={props.setPassphrase} onCancel={props.onCancel} onWithoutKeys={() => setWithoutKeys(true)} onRestore={(answer) => props.onRestore(facts, answer)} />
       )}
       {facts && withoutKeys && (
         <>
@@ -148,10 +159,9 @@ export function CheckFailed({ error, live }: { error: unknown; live?: boolean })
   );
 }
 
-function Question(props: { facts: BackupFacts; error: unknown; onCancel: () => void; onWithoutKeys: () => void; onRestore: (answer: Answer) => void }) {
+function Question(props: { facts: BackupFacts; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onCancel: () => void; onWithoutKeys: () => void; onRestore: (answer: Answer) => void }) {
   const { t } = useTranslation("backups");
-  const { facts } = props;
-  const [passphrase, setPassphrase] = useState("");
+  const { facts, passphrase, setPassphrase } = props;
   const [missing, setMissing] = useState(false);
   const code = codeOf(props.error);
   const wrong = code === "wrong_passphrase";
