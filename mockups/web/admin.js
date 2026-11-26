@@ -243,7 +243,7 @@
     return `<div class="confirm-wrap"><form class="confirm-panel" id="adm-confirm-form" novalidate aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg('lock')}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">Settings change the whole server, so Bosh asks for your password again. It asks again only after 4 hours away from Settings.</p>
+      <p class="lede">This changes the whole server, so Bosh asks for your password again. It asks again only after 4 hours without changing the server.</p>
       <p class="as">Signed in as <strong>simon</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${state.locked ? `${svg('alert')}<span>Too many tries. Try again in 14 minutes.</span>` : ''}</div>
       <div class="field"><label for="confirm-password">Password</label>

@@ -721,10 +721,11 @@ files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
 files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
-for the password (and the code, with two-step), then again only after 4
-hours away from Settings (`index.html#settings`). Where single sign-on is
-set up, signing in again through it is the other way to confirm (the
-mock's "Single sign-on is set up" switch); a PIN never confirms.
+nothing: when the server refuses a change because administration hasn't
+been confirmed in the last 4 hours, Bosh asks for the password (and the
+code, with two-step), a passkey or a single sign-on sign-in, then sends the
+change again (`index.html#settings`). Changes refused together share one
+prompt; a PIN never confirms.
 
 ### Restoring
 
