@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use accounts::{
-    Accounts, AccountsError, Clash, Device, Forbid, HashError, Me, Refused, Role, SessionViewer, SignedIn,
+    Accounts, AccountsError, Clash, Device, Forbid, Gone, HashError, Me, Refused, Role, SessionViewer, SignedIn,
     WeakPassword, passwords,
 };
 use axum::Json;
@@ -264,6 +264,23 @@ pub(crate) struct ProfileInfo {
     /// The account's main profile: it looks after the account and its
     /// other profiles.
     main: bool,
+    /// Its picture's address; none without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picture: Option<String>,
+}
+
+/// The server, as someone signed in to it sees it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MeServer {
+    /// The owner's name (their main profile's), for the words that name
+    /// who runs the server ("Ask Sam to add one"). Left out while it can't
+    /// be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
+    /// The server's ISO 3166 country (Settings → Server's), where age
+    /// ratings' countries start. Left out while it can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -271,18 +288,38 @@ pub(crate) struct ProfileInfo {
 pub(crate) struct MeInfo {
     account: AccountInfo,
     profile: ProfileInfo,
+    server: MeServer,
 }
 
-impl From<Me> for MeInfo {
-    fn from(me: Me) -> Self {
-        Self {
-            account: AccountInfo {
-                id: me.account,
-                name: me.account_name,
-                password_change_needed: me.password_change_needed,
-            },
-            profile: ProfileInfo { id: me.profile, name: me.profile_name, role: me.role.into(), main: me.main },
+/// Who is signed in, as an answer says it, with the server as they see
+/// it.
+pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
+    // Left out when they can't be read: who is signed in still answers.
+    let owner = state.accounts.owner_name().await.unwrap_or_else(|err| {
+        tracing::error!("the owner's name can't be read: {err}");
+        None
+    });
+    let country = match state.catalog.defaults().await {
+        Ok(defaults) => Some(defaults.country),
+        Err(err) => {
+            tracing::error!("the server's country can't be read: {err}");
+            None
         }
+    };
+    MeInfo {
+        account: AccountInfo {
+            id: me.account,
+            name: me.account_name,
+            password_change_needed: me.password_change_needed,
+        },
+        profile: ProfileInfo {
+            id: me.profile,
+            name: me.profile_name,
+            role: me.role.into(),
+            main: me.main,
+            picture: crate::household::picture_address(me.profile, me.picture),
+        },
+        server: MeServer { owner, country },
     }
 }
 
@@ -327,7 +364,16 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     "too_many_profiles",
                     Text::new("household.tooManyProfiles").with("most", accounts::PROFILES_AT_MOST),
                 ),
-                Clash::InvitationGone => ("invitation_gone", Text::new("invitations.gone")),
+                Clash::InvitationGone(gone) => {
+                    let (how, words) = match gone {
+                        Gone::Used => ("used", "invitations.used"),
+                        Gone::Expired => ("expired", "invitations.expired"),
+                        Gone::Withdrawn => ("withdrawn", "invitations.withdrawn"),
+                    };
+                    return ApiError::new(ErrorCode::Conflict, words)
+                        .with_details(serde_json::json!({ "reason": "invitation_gone", "gone": how }))
+                        .into_response();
+                }
                 Clash::InvitationUnreadable => ("invitation_unreadable", Text::new("invitations.unreadable")),
                 Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
                 Clash::Disabled => ("disabled", Text::new("household.disabled")),
@@ -424,9 +470,9 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
 }
 
 /// A sign-in's answer: who, with the session's cookie.
-pub(crate) fn signed_in(headers: &HeaderMap, signed_in: SignedIn) -> Response {
+pub(crate) async fn signed_in(state: &AppState, headers: &HeaderMap, signed_in: SignedIn) -> Response {
     let cookie = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
-    let mut response = Json(MeInfo::from(signed_in.me)).into_response();
+    let mut response = Json(me_info(state, signed_in.me).await).into_response();
     response.headers_mut().insert(header::SET_COOKIE, cookie);
     response
 }
@@ -501,7 +547,7 @@ pub(crate) async fn setup(
         .setup(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&headers, done),
+        Ok(done) => signed_in(&state, &headers, done).await,
         Err(err) => error(err),
     }
 }
@@ -535,7 +581,7 @@ pub(crate) async fn sign_in(
 ) -> Response {
     let device = device(&headers, address);
     match state.accounts.sign_in(&request.name, &request.password, &device).await {
-        Ok(done) => signed_in(&headers, done),
+        Ok(done) => signed_in(&state, &headers, done).await,
         Err(err) => error(err),
     }
 }
@@ -593,7 +639,7 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
         return ApiError::unauthorized().into_response();
     };
     match state.accounts.me(viewer.account, viewer.profile).await {
-        Ok(Some(me)) => Json(MeInfo::from(me)).into_response(),
+        Ok(Some(me)) => Json(me_info(&state, me).await).into_response(),
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => error(err),
     }
@@ -685,7 +731,7 @@ pub(crate) async fn switch(
     match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
         Ok(me) => {
             crate::play::stop_at(&state, viewer.profile, request.playback).await;
-            Json(MeInfo::from(me)).into_response()
+            Json(me_info(&state, me).await).into_response()
         }
         Err(err) => error(err),
     }

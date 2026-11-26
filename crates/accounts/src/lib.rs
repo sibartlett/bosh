@@ -139,6 +139,8 @@ pub struct Me {
     /// An administrator set the account's password: the person chooses
     /// their own before anything else.
     pub password_change_needed: bool,
+    /// When the profile's picture was set; none without one.
+    pub picture: Option<i64>,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -296,8 +298,8 @@ pub enum Forbid {
 pub enum Clash {
     /// An account has at most [`PROFILES_AT_MOST`] profiles.
     TooManyProfiles,
-    /// The invitation was used, withdrawn, or it expired.
-    InvitationGone,
+    /// The invitation was used, withdrawn, or it expired: which.
+    InvitationGone(Gone),
     /// The invitation's limits can't be read (kept by another version):
     /// it makes no account without them.
     InvitationUnreadable,
@@ -306,6 +308,14 @@ pub enum Clash {
     NotAnAdministrator,
     /// The account is disabled.
     Disabled,
+}
+
+/// How an invitation went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    Used,
+    Expired,
+    Withdrawn,
 }
 
 impl From<WeakPassword> for AccountsError {
@@ -326,6 +336,7 @@ struct CheckedProfile {
     id: Uuid,
     name: String,
     role: Role,
+    picture: Option<i64>,
 }
 
 struct Setup {
@@ -610,6 +621,7 @@ impl Accounts {
             role: Role::Owner,
             main: true,
             password_change_needed: false,
+            picture: None,
         };
         Ok(SignedIn { token, me })
     }
@@ -636,6 +648,7 @@ impl Accounts {
             role: profile.role,
             main: true,
             password_change_needed: account.password_change_needed,
+            picture: profile.picture,
         };
         Ok(SignedIn { token, me })
     }
@@ -692,7 +705,9 @@ impl Accounts {
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, role FROM profiles WHERE account_id = ?1 AND main = 1"#,
+            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64"
+               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
+               WHERE p.account_id = ?1 AND p.main = 1"#,
             account.id
         )
         .fetch_optional(self.inner.db.read())
@@ -700,7 +715,12 @@ impl Accounts {
         .ok_or(AccountsError::WrongNameOrPassword)?;
         Ok((
             Checked { id: account.id, name: account.name, password_change_needed: account.password_change_needed },
-            CheckedProfile { id: profile.id, name: profile.name, role: Role::from_number(profile.role) },
+            CheckedProfile {
+                id: profile.id,
+                name: profile.name,
+                role: Role::from_number(profile.role),
+                picture: profile.picture,
+            },
         ))
     }
 
@@ -921,8 +941,10 @@ impl Accounts {
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
-                      a.password_change_needed AS "password_change_needed: bool"
-               FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?1 AND a.id = ?2"#,
+                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64"
+               FROM profiles p JOIN accounts a ON a.id = p.account_id
+                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
+               WHERE p.id = ?1 AND a.id = ?2"#,
             profile,
             account
         )
@@ -936,7 +958,16 @@ impl Accounts {
             role: Role::from_number(row.role),
             main: row.main,
             password_change_needed: row.password_change_needed,
+            picture: row.picture,
         }))
+    }
+
+    /// The owner's name, as their main profile has it: for the words that
+    /// name who runs the server to someone signed in. None before setup.
+    pub async fn owner_name(&self) -> Result<Option<String>, AccountsError> {
+        Ok(sqlx::query_scalar!("SELECT name FROM profiles WHERE role = 1 ORDER BY main DESC LIMIT 1")
+            .fetch_optional(self.inner.db.read())
+            .await?)
     }
 }
 

@@ -275,7 +275,9 @@ so every rule that reads it compares ages.
 - The list shows each invitation as waiting, used, expired or withdrawn,
   with who made it and who it made. Withdrawing one keeps it in the list.
 - Opening one is limited like setup codes: 5 wrong codes in 15 minutes per
-  address. A used, withdrawn or expired code says so, and makes nothing.
+  address. A used, withdrawn or expired code says which
+  (`invitation_gone`, with `details.gone` `used`, `expired` or
+  `withdrawn`), and makes nothing.
 - An invitation's limits are kept with it, and given to the new main
   profile in the same step that makes the account. An administrator's
   invitation carries none. Its labels are checked as a profile's limits
@@ -455,7 +457,8 @@ The web client's sign-ins:
   administrators see and end members' accounts' sessions. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
   end: to any other administrator they answer as not there, and their
-  accounts show no last use (`last_seen`). An
+  accounts show no last use (`last_seen`), nor how many of their profiles
+  are watching now (`watching`, a count, never what). An
   administrator sees their own account's from its main profile, as anyone
   does.
 - A session that ends, whose account is disabled, or that a password change

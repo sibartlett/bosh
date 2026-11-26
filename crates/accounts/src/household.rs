@@ -92,6 +92,10 @@ pub struct Account {
     pub created: i64,
     /// When a session or token of it was last used.
     pub last_seen: Option<i64>,
+    /// Who asks sees its sessions' use: when it was last seen, and whether
+    /// it's watching now. The owner's and administrators' accounts' are
+    /// the owner's alone to see, and each account's own.
+    pub sessions_seen: bool,
     /// Its profiles, the main profile first, then by when they were added.
     pub profiles: Vec<Profile>,
 }
@@ -250,6 +254,7 @@ impl Accounts {
                     password_change_needed: row.password_change_needed,
                     created: row.created,
                     last_seen: (row.last_seen > 0).then_some(row.last_seen),
+                    sessions_seen: true,
                     profiles: theirs,
                 }
             })
@@ -472,7 +477,9 @@ impl Accounts {
             _ => {}
         }
         tx.commit().await?;
-        self.account_row(id).await
+        let mut account = self.account_row(id).await?;
+        hide_sessions_use(viewer, &mut account);
+        Ok(account)
     }
 
     /// Deletes an account, its profiles and their data
@@ -936,6 +943,7 @@ fn sessions_seen(viewer: &SessionViewer, account: &Account) -> Result<(), Accoun
 fn hide_sessions_use(viewer: &SessionViewer, account: &mut Account) {
     if account.id != viewer.account && sessions_seen(viewer, account).is_err() {
         account.last_seen = None;
+        account.sessions_seen = false;
     }
 }
 

@@ -157,6 +157,7 @@ impl Accounts {
             main: true,
             // Refused above while it's needed.
             password_change_needed: false,
+            picture: profile.picture,
         };
         Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
     }

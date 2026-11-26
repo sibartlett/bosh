@@ -386,7 +386,9 @@
   },
   "invitations": {
     "notFound": "That invitation code is wrong. Check the link you were sent.",
-    "gone": "This invitation was used, withdrawn or has expired. Ask for another.",
+    "used": "This invitation has been used. Ask for another.",
+    "expired": "This invitation has expired. Ask for another.",
+    "withdrawn": "This invitation was withdrawn. Ask for another.",
     "unreadable": "This invitation can't be used: it was made by another version of Bosh. Ask for another.",
     "days": "An invitation lasts 1 to {{most}} days.",
     "note": "A note has at most {{most}} characters.",

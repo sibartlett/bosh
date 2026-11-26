@@ -8479,6 +8479,15 @@
           "two_step": {
             "type": "boolean",
             "description": "Two-step sign-in is on (phase 1d: never yet)."
+          },
+          "watching": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many of its profiles are playing something now: a count, never\nwhat. Left out where `last_seen` is (the owner's and\nadministrators' accounts, to any other administrator).",
+            "minimum": 0
           }
         }
       },
@@ -8676,9 +8685,36 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The month (1 to 12) and year of birth, not in the future: the limit\nis their age, going up on the first of that month, until 21.",
+            "required": [
+              "month",
+              "year",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "birthday"
+                ]
+              },
+              "month": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
           }
         ],
-        "description": "A fixed age limit: a rating in a country's system, or a plain age."
+        "description": "An age limit: a rating in a country's system, a plain age, or a\nbirthday the limit grows with."
       },
       "AirPlayPairing": {
         "type": "object",
@@ -11317,7 +11353,8 @@
         "description": "Who is signed in: the account, and the profile watching.",
         "required": [
           "account",
-          "profile"
+          "profile",
+          "server"
         ],
         "properties": {
           "account": {
@@ -11325,6 +11362,29 @@
           },
           "profile": {
             "$ref": "#/components/schemas/ProfileInfo"
+          },
+          "server": {
+            "$ref": "#/components/schemas/MeServer"
+          }
+        }
+      },
+      "MeServer": {
+        "type": "object",
+        "description": "The server, as someone signed in to it sees it.",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's ISO 3166 country (Settings → Server's), where age\nratings' countries start. Left out while it can't be read."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's name (their main profile's), for the words that name\nwho runs the server (\"Ask Sam to add one\"). Left out while it can't\nbe read."
           }
         }
       },
@@ -12349,6 +12409,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture's address; none without one."
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"

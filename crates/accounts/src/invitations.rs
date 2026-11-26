@@ -11,7 +11,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use crate::{
-    Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, InvitationLimits, NAME_AT_MOST, Refused, Role,
+    Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, Gone, InvitationLimits, NAME_AT_MOST, Refused, Role,
     SessionViewer, SignedIn, check_name, check_password, hash_token, ms, normalize_code,
 };
 
@@ -229,7 +229,7 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
         if row.used.is_some() {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+            return Err(AccountsError::Conflict(Clash::InvitationGone(Gone::Used)));
         }
         if row.withdrawn.is_none() {
             sqlx::query!("UPDATE invitations SET withdrawn = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
@@ -266,8 +266,8 @@ impl Accounts {
             return Err(AccountsError::NotFound);
         };
         drop(counted);
-        if row.used.is_some() || row.withdrawn.is_some() || row.expires <= self.now() {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+        if let Some(gone) = gone(row.used, row.withdrawn, row.expires, self.now()) {
+            return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
         Ok(Waiting {
             id: row.id,
@@ -322,7 +322,13 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         if taken.rows_affected() != 1 {
-            return Err(AccountsError::Conflict(Clash::InvitationGone));
+            // Gone since it was looked up: used at the same time, most
+            // likely, but it says how.
+            let row = sqlx::query!("SELECT used, withdrawn, expires FROM invitations WHERE id = ?1", waiting.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let gone = gone(row.used, row.withdrawn, row.expires, now).unwrap_or(Gone::Used);
+            return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
         let (account, profile) =
             self.insert_account(&mut tx, &name, &hash, &profile_name, waiting.role, waiting.home, false).await?;
@@ -343,8 +349,20 @@ impl Accounts {
             role: waiting.role,
             main: true,
             password_change_needed: false,
+            picture: None,
         };
         Ok(SignedIn { token, me })
+    }
+}
+
+/// How an invitation went, if it's no longer waiting at `now`. Used before
+/// it was withdrawn, if both; withdrawn before it expired.
+fn gone(used: Option<i64>, withdrawn: Option<i64>, expires: i64, now: i64) -> Option<Gone> {
+    match (used, withdrawn) {
+        (Some(_), _) => Some(Gone::Used),
+        (None, Some(_)) => Some(Gone::Withdrawn),
+        (None, None) if expires <= now => Some(Gone::Expired),
+        (None, None) => None,
     }
 }
 
