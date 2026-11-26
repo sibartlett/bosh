@@ -31,6 +31,7 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
+use i18n::Text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use targets::{
@@ -42,6 +43,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
 use crate::{AppState, Viewer};
 
 /// How often a socket checks its sign-in still holds, and pings its client.
@@ -200,22 +202,25 @@ pub(crate) enum RemoteOut {
 }
 
 impl RemoteOut {
-    fn error(id: Option<u64>, code: ErrorCode, message: impl Into<String>) -> Self {
-        Self::Error { id, code, message: message.into() }
+    /// A refusal, its words in the socket's `language` (chosen as it
+    /// opened, as a request's is).
+    fn error(language: Lang, id: Option<u64>, code: ErrorCode, message: impl Into<Text>) -> Self {
+        Self::Error { id, code, message: message.into().render(language.0) }
     }
 
-    fn refused(id: Option<u64>, err: &TargetError) -> Self {
-        match err {
-            TargetError::NotFound => Self::error(id, ErrorCode::NotFound, "That player isn't there any more."),
-            TargetError::OtherProfile => Self::error(
-                id,
-                ErrorCode::OtherProfile,
-                "That player is on another profile. Switch it to this profile to control it from here.",
-            ),
-            TargetError::NotSupported(_) => Self::error(id, ErrorCode::NotSupported, "That player can't do that."),
-            TargetError::Gone => Self::error(id, ErrorCode::Gone, "That player went away."),
-            TargetError::Failed(why) => Self::error(id, ErrorCode::Unavailable, why.clone()),
-        }
+    fn refused(language: Lang, id: Option<u64>, err: &TargetError) -> Self {
+        let (code, message) = match err {
+            TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
+            TargetError::OtherProfile => (ErrorCode::OtherProfile, Text::new("remote.otherProfile")),
+            TargetError::NotSupported(_) => (ErrorCode::NotSupported, Text::new("remote.notSupported")),
+            TargetError::Gone => (ErrorCode::Gone, Text::new("remote.wentAway")),
+            TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
+            TargetError::NoAnswer => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
+            TargetError::Refused => (ErrorCode::Unavailable, Text::new("remote.refused")),
+            // What the player said, as it said it.
+            TargetError::Failed(why) => return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone() },
+        };
+        Self::error(language, id, code, message)
     }
 }
 
@@ -267,9 +272,7 @@ impl Target for SocketPlayer {
         self.waiting().insert(id, answer);
         let queued = match self.commands.try_send((id, command)) {
             Ok(()) => Ok(()),
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                Err(TargetError::Failed("That player is busy. Try again in a moment.".into()))
-            }
+            Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
             Err(mpsc::error::TrySendError::Closed(_)) => Err(TargetError::Gone),
         };
         Box::pin(async move {
@@ -283,7 +286,7 @@ impl Target for SocketPlayer {
                 Ok(Err(_)) => Err(TargetError::Gone),
                 Err(_) => {
                     self.waiting().remove(&id);
-                    Err(TargetError::Failed("That player didn't answer. Try again.".into()))
+                    Err(TargetError::NoAnswer)
                 }
             }
         })
@@ -358,6 +361,7 @@ fn same_origin(headers: &HeaderMap) -> bool {
 )]
 pub(crate) async fn socket(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
@@ -365,13 +369,14 @@ pub(crate) async fn socket(
         return ApiError::unauthorized().into_response();
     };
     if !same_origin(&headers) {
-        return ApiError::new(ErrorCode::Forbidden, "Remote control opens only from this server's own pages.")
-            .into_response();
+        return ApiError::new(ErrorCode::Forbidden, "remote.notFromThisServer").into_response();
     }
     let Ok(upgrade) = upgrade else {
-        return ApiError::new(ErrorCode::BadRequest, "This address takes a WebSocket.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "remote.notAWebSocket").into_response();
     };
-    upgrade.max_message_size(MESSAGE_AT_MOST).on_upgrade(move |socket| Remote::new(state, headers, viewer).run(socket))
+    upgrade
+        .max_message_size(MESSAGE_AT_MOST)
+        .on_upgrade(move |socket| Remote::new(state, headers, viewer, language).run(socket))
 }
 
 /// How fast a client may send: a bucket of [`BURST`] refilled at
@@ -449,6 +454,8 @@ struct Remote {
     headers: HeaderMap,
     viewer: Viewer,
     who: Who,
+    /// The language its refusals are in, chosen as it opened.
+    language: Lang,
     /// This client as a player, once it said `hello`.
     player: Option<(Registration, Arc<SocketPlayer>)>,
     /// The targets this client was told of, so it's told when one goes.
@@ -474,13 +481,14 @@ impl Next {
 }
 
 impl Remote {
-    fn new(state: AppState, headers: HeaderMap, viewer: Viewer) -> Self {
+    fn new(state: AppState, headers: HeaderMap, viewer: Viewer, language: Lang) -> Self {
         let now = state.context.clock().elapsed();
         Self {
             state,
             headers,
             who: Who { account: viewer.account, profile: viewer.profile },
             viewer,
+            language,
             player: None,
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
@@ -510,7 +518,7 @@ impl Remote {
                         match message {
                             Message::Text(text) => self.message(&text, &commands, &mut answers).await,
                             Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
-                                Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON text."))
+                                Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
                             }),
                             Message::Close(_) => return,
                             // Pings are answered by the socket itself.
@@ -622,7 +630,7 @@ impl Remote {
         };
         let id = text.and_then(peek_command_id);
         Some(if first || id.is_some() {
-            Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down."))
+            Next::say(RemoteOut::error(self.language, id, ErrorCode::TooManyRequests, "remote.tooManyMessages"))
         } else {
             Next::Carry
         })
@@ -643,13 +651,15 @@ impl Remote {
         let message = match value.map(serde_json::from_value::<RemoteIn>) {
             Some(Ok(message)) => message,
             Some(Err(err)) => {
+                // What the reader said is as it said it: names of fields.
                 return Next::say(RemoteOut::error(
+                    self.language,
                     id,
                     ErrorCode::BadRequest,
-                    format!("That message can't be read: {err}"),
+                    Text::new("remote.unreadable").with("why", err),
                 ));
             }
-            None => return Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON.")),
+            None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
             RemoteIn::Hello { device, name, can } => match self.still_signed_in(true).await {
@@ -663,7 +673,7 @@ impl Remote {
                         Ok(())
                     } else {
                         let why = message.map(|m| targets::cut(m.trim().to_owned())).filter(|m| !m.is_empty());
-                        Err(TargetError::Failed(why.unwrap_or_else(|| "That player can't do that now.".to_owned())))
+                        Err(why.map_or(TargetError::Refused, TargetError::Failed))
                     };
                     player.answered(id, answer);
                 }
@@ -675,18 +685,19 @@ impl Remote {
                 }
                 if answers.len() >= COMMANDS_IN_FLIGHT {
                     return Next::say(RemoteOut::error(
+                        self.language,
                         id,
                         ErrorCode::TooManyRequests,
-                        "Too many commands at once. Wait for them.",
+                        "remote.tooManyCommands",
                     ));
                 }
                 // A player answers, a device may take its time: the socket
                 // carries on meanwhile.
-                let (targets, who) = (self.state.targets.clone(), self.who);
+                let (targets, who, language) = (self.state.targets.clone(), self.who, self.language);
                 answers.spawn(async move {
                     match targets.send(&who, target, command).await {
                         Ok(()) => RemoteOut::Done { id },
-                        Err(err) => RemoteOut::refused(id, &err),
+                        Err(err) => RemoteOut::refused(language, id, &err),
                     }
                 });
                 Next::Carry
@@ -702,26 +713,23 @@ impl Remote {
         commands: &mpsc::Sender<(u64, Command)>,
     ) -> Next {
         if self.player.is_some() {
-            return Next::say(RemoteOut::error(
-                None,
-                ErrorCode::Conflict,
-                "This connection already announced its player.",
-            ));
+            return Next::say(RemoteOut::error(self.language, None, ErrorCode::Conflict, "remote.alreadyAnnounced"));
         }
         let players =
             self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
         if players >= PLAYERS_AT_MOST {
             return Next::say(RemoteOut::error(
+                self.language,
                 None,
                 ErrorCode::Conflict,
-                format!("The account has {PLAYERS_AT_MOST} players open already. Close one first."),
+                Text::new("remote.tooManyPlayers").with("most", PLAYERS_AT_MOST),
             ));
         }
         let mut can = can;
         can.sort_by_key(|c| *c as u8);
         can.dedup();
         let name = targets::cut(name.trim().to_owned());
-        let name = if name.is_empty() { "A browser".to_owned() } else { name };
+        let name = if name.is_empty() { self.language.t("remote.aBrowser") } else { name };
         let player = Arc::new(SocketPlayer {
             owner: self.who,
             description: Description {
@@ -744,7 +752,7 @@ impl Remote {
 
     fn report(&mut self, state: TargetState) -> Next {
         let Some((registration, player)) = &self.player else {
-            return Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Say hello as a player before its state."));
+            return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.helloFirst"));
         };
         let state = state.bounded();
         let mut held = player.state.lock().unwrap_or_else(PoisonError::into_inner);

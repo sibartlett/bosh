@@ -41,7 +41,9 @@ Taken unchanged, with Pley's names replaced:
   API's field). Docs are plain and in the present tense; comments say why.
   A spelling check runs in CI.
 - **Languages**: every word people read goes in the English catalogs,
-  never the code, from the first commit; dates and numbers go through the
+  never the code, from the first commit (the server's in
+  `crates/i18n/locales`, by a key of what it says, such as
+  `connections.didntOpen`); dates and numbers go through the
   language shown. Other languages are added for the version 1 release
   (GEN-4); from then, each change puts its words in every language as its
   last step, and the checks fail when a language misses a key.

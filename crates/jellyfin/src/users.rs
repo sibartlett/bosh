@@ -391,7 +391,7 @@ async fn authenticate(
     body: Body,
 ) -> JfResult<Response> {
     if !is_json(&headers) {
-        return Err(JfError::BadRequest("The body must be JSON."));
+        return Err(JfError::BadRequest("jellyfin.notJson"));
     }
     let client = Client::of(&headers);
     let name = body.str("Username").unwrap_or_default();
@@ -410,7 +410,7 @@ async fn authenticate(
         Err(AccountsError::WrongNameOrPassword | AccountsError::Invalid { .. }) => return Err(JfError::Unauthorized),
         Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
         Err(AccountsError::Hash(_)) => {
-            return Err(JfError::Unavailable("The server is busy. Try again in a moment.".into()));
+            return Err(JfError::Unavailable("jellyfin.busy".into()));
         }
         Err(err) => return Err(err.into()),
     };

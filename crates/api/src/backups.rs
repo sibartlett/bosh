@@ -14,9 +14,14 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use backups::keys::{PASSPHRASE_AT_LEAST, PASSPHRASE_AT_MOST};
 use backups::restore::{self, RestoreError};
-use backups::{BackupError, Backups, Checked, FileError, KeptAs, Kind, Opens, Passphrase, SettingsChange};
+use backups::{
+    BackupError, Backups, Checked, FileError, Invalid, KEEP_DAILY_AT_MOST, KEEP_WEEKLY_AT_MOST, KeptAs, Kind, Opens,
+    Passphrase, SettingsChange,
+};
 use futures_util::StreamExt;
+use i18n::Text;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
@@ -29,7 +34,9 @@ use crate::time::rfc3339;
 use crate::{AppState, Audience, Event, EventType};
 
 /// The largest backup that can be uploaded to restore from.
-pub const UPLOAD_AT_MOST: u64 = 64 * 1024 * 1024 * 1024;
+pub const UPLOAD_AT_MOST: u64 = 64 * GIB;
+const GIB: u64 = 1024 * 1024 * 1024;
+const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the answer to a restore has before the server restarts.
 const RESTART_AFTER: Duration = Duration::from_millis(500);
 /// The header a new server's upload carries its setup code in, so the
@@ -213,37 +220,58 @@ pub(crate) struct Restoring {
 }
 
 fn backups(state: &AppState) -> Result<&Backups, Box<Response>> {
-    state.backups.get().ok_or_else(|| {
-        Box::new(ApiError::new(ErrorCode::Unavailable, "Backups aren't running on this server.").into_response())
-    })
+    state
+        .backups
+        .get()
+        .ok_or_else(|| Box::new(ApiError::new(ErrorCode::Unavailable, "serverBackups.notRunning").into_response()))
 }
 
 /// An administrator in the web client's own session: never a token
 /// (ops.md#security).
 async fn admin_session(state: &AppState, headers: &HeaderMap) -> Result<(), Box<Response>> {
     if has_bearer(headers) {
-        return Err(Box::new(
-            ApiError::new(ErrorCode::Forbidden, "Only the web client's own session can do that.").into_response(),
-        ));
+        return Err(Box::new(ApiError::new(ErrorCode::Forbidden, "serverBackups.ownSessionOnly").into_response()));
     }
     admin(state, headers).await.map(|_| ())
 }
 
 fn failed(err: &BackupError) -> Response {
     match err {
-        BackupError::Busy => {
-            ApiError::new(ErrorCode::Conflict, "A backup or restore is running. Try again once it's done.")
-                .into_response()
+        BackupError::Busy => ApiError::new(ErrorCode::Conflict, "serverBackups.busy").into_response(),
+        BackupError::Invalid(why) => {
+            let (field, why) = invalid_words(*why);
+            invalid(field, why)
         }
-        BackupError::Invalid(why) => ApiError::new(ErrorCode::Invalid, *why).into_response(),
         BackupError::NoFolder(path) => {
-            invalid("folder", &format!("{} isn't a folder on the server. Mount it, or choose another.", path.display()))
+            invalid("folder", Text::new("serverBackups.noFolder").with("path", path.display().to_string()))
         }
-        BackupError::Folder(path, err) => invalid("folder", &format!("Bosh can't write in {}: {err}.", path.display())),
+        BackupError::Folder(path, err) => invalid(
+            "folder",
+            Text::new("serverBackups.cantWriteFolder").with("path", path.display().to_string()).with("why", err),
+        ),
         err => {
             tracing::error!("backups failed: {err}");
-            ApiError::new(ErrorCode::Internal, "Backups couldn't be read or written.").into_response()
+            ApiError::new(ErrorCode::Internal, "serverBackups.unreadable").into_response()
         }
+    }
+}
+
+/// The field a reason is about, and its words.
+fn invalid_words(why: Invalid) -> (&'static str, Text) {
+    match why {
+        // The API takes `HH:MM`, checked before this; a time past the day
+        // is the same mistake.
+        Invalid::DailyAt => ("daily_at", Text::new("serverBackups.timeFormat")),
+        Invalid::KeepDaily => ("keep_daily", Text::new("serverBackups.keepDaily").with("most", KEEP_DAILY_AT_MOST)),
+        Invalid::KeepWeekly => ("keep_weekly", Text::new("serverBackups.keepWeekly").with("most", KEEP_WEEKLY_AT_MOST)),
+        Invalid::FolderNotFull => ("folder", Text::new("serverBackups.folderNotFull")),
+        Invalid::PassphraseTooShort => {
+            ("passphrase", Text::new("serverBackups.passphraseTooShort").with("least", PASSPHRASE_AT_LEAST))
+        }
+        Invalid::PassphraseTooLong => {
+            ("passphrase", Text::new("serverBackups.passphraseTooLong").with("most", PASSPHRASE_AT_MOST))
+        }
+        Invalid::CantSeal => ("passphrase", Text::new("serverBackups.cantSeal")),
     }
 }
 
@@ -403,7 +431,7 @@ pub(crate) async fn back_up_now(State(state): State<AppState>, headers: HeaderMa
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!("Back up now couldn't be queued: {err}");
-            ApiError::new(ErrorCode::Internal, "The backup couldn't be started.").into_response()
+            ApiError::new(ErrorCode::Internal, "serverBackups.cantStart").into_response()
         }
     }
 }
@@ -438,10 +466,10 @@ pub(crate) async fn change(
         Err(response) => return *response,
     };
     let Ok(Json(change)) = change else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't backups' settings.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "serverBackups.notSettings").into_response();
     };
     let daily_at = match change.daily_at.as_deref().map(parse_hh_mm) {
-        Some(None) => return invalid("daily_at", "A time is HH:MM, 24-hour."),
+        Some(None) => return invalid("daily_at", "serverBackups.timeFormat"),
         Some(Some(minutes)) => Some(minutes),
         None => None,
     };
@@ -453,12 +481,7 @@ pub(crate) async fn change(
     };
     let change = SettingsChange { daily_at, folder, keep_daily: change.keep_daily, keep_weekly: change.keep_weekly };
     if let Err(err) = backups.change_settings(change).await {
-        return match err {
-            BackupError::Invalid(why) if why.starts_with("Enter") => invalid("folder", why),
-            BackupError::Invalid(why) if why.contains("daily") => invalid("keep_daily", why),
-            BackupError::Invalid(why) if why.contains("weekly") => invalid("keep_weekly", why),
-            err => failed(&err),
-        };
+        return failed(&err);
     }
     match page(&state, backups).await {
         Ok(page) => Json(page).into_response(),
@@ -497,11 +520,10 @@ pub(crate) async fn set_passphrase(
         Err(response) => return *response,
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a passphrase.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "serverBackups.notPassphrase").into_response();
     };
     match backups.set_passphrase(Passphrase::new(request.passphrase)).await {
         Ok(state) => Json(PassphraseInfo { set: rfc3339(state.set_at), current: state.current }).into_response(),
-        Err(BackupError::Invalid(why)) => invalid("passphrase", why),
         Err(err) => failed(&err),
     }
 }
@@ -526,44 +548,33 @@ pub(crate) fn facts(checked: &Checked) -> BackupFacts {
 
 fn restore_failed(err: RestoreError) -> Response {
     match err {
-        RestoreError::File(FileError::Damaged(why)) => ApiError::new(
-            ErrorCode::BackupDamaged,
-            "This file isn't a Bosh backup, or it's damaged. Nothing was changed. Try another copy of it.",
-        )
-        .with_details(serde_json::json!({ "problem": why }))
-        .into_response(),
+        RestoreError::File(FileError::Damaged(why)) => ApiError::new(ErrorCode::BackupDamaged, "serverBackups.damaged")
+            .with_details(serde_json::json!({ "problem": why }))
+            .into_response(),
         RestoreError::File(FileError::Newer { version }) => ApiError::new(
             ErrorCode::BackupNewer,
-            format!(
-                "This backup is from a newer Bosh{}. This server is {}. Update the server first, then restore it.",
-                version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default(),
-                env!("CARGO_PKG_VERSION")
-            ),
+            match version.as_deref() {
+                Some(v) => Text::new("serverBackups.newer").with("version", v).with("server", SERVER_VERSION),
+                None => Text::new("serverBackups.newerUnknown").with("server", SERVER_VERSION),
+            },
         )
         .with_details(serde_json::json!({ "version": version }))
         .into_response(),
-        RestoreError::PassphraseNeeded => ApiError::new(
-            ErrorCode::PassphraseNeeded,
-            "This backup holds the server's keys. Enter its passphrase, or restore without the keys.",
-        )
-        .into_response(),
-        RestoreError::WrongPassphrase(_) => ApiError::new(
-            ErrorCode::WrongPassphrase,
-            "That passphrase doesn't open this backup's keys. It's the one that was in use when it was made.",
-        )
-        .into_response(),
+        RestoreError::PassphraseNeeded => {
+            ApiError::new(ErrorCode::PassphraseNeeded, "serverBackups.passphraseNeeded").into_response()
+        }
+        RestoreError::WrongPassphrase(_) => {
+            ApiError::new(ErrorCode::WrongPassphrase, "serverBackups.wrongPassphrase").into_response()
+        }
         RestoreError::Backup(err) => failed(&err),
         RestoreError::BackupFirst(err) => {
             tracing::error!("the backup before a restore failed: {err}");
-            ApiError::new(
-                ErrorCode::Internal,
-                format!("Bosh couldn't back itself up first, so nothing was changed: {err}"),
-            )
-            .into_response()
+            ApiError::new(ErrorCode::Internal, Text::new("serverBackups.backUpFirstFailed").with("why", err))
+                .into_response()
         }
         err => {
             tracing::error!("a restore couldn't be prepared: {err}");
-            ApiError::new(ErrorCode::Internal, "The restore couldn't be prepared. Nothing was changed.").into_response()
+            ApiError::new(ErrorCode::Internal, "serverBackups.restoreNotPrepared").into_response()
         }
     }
 }
@@ -615,18 +626,17 @@ fn upload_path(data: &Path, id: &str) -> Option<PathBuf> {
 /// one before goes), then checks it.
 async fn receive(state: &AppState, backups: &Backups, body: Body) -> Response {
     let Ok(_receiving) = state.receiving.try_lock() else {
-        return ApiError::new(ErrorCode::Conflict, "A backup is being uploaded or restored. Try again once it's done.")
-            .into_response();
+        return ApiError::new(ErrorCode::Conflict, "serverBackups.uploadBusy").into_response();
     };
     let folder = backups.data().join(restore::UPLOADS);
     let _ = tokio::fs::remove_dir_all(&folder).await;
     if let Err(err) = backups::fs::create_private_dir(&folder) {
         tracing::error!("can't make the uploads' folder {}: {err}", folder.display());
-        return ApiError::new(ErrorCode::Internal, "The upload couldn't be kept.").into_response();
+        return ApiError::new(ErrorCode::Internal, "serverBackups.uploadNotKept").into_response();
     }
     let id = state.context.new_id().simple().to_string();
     let Some(path) = upload_path(backups.data(), &id) else {
-        return ApiError::new(ErrorCode::Internal, "The upload couldn't be kept.").into_response();
+        return ApiError::new(ErrorCode::Internal, "serverBackups.uploadNotKept").into_response();
     };
     if let Err(response) = write_body(&path, body).await {
         let _ = tokio::fs::remove_file(&path).await;
@@ -644,18 +654,23 @@ async fn receive(state: &AppState, backups: &Backups, body: Body) -> Response {
 async fn write_body(path: &Path, body: Body) -> Result<(), Box<Response>> {
     let internal = |err: std::io::Error| {
         tracing::error!("an uploaded backup couldn't be written: {err}");
-        Box::new(ApiError::new(ErrorCode::Internal, "The upload couldn't be kept.").into_response())
+        Box::new(ApiError::new(ErrorCode::Internal, "serverBackups.uploadNotKept").into_response())
     };
     let mut file = backups::fs::private_file(path).map(tokio::fs::File::from_std).map_err(internal)?;
     let mut stream = body.into_data_stream();
     let mut written = 0_u64;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk
-            .map_err(|_| Box::new(ApiError::new(ErrorCode::BadRequest, "The upload was cut short.").into_response()))?;
+        let chunk = chunk.map_err(|_| {
+            Box::new(ApiError::new(ErrorCode::BadRequest, "serverBackups.uploadCutShort").into_response())
+        })?;
         written = written.saturating_add(chunk.len() as u64);
         if written > UPLOAD_AT_MOST {
             return Err(Box::new(
-                ApiError::new(ErrorCode::TooLarge, "A backup to restore is 64 GiB at most.").into_response(),
+                ApiError::new(
+                    ErrorCode::TooLarge,
+                    Text::new("serverBackups.uploadTooLarge").with("most", UPLOAD_AT_MOST / GIB),
+                )
+                .into_response(),
             ));
         }
         file.write_all(&chunk).await.map_err(internal)?;
@@ -727,7 +742,7 @@ pub(crate) async fn restore(
         Err(response) => return *response,
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body doesn't say what to restore.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "serverBackups.notWhatToRestore").into_response();
     };
     let (path, uploaded) = match (&request.backup, &request.upload) {
         (Some(id), None) => match backups.path_of(id).await {
@@ -739,7 +754,7 @@ pub(crate) async fn restore(
             Some(path) if path.is_file() => (path, true),
             _ => return ApiError::not_found().into_response(),
         },
-        _ => return ApiError::new(ErrorCode::BadRequest, "Name a backup or an upload, not both.").into_response(),
+        _ => return ApiError::new(ErrorCode::BadRequest, "serverBackups.backupOrUpload").into_response(),
     };
     let passphrase = request.passphrase.map(Passphrase::new);
     run_restore(&state, path, uploaded, passphrase, request.without_keys, true).await
@@ -759,15 +774,11 @@ async fn run_restore(
     let state = state.clone();
     let task = tokio::spawn(async move {
         let Some(backups) = state.backups.get() else {
-            return ApiError::new(ErrorCode::Unavailable, "Backups aren't running on this server.").into_response();
+            return ApiError::new(ErrorCode::Unavailable, "serverBackups.notRunning").into_response();
         };
         // No upload starts (replacing the one before) while a restore runs.
         let Ok(_receiving) = state.receiving.try_lock() else {
-            return ApiError::new(
-                ErrorCode::Conflict,
-                "A backup is being uploaded or restored. Try again once it's done.",
-            )
-            .into_response();
+            return ApiError::new(ErrorCode::Conflict, "serverBackups.uploadBusy").into_response();
         };
         if uploaded && !path.is_file() {
             return ApiError::not_found().into_response();
@@ -787,7 +798,7 @@ async fn run_restore(
     });
     task.await.unwrap_or_else(|err| {
         tracing::error!("a restore's task failed: {err}");
-        ApiError::new(ErrorCode::Internal, "The restore couldn't be prepared.").into_response()
+        ApiError::new(ErrorCode::Internal, "serverBackups.restoreFailed").into_response()
     })
 }
 
@@ -867,7 +878,7 @@ pub(crate) async fn setup_restore(
     request: Result<Json<SetupRestoreRequest>, JsonRejection>,
 ) -> Response {
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a restore.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "serverBackups.notRestore").into_response();
     };
     if let Err(err) = state.accounts.check_setup_code(&request.code, &device(&headers, address)).await {
         return crate::auth::error(err);

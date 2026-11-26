@@ -334,7 +334,13 @@ pub enum TargetError {
     NotSupported(Capability),
     /// The target went meanwhile.
     Gone,
-    /// The target refused or failed: why, for people.
+    /// The player is busy with the commands it has.
+    Busy,
+    /// The player didn't answer in time.
+    NoAnswer,
+    /// The player refused, without saying why.
+    Refused,
+    /// The player refused or failed: why, in its own words.
     Failed(String),
 }
 
@@ -345,6 +351,9 @@ impl std::fmt::Display for TargetError {
             Self::OtherProfile => f.write_str("the player is on another profile"),
             Self::NotSupported(c) => write!(f, "the player can't {c:?}"),
             Self::Gone => f.write_str("the player went"),
+            Self::Busy => f.write_str("the player is busy"),
+            Self::NoAnswer => f.write_str("the player didn't answer"),
+            Self::Refused => f.write_str("the player refused"),
             Self::Failed(why) => f.write_str(why),
         }
     }

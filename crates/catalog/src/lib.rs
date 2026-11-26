@@ -110,33 +110,33 @@ impl NewLibrary {
     pub fn check(&self) -> Result<(), CatalogError> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err(invalid("name", "it's empty"));
+            return Err(invalid("name", "catalog.invalid.nameEmpty"));
         }
         if name.chars().count() > NAME_AT_MOST {
-            return Err(invalid("name", "it's too long"));
+            return Err(invalid("name", "catalog.invalid.nameTooLong"));
         }
         if !KINDS.contains(&self.kind.as_str()) {
-            return Err(invalid("kind", "there's no such kind"));
+            return Err(invalid("kind", "catalog.invalid.noSuchKind"));
         }
         if !is_language(&self.language) {
-            return Err(invalid("language", "it isn't a language tag"));
+            return Err(invalid("language", "catalog.invalid.notALanguage"));
         }
         if !is_country(&self.country) {
-            return Err(invalid("country", "it isn't a two-letter country code"));
+            return Err(invalid("country", "catalog.invalid.notACountry"));
         }
         if self.locations.is_empty() {
-            return Err(invalid("locations", "a library needs at least one"));
+            return Err(invalid("locations", "catalog.invalid.needsAFolder"));
         }
         if self.locations.len() > LOCATIONS_AT_MOST {
-            return Err(invalid("locations", "there are too many"));
+            return Err(invalid("locations", "catalog.invalid.tooManyLocations"));
         }
         let mut seen = std::collections::HashSet::new();
         for location in &self.locations {
             if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
-                return Err(invalid("locations", "a root is empty, too long, or has a NUL"));
+                return Err(invalid("locations", "catalog.invalid.badRoots"));
             }
             if !seen.insert((location.connection, location.root.as_str())) {
-                return Err(invalid("locations", "a location is there twice"));
+                return Err(invalid("locations", "catalog.invalid.folderTwice"));
             }
         }
         Ok(())
@@ -158,8 +158,9 @@ pub enum CatalogError {
     /// Work for the processor pool that didn't finish.
     #[error(transparent)]
     Cpu(#[from] jobs::CpuError),
-    /// A field that can't be used: which, and why.
-    #[error("{field} can't be used: {why}")]
+    /// A field that can't be used: which, and why, for people (a key of
+    /// the server's catalogs, `crates/i18n/locales`).
+    #[error("{field} can't be used: {}", i18n::t(i18n::ENGLISH, why))]
     Invalid { field: &'static str, why: &'static str },
 }
 

@@ -471,3 +471,33 @@ async fn a_setup_code_still_held_once_an_account_exists_restores_nothing() {
     assert_eq!(answer.status(), StatusCode::CONFLICT);
     s.db.close().await;
 }
+
+#[tokio::test]
+async fn a_change_that_cant_be_made_says_which_field_and_why() {
+    let fake = FakeTmdb::start(TMDB_KEY, Vec::new()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let keys = KeyPair::new([1; 32], [2; 32]);
+    let owner = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+    let s = node(dir.path(), &keys, &fake, Some(Arc::new(Signed(Some(owner))))).await;
+    for (change, field, words) in [
+        (json!({ "keep_daily": 0 }), "keep_daily", "Keep 1 to 60 daily backups."),
+        (json!({ "keep_weekly": 53 }), "keep_weekly", "Keep 0 to 52 weekly backups."),
+        (json!({ "folder": "backups" }), "folder", "Enter a full path on the server."),
+        (json!({ "daily_at": "25:00" }), "daily_at", "A time is HH:MM, 24-hour."),
+    ] {
+        let answer = s.send(Method::PATCH, "/api/v1/server/backups/settings", None, Some(change)).await;
+        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = json(answer).await;
+        assert_eq!(body["details"]["fields"][field], words, "{body}");
+    }
+    let short = s
+        .send(Method::PUT, "/api/v1/server/backups/passphrase", None, Some(json!({ "passphrase": "too short" })))
+        .await;
+    assert_eq!(short.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(short).await["details"]["fields"]["passphrase"], "Use at least 12 characters.");
+    let damaged = s.upload("/api/v1/server/backups/uploads", &[], b"not a backup".to_vec()).await;
+    assert_eq!(
+        json(damaged).await["message"],
+        "This file isn't a Bosh backup, or it's damaged. Nothing was changed. Try another copy of it."
+    );
+}

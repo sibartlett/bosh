@@ -130,7 +130,7 @@ pub(crate) async fn get(
     };
     let failed = |err: CatalogError| {
         tracing::error!("the catalog can't be read: {err}");
-        ApiError::new(ErrorCode::Internal, "The catalog couldn't be read.").into_response()
+        ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response()
     };
     // Someone with nothing the profile can see isn't there for it
     // (catalog.md#people), and isn't asked of the provider.
@@ -226,7 +226,7 @@ pub(crate) async fn photo(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => {
             tracing::error!(person = %id, "can't read a person's photo: {err}");
-            return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
     serve_blob(&state, &headers, &picture.hash, query.ok().and_then(|Query(q)| q.v)).await

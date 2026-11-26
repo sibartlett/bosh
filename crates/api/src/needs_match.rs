@@ -158,7 +158,7 @@ pub(crate) async fn list(
         return *response;
     }
     let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "`library` must be a library's id.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
     match state.catalog.waiting_works(query.library).await {
         Ok(list) => {
@@ -176,10 +176,7 @@ async fn waiting(state: &AppState, work: Result<Path<Uuid>, PathRejection>) -> R
     };
     match state.catalog.waiting_work(work).await {
         Ok(Some(waiting)) => Ok(waiting),
-        Ok(None) => Err(Box::new(
-            ApiError::new(ErrorCode::NotFound, "That isn't waiting for a match: it may have been matched meanwhile.")
-                .into_response(),
-        )),
+        Ok(None) => Err(Box::new(ApiError::new(ErrorCode::NotFound, "needsMatch.notWaiting").into_response())),
         Err(err) => Err(Box::new(internal(&err.to_string()))),
     }
 }
@@ -225,13 +222,12 @@ pub(crate) async fn own(
 }
 
 fn changed() -> Response {
-    ApiError::new(ErrorCode::Conflict, "It changed meanwhile: a scan or a match may have reached it first.")
-        .into_response()
+    ApiError::new(ErrorCode::Conflict, "needsMatch.changedMeanwhile").into_response()
 }
 
 fn internal(err: &str) -> Response {
     tracing::error!("Needs a match can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
 }
 
 #[cfg(test)]

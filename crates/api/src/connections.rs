@@ -13,12 +13,14 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use std::sync::Arc;
 
-use integrations::{ConnectionInfo, Connections, Health, Integration, OpenFailed, Role, StoreError};
+use i18n::Text;
+use integrations::{ConnectionInfo, Connections, Health, Integration, OpenFailed, Role, SettingsError, StoreError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
 use crate::{AppState, Viewer};
 
 /// A connection, never with its secrets' values.
@@ -74,7 +76,7 @@ fn role_name(role: Role) -> String {
     }
 }
 
-async fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
+async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> ConnectionView {
     let shown = state.connections.registry().get(&info.integration).map(|i| i.secrets_shown_by_ending()).unwrap_or(&[]);
     let secret_endings = state.connections.store().secret_endings(info.id, shown).await.unwrap_or_else(|err| {
         tracing::warn!(connection = %info.id, "a connection's secrets can't be read: {err}");
@@ -84,8 +86,10 @@ async fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
         secret_endings,
         health: state.connections.health().get(info.id).map(HealthView::new),
         id: info.id,
+        // This computer's is the server's own, saved in English once: its
+        // name is said in the request's language.
+        name: if info.integration == "local" { language.t("connections.thisComputer") } else { info.name },
         integration: info.integration,
-        name: info.name,
         roles: info.roles.into_iter().map(role_name).collect(),
         config: info.config,
         secrets_set: info.secrets_set,
@@ -105,7 +109,7 @@ async fn view(state: &AppState, info: ConnectionInfo) -> ConnectionView {
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn list(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
@@ -113,7 +117,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(infos) => {
             let mut items = Vec::with_capacity(infos.len());
             for info in infos {
-                items.push(view(&state, info).await);
+                items.push(view(&state, language, info).await);
             }
             Json(ConnectionList { items }).into_response()
         }
@@ -165,6 +169,7 @@ pub(crate) struct AddedConnection {
 )]
 pub(crate) async fn add(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     request: Result<Json<NewConnectionRequest>, JsonRejection>,
 ) -> Response {
@@ -172,12 +177,12 @@ pub(crate) async fn add(
         return *response;
     }
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a connection.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "connections.notAConnection").into_response();
     };
     // This computer's connection is the server's own, made once.
     let integration = match state.connections.registry().get(&request.integration) {
         Some(integration) if integration.id() != "local" => integration.clone(),
-        _ => return invalid("integration", "There's no such integration to add."),
+        _ => return invalid("integration", "connections.noSuchIntegration"),
     };
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
     let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
@@ -201,10 +206,10 @@ pub(crate) async fn add(
         Ok(Err(response)) => return *response,
         Err(err) => {
             tracing::error!("adding a connection failed: {err}");
-            return ApiError::new(ErrorCode::Internal, "The connection couldn't be added.").into_response();
+            return ApiError::new(ErrorCode::Internal, "connections.notAdded").into_response();
         }
     };
-    let added = AddedConnection { connection: view(&state, info).await, facts: summary.facts };
+    let added = AddedConnection { connection: view(&state, language, info).await, facts: summary.facts };
     (StatusCode::CREATED, Json(added)).into_response()
 }
 
@@ -219,9 +224,9 @@ async fn add_and_open(
     let roles = integration.roles();
     let info = match connections.store().create(integration.as_ref(), name, roles, settings).await {
         Ok(info) => info,
-        Err(StoreError::Name) => return Err(Box::new(invalid("name", "A name is 1 to 100 characters."))),
+        Err(StoreError::Name) => return Err(Box::new(invalid("name", name_length()))),
         Err(StoreError::Settings(err)) => {
-            return Err(Box::new(invalid("settings", &format!("{}.", sentence(&err.to_string())))));
+            return Err(Box::new(invalid("settings", settings_refused(&err))));
         }
         Err(err) => return Err(Box::new(internal(&err))),
     };
@@ -243,7 +248,7 @@ async fn add_and_open(
                 }
             }
             Err(Box::new(
-                ApiError::new(ErrorCode::Invalid, "The connection didn't open. Check its settings.")
+                ApiError::new(ErrorCode::Invalid, "connections.didntOpen")
                     .with_details(serde_json::json!({ "reason": reason }))
                     .into_response(),
             ))
@@ -285,6 +290,7 @@ pub(crate) struct ConnectionChangeRequest {
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<ConnectionChangeRequest>, JsonRejection>,
@@ -296,11 +302,11 @@ pub(crate) async fn change(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a connection.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "connections.notAChange").into_response();
     };
     match state.connections.store().get(id).await {
         Ok(Some(info)) if info.integration == "local" => {
-            return ApiError::new(ErrorCode::Conflict, "This computer's connection doesn't change.").into_response();
+            return ApiError::new(ErrorCode::Conflict, "connections.thisComputersDoesntChange").into_response();
         }
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
@@ -324,13 +330,12 @@ pub(crate) async fn change(
     });
     match changing.await {
         Ok(Ok((info, summary))) => {
-            Json(AddedConnection { connection: view(&state, info).await, facts: summary.facts }).into_response()
+            Json(AddedConnection { connection: view(&state, language, info).await, facts: summary.facts })
+                .into_response()
         }
         Ok(Err(OpenFailed::NotFound)) => ApiError::not_found().into_response(),
-        Ok(Err(OpenFailed::Store(StoreError::Name))) => invalid("name", "A name is 1 to 100 characters."),
-        Ok(Err(OpenFailed::Store(StoreError::Settings(err)))) => {
-            invalid("settings", &format!("{}.", sentence(&err.to_string())))
-        }
+        Ok(Err(OpenFailed::Store(StoreError::Name))) => invalid("name", name_length()),
+        Ok(Err(OpenFailed::Store(StoreError::Settings(err)))) => invalid("settings", settings_refused(&err)),
         Ok(Err(OpenFailed::Store(err))) => internal(&err),
         Ok(Err(err)) => {
             let reason = match &err {
@@ -338,16 +343,13 @@ pub(crate) async fn change(
                 _ => "cant_connect".to_owned(),
             };
             tracing::info!(connection = %id, "a changed connection didn't open: {err}");
-            ApiError::new(
-                ErrorCode::Invalid,
-                "The connection didn't open with that change, so it's as it was. Check its settings.",
-            )
-            .with_details(serde_json::json!({ "reason": reason }))
-            .into_response()
+            ApiError::new(ErrorCode::Invalid, "connections.changeDidntOpen")
+                .with_details(serde_json::json!({ "reason": reason }))
+                .into_response()
         }
         Err(err) => {
             tracing::error!("changing a connection failed: {err}");
-            ApiError::new(ErrorCode::Internal, "The connection couldn't be changed.").into_response()
+            ApiError::new(ErrorCode::Internal, "connections.notChanged").into_response()
         }
     }
 }
@@ -431,7 +433,7 @@ pub(crate) async fn remove(
     };
     match state.connections.store().get(id).await {
         Ok(Some(info)) if info.integration == "local" => {
-            return ApiError::new(ErrorCode::Conflict, "This computer's connection stays.").into_response();
+            return ApiError::new(ErrorCode::Conflict, "connections.thisComputersStays").into_response();
         }
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
@@ -457,25 +459,55 @@ async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Resp
     match state.auth.viewer(headers).await {
         None => Err(Box::new(ApiError::unauthorized().into_response())),
         Some(viewer) if !viewer.admin => {
-            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "Only administrators can do that.").into_response()))
+            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response()))
         }
         Some(viewer) => Ok(viewer),
     }
 }
 
-fn invalid(field: &str, message: &str) -> Response {
-    ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
-        .with_details(serde_json::json!({ "fields": { field: message } }))
-        .into_response()
+fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
+    ApiError::invalid(field, why).into_response()
 }
 
-/// "the setting \"x\" is needed" as "The setting \"x\" is needed".
-fn sentence(why: &str) -> String {
-    let mut chars = why.chars();
-    chars.next().map_or_else(String::new, |first| format!("{}{}", first.to_uppercase(), chars.as_str()))
+fn name_length() -> Text {
+    Text::new("connections.nameLength").with("most", integrations::NAME_AT_MOST)
+}
+
+/// JSON Schema's types, as `SettingsError::WrongType` gives them ("string
+/// or null"), for people.
+fn types(expected: &str) -> Text {
+    expected
+        .split(" or ")
+        .map(|name| match name {
+            "string" => Text::new("connections.settings.types.string"),
+            "number" => Text::new("connections.settings.types.number"),
+            "integer" => Text::new("connections.settings.types.integer"),
+            "boolean" => Text::new("connections.settings.types.boolean"),
+            "null" => Text::new("connections.settings.types.null"),
+            "object" => Text::new("connections.settings.types.object"),
+            "array" => Text::new("connections.settings.types.array"),
+            // A type JSON Schema hasn't: shown as it's named.
+            other => Text::new("connections.settings.types.other").with("name", other),
+        })
+        .reduce(|one, other| Text::new("connections.settings.either").with_words("one", one).with_words("other", other))
+        // `split` always gives one.
+        .unwrap_or_else(|| Text::new("connections.settings.types.other").with("name", expected))
+}
+
+/// Why settings are refused, for people.
+fn settings_refused(err: &SettingsError) -> Text {
+    match err {
+        SettingsError::NotAnObject => Text::new("connections.settings.notAnObject"),
+        SettingsError::Unknown(name) => Text::new("connections.settings.unknown").with("name", name),
+        SettingsError::Missing(name) => Text::new("connections.settings.missing").with("name", name),
+        SettingsError::WrongType { name, expected } => {
+            Text::new("connections.settings.wrongType").with("name", name).with_words("expected", types(expected))
+        }
+        SettingsError::SecretNotText(name) => Text::new("connections.settings.secretNotText").with("name", name),
+    }
 }
 
 fn internal(err: &StoreError) -> Response {
     tracing::error!("the connections can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "The connections couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "connections.unreadable").into_response()
 }

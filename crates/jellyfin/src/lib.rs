@@ -36,6 +36,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use catalog::Catalog;
 use context::Context;
+use i18n::Text;
 use playback::Playback;
 use tower::ServiceExt;
 use tracing::Instrument;
@@ -134,12 +135,17 @@ struct Inner {
     plays: Mutex<play::Plays>,
     /// Held while a stream starts a play, so requests at once start one.
     starting: tokio::sync::Mutex<()>,
+    /// The server's language once read: the server's own API's, which
+    /// forgets it when Settings → Server changes it.
+    server_language: i18n::ServerLanguage,
 }
 
 impl Jellyfin {
     /// The API over the server's parts. Its ids are keyed with a key
     /// derived from the server's secret key, so they stay the same across
-    /// restarts and differ between servers.
+    /// restarts and differ between servers. `server_language` is the one
+    /// the server's own API is given (`Api::with_server_language`), which
+    /// forgets it when Settings → Server changes it.
     pub fn new(
         context: Context,
         accounts: Accounts,
@@ -147,6 +153,7 @@ impl Jellyfin {
         playback: Playback,
         blobs: Option<metadata::Blobs>,
         secret_key: &[u8; 32],
+        server_language: i18n::ServerLanguage,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -158,12 +165,34 @@ impl Jellyfin {
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
                 starting: tokio::sync::Mutex::new(()),
+                server_language,
             }),
         }
     }
 
     fn plays(&self) -> MutexGuard<'_, play::Plays> {
         self.inner.plays.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The language of a request whose answer has words: as the server's
+    /// own API chooses it (api.md#languages), from the app's
+    /// `Accept-Language`, as Jellyfin apps have no profile language here,
+    /// else the server's.
+    async fn language(&self, accept_language: Option<&str>) -> &'static str {
+        if let Some(language) = i18n::asked(None, accept_language) {
+            return language;
+        }
+        let reading = match self.inner.server_language.get() {
+            Ok(language) => return language,
+            Err(reading) => reading,
+        };
+        match self.inner.catalog.defaults().await {
+            Ok(defaults) => self.inner.server_language.read(reading, &defaults.language),
+            Err(err) => {
+                tracing::warn!("the server's language can't be read, so English is used: {err}");
+                i18n::ENGLISH
+            }
+        }
     }
 
     /// The server's id, as Jellyfin writes ids.
@@ -258,7 +287,14 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
     let id = jellyfin.inner.context.new_request_id();
     // Never the path: media addresses and queries carry keys and tokens.
     let span = tracing::info_span!("jellyfin", %id, method = %request.method());
+    let accept_language =
+        request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()).map(str::to_owned);
     let mut response = next.run(request).instrument(span.clone()).await;
+    if let Some(Words(words)) = response.extensions().get::<Words>().cloned() {
+        let language = jellyfin.language(accept_language.as_deref()).await;
+        response.headers_mut().remove(header::CONTENT_LENGTH);
+        *response.body_mut() = axum::body::Body::from(words.render(language));
+    }
     span.in_scope(|| tracing::debug!(status = response.status().as_u16(), "answered"));
     let headers = response.headers_mut();
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -280,29 +316,40 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
 pub(crate) enum JfError {
     Unauthorized,
     NotFound,
+    /// Why, as a key of the server's catalogs (`crates/i18n/locales`).
     BadRequest(&'static str),
     /// Too many attempts: try again after this many seconds.
     TooMany(u64),
-    Unavailable(String),
+    Unavailable(Text),
     Internal,
 }
 
+/// An error's words, kept on its answer: [`every_answer`] writes them again
+/// in the request's language.
+#[derive(Clone)]
+struct Words(Text);
+
 impl IntoResponse for JfError {
+    /// In English, with the words kept on the answer for [`every_answer`].
     fn into_response(self) -> Response {
-        let (status, text) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, String::new()),
-            Self::NotFound => (StatusCode::NOT_FOUND, String::new()),
-            Self::BadRequest(why) => (StatusCode::BAD_REQUEST, why.to_owned()),
-            Self::TooMany(seconds) => {
-                let mut response =
-                    (StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Try again later.").into_response();
-                response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
-                return response;
-            }
-            Self::Unavailable(why) => (StatusCode::SERVICE_UNAVAILABLE, why),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+        let retry_after = if let Self::TooMany(seconds) = self { Some(seconds) } else { None };
+        let (status, words) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, None),
+            Self::NotFound => (StatusCode::NOT_FOUND, None),
+            Self::BadRequest(why) => (StatusCode::BAD_REQUEST, Some(Text::new(why))),
+            Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, Some(Text::new("jellyfin.tooManyAttempts"))),
+            Self::Unavailable(why) => (StatusCode::SERVICE_UNAVAILABLE, Some(why)),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, None),
         };
-        (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
+        let text = words.as_ref().map(|words| words.render(i18n::ENGLISH)).unwrap_or_default();
+        let mut response = (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response();
+        if let Some(seconds) = retry_after {
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        if let Some(words) = words {
+            response.extensions_mut().insert(Words(words));
+        }
+        response
     }
 }
 

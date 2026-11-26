@@ -26,14 +26,14 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::{IMMUTABLE, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid, publish, sentence};
+use crate::libraries::{admin, invalid, publish};
 
 /// The kinds of picture a work's page offers to choose.
 const CHOOSABLE: &[&str] = &["poster", "backdrop"];
 
 fn internal(err: &dyn std::fmt::Display) -> Response {
     tracing::error!("a work can't be changed: {err}");
-    ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
 }
 
 // ---- Fix the match --------------------------------------------------------
@@ -204,10 +204,10 @@ pub(crate) async fn candidates(
         return *response;
     }
     let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "The search needs a title, and a year if any.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "manage.badSearch").into_response();
     };
     if query.year.is_some_and(|y| !(1870..=9999).contains(&y)) {
-        return invalid("year", "Enter a year like 1995, or leave it out.");
+        return invalid("year", "manage.badYear");
     }
     let looked_up = match (&query.provider, &query.id) {
         (Some(provider), Some(id)) => {
@@ -218,11 +218,11 @@ pub(crate) async fn candidates(
             Some((provider.as_str(), id))
         }
         (None, None) => None,
-        _ => return invalid("id", "Give both the provider and its id."),
+        _ => return invalid("id", "manage.providerAndId"),
     };
     let title = query.title.as_deref().map(str::trim).unwrap_or_default();
     if looked_up.is_none() && (title.is_empty() || title.chars().count() > 500) {
-        return invalid("title", "Give a title to search for.");
+        return invalid("title", "manage.needsTitle");
     }
     let (language, country) = match language_of(&state, query.library).await {
         Ok(found) => found,
@@ -250,21 +250,13 @@ fn id_shaped(provider: &str, id: &str) -> Result<(), Box<Response>> {
         "imdb" => {
             id.strip_prefix("tt").is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()))
         }
-        _ => return Err(Box::new(invalid("provider", "Use TMDB or IMDb."))),
+        _ => return Err(Box::new(invalid("provider", "manage.badProvider"))),
     };
-    if shaped {
-        Ok(())
-    } else {
-        Err(Box::new(invalid("id", "That isn't an id the provider gives: TMDB's are digits, IMDb's start tt.")))
-    }
+    if shaped { Ok(()) } else { Err(Box::new(invalid("id", "manage.badId"))) }
 }
 
 fn not_found_by_id(provider: &str) -> Response {
-    if provider == "imdb" {
-        invalid("id", "TMDB has no movie with that IMDb id.")
-    } else {
-        invalid("id", "TMDB has no movie with that id.")
-    }
+    if provider == "imdb" { invalid("id", "manage.noMovieWithImdbId") } else { invalid("id", "manage.noMovieWithId") }
 }
 
 /// A candidate's poster, small: fetched from the provider through Bosh,
@@ -363,13 +355,10 @@ async fn language_of(state: &AppState, library: Option<Uuid>) -> Result<(String,
 
 fn fix_failed(err: &FixError) -> Response {
     match err {
-        FixError::NoProvider => {
-            ApiError::new(ErrorCode::Unavailable, "There's no TMDB connection to ask. Add one in Connections.")
-                .into_response()
-        }
+        FixError::NoProvider => ApiError::new(ErrorCode::Unavailable, "manage.noTmdb").into_response(),
         FixError::Provider(err) => {
             tracing::info!("the provider can't be asked: {err}");
-            ApiError::new(ErrorCode::Unavailable, "TMDB can't be reached now. Try again in a moment.").into_response()
+            ApiError::new(ErrorCode::Unavailable, "manage.tmdbUnreachable").into_response()
         }
         err => internal(err),
     }
@@ -438,7 +427,7 @@ pub(crate) async fn match_work(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a match.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAMatch").into_response();
     };
     let given = request.id.trim();
     if let Err(response) = id_shaped(&request.provider, given) {
@@ -481,10 +470,10 @@ pub(crate) async fn match_work(
         Fixed::Merged { into } => MatchResult { work: into, merged: true, alike: went },
         Fixed::NotFound => return not_found_by_id(&request.provider),
         Fixed::KeptApart => {
-            return ApiError::new(ErrorCode::Conflict, "That work is kept apart from this one.").into_response();
+            return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
         }
         Fixed::Stale => {
-            return ApiError::new(ErrorCode::Conflict, "The work changed meanwhile. Try again.").into_response();
+            return ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response();
         }
     };
     for library in libraries {
@@ -641,14 +630,14 @@ pub(crate) async fn change_fields(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a work's details.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAChange").into_response();
     };
     let mut edits: Vec<(String, Edit)> = request.set.into_iter().map(|(f, v)| (f, Edit::Set(v))).collect();
     edits.extend(request.revert.into_iter().map(|f| (f, Edit::Revert)));
     let fields = match state.catalog.edit_work(work, &edits).await {
         Ok(Some(fields)) => fields,
         Ok(None) => return ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => return invalid(field, why),
         Err(err) => return internal(&err),
     };
     state.search.refresh();
@@ -868,7 +857,7 @@ pub(crate) async fn choose_artwork(
         return ApiError::not_found().into_response();
     }
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a choice of picture.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAChoice").into_response();
     };
     match state.catalog.choose_artwork(work, &kind, request.option).await {
         Ok(true) => {

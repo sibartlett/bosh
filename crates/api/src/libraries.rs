@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, LocationFacts, NewLibrary, NewLocation};
+use i18n::Text;
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
@@ -215,7 +216,7 @@ pub(crate) async fn add(
         Err(response) => return *response,
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a library.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notALibrary").into_response();
     };
     let defaults = match state.catalog.defaults().await {
         Ok(defaults) => defaults,
@@ -236,7 +237,7 @@ pub(crate) async fn add(
             .collect(),
     };
     if let Err(CatalogError::Invalid { field, why }) = new.check() {
-        return invalid(field, &sentence(why));
+        return invalid(field, why);
     }
     let mut locations = Vec::with_capacity(request.locations.len());
     for location in request.locations {
@@ -260,7 +261,7 @@ pub(crate) async fn add(
                 Err(err) => internal(&err),
             }
         }
-        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -272,30 +273,28 @@ async fn checked_location(state: &AppState, location: NewLocationRequest) -> Res
         Some(id) => id,
         None => sources_local::this_computer(&state.connections).await.map_err(|err| {
             tracing::error!("this computer's connection can't be opened: {err}");
-            Box::new(ApiError::new(ErrorCode::Internal, "This computer's folders can't be reached.").into_response())
+            Box::new(ApiError::new(ErrorCode::Internal, "libraries.thisComputerUnreachable").into_response())
         })?,
     };
     let Some(open) = state.connections.get(connection) else {
         let saved = state.connections.store().get(connection).await.ok().flatten();
         let why = match saved {
-            Some(_) => "That connection isn't open: it may still be starting, or offline. Try again in a moment.",
-            None => "There's no such connection.",
+            Some(_) => "libraries.connectionNotOpen",
+            None => "libraries.noSuchConnection",
         };
         return Err(Box::new(invalid("locations", why)));
     };
-    let backend = sources_api::source_of(open.as_ref())
-        .ok_or_else(|| Box::new(invalid("locations", "That connection isn't one whose files can be read.")))?;
-    let bad_root = || Box::new(invalid("locations", "Choose a folder by its whole path, without `.` or `..`."));
+    let backend =
+        sources_api::source_of(open.as_ref()).ok_or_else(|| Box::new(invalid("locations", "libraries.notASource")))?;
+    let bad_root = || Box::new(invalid("locations", "libraries.wholePath"));
     let root = backend.root(&location.root).map_err(|_| bad_root())?;
     let source = backend.at(&root).map_err(|_| bad_root())?;
     match source.stat(&SourcePath::root()).await {
         Ok(Some(entry)) if entry.kind == EntryKind::Folder => Ok(NewLocation { connection, root }),
-        Ok(_) | Err(SourceError::Offline(_)) => {
-            Err(Box::new(invalid("locations", "That folder isn't there, or can't be read.")))
-        }
+        Ok(_) | Err(SourceError::Offline(_)) => Err(Box::new(invalid("locations", "libraries.folderMissing"))),
         Err(err) => {
             tracing::warn!("a new location can't be read: {err}");
-            Err(Box::new(invalid("locations", "That folder can't be read.")))
+            Err(Box::new(invalid("locations", "libraries.folderUnreadable")))
         }
     }
 }
@@ -389,7 +388,7 @@ pub(crate) async fn change(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a library.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notAChange").into_response();
     };
     let looked_up_again = request.language.is_some() || request.country.is_some();
     let change = LibraryChange { name: request.name, language: request.language, country: request.country };
@@ -405,7 +404,7 @@ pub(crate) async fn change(
             }
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -442,7 +441,7 @@ pub(crate) async fn add_location(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a location.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notALocation").into_response();
     };
     match state.catalog.library(id).await {
         Ok(Some(_)) => {}
@@ -463,7 +462,7 @@ pub(crate) async fn add_location(
             (StatusCode::CREATED, Json(LocationInfo::new(&state, location, Some(&facts)))).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { why, .. }) => invalid("locations", &sentence(why)),
+        Err(CatalogError::Invalid { why, .. }) => invalid("locations", why),
         Err(err) => internal(&err),
     }
 }
@@ -506,8 +505,7 @@ pub(crate) async fn remove_location(
         }
         Ok(false) => ApiError::not_found().into_response(),
         Err(CatalogError::Invalid { .. }) => {
-            ApiError::new(ErrorCode::Conflict, "A library keeps at least one folder. Remove the library instead.")
-                .into_response()
+            ApiError::new(ErrorCode::Conflict, "catalog.invalid.keepsOneFolder").into_response()
         }
         Err(err) => internal(&err),
     }
@@ -546,10 +544,10 @@ pub(crate) async fn order(
         return *response;
     }
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't an order of libraries.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notAnOrder").into_response();
     };
     if request.libraries.len() > LIBRARIES_AT_MOST {
-        return invalid("libraries", "There are more than there are libraries.");
+        return invalid("libraries", "libraries.moreThanThereAre");
     }
     match state.catalog.order_libraries(&request.libraries).await {
         Ok(()) => {
@@ -558,9 +556,7 @@ pub(crate) async fn order(
             }
             list(State(state), headers).await
         }
-        Err(CatalogError::Invalid { .. }) => {
-            invalid("libraries", "Send every library once. One may have been added or removed meanwhile.")
-        }
+        Err(CatalogError::Invalid { .. }) => invalid("libraries", "catalog.invalid.notEveryLibrary"),
         Err(err) => internal(&err),
     }
 }
@@ -652,7 +648,7 @@ pub(crate) async fn scan(
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!(library = %id, "a scan can't be queued: {err}");
-            ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()
+            ApiError::new(ErrorCode::Internal, "libraries.scanNotQueued").into_response()
         }
     }
 }
@@ -822,7 +818,7 @@ pub(crate) async fn scan_location(
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!(%location, "a scan can't be queued: {err}");
-            ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()
+            ApiError::new(ErrorCode::Internal, "libraries.scanNotQueued").into_response()
         }
     }
 }
@@ -870,11 +866,7 @@ pub(crate) async fn forget_location(
     // A scan running holds the files it knows: they're forgotten once it's
     // done, if the folder is still offline then.
     if state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location)) {
-        return ApiError::new(
-            ErrorCode::Conflict,
-            "That folder is being checked now. Once the check is done, try again if it's still offline.",
-        )
-        .into_response();
+        return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
     match state.catalog.forget_location(id, location).await {
         Ok(Some(files)) => {
@@ -883,7 +875,7 @@ pub(crate) async fn forget_location(
         }
         Ok(None) => ApiError::not_found().into_response(),
         Err(CatalogError::Invalid { .. }) => {
-            ApiError::new(ErrorCode::Conflict, "That folder is online: its files are there.").into_response()
+            ApiError::new(ErrorCode::Conflict, "catalog.invalid.onlineFolder").into_response()
         }
         Err(err) => internal(&err),
     }
@@ -1039,8 +1031,7 @@ pub(crate) async fn works(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let bad =
-        || ApiError::new(ErrorCode::BadRequest, "`limit` is 1 to 200, and `after` a page's `next`.").into_response();
+    let bad = || ApiError::new(ErrorCode::BadRequest, "libraries.badPage").into_response();
     let Ok(Query(query)) = query else {
         return bad();
     };
@@ -1161,7 +1152,7 @@ pub(crate) async fn folders(
         return *response;
     }
     let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "`path` must be a folder's whole path.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.badPath").into_response();
     };
     let path = query.path.map(PathBuf::from);
     match sources_local::browse(path.as_deref()).await {
@@ -1179,7 +1170,7 @@ pub(crate) async fn folders(
             })
             .into_response()
         }
-        Err(_) => ApiError::new(ErrorCode::NotFound, "That folder isn't there, or can't be read.").into_response(),
+        Err(_) => ApiError::new(ErrorCode::NotFound, "libraries.folderMissing").into_response(),
     }
 }
 
@@ -1187,27 +1178,19 @@ pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewe
     match state.auth.viewer(headers).await {
         None => Err(Box::new(ApiError::unauthorized().into_response())),
         Some(viewer) if !viewer.admin => {
-            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "Only administrators can do that.").into_response()))
+            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response()))
         }
         Some(viewer) => Ok(viewer),
     }
 }
 
-pub(crate) fn invalid(field: &str, message: &str) -> Response {
-    ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
-        .with_details(serde_json::json!({ "fields": { field: message } }))
-        .into_response()
-}
-
-/// "it's empty" as "It's empty."
-pub(crate) fn sentence(why: &str) -> String {
-    let mut chars = why.chars();
-    chars.next().map_or_else(String::new, |first| format!("{}{}.", first.to_uppercase(), chars.as_str()))
+pub(crate) fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
+    ApiError::invalid(field, why).into_response()
 }
 
 fn internal(err: &CatalogError) -> Response {
     tracing::error!("the libraries can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "The libraries couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
 }
 
 /// Tells clients a library was added, changed or removed.

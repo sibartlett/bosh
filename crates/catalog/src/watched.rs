@@ -129,7 +129,7 @@ impl Catalog {
                 // hold every later place.
                 || m.watched != m.last_watched.is_some())
         {
-            return Err(crate::invalid("restore", "That Undo can't be read: mark it again instead."));
+            return Err(crate::invalid("restore", "catalog.invalid.undoUnreadable"));
         }
         let mut tx = self.db.write().await?;
         if !work_exists(&mut tx, work).await? {
@@ -148,10 +148,7 @@ impl Catalog {
         if let Mark::Restore { after, .. } = mark
             && after != was
         {
-            return Err(crate::invalid(
-                "restore",
-                "It has changed since, so it can't be undone: mark it again instead.",
-            ));
+            return Err(crate::invalid("restore", "catalog.invalid.undoChanged"));
         }
         // A watched work with no date holds every place, as plays read it.
         let since = was.last_watched.unwrap_or(i64::MAX);

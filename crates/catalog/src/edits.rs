@@ -410,7 +410,7 @@ fn object(json: &str) -> Map<String, Value> {
 /// a value it takes, trimmed.
 fn check(field: &str, edit: &Edit) -> Result<(&'static str, Edit), CatalogError> {
     let Some(field) = EDITABLE.iter().copied().find(|f| *f == field) else {
-        return Err(invalid("field", "there's no such field to edit"));
+        return Err(invalid("field", "catalog.invalid.noSuchField"));
     };
     let Edit::Set(value) = edit else {
         return Ok((field, Edit::Revert));
@@ -421,20 +421,20 @@ fn check(field: &str, edit: &Edit) -> Result<(&'static str, Edit), CatalogError>
             Value::String(s) => {
                 let s = s.trim();
                 if s.chars().count() > at_most {
-                    return Err(invalid("value", "it's too long"));
+                    return Err(invalid("value", "catalog.invalid.tooLong"));
                 }
                 Ok(if s.is_empty() { Value::Null } else { Value::String(s.to_owned()) })
             }
-            _ => Err(invalid("value", "it isn't text")),
+            _ => Err(invalid("value", "catalog.invalid.notText")),
         }
     };
     let value = match field {
         "genres" => {
             let Value::Array(list) = value else {
-                return Err(invalid("value", "genres are a list"));
+                return Err(invalid("value", "catalog.invalid.genresList"));
             };
             if list.len() > 32 {
-                return Err(invalid("value", "there are too many genres"));
+                return Err(invalid("value", "catalog.invalid.tooManyGenres"));
             }
             let mut genres: Vec<Value> = Vec::new();
             for genre in list {
@@ -452,14 +452,14 @@ fn check(field: &str, edit: &Edit) -> Result<(&'static str, Edit), CatalogError>
             if let Value::String(s) = &date
                 && !is_date(s)
             {
-                return Err(invalid("value", "a date is YYYY-MM-DD"));
+                return Err(invalid("value", "catalog.invalid.date"));
             }
             date
         }
         _ => text(value, 500)?,
     };
     if field == "title" && value.is_null() {
-        return Err(invalid("value", "a title can't be empty"));
+        return Err(invalid("value", "catalog.invalid.titleEmpty"));
     }
     Ok((field, Edit::Set(value)))
 }

@@ -437,10 +437,32 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 
 ## Languages
 
-- The language for `message`s, row titles, filter names and anything else
-  the server writes is the profile's language; without a profile (signing
-  in), the `Accept-Language` header's, of the languages the server has
-  (American English only until version 1), else English.
+- The language for `message`s, `details.fields`, row titles, sort and
+  filter names, this computer's connection and anything else the server
+  writes is chosen once per request, of the languages the server has
+  (American English only until version 1): the profile's own (once
+  profiles have one), else the first of the `Accept-Language` header's
+  the server has, by weight, else the server's language (Settings →
+  Server's, the one metadata is fetched in), else English. A language
+  matches by its base (`en-GB` is `en`). The Jellyfin-compatible API
+  chooses alike, without a profile.
+- The server's words are in its catalogs, `crates/i18n/locales/<language>.json`,
+  in i18next's format (nested keys, `{{name}}` for what goes in,
+  `_one`/`_other` for counts), built into the binary; a word a language
+  lacks is English's. What clients decide by is never translated: `code`,
+  reason and fact keys (`tmdb.key_refused`), `details.why`
+  (`offline`, `transcoder_down`…), enum values. What an outside program
+  said is shown as it said it (FFprobe's reason for a file it rejected, a
+  player's own reason for refusing a command). The remote control
+  socket's refusals are in the language chosen as it opened; its close
+  reasons are diagnostics, in English, and clients go by the close code.
+  While a server waits for a backup's keys it has no database open, so
+  its answers go by `Accept-Language` alone. Why a backup failed
+  (`failures[].error`, the `backups_changed` event's `error`) is kept as
+  it happened, in English, with what the system said in it. Each key
+  the code uses is in the English catalog, and each key in it is used: a
+  test fails otherwise, and when an error is made from words rather than
+  a key.
 - Metadata comes in the language the catalog has for the profile
   ([catalog.md](catalog.md#languages)).
 - A work's text says which language it is in (`language`, a [Language](#types)), as it can be the library's while the person's is

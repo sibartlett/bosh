@@ -134,8 +134,8 @@ pub struct SessionViewer {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AccountsError {
-    #[error("{message}")]
-    Invalid { field: &'static str, message: String },
+    #[error("the {field} is refused: {why}")]
+    Invalid { field: &'static str, why: Refused },
     /// Said the same whether the name or the password was wrong.
     #[error("the sign-in name or password is wrong")]
     WrongNameOrPassword,
@@ -159,9 +159,18 @@ impl From<sqlx::Error> for AccountsError {
     }
 }
 
+/// Why a field is refused, for the API to say in the request's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("a name needs 1 to {NAME_AT_MOST} characters, none of them unprintable")]
+    Name,
+    #[error(transparent)]
+    Password(#[from] WeakPassword),
+}
+
 impl From<WeakPassword> for AccountsError {
     fn from(err: WeakPassword) -> Self {
-        Self::Invalid { field: "password", message: err.to_string() }
+        Self::Invalid { field: "password", why: Refused::Password(err) }
     }
 }
 
@@ -209,8 +218,7 @@ fn check_name(field: &'static str, value: &str) -> Result<String, AccountsError>
     let value = value.trim();
     let chars = value.chars().count();
     if chars == 0 || chars > NAME_AT_MOST || value.chars().any(char::is_control) {
-        let message = format!("a name needs 1 to {NAME_AT_MOST} characters, none of them unprintable");
-        return Err(AccountsError::Invalid { field, message });
+        return Err(AccountsError::Invalid { field, why: Refused::Name });
     }
     Ok(value.to_owned())
 }

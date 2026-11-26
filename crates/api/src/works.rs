@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards};
 use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
@@ -76,24 +77,29 @@ pub(crate) enum RowKind {
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn home(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    match rows(&state, viewer.profile).await {
+    match rows(&state, language, viewer.profile).await {
         Ok(rows) => Json(Home { rows }).into_response(),
         Err(err) => internal(&err),
     }
 }
 
-async fn rows(state: &AppState, profile: Uuid) -> Result<Vec<HomeRow>, CatalogError> {
+async fn rows(state: &AppState, language: Lang, profile: Uuid) -> Result<Vec<HomeRow>, CatalogError> {
     let mut rows = Vec::new();
     let resumable = state.catalog.resumable(profile, CONTINUE_AT_MOST).await?;
     let mut found = state.catalog.work_summaries(&resumable).await?;
     let works = resumable.iter().filter_map(|id| found.remove(id)).collect();
     let items = cards(state, profile, works, true).await?;
     if !items.is_empty() {
-        rows.push(HomeRow { kind: RowKind::ContinueWatching, title: "Continue Watching".into(), library: None, items });
+        rows.push(HomeRow {
+            kind: RowKind::ContinueWatching,
+            title: language.t("rows.continueWatching"),
+            library: None,
+            items,
+        });
     }
     for library in state.catalog.libraries().await? {
         let works = state.catalog.recently_added(library.id, ROW_AT_MOST).await?;
@@ -101,7 +107,7 @@ async fn rows(state: &AppState, profile: Uuid) -> Result<Vec<HomeRow>, CatalogEr
         if !items.is_empty() {
             rows.push(HomeRow {
                 kind: RowKind::RecentlyAdded,
-                title: format!("Recently Added in {}", library.name),
+                title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
                 library: Some(library.id),
                 items,
             });
@@ -374,5 +380,5 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
 
 fn internal(err: &CatalogError) -> Response {
     tracing::error!("the catalog can't be read: {err}");
-    ApiError::new(ErrorCode::Internal, "The catalog couldn't be read.").into_response()
+    ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response()
 }

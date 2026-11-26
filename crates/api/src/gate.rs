@@ -102,7 +102,7 @@ pub(crate) async fn keys_state(State(_): State<AppState>) -> Json<KeysState> {
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn unlock(State(_): State<AppState>, _: Result<Json<KeysRequest>, JsonRejection>) -> Response {
-    ApiError::new(ErrorCode::Conflict, "The server isn't waiting for a backup's keys.").into_response()
+    ApiError::new(ErrorCode::Conflict, "setupKeys.notWaiting").into_response()
 }
 
 async fn gate_state(State(gate): State<Arc<KeysGate>>) -> Json<KeysState> {
@@ -111,34 +111,28 @@ async fn gate_state(State(gate): State<Arc<KeysGate>>) -> Json<KeysState> {
 
 async fn gate_unlock(State(gate): State<Arc<KeysGate>>, request: Result<Json<KeysRequest>, JsonRejection>) -> Response {
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't an answer for the keys.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "setupKeys.notAnswer").into_response();
     };
     let Ok(_unlocking) = gate.unlocking.try_lock() else {
-        return ApiError::new(ErrorCode::Conflict, "Another answer is being checked.").into_response();
+        return ApiError::new(ErrorCode::Conflict, "setupKeys.checking").into_response();
     };
     if *gate.done.borrow() {
-        return ApiError::new(ErrorCode::Conflict, "The server is already starting.").into_response();
+        return ApiError::new(ErrorCode::Conflict, "setupKeys.starting").into_response();
     }
     match gate.gate.check(&request.code) {
         Ok(()) => {}
         Err(GateError::Wrong) => {
-            return ApiError::new(ErrorCode::Forbidden, "The setup code is wrong. It's in the server's log.")
-                .into_response();
+            return ApiError::new(ErrorCode::Forbidden, "auth.wrongSetupCode").into_response();
         }
         Err(GateError::Locked) => {
-            return ApiError::new(
-                ErrorCode::TooManyRequests,
-                "Too many wrong setup codes. Restart the server for a new one.",
-            )
-            .into_response();
+            return ApiError::new(ErrorCode::TooManyRequests, "auth.setupLocked").into_response();
         }
     }
     let passphrase = match (request.passphrase, request.without_keys) {
         (Some(p), false) => Some(Passphrase::new(p)),
         (None, true) => None,
         _ => {
-            return ApiError::new(ErrorCode::BadRequest, "Give the passphrase, or choose to start without the keys.")
-                .into_response();
+            return ApiError::new(ErrorCode::BadRequest, "setupKeys.passphraseOrWithout").into_response();
         }
     };
     match backups::restore::unlock(&gate.data, &gate.checked, passphrase).await {
@@ -146,14 +140,12 @@ async fn gate_unlock(State(gate): State<Arc<KeysGate>>, request: Result<Json<Key
             gate.done.send_replace(true);
             StatusCode::ACCEPTED.into_response()
         }
-        Err(RestoreError::WrongPassphrase(_)) => ApiError::new(
-            ErrorCode::WrongPassphrase,
-            "That passphrase doesn't open this backup's keys. It's the one that was in use when it was made.",
-        )
-        .into_response(),
+        Err(RestoreError::WrongPassphrase(_)) => {
+            ApiError::new(ErrorCode::WrongPassphrase, "serverBackups.wrongPassphrase").into_response()
+        }
         Err(err) => {
             tracing::error!("the backup's keys couldn't be put in place: {err}");
-            ApiError::new(ErrorCode::Internal, "The keys couldn't be put in place.").into_response()
+            ApiError::new(ErrorCode::Internal, "setupKeys.cantPlace").into_response()
         }
     }
 }
@@ -179,8 +171,7 @@ async fn gate_setup() -> Json<crate::auth::SetupState> {
 
 async fn waiting(request: Request) -> Response {
     if crate::layers::is_api(request.uri().path()) {
-        ApiError::new(ErrorCode::Unavailable, "The server is waiting for its backup's keys. Open the web client.")
-            .into_response()
+        ApiError::new(ErrorCode::Unavailable, "setupKeys.waiting").into_response()
     } else {
         crate::web::serve(request).await
     }
@@ -203,20 +194,24 @@ pub fn router(gate: Arc<KeysGate>) -> Router {
 
 async fn only_from_this_site(request: Request, next: Next) -> Response {
     if !crate::layers::from_this_site(&request) {
-        return ApiError::new(
-            ErrorCode::Forbidden,
-            "A change from the web client needs the `X-Requested-With: web` header.",
-        )
-        .into_response();
+        return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
     }
     next.run(request).await
 }
 
 async fn headers(request: Request, next: Next) -> Response {
     let api = crate::layers::is_api(request.uri().path());
+    // No database is open yet, so only the request says the language.
+    let language = request
+        .headers()
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(i18n::from_accept_language)
+        .unwrap_or(i18n::ENGLISH);
     let mut response = next.run(request).await;
     if api {
-        response = crate::layers::in_the_error_shape(response);
+        response =
+            crate::language::localized(crate::layers::in_the_error_shape(response), crate::language::Lang(language));
     }
     let headers = response.headers_mut();
     for (name, value) in crate::layers::HEADERS {

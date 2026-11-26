@@ -20,6 +20,7 @@ catalog.workspace = true
 clap.workspace = true
 context.workspace = true
 db.workspace = true
+i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 jellyfin.workspace = true

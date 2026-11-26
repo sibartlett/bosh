@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 context.workspace = true
 db.workspace = true
+i18n.workspace = true
 jobs.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

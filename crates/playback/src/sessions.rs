@@ -493,7 +493,7 @@ pub enum PlayError {
     /// Every copy's location is offline, or a stream is needed and no
     /// transcoder answers.
     #[error("it can't play now: {0}")]
-    Unavailable(&'static str),
+    Unavailable(Unplayable),
     /// The profile's own sessions holding the limit, which it may stop.
     #[error("the {} limit is reached", .limit.as_str())]
     LimitReached { limit: Limit, sessions: Vec<Uuid> },
@@ -505,6 +505,88 @@ pub enum PlayError {
     TooMany,
     #[error(transparent)]
     Catalog(#[from] CatalogError),
+}
+
+/// Why a work can't play now: [`PlayError::Unavailable`]'s, which the API
+/// says in the request's language and sends as [`Unplayable::as_str`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unplayable {
+    #[error("every copy's location is offline")]
+    Offline,
+    #[error("its source can't be read")]
+    SourceUnreadable,
+    #[error("it has no file")]
+    NoFile,
+    #[error("its connection isn't open")]
+    ConnectionClosed,
+    #[error("its connection isn't a source")]
+    NotASource,
+    #[error("its location can't be opened")]
+    LocationUnopenable,
+    #[error("its file can't be found")]
+    FileMissing,
+    #[error("its file can't be read")]
+    FileUnreadable,
+    #[error("a part plays only as it is")]
+    PartPlaysAsItIs,
+    #[error("the transcoder can't read its file")]
+    TranscoderCantRead,
+    #[error("its subtitle file can't be read")]
+    SubtitlesUnreadable,
+    #[error("the transcoder can't make its stream")]
+    StreamFailed,
+    #[error("the transcoder isn't running")]
+    TranscoderDown,
+    #[error("a part's stream wasn't made")]
+    PartStreamFailed,
+    #[error("the transcoder can't make streams now")]
+    TranscoderBusy,
+}
+
+impl Unplayable {
+    /// Its stable name, for clients to decide by.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::SourceUnreadable => "source_unreadable",
+            Self::NoFile => "no_file",
+            Self::ConnectionClosed => "connection_closed",
+            Self::NotASource => "not_a_source",
+            Self::LocationUnopenable => "location_unopenable",
+            Self::FileMissing => "file_missing",
+            Self::FileUnreadable => "file_unreadable",
+            Self::PartPlaysAsItIs => "part_plays_as_it_is",
+            Self::TranscoderCantRead => "transcoder_cant_read",
+            Self::SubtitlesUnreadable => "subtitles_unreadable",
+            Self::StreamFailed => "stream_failed",
+            Self::TranscoderDown => "transcoder_down",
+            Self::PartStreamFailed => "part_stream_failed",
+            Self::TranscoderBusy => "transcoder_busy",
+        }
+    }
+
+    /// Why, for people: a key of the server's catalogs
+    /// (`crates/i18n/locales`), which the API and the Jellyfin-compatible
+    /// API write in the request's language.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Offline => "play.why.offline",
+            Self::SourceUnreadable => "play.why.sourceUnreadable",
+            Self::NoFile => "play.why.noFile",
+            Self::ConnectionClosed => "play.why.connectionClosed",
+            Self::NotASource => "play.why.notASource",
+            Self::LocationUnopenable => "play.why.locationUnopenable",
+            Self::FileMissing => "play.why.fileMissing",
+            Self::FileUnreadable => "play.why.fileUnreadable",
+            Self::PartPlaysAsItIs => "play.why.partPlaysAsItIs",
+            Self::TranscoderCantRead => "play.why.transcoderCantRead",
+            Self::SubtitlesUnreadable => "play.why.subtitlesUnreadable",
+            Self::StreamFailed => "play.why.streamFailed",
+            Self::TranscoderDown => "play.why.transcoderDown",
+            Self::PartStreamFailed => "play.why.partStreamFailed",
+            Self::TranscoderBusy => "play.why.transcoderBusy",
+        }
+    }
 }
 
 /// What a stream's address answers.
@@ -571,7 +653,7 @@ struct Ended {
 /// Why trying a copy didn't start it.
 enum NotStarted {
     /// This copy can't start: the next is tried.
-    NextCopy(&'static str),
+    NextCopy(Unplayable),
     /// No stream can start now: the next copy is tried, as one played as
     /// it is may, and this is the answer if none does.
     NoStream(PlayError),
@@ -649,7 +731,7 @@ impl Playback {
             candidates = direct;
         }
         self.check_streams(who, request.replaces)?;
-        let mut why = "its source can't be read";
+        let mut why = Unplayable::SourceUnreadable;
         let mut no_stream = None;
         // Once the transcoder can't start a stream, no other copy's stream
         // is asked of it: each may wait a minute. Copies played as they
@@ -1019,7 +1101,7 @@ impl Playback {
     ) -> Result<(Session, bool), NotStarted> {
         let copy = candidate.copy;
         if copy.parts.is_empty() {
-            return Err(NotStarted::NextCopy("it has no file"));
+            return Err(NotStarted::NextCopy(Unplayable::NoFile));
         }
         let decision = &candidate.decision;
         // Each part's own decision and probe: the first part's are the copy's.
@@ -1029,13 +1111,13 @@ impl Playback {
         let mut opened = Vec::with_capacity(copy.parts.len());
         for part in &copy.parts {
             let Some(open) = self.inner.connections.get(part.connection) else {
-                return Err(NotStarted::NextCopy("its connection isn't open"));
+                return Err(NotStarted::NextCopy(Unplayable::ConnectionClosed));
             };
             let Some(backend) = sources_api::source_of(open.as_ref()) else {
-                return Err(NotStarted::NextCopy("its connection isn't a source"));
+                return Err(NotStarted::NextCopy(Unplayable::NotASource));
             };
             let (Ok(source), Ok(path)) = (backend.at(&part.root), SourcePath::new(&part.path)) else {
-                return Err(NotStarted::NextCopy("its location can't be opened"));
+                return Err(NotStarted::NextCopy(Unplayable::LocationUnopenable));
             };
             opened.push((source, path));
         }
@@ -1055,7 +1137,7 @@ impl Playback {
                 match source.locate(path, Reader::Transcoder).await {
                     Ok(locator) => for_transcoder(locator),
                     Err(SourceError::NotFound | SourceError::Offline(_)) => {
-                        return Err(NotStarted::NextCopy("its file can't be found"));
+                        return Err(NotStarted::NextCopy(Unplayable::FileMissing));
                     }
                     Err(err) => {
                         tracing::warn!(copy = %copy.id, "a copy can't be located for the transcoder: {err}");
@@ -1093,11 +1175,11 @@ impl Playback {
                     let size = match source.stat(&path).await {
                         Ok(Some(entry)) => entry.size,
                         Ok(None) | Err(SourceError::NotFound | SourceError::Offline(_)) => {
-                            return Err(NotStarted::NextCopy("its file can't be found"));
+                            return Err(NotStarted::NextCopy(Unplayable::FileMissing));
                         }
                         Err(err) => {
                             tracing::warn!(copy = %copy.id, "a copy's file can't be read: {err}");
-                            return Err(NotStarted::NextCopy("its file can't be read"));
+                            return Err(NotStarted::NextCopy(Unplayable::FileUnreadable));
                         }
                     };
                     let (extension, content_type) = file_type(copy.parts[index].container.as_deref());
@@ -1113,7 +1195,7 @@ impl Playback {
             }
             Some(_) => {
                 let Some(transcoder) = self.inner.transcoders.current() else {
-                    return Err(NotStarted::NoStream(PlayError::Unavailable("the transcoder isn't running")));
+                    return Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::TranscoderDown)));
                 };
                 // The part it starts in, where every part's length is
                 // known: that part's job starts there, the others when the
@@ -1137,7 +1219,7 @@ impl Playback {
                             self.create_job(&transcoder, work, candidate, part, sidecars[index], media, stream, from)
                                 .await
                         }
-                        None => Err(NotStarted::NextCopy("a part plays only as it is")),
+                        None => Err(NotStarted::NextCopy(Unplayable::PartPlaysAsItIs)),
                     };
                     match made {
                         Ok(made) => made_parts[index] = Some(made),
@@ -1158,7 +1240,7 @@ impl Playback {
                     for (created, _) in made_parts.iter().flatten() {
                         end_job(&transcoder, &created.id).await;
                     }
-                    return Err(NotStarted::NoStream(PlayError::Unavailable("a part's stream wasn't made")));
+                    return Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::PartStreamFailed)));
                 }
                 let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
                 for (index, (created, request)) in made_parts.into_iter().enumerate() {
@@ -1240,7 +1322,7 @@ impl Playback {
     ) -> Result<(transcoder_api::JobCreated, JobRequest), NotStarted> {
         let copy = candidate.copy;
         let Some(input) = part.input.clone() else {
-            return Err(NotStarted::NextCopy("the transcoder can't read its file"));
+            return Err(NotStarted::NextCopy(Unplayable::TranscoderCantRead));
         };
         // A subtitle file drawn in is read from its own path. One that
         // can't be is left out: the copy plays without it as it is, where
@@ -1251,7 +1333,7 @@ impl Playback {
                     Some(transcoder_api::SubtitleBurnRequest { stream_index: None, external_path: Some(file.clone()) })
                 }
                 None if candidate.unburned_follows => {
-                    return Err(NotStarted::NextCopy("its subtitle file can't be read"));
+                    return Err(NotStarted::NextCopy(Unplayable::SubtitlesUnreadable));
                 }
                 None => None,
             },
@@ -1280,11 +1362,11 @@ impl Playback {
             // The transcoder can't read this file: another copy may.
             Err(err @ TranscoderError::Refused { status: 400 | 404 | 500, .. }) => {
                 tracing::warn!(copy = %copy.id, "the transcoder can't make a copy's stream: {err}");
-                Err(NotStarted::NextCopy("the transcoder can't make its stream"))
+                Err(NotStarted::NextCopy(Unplayable::StreamFailed))
             }
             Err(err) => {
                 tracing::warn!("the transcoder can't make a stream: {err}");
-                Err(NotStarted::NoStream(PlayError::Unavailable("the transcoder can't make streams now")))
+                Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::TranscoderBusy)))
             }
         }
     }
@@ -2331,7 +2413,7 @@ fn candidates<'a>(
     }
     if found.is_empty() {
         if !reachable {
-            return Err(PlayError::Unavailable("every copy's location is offline"));
+            return Err(PlayError::Unavailable(Unplayable::Offline));
         }
         let mut unique = Vec::new();
         for reason in reasons {

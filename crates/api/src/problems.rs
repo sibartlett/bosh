@@ -130,20 +130,13 @@ pub(crate) async fn retry(
             }
             StatusCode::ACCEPTED.into_response()
         }
-        Ok(RetryProbe::Offline) => ApiError::new(
-            ErrorCode::Conflict,
-            "That file's folder is offline. It's tried again once the folder is back.",
-        )
-        .into_response(),
-        Ok(RetryProbe::NoProblem) => {
-            ApiError::new(ErrorCode::NotFound, "That file has no problem now: it may have been read meanwhile.")
-                .into_response()
-        }
+        Ok(RetryProbe::Offline) => ApiError::new(ErrorCode::Conflict, "problems.folderOffline").into_response(),
+        Ok(RetryProbe::NoProblem) => ApiError::new(ErrorCode::NotFound, "problems.noProblem").into_response(),
         Err(err) => internal(&err),
     }
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {
     tracing::error!("the files with problems can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
 }

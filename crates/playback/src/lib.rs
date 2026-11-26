@@ -38,7 +38,7 @@ pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
 pub use sessions::{
     Change, Limit, PlayError, PlayRequest, PlayState, Playback, Played, PlayedPart, PlayedQuality, PlayedSubtitles,
-    Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Who,
+    Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, Unplayable, Who,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};
 pub use transcoder::{Transcoder, TranscoderError, Transcoders};

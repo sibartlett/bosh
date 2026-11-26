@@ -167,6 +167,7 @@ dependencies = [
  "db",
  "futures-util",
  "http-body-util",
+ "i18n",
  "integrations",
  "jobs",
  "metadata",
@@ -479,6 +480,7 @@ dependencies = [
  "clap",
  "context",
  "db",
+ "i18n",
  "integrations",
  "jellyfin",
  "jobs",
@@ -552,6 +554,7 @@ version = "0.0.0"
 dependencies = [
  "context",
  "db",
+ "i18n",
  "jobs",
  "serde_json",
  "sqlx",
@@ -1629,6 +1632,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "i18n"
+version = "0.0.0"
+dependencies = [
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2087,6 +2098,7 @@ dependencies = [
  "futures-util",
  "hmac",
  "http-body-util",
+ "i18n",
  "integrations",
  "jobs",
  "metadata",
@@ -3118,6 +3130,7 @@ dependencies = [
  "db",
  "futures-util",
  "hmac",
+ "i18n",
  "integrations",
  "jobs",
  "reqwest",

@@ -5,13 +5,14 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use accounts::{Accounts, AccountsError, Device, HashError, Me, Role, SignedIn};
+use accounts::{Accounts, AccountsError, Device, HashError, Me, Refused, Role, SignedIn, WeakPassword, passwords};
 use axum::Json;
 use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use i18n::Text;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -189,39 +190,38 @@ pub(crate) fn error(err: AccountsError) -> Response {
         response
     };
     match err {
-        AccountsError::Invalid { field, message } => {
-            let details = serde_json::json!({ "fields": { field: message } });
-            ApiError::new(ErrorCode::Invalid, format!("Check the {}: {message}.", field.replace('_', " ")))
-                .with_details(details)
-                .into_response()
-        }
+        AccountsError::Invalid { field, why } => ApiError::invalid(field, refused(why)).into_response(),
         AccountsError::WrongNameOrPassword => {
-            ApiError::new(ErrorCode::Unauthorized, "The sign-in name or password is wrong.").into_response()
+            ApiError::new(ErrorCode::Unauthorized, "auth.wrongNameOrPassword").into_response()
         }
-        AccountsError::WrongCode => ApiError::new(
-            ErrorCode::Forbidden,
-            "The setup code is wrong. It's in the server's log, printed when it started.",
-        )
-        .into_response(),
-        AccountsError::SetupDone => {
-            ApiError::new(ErrorCode::Conflict, "The server is already set up. Sign in.").into_response()
+        AccountsError::WrongCode => ApiError::new(ErrorCode::Forbidden, "auth.wrongSetupCode").into_response(),
+        AccountsError::SetupDone => ApiError::new(ErrorCode::Conflict, "auth.alreadySetUp").into_response(),
+        AccountsError::SetupLocked => ApiError::new(ErrorCode::TooManyRequests, "auth.setupLocked").into_response(),
+        AccountsError::TooManyAttempts { retry_after } => {
+            retry(ApiError::new(ErrorCode::TooManyRequests, "auth.tooManyAttempts"), retry_after)
         }
-        AccountsError::SetupLocked => {
-            ApiError::new(ErrorCode::TooManyRequests, "Too many wrong setup codes. Restart the server for a new one.")
-                .into_response()
+        AccountsError::Hash(HashError::Busy) => {
+            retry(ApiError::new(ErrorCode::Unavailable, "auth.busy"), Duration::from_secs(5))
         }
-        AccountsError::TooManyAttempts { retry_after } => retry(
-            ApiError::new(ErrorCode::TooManyRequests, "Too many attempts. Wait a while, then try again."),
-            retry_after,
-        ),
-        AccountsError::Hash(HashError::Busy) => retry(
-            ApiError::new(ErrorCode::Unavailable, "The server is busy signing people in. Try again in a moment."),
-            Duration::from_secs(5),
-        ),
         err @ (AccountsError::Hash(HashError::Failed) | AccountsError::Db(_)) => {
             tracing::error!("signing in failed: {err}");
-            ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+            ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
+    }
+}
+
+/// Why a name or password is refused, for people.
+fn refused(why: Refused) -> Text {
+    match why {
+        Refused::Name => Text::new("auth.nameLength").with("most", accounts::NAME_AT_MOST),
+        Refused::Password(WeakPassword::TooShort) => {
+            Text::new("auth.passwordTooShort").with("least", passwords::PASSWORD_AT_LEAST)
+        }
+        Refused::Password(WeakPassword::TooLong) => {
+            Text::new("auth.passwordTooLong").with("most", passwords::PASSWORD_AT_MOST)
+        }
+        Refused::Password(WeakPassword::IsTheName) => Text::new("auth.passwordIsTheName"),
+        Refused::Password(WeakPassword::Common) => Text::new("auth.passwordCommon"),
     }
 }
 
