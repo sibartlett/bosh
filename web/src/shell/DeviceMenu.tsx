@@ -13,11 +13,21 @@ import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
 
-/** What a target is, for the line under its name. */
+/** What a target is, for the line under its name: a Jellyfin app by its own name ("Swiftfin 1.3"). */
 function kindOf(target: Target): string {
   if (target.kind === "player" && target.device === deviceId()) return t("shell:devices.anotherTab");
+  if (target.kind === "jellyfin_app" && target.app) return target.app;
   const kind = `shell:devices.kinds.${target.kind}`;
-  return i18n.exists(kind) ? t(kind as `shell:devices.kinds.${"player" | "google_cast" | "airplay"}`) : t("shell:devices.player");
+  return i18n.exists(kind)
+    ? t(kind as `shell:devices.kinds.${"player" | "google_cast" | "airplay" | "jellyfin_app"}`)
+    : t("shell:devices.player");
+}
+
+/** A target's icon: a computer for a browser, a phone for a Jellyfin app but on a TV, else a TV. */
+function iconOf(target: Target): "computer" | "phone" | "tv" {
+  if (target.kind === "player") return "computer";
+  if (target.kind === "jellyfin_app" && !/\btv/i.test(`${target.app ?? ""} ${target.name}`)) return "phone";
+  return "tv";
 }
 
 /**
@@ -128,7 +138,7 @@ export function DeviceMenu() {
                 className={row}
                 onClick={() => choose(target)}
               >
-                <Icon name={target.kind === "player" ? "computer" : "tv"} className={rowIcon} />
+                <Icon name={iconOf(target)} className={rowIcon} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{target.name}</span>
                   <small className="truncate text-xs text-muted">

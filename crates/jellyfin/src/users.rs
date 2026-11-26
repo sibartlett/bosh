@@ -38,8 +38,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users", get(users))
         .route("/users/{id}", get(user))
         .route("/sessions/logout", post(logout))
-        .route("/sessions/capabilities", post(accepted))
-        .route("/sessions/capabilities/full", post(accepted))
         .route("/displaypreferences/{id}", get(display_preferences).post(accepted))
 }
 
@@ -421,7 +419,7 @@ async fn authenticate(
     let user = user_dto(&jellyfin, &signed_in.me);
     let now = iso(now_ms(&jellyfin));
     let session_info = SessionInfo {
-        id: hex(signed_in.id),
+        id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
         user_id: user.id.clone(),
         user_name: user.name.clone(),
         client: client.app,
@@ -486,6 +484,8 @@ async fn user(
 /// `POST /Sessions/Logout`: the token it was sent with ends.
 async fn logout(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<StatusCode> {
     jellyfin.inner.accounts.end_jellyfin_token(token.id).await?;
+    // No longer a target now; its socket closes at its next check.
+    jellyfin.forget_app(token.id);
     Ok(StatusCode::NO_CONTENT)
 }
 

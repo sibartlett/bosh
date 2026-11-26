@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 accounts.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
 catalog.workspace = true
 context.workspace = true
 futures-util.workspace = true
@@ -23,6 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sources-api.workspace = true
+targets.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tracing.workspace = true
@@ -41,6 +42,7 @@ sources-local.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 
 [lints]
 workspace = true

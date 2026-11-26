@@ -167,6 +167,18 @@ impl Accounts {
     /// password an administrator set (accounts.md#passwords: setting it
     /// ends the account's tokens, and this holds any made since).
     pub async fn jellyfin_token(&self, token: &str) -> Result<Option<TokenViewer>, AccountsError> {
+        self.jellyfin_token_used(token, true).await
+    }
+
+    /// Who the Jellyfin token `token` is for, as [`Accounts::jellyfin_token`]
+    /// says, without counting this as using it: for a check made on a
+    /// timer (an open `/socket`), so an app left open doesn't keep its
+    /// sign-in from ending when idle.
+    pub async fn jellyfin_token_checked(&self, token: &str) -> Result<Option<TokenViewer>, AccountsError> {
+        self.jellyfin_token_used(token, false).await
+    }
+
+    async fn jellyfin_token_used(&self, token: &str, used: bool) -> Result<Option<TokenViewer>, AccountsError> {
         if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
@@ -189,7 +201,7 @@ impl Accounts {
             role: Role::from_number(row.role),
             device_id: row.device_id,
         };
-        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed).await
+        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, used).await
     }
 
     /// Who the Jellyfin token with id `id` is for, if it's still good: for
@@ -213,16 +225,17 @@ impl Accounts {
             role: Role::from_number(row.role),
             device_id: row.device_id,
         };
-        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed).await
+        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, true).await
     }
 
     /// `viewer`'s token, if it's still good: `held` when its account is
-    /// disabled or holds for its password.
+    /// disabled or holds for its password. `used`: written as used now.
     async fn still_good(
         &self,
         viewer: TokenViewer,
         last_used: i64,
         held: bool,
+        used: bool,
     ) -> Result<Option<TokenViewer>, AccountsError> {
         let now = self.now();
         let ended = now - last_used > ms(JELLYFIN_IDLE);
@@ -234,7 +247,7 @@ impl Accounts {
         }
         // Writing when it was last used keeps it from ending, and shows
         // people; a token that can't be touched now still works.
-        if now - last_used > ms(TOUCH_EVERY) {
+        if used && now - last_used > ms(TOUCH_EVERY) {
             let touched = async {
                 let mut tx = self.inner.db.write().await?;
                 sqlx::query!("UPDATE jellyfin_tokens SET last_used = ?2 WHERE id = ?1", viewer.id, now)

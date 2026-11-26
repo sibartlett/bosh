@@ -771,7 +771,7 @@ pub(crate) fn range_type(s: &MediaStream) -> &'static str {
     }
 }
 
-fn stream_title(s: &MediaStream) -> String {
+pub(crate) fn stream_title(s: &MediaStream) -> String {
     let mut parts: Vec<String> = Vec::new();
     match s.kind {
         StreamKind::Video => {

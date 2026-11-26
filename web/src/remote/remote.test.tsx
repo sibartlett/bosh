@@ -447,3 +447,27 @@ test("cast devices are listed as the menu opens, and Play to one that wants a PI
   expect(await screen.findByText("Playing Heat on Living Room Apple TV.")).toBeTruthy();
   expect(screen.queryByRole("form", { name: "Pair with Living Room Apple TV" })).toBeNull();
 });
+
+test("a Jellyfin app is listed by its device, with its app's name, and paused from the menu", async () => {
+  const sockets = remoteSockets();
+  signedIn({});
+  const user = userEvent.setup();
+  start("/works/w1");
+  const phone = {
+    id: "t-phone",
+    name: "Sam's iPhone",
+    kind: "jellyfin_app",
+    app: "Swiftfin iOS 1.3",
+    can: ["play", "pause", "seek", "next", "previous", "tracks", "stop"],
+    reachable: true,
+    state: { playing: "playing", work: "w1", title: "Heat" },
+  };
+  const socket = await connected(sockets, [phone]);
+  await screen.findByRole("heading", { name: "Heat" });
+  await user.click(screen.getByRole("button", { name: "Casting and remote control" }));
+  const menu = within(screen.getByRole("dialog", { name: "Casting and remote control" }));
+  expect(menu.getByRole("button", { name: /Sam's iPhone/ }).textContent).toContain("Swiftfin iOS 1.3 · Playing Heat");
+  await user.click(menu.getByRole("button", { name: /Sam's iPhone/ }));
+  await user.click(menu.getByRole("button", { name: "Pause Heat on Sam's iPhone" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-phone", command: { type: "pause" } });
+});

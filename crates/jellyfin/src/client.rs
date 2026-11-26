@@ -137,6 +137,12 @@ pub(crate) fn query_value(query: Option<&str>, names: &[&str]) -> Option<String>
 pub(crate) struct Q(Vec<(String, String)>);
 
 impl Q {
+    /// A query of these pairs, as an address would give them.
+    #[cfg(test)]
+    pub(crate) fn from_pairs(pairs: &[(&str, &str)]) -> Self {
+        Self(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
     }

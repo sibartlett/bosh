@@ -22,10 +22,13 @@ mod ids;
 mod items;
 mod play;
 mod profile;
+mod sessions;
+mod socket;
 mod users;
 mod watched;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
 use accounts::{Accounts, TokenViewer};
 use axum::Router;
@@ -44,6 +47,7 @@ use tracing::Instrument;
 pub use client::Client;
 use client::query_value;
 use ids::Keys;
+pub use socket::{CLOSE_SIGNED_OUT, SESSION_CHECKED_EVERY, UNCHECKED_AT_MOST};
 
 /// The Jellyfin version apps are told. They check it: some take no server
 /// older than a recent version, and read three or four numbers only.
@@ -55,6 +59,9 @@ pub const PRODUCT: &str = "Jellyfin Server";
 const SERVER_NAME: &str = "Bosh";
 /// Request bodies' limit: sign-ins, reports and device profiles are small.
 const BODY_LIMIT: usize = 256 * 1024;
+/// How many library changes a socket may fall behind on: past that, it
+/// misses them, as apps read the libraries again anyway.
+const LIBRARY_CHANGES_KEPT: usize = 64;
 
 /// The first segments of the paths only Jellyfin's API has, lowercase:
 /// every family of its API, those answered and those not yet. Requests
@@ -141,6 +148,19 @@ struct Inner {
     /// (`Api::server_language`), which forgets it when Settings → Server
     /// changes it.
     server_language: i18n::ServerLanguage,
+    /// What remotes play on and control: the server's own
+    /// ([`Jellyfin::with_targets`]), else this API's alone.
+    targets: OnceLock<targets::Targets>,
+    /// The apps heard from: what each can do, its socket, and its place
+    /// among the targets.
+    apps: Mutex<sessions::Apps>,
+    /// Libraries whose titles changed ([`Jellyfin::library_changed`]).
+    library_changes: tokio::sync::broadcast::Sender<uuid::Uuid>,
+    /// How often a socket checks its sign-in: set by
+    /// [`Jellyfin::with_session_check`].
+    session_check: OnceLock<Duration>,
+    /// Set when the server stops: sockets close.
+    stopping: tokio::sync::watch::Sender<bool>,
 }
 
 impl Jellyfin {
@@ -173,8 +193,44 @@ impl Jellyfin {
                 plays: Mutex::default(),
                 starting: tokio::sync::Mutex::new(()),
                 server_language,
+                targets: OnceLock::new(),
+                apps: Mutex::default(),
+                library_changes: tokio::sync::broadcast::Sender::new(LIBRARY_CHANGES_KEPT),
+                session_check: OnceLock::new(),
+                stopping: tokio::sync::watch::Sender::new(false),
             }),
         }
+    }
+
+    /// Lists and controls `targets`, the server's own, where Jellyfin apps
+    /// join as players (jellyfin.md#sessions-and-remote-control). Called
+    /// before the API answers anything.
+    pub fn with_targets(self, targets: targets::Targets) -> Self {
+        let _ = self.inner.targets.set(targets);
+        self
+    }
+
+    /// Sockets check their sign-in every `every`, not every
+    /// [`SESSION_CHECKED_EVERY`]: for tests.
+    pub fn with_session_check(self, every: Duration) -> Self {
+        let _ = self.inner.session_check.set(every);
+        self
+    }
+
+    /// The targets apps list and control, and join.
+    pub(crate) fn targets(&self) -> &targets::Targets {
+        self.inner.targets.get_or_init(targets::Targets::new)
+    }
+
+    /// Tells apps whose profile may see `library` that its titles changed
+    /// (`LibraryChanged`): after a scan, matching or a refresh.
+    pub fn library_changed(&self, library: uuid::Uuid) {
+        let _ = self.inner.library_changes.send(library);
+    }
+
+    /// The server is stopping: sockets close.
+    pub fn stop(&self) {
+        self.inner.stopping.send_replace(true);
     }
 
     fn plays(&self) -> MutexGuard<'_, play::Plays> {
@@ -215,6 +271,8 @@ impl Jellyfin {
             .merge(items::routes())
             .merge(play::routes())
             .merge(watched::routes())
+            .merge(sessions::routes())
+            .merge(socket::routes())
             .fallback(|| async { JfError::NotFound })
             .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
             .layer(middleware::from_fn_with_state(self.clone(), every_answer))
@@ -322,6 +380,7 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
 #[derive(Debug)]
 pub(crate) enum JfError {
     Unauthorized,
+    Forbidden,
     NotFound,
     /// Why, as a key of the server's catalogs (`crates/i18n/locales`).
     BadRequest(&'static str),
@@ -342,6 +401,7 @@ impl IntoResponse for JfError {
         let retry_after = if let Self::TooMany(seconds) = self { Some(seconds) } else { None };
         let (status, words) = match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, None),
+            Self::Forbidden => (StatusCode::FORBIDDEN, None),
             Self::NotFound => (StatusCode::NOT_FOUND, None),
             Self::BadRequest(why) => (StatusCode::BAD_REQUEST, Some(Text::new(why))),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, Some(Text::new("jellyfin.tooManyAttempts"))),

@@ -797,7 +797,9 @@ export function PlayerPage(props: {
       case "stop":
         props.onClose();
         return true;
+      // The web player doesn't say it takes these.
       case "next":
+      case "previous":
         return false;
     }
   };

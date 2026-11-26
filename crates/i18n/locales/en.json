@@ -227,7 +227,15 @@
     "noVideoConversion": "This server doesn't convert video, and no copy plays as it is.",
     "noConversion": "This profile plays only files as they are, and no copy plays as it is.",
     "tooManyStreams": "Too many streams play at once.",
-    "tooManyAttempts": "Too many attempts. Try again later."
+    "tooManyAttempts": "Too many attempts. Try again later.",
+    "notAWebSocket": "This address takes only a WebSocket.",
+    "notSupported": "That session doesn't take that.",
+    "noItem": "Say which title to play, with ItemIds.",
+    "noPosition": "Say where to move to, with SeekPositionTicks.",
+    "noVolume": "Say the volume, with Volume, from 0 to 100.",
+    "noIndex": "Say which track, with Index.",
+    "titleNotSeen": "That app's profile can't play that title.",
+    "unreadable": "Something failed in the server. Try again in a moment."
   },
   "remote": {
     "notThere": "That player isn't there any more.",

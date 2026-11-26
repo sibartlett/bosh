@@ -29,7 +29,8 @@
 //! refusing a command.
 //!
 //! Watching together's messages join here (playback.md#watching-together),
-//! and Jellyfin apps' sessions join as targets of their own with phase 1c.
+//! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
+//! listed and controlled here like any other.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -214,6 +215,10 @@ pub(crate) struct TargetInfo {
     /// tabs by it.
     #[serde(skip_serializing_if = "Option::is_none")]
     device: Option<Uuid>,
+    /// For a Jellyfin app, the app's name and version, as it says them
+    /// ("Swiftfin 1.3"); its `name` is its device's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app: Option<String>,
     /// Whether this profile's commands reach it. A player on another
     /// profile of the account is listed, without what it plays, but can't
     /// be controlled until switching profile lands (phase 1b).
@@ -225,33 +230,6 @@ pub(crate) struct TargetInfo {
     problem: Option<String>,
 }
 
-/// A target's name: the one it was given, or else its browser and system
-/// worded in `language`.
-fn name(language: Lang, description: &Description) -> String {
-    if !description.name.is_empty() || description.kind != TargetKind::Player {
-        return description.name.clone();
-    }
-    let browser = Text::new(match description.browser {
-        Some(Browser::Chrome) => "remote.browser.chrome",
-        Some(Browser::Edge) => "remote.browser.edge",
-        Some(Browser::Firefox) => "remote.browser.firefox",
-        Some(Browser::Opera) => "remote.browser.opera",
-        Some(Browser::Safari) => "remote.browser.safari",
-        None => "remote.aBrowser",
-    });
-    let Some(system) = description.system else { return browser.render(language.0) };
-    let system = Text::new(match system {
-        System::Iphone => "remote.system.iphone",
-        System::Ipad => "remote.system.ipad",
-        System::Android => "remote.system.android",
-        System::Chromeos => "remote.system.chromeos",
-        System::Mac => "remote.system.mac",
-        System::Windows => "remote.system.windows",
-        System::Linux => "remote.system.linux",
-    });
-    Text::new("remote.browserOn").with_words("browser", browser).with_words("system", system).render(language.0)
-}
-
 impl TargetInfo {
     /// `listed`, its words in `language`.
     fn new(language: Lang, mut listed: targets::Listed) -> Self {
@@ -260,12 +238,13 @@ impl TargetInfo {
         let worded = description.name.is_empty() && description.kind == TargetKind::Player;
         Self {
             id: listed.id,
-            name: name(language, &description),
+            name: description.worded(language.0),
             browser: description.browser.filter(|_| worded),
             system: description.system.filter(|_| worded),
             kind: description.kind,
             can: description.can,
             device: description.device,
+            app: description.app,
             reachable: listed.reachable,
             state: listed.state,
             problem,
@@ -1081,6 +1060,7 @@ impl Remote {
                     device: Some(hello.device),
                     browser: hello.browser,
                     system: hello.system,
+                    app: None,
                 },
             }),
             state: Mutex::new(TargetState::default()),
@@ -1187,6 +1167,7 @@ mod tests {
                 device: None,
                 browser: None,
                 system: None,
+                app: None,
             },
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
             reachable: true,

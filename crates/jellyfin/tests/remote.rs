@@ -1,0 +1,783 @@
+//! Sessions and remote control as Moonfin and Swiftfin use them: an app's
+//! socket and its keep-alives, closing when the sign-in ends; an app as a
+//! target the web client controls; an app controlling the account's other
+//! sessions; and never another account's.
+
+#![allow(clippy::unwrap_used)]
+
+mod shapes;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use api::{Api, SESSION_COOKIE, SessionAuth};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use futures_util::{SinkExt, StreamExt};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const MOONFIN: &str = r#"MediaBrowser Client="Moonfin", Device="Pixel", DeviceId="pixel-1", Version="1.0""#;
+const SWIFTFIN: &str = r#"MediaBrowser Client="Swiftfin iOS", Device="iPhone", DeviceId="iphone-1", Version="1.3""#;
+const TICKS_PER_MS: i64 = 10_000;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    router: Router,
+    address: SocketAddr,
+    jellyfin: jellyfin::Jellyfin,
+    accounts: accounts::Accounts,
+    /// Sam's session cookie, in the web client.
+    sam: String,
+    /// Alex's, another account's.
+    alex: String,
+    work: Uuid,
+    library: Uuid,
+}
+
+/// A server with two accounts and one movie, whose app sockets check their
+/// sign-in every second, serving on a port of its own.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
+    let sam = format!("{SESSION_COOKIE}={}", signed_in.token.expose());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let film = media.path().join("Heat (1995).mp4");
+    std::fs::write(&film, vec![7u8; 4096]).unwrap();
+    let file = std::fs::File::options().write(true).open(&film).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(location, || false).await.unwrap();
+    let info = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(6_000_000),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                language: Some("eng".into()),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    catalog.recount_copy_durations(None).await.unwrap();
+    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let api = Api::new(
+        context.clone(),
+        db,
+        accounts.clone(),
+        catalog.clone(),
+        connections,
+        jobs,
+        Arc::new(SessionAuth::new(accounts.clone())),
+    )
+    .with_playback(playback.clone())
+    .with_session_check(Duration::from_secs(1));
+    let jellyfin = jellyfin::Jellyfin::new(
+        context,
+        accounts.clone(),
+        catalog,
+        playback,
+        None,
+        limits::Seer::new(profile_limits, Arc::new(accounts.clone())),
+        &[5; 32],
+        api.server_language(),
+    )
+    .with_targets(api.targets().clone())
+    .with_session_check(Duration::from_secs(1));
+    let api = api.with_front(Arc::new({
+        let jellyfin = jellyfin.clone();
+        move |router| jellyfin.in_front_of(router)
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(api.serve(listener));
+    let mut server = Server {
+        _dir: dir,
+        _media: media,
+        clock,
+        router: api.router(),
+        address,
+        jellyfin,
+        accounts,
+        sam,
+        alex: String::new(),
+        work,
+        library: library.library.id,
+    };
+    server.alex = server.join("alex").await;
+    server
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+impl Server {
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// Someone joins by Sam's invitation: their session cookie.
+    async fn join(&self, name: &str) -> String {
+        let web = [("cookie", self.sam.as_str()), ("x-requested-with", "web")];
+        let made =
+            self.send(Method::POST, "/api/v1/invitations", Some(json!({ "role": "member", "note": name })), &web).await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+        let code = json(made).await["code"].as_str().unwrap().to_owned();
+        let body = json!({ "code": code, "name": name, "password": PASSWORD });
+        let accepted = self
+            .send(Method::POST, "/api/v1/auth/invitations/accept", Some(body), &[("x-requested-with", "web")])
+            .await;
+        assert_eq!(accepted.status(), StatusCode::OK);
+        let cookie = accepted.headers().get("set-cookie").unwrap().to_str().unwrap();
+        cookie.split(';').next().unwrap().to_owned()
+    }
+
+    /// Signs `name` in from the app `app` says it is: its token, and its
+    /// user's id.
+    async fn sign_in(&self, app: &str, name: &str) -> (String, String) {
+        let body = json!({ "Username": name, "Pw": PASSWORD });
+        let answer = self.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", app)]).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json(answer).await;
+        (answer["AccessToken"].as_str().unwrap().to_owned(), answer["User"]["Id"].as_str().unwrap().to_owned())
+    }
+
+    /// A request from the app `app` says it is, with `token`.
+    async fn app(&self, app: &str, token: &str, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let authorization = format!(r#"{app}, Token="{token}""#);
+        self.send(method, uri, body, &[("authorization", &authorization)]).await
+    }
+
+    fn id(&self) -> String {
+        self.work.simple().to_string()
+    }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// An app's socket, as Moonfin opens it: the token in the query alone.
+async fn app_socket(s: &Server, token: &str) -> Socket {
+    let request = format!("ws://{}/socket?ApiKey={token}", s.address).into_client_request().unwrap();
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// The web client's remote socket, signed in with `cookie`.
+async fn web_socket(s: &Server, cookie: &str) -> Socket {
+    let mut request = format!("ws://{}/api/v1/remote", s.address).into_client_request().unwrap();
+    request.headers_mut().insert("cookie", cookie.parse().unwrap());
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// The next message as JSON (5 s at most); `{"closed": code}` when the
+/// socket closed.
+async fn next(socket: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap();
+        match message {
+            Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
+            Some(Ok(Message::Binary(bytes))) => return serde_json::from_slice(&bytes).unwrap(),
+            Some(Ok(Message::Close(frame))) => return json!({ "closed": frame.map(|f| u16::from(f.code)) }),
+            Some(Ok(_)) => {}
+            None | Some(Err(_)) => return json!({ "closed": null }),
+        }
+    }
+}
+
+/// The next message an app is sent of type `kind`, past others.
+async fn next_of(socket: &mut Socket, kind: &str) -> Value {
+    loop {
+        let message = next(socket).await;
+        assert!(message.get("closed").is_none(), "closed waiting for {kind}: {message}");
+        if message["MessageType"] == kind {
+            return message;
+        }
+    }
+}
+
+/// The next message the web client is sent that `wanted`, past others.
+async fn until(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let message = next(socket).await;
+        assert!(message.get("closed").is_none(), "closed: {message}");
+        if wanted(&message) {
+            return message;
+        }
+    }
+}
+
+/// The target `id` as the web client is told of it next.
+async fn target(socket: &mut Socket, id: &str) -> Value {
+    let message = until(socket, |m| {
+        m["type"] == "target" && m["target"]["id"] == id
+            || m["type"] == "targets" && m["targets"].as_array().unwrap().iter().any(|t| t["id"] == id)
+    })
+    .await;
+    if message["type"] == "target" {
+        return message["target"].clone();
+    }
+    message["targets"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone()
+}
+
+async fn say(socket: &mut Socket, message: Value) {
+    socket.send(Message::Text(message.to_string().into())).await.unwrap();
+}
+
+/// Moonfin's capabilities, as it sends them as its socket opens.
+fn moonfin_capabilities() -> Value {
+    json!({
+        "PlayableMediaTypes": ["Audio", "Video"],
+        "SupportsMediaControl": true,
+        "SupportedCommands": [
+            "DisplayMessage", "SetVolume", "Mute", "Unmute", "ToggleMute", "SetAudioStreamIndex",
+            "SetSubtitleStreamIndex", "VolumeUp", "VolumeDown", "MoveUp", "Select", "Back",
+        ],
+    })
+}
+
+/// Swiftfin's, as query parameters, repeated.
+const SWIFTFIN_CAPABILITIES: &str = "/Sessions/Capabilities?playableMediaTypes=Video&supportedCommands=DisplayContent\
+    &supportedCommands=Play&supportedCommands=PlayMediaSource&supportedCommands=PlayState\
+    &supportedCommands=PlayTrailers&supportedCommands=SetAudioStreamIndex\
+    &supportedCommands=SetMaxStreamingBitrate&supportedCommands=SetSubtitleStreamIndex&supportsMediaControl=true";
+
+/// An app's id as a target: as `GET /Sessions` lists it, in the web
+/// client's form.
+fn as_target(id: &str) -> String {
+    Uuid::parse_str(id).unwrap().to_string()
+}
+
+/// Sam's Moonfin, signed in, its capabilities said and its socket open,
+/// past its first message: its token, its socket, and its id as a target.
+async fn moonfin(s: &Server) -> (String, Socket, String) {
+    let (token, _) = s.sign_in(MOONFIN, "sam").await;
+    let said = s.app(MOONFIN, &token, Method::POST, "/Sessions/Capabilities/Full", Some(moonfin_capabilities())).await;
+    assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    let mut socket = app_socket(s, &token).await;
+    let hello = next(&mut socket).await;
+    assert_eq!(hello["MessageType"], "ForceKeepAlive");
+    assert_eq!(hello["Data"], 60, "the keep-alive Jellyfin asks for");
+    assert_eq!(hello["MessageId"].as_str().unwrap().len(), 32, "a Guid as Jellyfin writes it");
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+    let id = sessions[0]["Id"].as_str().unwrap().to_owned();
+    (token, socket, as_target(&id))
+}
+
+#[tokio::test]
+async fn an_apps_socket_keeps_alive_as_jellyfins_does() {
+    let s = server().await;
+    let (token, _) = s.sign_in(SWIFTFIN, "sam").await;
+    // Swiftfin opens it with its header too, and sends binary frames.
+    let mut request =
+        format!("ws://{}/socket?ApiKey={token}&deviceId=iphone-1", s.address).into_client_request().unwrap();
+    request.headers_mut().insert("authorization", format!("{SWIFTFIN}, Token=\"{token}\"").parse().unwrap());
+    let mut socket = tokio_tungstenite::connect_async(request).await.unwrap().0;
+    assert_eq!(next(&mut socket).await["MessageType"], "ForceKeepAlive");
+    socket.send(Message::Binary(br#"{"MessageType":"KeepAlive"}"#.to_vec().into())).await.unwrap();
+    let answer = next(&mut socket).await;
+    assert_eq!(answer["MessageType"], "KeepAlive", "answered, as Swiftfin waits for");
+    assert!(answer.get("Data").is_none());
+
+    // The sessions feed Moonfin and Swiftfin ask for.
+    say(&mut socket, json!({ "MessageType": "SessionsStart", "Data": "0,1500" })).await;
+    let feed = next_of(&mut socket, "Sessions").await;
+    assert!(feed["Data"].is_array());
+
+    // Silent for 45 seconds, it's reminded; for 60, it's closed.
+    s.clock.advance(Duration::from_secs(46));
+    assert_eq!(next_of(&mut socket, "ForceKeepAlive").await["Data"], 60);
+    s.clock.advance(Duration::from_secs(15));
+    loop {
+        let message = next(&mut socket).await;
+        if let Some(code) = message.get("closed") {
+            assert_eq!(code, 4408);
+            break;
+        }
+    }
+
+    let refused = format!("ws://{}/socket?ApiKey={}", s.address, "0".repeat(64)).into_client_request().unwrap();
+    assert!(tokio_tungstenite::connect_async(refused).await.is_err(), "no socket for a token that isn't one");
+}
+
+#[tokio::test]
+async fn an_apps_socket_closes_when_its_sign_in_ends() {
+    let s = server().await;
+    let (token, mut socket, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    assert_eq!(target(&mut web, &id).await["kind"], "jellyfin_app");
+
+    // Signing out in the app: no target at once, and the socket closes at
+    // its next check.
+    let out = s.app(MOONFIN, &token, Method::POST, "/Sessions/Logout", None).await;
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+    loop {
+        let message = next(&mut socket).await;
+        if let Some(code) = message.get("closed") {
+            assert_eq!(code, jellyfin::CLOSE_SIGNED_OUT);
+            break;
+        }
+    }
+
+    // A sign-in ended elsewhere (Settings → Devices) closes it too.
+    let (token, mut socket, id) = moonfin(&s).await;
+    assert_eq!(target(&mut web, &id).await["name"], "Pixel");
+    let viewer = s.accounts.jellyfin_token(&token).await.unwrap().unwrap();
+    s.accounts.end_jellyfin_token(viewer.id).await.unwrap();
+    loop {
+        let message = next(&mut socket).await;
+        if let Some(code) = message.get("closed") {
+            assert_eq!(code, jellyfin::CLOSE_SIGNED_OUT);
+            break;
+        }
+    }
+    until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+}
+
+#[tokio::test]
+async fn the_web_client_controls_an_app_with_its_socket_open() {
+    let s = server().await;
+    let (token, mut moonfin, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    let listed = target(&mut web, &id).await;
+    assert_eq!(listed["kind"], "jellyfin_app");
+    assert_eq!(listed["name"], "Pixel", "its device's name");
+    assert_eq!(listed["app"], "Moonfin 1.0");
+    assert_eq!(listed["reachable"], true);
+    assert_eq!(listed["can"], json!(["play", "pause", "seek", "next", "previous", "tracks", "stop", "volume"]));
+
+    // Its state is its reports'.
+    let report = json!({
+        "ItemId": s.id(), "PositionTicks": 60_000 * TICKS_PER_MS, "IsPaused": false,
+        "VolumeLevel": 80, "IsMuted": false, "AudioStreamIndex": 1, "SubtitleStreamIndex": -1,
+    });
+    let reported = s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Progress", Some(report)).await;
+    assert_eq!(reported.status(), StatusCode::NO_CONTENT);
+    let state = until(&mut web, |m| m["type"] == "target" && m["target"]["state"]["playing"] == "playing").await;
+    let state = &state["target"]["state"];
+    assert_eq!(state["title"], "Heat");
+    assert_eq!(state["position_ms"], 60_000);
+    assert_eq!(state["duration_ms"], 6_000_000);
+    assert_eq!(state["volume"], json!({ "level": 80, "muted": false }));
+    assert_eq!(state["audio"], 1);
+    assert!(state.get("subtitles").is_none(), "none showing");
+    assert_eq!(state["audio_tracks"][0]["id"], 1);
+
+    // Commands go over its socket as Jellyfin's messages.
+    let commands = [
+        (json!({ "type": "pause" }), "Playstate", json!({ "Command": "Pause" })),
+        (json!({ "type": "resume" }), "Playstate", json!({ "Command": "Unpause" })),
+        (
+            json!({ "type": "seek", "position_ms": 90_000 }),
+            "Playstate",
+            json!({ "Command": "Seek", "SeekPositionTicks": 90_000 * TICKS_PER_MS }),
+        ),
+        (json!({ "type": "next" }), "Playstate", json!({ "Command": "NextTrack" })),
+        (json!({ "type": "previous" }), "Playstate", json!({ "Command": "PreviousTrack" })),
+        (json!({ "type": "stop" }), "Playstate", json!({ "Command": "Stop" })),
+        (
+            json!({ "type": "volume", "level": 30 }),
+            "GeneralCommand",
+            json!({ "Name": "SetVolume", "Arguments": { "Volume": "30" } }),
+        ),
+        (json!({ "type": "volume", "muted": true }), "GeneralCommand", json!({ "Name": "Mute", "Arguments": {} })),
+        (
+            json!({ "type": "tracks", "subtitles": null }),
+            "GeneralCommand",
+            json!({ "Name": "SetSubtitleStreamIndex", "Arguments": { "Index": "-1" } }),
+        ),
+    ];
+    let sam = s.accounts.jellyfin_token(&token).await.unwrap().unwrap().profile.simple().to_string();
+    for (n, (command, kind, data)) in commands.into_iter().enumerate() {
+        say(&mut web, json!({ "type": "command", "id": n, "target": id, "command": command })).await;
+        let message = next_of(&mut moonfin, kind).await;
+        for (key, value) in data.as_object().unwrap() {
+            assert_eq!(&message["Data"][key], value, "{command}: {message}");
+        }
+        assert_eq!(message["Data"]["ControllingUserId"], sam.as_str());
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+    }
+    // Both tracks: one message each.
+    say(&mut web, json!({ "type": "command", "id": 50, "target": id, "command": { "type": "tracks", "audio": 1, "subtitles": 2 } }))
+        .await;
+    let audio = next_of(&mut moonfin, "GeneralCommand").await;
+    assert_eq!(audio["Data"]["Name"], "SetAudioStreamIndex");
+    assert_eq!(audio["Data"]["Arguments"]["Index"], "1");
+    let subtitles = next_of(&mut moonfin, "GeneralCommand").await;
+    assert_eq!(subtitles["Data"]["Arguments"], json!({ "Index": "2" }));
+
+    // A stop report: nothing plays.
+    let stopped = json!({ "ItemId": s.id(), "PositionTicks": 130_000 * TICKS_PER_MS });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Stopped", Some(stopped)).await;
+    until(&mut web, |m| m["type"] == "target" && m["target"]["id"] == id && m["target"]["state"]["playing"] == "idle")
+        .await;
+
+    // Play, from the profile's resume point: where it stopped.
+    say(&mut web, json!({ "type": "command", "id": 60, "target": id, "command": { "type": "play", "work": s.work } }))
+        .await;
+    let play = next_of(&mut moonfin, "Play").await;
+    assert_eq!(play["Data"]["ItemIds"], json!([s.id()]));
+    assert_eq!(play["Data"]["PlayCommand"], "PlayNow");
+    assert_eq!(play["Data"]["StartPositionTicks"], 130_000 * TICKS_PER_MS);
+    until(&mut web, |m| m["type"] == "done" && m["id"] == 60).await;
+
+    // Swiftfin takes no volume.
+    let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
+    assert_eq!(
+        s.app(SWIFTFIN, &swift, Method::POST, SWIFTFIN_CAPABILITIES, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let mut swiftfin = app_socket(&s, &swift).await;
+    next(&mut swiftfin).await;
+    let listed = until(&mut web, |m| m["type"] == "target" && m["target"]["app"] == "Swiftfin iOS 1.3").await;
+    assert_eq!(listed["target"]["can"], json!(["play", "pause", "seek", "next", "previous", "tracks", "stop"]));
+
+    // Its socket closed, it's no target.
+    moonfin.close(None).await.unwrap();
+    until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+}
+
+#[tokio::test]
+async fn an_app_stays_a_target_through_what_it_says_again() {
+    let s = server().await;
+    let (token, mut first, id) = moonfin(&s).await;
+    let hex = Uuid::parse_str(&id).unwrap().simple().to_string();
+    let mut web = web_socket(&s, &s.sam).await;
+    target(&mut web, &id).await;
+    let pause = |n: u64| json!({ "type": "command", "id": n, "target": id, "command": { "type": "pause" } });
+
+    // Its capabilities said again, as Moonfin does each time it connects,
+    // now without volume: still a target, as it now is, commands still
+    // reaching it.
+    let mut less = moonfin_capabilities();
+    less["SupportedCommands"] = json!(["SetAudioStreamIndex", "SetSubtitleStreamIndex"]);
+    let said = s.app(MOONFIN, &token, Method::POST, "/Sessions/Capabilities/Full", Some(less)).await;
+    assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    let changed = target(&mut web, &id).await;
+    assert_eq!(changed["can"], json!(["play", "pause", "seek", "next", "previous", "tracks", "stop"]));
+    say(&mut web, pause(1)).await;
+    next_of(&mut first, "Playstate").await;
+    until(&mut web, |m| m["type"] == "done" && m["id"] == 1).await;
+
+    // A second socket of its; the first closed, commands go to the second.
+    let mut second = app_socket(&s, &token).await;
+    next(&mut second).await;
+    first.close(None).await.unwrap();
+    // Sent again until the server has seen the first close: those sent
+    // before went to the first.
+    let mut reached = false;
+    for n in 2..40 {
+        say(&mut web, pause(n)).await;
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+        if let Ok(message) = tokio::time::timeout(Duration::from_millis(100), next_of(&mut second, "Playstate")).await {
+            assert_eq!(message["Data"]["Command"], "Pause");
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "the second socket was never sent the command");
+
+    // A stop for another title, which came late, leaves what plays.
+    let progress = json!({ "ItemId": s.id(), "PositionTicks": 60_000 * TICKS_PER_MS, "IsPaused": false });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(progress)).await;
+    until(&mut web, |m| m["type"] == "target" && m["target"]["state"]["playing"] == "playing").await;
+    let other = json!({ "ItemId": "0123456789abcdef0123456789abcdef", "PositionTicks": 0 });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Stopped", Some(other)).await;
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+    assert_eq!(sessions[0]["NowPlayingItem"]["Id"], s.id(), "{sessions}");
+
+    // Swiftfin, its socket not open: listed to itself, as Jellyfin lists
+    // an app's own session, under the id its sign-in gave; no target.
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let answer = s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", SWIFTFIN)]).await;
+    let answer = json(answer).await;
+    let swift = answer["AccessToken"].as_str().unwrap().to_owned();
+    let own = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    assert_eq!(own.as_array().unwrap().len(), 1, "before it said what it can do: {own}");
+    assert_eq!(own[0]["Id"], answer["SessionInfo"]["Id"]);
+    s.app(SWIFTFIN, &swift, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let own = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    assert_eq!(own.as_array().unwrap().len(), 1, "{own}");
+    assert_eq!(own[0]["Id"], answer["SessionInfo"]["Id"], "the id its sign-in gave");
+    assert_eq!(own[0]["SupportsRemoteControl"], false);
+    let controllable = format!("/Sessions?ControllableByUserId={}", answer["User"]["Id"].as_str().unwrap());
+    let listed = json(s.app(SWIFTFIN, &swift, Method::GET, &controllable, None).await).await;
+    assert!(listed.as_array().unwrap().iter().all(|l| l["Id"] != own[0]["Id"]), "{listed}");
+    assert!(listed.as_array().unwrap().iter().any(|l| l["Id"] == hex.as_str()), "Moonfin: {listed}");
+
+    // What Swiftfin didn't say it takes isn't sent it.
+    let mut swiftfin = app_socket(&s, &swift).await;
+    next(&mut swiftfin).await;
+    let swift_id = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await[0]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let message = json!({ "Header": "Hi", "Text": "there" });
+    let shown = s.app(MOONFIN, &token, Method::POST, &format!("/Sessions/{swift_id}/Message"), Some(message)).await;
+    assert_eq!(shown.status(), StatusCode::BAD_REQUEST);
+    let muted = s.app(MOONFIN, &token, Method::POST, &format!("/Sessions/{swift_id}/Command/Mute"), None).await;
+    assert_eq!(muted.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn another_accounts_apps_are_never_listed_or_reached() {
+    let s = server().await;
+    let (_, mut moonfin, id) = moonfin(&s).await;
+    let mut alex = web_socket(&s, &s.alex).await;
+    let everything = until(&mut alex, |m| m["type"] == "targets").await;
+    assert!(everything["targets"].as_array().unwrap().iter().all(|t| t["id"] != id), "{everything}");
+    say(&mut alex, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
+    let refused = until(&mut alex, |m| m["id"] == 1).await;
+    assert_eq!(refused["type"], "error");
+    assert_eq!(refused["code"], "not_found");
+
+    // Alex's own app lists no session of Sam's, and reaches none.
+    let (theirs, alexs_user) = s.sign_in(MOONFIN, "alex").await;
+    let listed = json(s.app(MOONFIN, &theirs, Method::GET, "/Sessions", None).await).await;
+    assert!(listed.as_array().unwrap().iter().all(|session| session["Id"] != id.replace('-', "")), "{listed}");
+    let paused = s.app(MOONFIN, &theirs, Method::POST, &format!("/Sessions/{id}/Playing/Pause"), None).await;
+    assert_eq!(paused.status(), StatusCode::NOT_FOUND);
+    let shown = json!({ "Header": "Hi", "Text": "From Alex" });
+    let message = s.app(MOONFIN, &theirs, Method::POST, &format!("/Sessions/{id}/Message"), Some(shown)).await;
+    assert_eq!(message.status(), StatusCode::NOT_FOUND);
+    let sams =
+        json(s.app(MOONFIN, &theirs, Method::GET, &format!("/Sessions?ControllableByUserId={alexs_user}"), None).await)
+            .await;
+    assert!(sams.as_array().unwrap().iter().all(|session| session["Id"] != id.replace('-', "")));
+
+    // Nothing reached Sam's app.
+    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
+    assert_eq!(next(&mut moonfin).await["MessageType"], "KeepAlive", "nothing came before");
+}
+
+#[tokio::test]
+async fn an_app_controls_its_accounts_other_sessions() {
+    let s = server().await;
+    let (token, mut moonfin, moonfins) = moonfin(&s).await;
+    // The web client, as a player.
+    let mut player = web_socket(&s, &s.sam).await;
+    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
+    say(&mut player, json!({ "type": "hello", "device": Uuid::from_u128(9), "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
+        .await;
+    let announced = until(&mut player, |m| m["type"] == "announced").await;
+    let web = announced["id"].as_str().unwrap().replace('-', "");
+
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "the web player, and the app itself: {sessions:?}");
+    let general = shapes::values("GeneralCommandType");
+    for session in sessions {
+        shapes::check("SessionInfoDto", session);
+        shapes::check("PlayerStateInfo", &session["PlayState"]);
+        shapes::check("ClientCapabilitiesDto", &session["Capabilities"]);
+        for command in session["SupportedCommands"].as_array().unwrap() {
+            assert!(general.contains(&command.as_str().unwrap()), "{command} is a GeneralCommandType");
+        }
+    }
+    let browser = sessions.iter().find(|session| session["Id"] == web).unwrap();
+    assert_eq!(browser["Client"], "Bosh");
+    assert_eq!(browser["DeviceName"], "Firefox on Mac");
+    assert_eq!(browser["UserName"], "sam");
+    assert_eq!(browser["SupportsRemoteControl"], true);
+    let app = sessions.iter().find(|session| session["Id"] == moonfins.replace('-', "")).unwrap();
+    assert_eq!(app["Client"], "Moonfin");
+    assert_eq!(app["DeviceId"], "pixel-1", "as Moonfin finds its own");
+    assert!(app["SupportedCommands"].as_array().unwrap().contains(&json!("DisplayMessage")));
+    let user = app["UserId"].as_str().unwrap().to_owned();
+    let controllable =
+        json(s.app(MOONFIN, &token, Method::GET, &format!("/Sessions?ControllableByUserId={user}"), None).await).await;
+    assert_eq!(controllable.as_array().unwrap().len(), 2);
+
+    // Commands reach the web player as its own remote's would.
+    let sent = [
+        (Method::POST, format!("/Sessions/{web}/Playing/Pause"), None, json!({ "type": "pause" })),
+        (Method::POST, format!("/Sessions/{web}/Playing/Unpause"), None, json!({ "type": "resume" })),
+        (
+            Method::POST,
+            format!("/Sessions/{web}/Playing/Seek?seekPositionTicks={}", 30_000 * TICKS_PER_MS),
+            None,
+            json!({ "type": "seek", "position_ms": 30_000 }),
+        ),
+        (Method::POST, format!("/Sessions/{web}/Playing/Stop"), None, json!({ "type": "stop" })),
+        (
+            Method::POST,
+            format!(
+                "/Sessions/{web}/Playing?playCommand=PlayNow&itemIds={}&startPositionTicks={}",
+                s.id(),
+                5_000 * TICKS_PER_MS
+            ),
+            None,
+            json!({ "type": "play", "work": s.work, "start_ms": 5_000, "title": "Heat" }),
+        ),
+        (
+            Method::POST,
+            format!("/Sessions/{web}/Command"),
+            Some(json!({ "Name": "SetVolume", "Arguments": { "Volume": "40" } })),
+            json!({ "type": "volume", "level": 40 }),
+        ),
+        (Method::POST, format!("/Sessions/{web}/Command/Mute"), None, json!({ "type": "volume", "muted": true })),
+        (
+            Method::POST,
+            format!("/Sessions/{web}/Command"),
+            Some(json!({ "Name": "SetSubtitleStreamIndex", "Arguments": { "Index": "-1" } })),
+            json!({ "type": "tracks", "subtitles": null }),
+        ),
+    ];
+    for (method, uri, body, expected) in sent {
+        let call = s.app(MOONFIN, &token, method, &uri, body);
+        let obeyed = async {
+            let command = until(&mut player, |m| m["type"] == "command").await;
+            assert_eq!(command["command"], expected, "{uri}");
+            say(&mut player, json!({ "type": "answer", "id": command["id"], "ok": true })).await;
+        };
+        let (answer, ()) = tokio::join!(call, obeyed);
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT, "{uri}");
+    }
+
+    // A message: shown on an app that shows them, not on the web player
+    // or on Swiftfin, which doesn't.
+    let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
+    s.app(SWIFTFIN, &swift, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let mut swiftfin = app_socket(&s, &swift).await;
+    next(&mut swiftfin).await;
+    let shown = json!({ "Header": "Dinner", "Text": "It's ready", "TimeoutMs": 5000 });
+    let message = s
+        .app(
+            SWIFTFIN,
+            &swift,
+            Method::POST,
+            &format!("/Sessions/{}/Message", moonfins.replace('-', "")),
+            Some(shown.clone()),
+        )
+        .await;
+    assert_eq!(message.status(), StatusCode::NO_CONTENT);
+    let message = next_of(&mut moonfin, "GeneralCommand").await;
+    assert_eq!(message["Data"]["Name"], "DisplayMessage");
+    assert_eq!(message["Data"]["Arguments"], json!({ "Header": "Dinner", "Text": "It's ready", "TimeoutMs": "5000" }));
+    let on_web = s.app(SWIFTFIN, &swift, Method::POST, &format!("/Sessions/{web}/Message"), Some(shown.clone())).await;
+    assert_eq!(on_web.status(), StatusCode::BAD_REQUEST);
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    let swiftfins = sessions[0]["Id"].as_str().unwrap().to_owned();
+    let on_swiftfin =
+        s.app(MOONFIN, &token, Method::POST, &format!("/Sessions/{swiftfins}/Message"), Some(shown)).await;
+    assert_eq!(on_swiftfin.status(), StatusCode::BAD_REQUEST);
+
+    // And one app controls another: Swiftfin pauses Moonfin.
+    let paused = s
+        .app(SWIFTFIN, &swift, Method::POST, &format!("/Sessions/{}/Playing/Pause", moonfins.replace('-', "")), None)
+        .await;
+    assert_eq!(paused.status(), StatusCode::NO_CONTENT);
+    assert_eq!(next_of(&mut moonfin, "Playstate").await["Data"]["Command"], "Pause");
+    let unknown =
+        s.app(SWIFTFIN, &swift, Method::POST, &format!("/Sessions/{}/Playing/Pause", "0".repeat(32)), None).await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
+    let s = server().await;
+    let (_, mut moonfin, _) = moonfin(&s).await;
+    let (theirs, _) = s.sign_in(MOONFIN, "alex").await;
+    let mut alexs = app_socket(&s, &theirs).await;
+    next(&mut alexs).await;
+
+    // Marked watched from another app of Sam's.
+    let (swift, user) = s.sign_in(SWIFTFIN, "sam").await;
+    let marked = s.app(SWIFTFIN, &swift, Method::POST, &format!("/UserPlayedItems/{}", s.id()), None).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let changed = next_of(&mut moonfin, "UserDataChanged").await;
+    assert_eq!(changed["Data"]["UserId"], user.as_str());
+    let data = &changed["Data"]["UserDataList"][0];
+    shapes::check("UserItemDataDto", data);
+    assert_eq!(data["ItemId"], s.id());
+    assert_eq!(data["Played"], true);
+
+    s.jellyfin.library_changed(s.library);
+    let changed = next_of(&mut moonfin, "LibraryChanged").await;
+    assert_eq!(changed["Data"]["CollectionFolders"], json!([s.library.simple().to_string()]));
+
+    // Sam's watch state is never told to Alex's app.
+    say(&mut alexs, json!({ "MessageType": "KeepAlive" })).await;
+    loop {
+        let message = next(&mut alexs).await;
+        assert_ne!(message["MessageType"], "UserDataChanged", "{message}");
+        if message["MessageType"] == "KeepAlive" {
+            break;
+        }
+    }
+}

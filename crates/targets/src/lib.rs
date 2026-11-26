@@ -12,8 +12,9 @@
 //! module implements [`Target`] for it); and the network's cast devices
 //! (the `cast` crate's): each device listed registers itself with
 //! [`Targets::add`], calls [`Targets::changed`] when its state moves, and
-//! drops its [`Registration`] when it's no longer listed. Jellyfin apps'
-//! sessions join as players with phase 1c
+//! drops its [`Registration`] when it's no longer listed; and Jellyfin apps
+//! (the `jellyfin` crate's): an app that said it takes media control, while
+//! its `/socket` is open, as a player of its sign-in's account and profile
 //! (jellyfin.md#sessions-and-remote-control).
 //!
 //! **Who reaches what** is each target's own rule ([`Target::reach`]), and
@@ -58,8 +59,8 @@ pub struct Who {
     pub profile: Uuid,
 }
 
-/// What a target is. More kinds come (Jellyfin apps' sessions are players;
-/// a client ignores a kind it doesn't know).
+/// What a target is. More kinds may come: a client ignores a kind it
+/// doesn't know.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetKind {
@@ -70,6 +71,9 @@ pub enum TargetKind {
     GoogleCast,
     /// An AirPlay device the server casts to.
     Airplay,
+    /// An app built for Jellyfin (Swiftfin, Moonfin), signed in to the
+    /// Jellyfin-compatible API: a player of its sign-in's profile.
+    JellyfinApp,
 }
 
 /// What a target can be told to do.
@@ -84,6 +88,8 @@ pub enum Capability {
     Seek,
     /// Move to what comes next.
     Next,
+    /// Move back to what came before.
+    Previous,
     /// Change the audio or subtitles.
     Tracks,
     /// Stop what plays.
@@ -242,6 +248,8 @@ pub enum Command {
     },
     /// Move to what comes next.
     Next,
+    /// Move back to what came before, or the start of what plays.
+    Previous,
     /// Change the audio, the subtitles, or both: a field left out stays as
     /// it is; `subtitles` null turns them off.
     Tracks {
@@ -283,6 +291,7 @@ impl Command {
             Self::Pause | Self::Resume => Capability::Pause,
             Self::Seek { .. } => Capability::Seek,
             Self::Next => Capability::Next,
+            Self::Previous => Capability::Previous,
             Self::Tracks { .. } => Capability::Tracks,
             Self::Stop => Capability::Stop,
             Self::Volume { .. } => Capability::Volume,
@@ -369,6 +378,38 @@ pub struct Description {
     pub browser: Option<Browser>,
     /// The system its browser runs on, where it said one this server knows.
     pub system: Option<System>,
+    /// A Jellyfin app's name and version, as it says them ("Swiftfin
+    /// 1.3"): its name is its device's.
+    pub app: Option<String>,
+}
+
+impl Description {
+    /// Its name: the one it was given, or else its browser and system
+    /// worded in `language`.
+    pub fn worded(&self, language: &'static str) -> String {
+        if !self.name.is_empty() || self.kind != TargetKind::Player {
+            return self.name.clone();
+        }
+        let browser = i18n::Text::new(match self.browser {
+            Some(Browser::Chrome) => "remote.browser.chrome",
+            Some(Browser::Edge) => "remote.browser.edge",
+            Some(Browser::Firefox) => "remote.browser.firefox",
+            Some(Browser::Opera) => "remote.browser.opera",
+            Some(Browser::Safari) => "remote.browser.safari",
+            None => "remote.aBrowser",
+        });
+        let Some(system) = self.system else { return browser.render(language) };
+        let system = i18n::Text::new(match system {
+            System::Iphone => "remote.system.iphone",
+            System::Ipad => "remote.system.ipad",
+            System::Android => "remote.system.android",
+            System::Chromeos => "remote.system.chromeos",
+            System::Mac => "remote.system.mac",
+            System::Windows => "remote.system.windows",
+            System::Linux => "remote.system.linux",
+        });
+        i18n::Text::new("remote.browserOn").with_words("browser", browser).with_words("system", system).render(language)
+    }
 }
 
 /// Whether a target is listed to someone, and whether their commands reach
@@ -757,6 +798,7 @@ mod tests {
                 device: None,
                 browser: None,
                 system: None,
+                app: None,
             }
         }
         fn state(&self) -> TargetState {
