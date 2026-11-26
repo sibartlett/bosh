@@ -2,7 +2,7 @@
 -- (api.md#languages), beside `probe_error`, which keeps what was said
 -- (FFprobe's own words, or the server's in English, for logs and tools):
 -- `ffprobe` (FFprobe rejected the file: `probe_error` is what it said),
--- `probe_too_long` (its probe is more than the catalog keeps) or
+-- `probe_too_long` (its probe is more than the catalog keeps),
 -- `answer_unreadable` (the transcoder's answer wasn't a probe) or
 -- `transcoder_refused` (it wouldn't read the file). NULL with
 -- `probe_error` set for a failure from before codes: shown by its words.

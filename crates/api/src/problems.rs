@@ -35,7 +35,7 @@ pub(crate) struct ProblemInfo {
     kind: String,
     /// Why a `rejected` file couldn't be read, as a code the client words:
     /// `ffprobe` (FFprobe rejected it: `reason` is what it said),
-    /// `probe_too_long` (what FFprobe found is more than the catalog keeps)
+    /// `probe_too_long` (what FFprobe found is more than the catalog keeps),
     /// `answer_unreadable` (the transcoder's answer wasn't a probe) or
     /// `transcoder_refused` (the transcoder wouldn't read it).
     /// More may come. None for a file rejected before codes were kept:

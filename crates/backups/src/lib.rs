@@ -202,9 +202,11 @@ impl BackupError {
             Self::Folder(folder, err) => reason("folder_unusable").with("folder", folder.display()).with("said", err),
             Self::NoKeys => reason("no_keys"),
             Self::Uploads(said) => reason("uploads").with("said", said),
-            // Copying the database into the backups folder: the folder's
-            // disk, most likely.
-            Self::Db(DbError::Copy(path, err)) | Self::File(FileError::Db(DbError::Copy(path, err))) => {
+            // Copying the database into the backups folder failed as
+            // SQLite wrote it (a full disk, a folder it can't write to):
+            // the folder's trouble, not the database's.
+            Self::Db(DbError::Copy(path, err @ (sqlx::Error::Database(_) | sqlx::Error::Io(_))))
+            | Self::File(FileError::Db(DbError::Copy(path, err @ (sqlx::Error::Database(_) | sqlx::Error::Io(_))))) => {
                 reason("cant_write").with("path", path.display()).with("said", err)
             }
             Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", err),
@@ -1007,11 +1009,16 @@ mod tests {
         );
         // The database copied into a full folder is the folder's trouble,
         // not the database's.
-        let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::PoolClosed);
+        let full = std::io::Error::new(std::io::ErrorKind::StorageFull, "No space left on device");
+        let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::Io(full));
         let full = BackupError::File(FileError::Db(copy)).reason();
         assert_eq!(full.code, "cant_write");
         assert_eq!(full.values.get("path").map(String::as_str), Some("/mnt/b/x.partial"));
         assert!(full.values.contains_key("said"));
+        // One that never reached the folder (the database busy) is the
+        // database's.
+        let busy = BackupError::Db(DbError::Copy(folder.join("x.partial"), sqlx::Error::PoolTimedOut)).reason();
+        assert_eq!(busy.code, "database");
         assert_eq!(BackupError::Busy.reason(), Reason::new("busy"));
     }
 

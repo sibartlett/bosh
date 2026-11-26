@@ -208,6 +208,7 @@ export function failedBecause(failure: BackupFailure): string {
     case "busy":
       return t("backups:failed.reasons.busy");
     default:
-      return failure.error;
+      // The server's English, a clause: a sentence of its own here.
+      return failure.error.charAt(0).toUpperCase() + failure.error.slice(1);
   }
 }

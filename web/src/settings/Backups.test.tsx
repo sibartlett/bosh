@@ -143,7 +143,7 @@ test("a failure's reason is worded here, with the folder and what the system sai
   start("/settings/backups");
   expect(await screen.findByText(/Bosh can't use the backups folder \/mnt\/b: No space left on device \(os error 28\)/)).toBeTruthy();
   expect(screen.getByText(/The backups folder \/mnt\/b isn't there\. Mount it, or choose another\./)).toBeTruthy();
-  expect(screen.getByText(/a reason from a newer server/), "one not known here, by the server's words").toBeTruthy();
+  expect(screen.getByText(/A reason from a newer server/), "one not known here, by the server's words").toBeTruthy();
 });
 
 test("the passphrase is set twice over, 12 characters at least; without one, backups say they leave the keys out", async () => {

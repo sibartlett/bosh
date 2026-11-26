@@ -539,7 +539,7 @@ function problemWords(file: ProblemFile): { reason: string; todo: string } {
       return { reason: translate("settings:attention.problem.answerUnreadable"), todo: translate("settings:attention.problem.answerUnreadableTodo") };
     }
     if (file.cause === "transcoder_refused") {
-      return { reason: translate("settings:attention.problem.transcoderRefused"), todo: translate("settings:attention.problem.answerUnreadableTodo") };
+      return { reason: translate("settings:attention.problem.transcoderRefused"), todo: translate("settings:attention.problem.transcoderRefusedTodo") };
     }
     // A cause this client doesn't know yet isn't FFprobe's to blame.
     if (file.cause && file.cause !== "ffprobe") {
