@@ -312,10 +312,11 @@ impl Catalog {
             .await?;
         }
         tx.commit().await?;
-        // Said only when what shows changes, not each time a play moves
-        // on: a place offered or gone, watched, back on Continue Watching.
+        // Said when a place moves, is offered or goes (clients space out
+        // what they ask again for a place moving on), when it's watched,
+        // and when it's back on Continue Watching.
         let mut fields = Vec::new();
-        if offered_before != (kept == Kept::Resume && !held(now)) {
+        if offered_before || (kept == Kept::Resume && !held(now)) {
             fields.push(DataField::Progress);
         }
         if kept == Kept::Watched {

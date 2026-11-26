@@ -477,8 +477,8 @@ Kept per profile, on works, never on copies or files:
   them back. A play after the mark is a rewatch, resumed as usual, and a play
   that names no start begins at the start, not at a held place. Undo
   puts the mark back exactly as it was, times and when included, and is
-  refused once the work's data has changed since (a play, another mark),
-  so it never takes back what happened after. The
+  refused once the mark has changed since (another mark, a play that
+  finished it), so it never takes back what happened after. The
   server's own API and the Jellyfin-compatible API mark by the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.

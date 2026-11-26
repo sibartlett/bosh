@@ -19,18 +19,53 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
+/** Everything that shows `work`'s watched mark or place, asked for again; done once they're back. */
+export function refreshWatchState(client: QueryClient, work: string): Promise<unknown> {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ["work", work] }),
+    client.invalidateQueries({ queryKey: ["home"] }),
+    // Libraries' lists, search and people's pages show the badge and the place.
+    client.invalidateQueries({ queryKey: ["works"] }),
+    client.invalidateQueries({ queryKey: ["search"] }),
+    client.invalidateQueries({ queryKey: ["person"] }),
+  ]);
+}
+
+/** How long at least between asking again for a place that moves on. */
+export const placeEvery = 30_000;
+
 /**
- * Everything that shows `work`'s watched mark or place, asked for again;
- * done once they're back. A change to its place alone (`fields` of only
- * `progress`) touches the work and Home, which show it, not the lists.
+ * What `work_changed` refreshes: at once for a mark or a place offered or
+ * gone; for a place moving on (only `progress`, every few seconds while
+ * something plays), at once and then at most every `placeEvery`, with the
+ * last one asked after the wait, so the place shown is never far behind.
  */
-export function refreshWatchState(client: QueryClient, work: string, fields?: readonly string[]): Promise<unknown> {
-  const asked = [client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] })];
-  if (!fields || fields.some((field) => field !== "progress")) {
-    // Libraries' lists, search and people's pages show the watched badge.
-    asked.push(client.invalidateQueries({ queryKey: ["works"] }));
-    asked.push(client.invalidateQueries({ queryKey: ["search"] }));
-    asked.push(client.invalidateQueries({ queryKey: ["person"] }));
-  }
-  return Promise.all(asked);
+export function watchChanges(client: QueryClient) {
+  // The works waiting out the spacing, and whether one moved meanwhile.
+  const waiting = new Map<string, { moved: boolean; timer: ReturnType<typeof setTimeout> }>();
+  const spaced = (work: string) => {
+    void refreshWatchState(client, work);
+    const timer = setTimeout(() => {
+      const was = waiting.get(work);
+      waiting.delete(work);
+      if (was?.moved) spaced(work);
+    }, placeEvery);
+    waiting.set(work, { moved: false, timer });
+  };
+  return {
+    changed(work: string, fields: readonly string[] | undefined) {
+      const waits = waiting.get(work);
+      if (fields && fields.length > 0 && fields.every((field) => field === "progress")) {
+        if (waits) waits.moved = true;
+        else spaced(work);
+        return;
+      }
+      void refreshWatchState(client, work);
+      if (waits) waits.moved = false;
+    },
+    stop() {
+      for (const { timer } of waiting.values()) clearTimeout(timer);
+      waiting.clear();
+    },
+  };
 }

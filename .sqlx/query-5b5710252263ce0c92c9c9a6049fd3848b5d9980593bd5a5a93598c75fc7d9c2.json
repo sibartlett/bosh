@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched, seq FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
+  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
   "describe": {
     "columns": [
       {
@@ -35,17 +35,6 @@
             "name": "last_watched"
           }
         }
-      },
-      {
-        "name": "seq",
-        "ordinal": 3,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "work_states",
-            "name": "seq"
-          }
-        }
       }
     ],
     "parameters": {
@@ -54,9 +43,8 @@
     "nullable": [
       false,
       false,
-      true,
-      false
+      true
     ]
   },
-  "hash": "65f789c806a2288754b618a9755f883d15b50b0f0c7aa34a020c9a4f790c44bb"
+  "hash": "5b5710252263ce0c92c9c9a6049fd3848b5d9980593bd5a5a93598c75fc7d9c2"
 }

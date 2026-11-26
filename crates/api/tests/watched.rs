@@ -203,30 +203,50 @@ async fn marking_a_rewatch_watched_holds_its_place() {
 #[tokio::test]
 async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
     let s = server().await;
+    let uri = format!("/api/v1/works/{}/watched", s.heat);
+    let unmarked = s.mark("sam", json!({ "watched": false })).await;
     let marked = s.mark("sam", json!({ "watched": true })).await;
+    // The earlier Undo is out of date once another mark came.
+    let stale = json!({ "watched": false, "restore": unmarked["undo"] });
+    assert_eq!(s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await.status(), StatusCode::BAD_REQUEST);
+
+    // A play that finishes it since: Undo would take it back, so it's refused.
     s.clock.advance(Duration::from_secs(60));
     s.play(SAM, 590_000).await;
-    let uri = format!("/api/v1/works/{}/watched", s.heat);
     let stale = json!({ "watched": false, "restore": marked["undo"] });
     let response = s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST, "the play since isn't taken back");
     assert_eq!(s.work("sam").await["watched"], true);
 
-    let seq = marked["undo"].as_str().unwrap().rsplit('.').next().unwrap().to_owned();
-    let unread = s.mark("sam", json!({ "watched": false })).await;
-    let seq_now = unread["undo"].as_str().unwrap().rsplit('.').next().unwrap().to_owned();
-    assert_ne!(seq, seq_now);
-    for restore in [
-        format!("w1.1.99999999999999.{seq_now}"),
-        format!("w1.9999999999.1.{seq_now}"),
-        format!("w1.1.-.{seq_now}"),
-        format!("w0.0.5.{seq_now}"),
-    ] {
-        let watched = restore.starts_with("w1");
-        let body = json!({ "watched": watched, "restore": restore });
+    // Choosing subtitles meanwhile doesn't stand in Undo's way.
+    let unmarked = s.mark("sam", json!({ "watched": false })).await;
+    s.catalog.choose_subtitles(SAM.profile, s.heat, &catalog::SubtitleChoice::Off).await.unwrap();
+    let undone = s.mark("sam", json!({ "watched": true, "restore": unmarked["undo"] })).await;
+    assert_eq!(undone["watched"], true);
+
+    let now = s.mark("sam", json!({ "watched": false })).await["undo"]
+        .as_str()
+        .unwrap()
+        .split('.')
+        .skip(3)
+        .collect::<Vec<_>>()
+        .join(".");
+    for was in ["w1.1.99999999999999", "w1.9999999999.1"] {
+        let body = json!({ "watched": true, "restore": format!("{was}.{now}") });
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body)).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{restore}");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{was}");
     }
+}
+
+#[tokio::test]
+async fn marking_a_watched_work_again_changes_nothing() {
+    let s = server().await;
+    s.play(SAM, 590_000).await;
+    let mut changes = s.catalog.people_changes();
+    let again = s.mark("sam", json!({ "watched": true })).await;
+    assert_eq!(again["was_watched"], true);
+    s.hide("sam", true).await;
+    assert_eq!(changes.recv().await.unwrap().fields, [DataField::Hidden], "nothing said for the mark");
 }
 
 #[tokio::test]
@@ -261,7 +281,7 @@ async fn undo_puts_the_mark_back_as_it_was() {
     let uri = format!("/api/v1/works/{}/watched", s.heat);
     for body in [
         json!({ "watched": true, "restore": "nonsense" }),
-        json!({ "watched": true, "restore": "w0.0.-.1" }),
+        json!({ "watched": true, "restore": "w0.0.-.w1.1.5" }),
         json!({ "watched": "yes" }),
     ] {
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body.clone())).await;
@@ -338,11 +358,10 @@ async fn each_change_goes_to_the_profiles_event_stream_alone() {
     s.play(SAM, 200_000).await;
     let played = changes.recv().await.unwrap();
     assert_eq!(played.fields, [DataField::Progress, DataField::Hidden], "a rewatch, back on Continue Watching");
-    // A play moving on changes nothing shown: nothing said.
+    // A play moving on: its place, for clients to space out.
     s.clock.advance(Duration::from_secs(10));
     s.play(SAM, 210_000).await;
-    s.mark("sam", json!({ "watched": false })).await;
-    assert_eq!(changes.recv().await.unwrap().fields, [DataField::Watched, DataField::Progress]);
+    assert_eq!(changes.recv().await.unwrap().fields, [DataField::Progress]);
 
     let mut sams = s.send(Some("sam"), Method::GET, "/api/v1/events", None).await.into_body();
     let mut alexs = s.send(Some("alex"), Method::GET, "/api/v1/events", None).await.into_body();

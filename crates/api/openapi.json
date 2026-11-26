@@ -6739,7 +6739,7 @@
               "string",
               "null"
             ],
-            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the work's data has changed since (another mark, a\nplay), so Undo never takes back what happened after."
+            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the mark has changed since (another mark, a play that\nfinished it), so Undo never takes back what happened after."
           },
           "watched": {
             "type": "boolean",
@@ -6766,6 +6766,10 @@
                 "type": "null"
               }
             ]
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "The mark is kept, but its places couldn't be read back: `resume`\nand `held` say nothing, so keep what was shown and ask again."
           },
           "resume": {
             "oneOf": [

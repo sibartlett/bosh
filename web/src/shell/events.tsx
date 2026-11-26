@@ -17,7 +17,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { components } from "../schema";
-import { refreshWatchState } from "../watchState";
+import { watchChanges } from "../watchState";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -79,6 +79,7 @@ export function Events({ children }: { children: ReactNode }) {
     let wait = reopenAfter;
     // When the next try is due, while one waits.
     let due: number | null = null;
+    const watched = watchChanges(client);
     const handle = (name: EventName, data: Record<string, unknown>) => {
       const { library, location } = data;
       switch (name) {
@@ -95,7 +96,7 @@ export function Events({ children }: { children: ReactNode }) {
         case "work_changed":
           if (typeof data.work === "string") {
             const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
-            void refreshWatchState(client, data.work, fields);
+            watched.changed(data.work, fields);
           }
           return;
         case "scan_started":
@@ -209,6 +210,7 @@ export function Events({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", shown);
       globalThis.removeEventListener("online", back);
       close();
+      watched.stop();
     };
   }, [client]);
   const libraries = useMemo(() => new Set(scans.values()), [scans]);

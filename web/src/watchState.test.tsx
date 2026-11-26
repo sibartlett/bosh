@@ -191,7 +191,8 @@ test("a mark made elsewhere updates the badge and the place without a reload", a
   expect(await screen.findByRole("link", { name: "Tenet, 2020, Watched" })).toBeTruthy();
 });
 
-test("a change to a place alone leaves the lists be", async () => {
+test("a place moving on is asked again at most every half minute, the last one after the wait", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();
   let asked = 0;
   signedIn({
@@ -203,8 +204,14 @@ test("a change to a place alone leaves the lists be", async () => {
   start("/libraries/l1");
   expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
   stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 8 });
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(asked).toBe(1);
+  await vi.waitFor(() => expect(asked).toBe(2));
+  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 9 });
+  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 10 });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asked).toBe(2);
+  await vi.advanceTimersByTimeAsync(25_000);
+  await vi.waitFor(() => expect(asked).toBe(3));
+  vi.useRealTimers();
 });
 
 test("a × refused says why and brings Home back as the server has it", async () => {

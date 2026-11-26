@@ -842,6 +842,8 @@ function sourceName(source: string, provider?: string | null): string {
 
 /** The work as a mark left it: watched or not, and its place, resumed or held. */
 function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
+  // Its places weren't read back: what's shown stays until it's asked again.
+  if (state.partial) return { ...work, watched: state.watched };
   const { resume: _resume, held: _held, ...rest } = work;
   return {
     ...rest,

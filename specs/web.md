@@ -41,7 +41,8 @@ and people, with the recent searches (kept in the browser for now) and
 the libraries to browse; the event stream, for libraries changed,
 the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
-asked for again wherever they show), and scans' starts and ends (a page asks again every few seconds while a
+asked for again wherever they show, a place moving on at most every half
+minute), and scans' starts and ends (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page

@@ -1050,9 +1050,6 @@ progress.scan-bar::-moz-progress-bar {
 .row-note:empty {
   margin: 0;
 }
-.row-note:focus {
-  outline: none;
-}
 .row-note .link-button {
   padding: 6px 2px;
   margin-left: 4px;
