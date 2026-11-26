@@ -28,7 +28,8 @@ pub(crate) struct WatchedChange {
     /// Undo: an earlier answer's `undo`, sent back to put the mark exactly
     /// as it was before that change. `watched` must be what it was. It's
     /// refused once the mark has changed since (another mark, a play that
-    /// finished it), so Undo never takes back what happened after.
+    /// finished it), even back to what it was, so Undo never takes back
+    /// what happened after.
     #[serde(default)]
     restore: Option<String>,
 }
@@ -93,7 +94,11 @@ pub(crate) async fn mark(
         None if request.watched => Mark::Watched,
         None => Mark::Unwatched,
         Some(token) => match from_undo(token) {
-            Some((mark, after)) if mark.watched == request.watched => Mark::Restore { mark, after },
+            // One written before the count was carried: its mark may have
+            // changed since, so it's refused as one that has.
+            Some((mark, after, changes)) if mark.watched == request.watched => {
+                Mark::Restore { mark, after, changes: changes.unwrap_or(-1) }
+            }
             _ => {
                 return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
             }
@@ -121,7 +126,7 @@ pub(crate) async fn mark(
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
         partial,
-        undo: undo(marked.was, marked.now),
+        undo: undo(marked.was, marked.now, marked.changes),
         was_watched: marked.was.watched,
     })
     .into_response()
@@ -186,19 +191,20 @@ pub(crate) async fn hide(
     }
 }
 
-/// The marks before and after a change, as Undo carries them:
-/// `w1.3.1795000000123.w0.0.-`: each watched or not, times watched, and
-/// when last (`-` for never), to the millisecond, as a place held is told
-/// from a rewatch by it.
-fn undo(was: WatchedMark, after: WatchedMark) -> String {
+/// The marks before and after a change, and how many times the mark had
+/// changed after it, as Undo carries them: `w1.3.1795000000123.w0.0.-.4`:
+/// each watched or not, times watched, and when last (`-` for never), to
+/// the millisecond, as a place held is told from a rewatch by it.
+fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
     let one = |m: WatchedMark| {
         let last = m.last_watched.map_or_else(|| "-".to_owned(), |t| t.to_string());
         format!("w{}.{}.{last}", u8::from(m.watched), m.times_watched)
     };
-    format!("{}.{}", one(was), one(after))
+    format!("{}.{}.{changes}", one(was), one(after))
 }
 
-fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark)> {
+/// `None` for the count of a token written before it was carried.
+fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -215,10 +221,14 @@ fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark)> {
     };
     let was = one()?;
     let after = one()?;
+    let changes = match parts.next() {
+        Some(n) => Some(n.parse().ok().filter(|n: &i64| *n >= 0)?),
+        None => None,
+    };
     if parts.next().is_some() {
         return None;
     }
-    Some((was, after))
+    Some((was, after, changes))
 }
 
 fn failed(err: &CatalogError) -> Response {
@@ -237,19 +247,23 @@ mod tests {
     fn undo_reads_back_what_it_wrote() {
         let watched = WatchedMark { watched: true, times_watched: 3, last_watched: Some(1_795_000_000_123) };
         for (was, after) in [(WatchedMark::default(), watched), (watched, WatchedMark::default())] {
-            assert_eq!(from_undo(&undo(was, after)), Some((was, after)));
+            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, Some(4))));
         }
         for bad in [
             "",
             "w1",
-            "w2.0.-.w0.0.-",
-            "w1.-1.-.w0.0.-",
-            "w1.1.-5.w0.0.-",
+            "w2.0.-.w0.0.-.0",
+            "w1.-1.-.w0.0.-.0",
+            "w1.1.-5.w0.0.-.0",
             "w1.1.-.w0.0.-.x",
-            "x1.1.-.w0.0.-",
+            "w1.1.-.w0.0.-.-1",
+            "w1.1.-.w0.0.-.0.0",
+            "x1.1.-.w0.0.-.0",
             "w0.0.-",
         ] {
             assert_eq!(from_undo(bad), None, "{bad}");
         }
+        // Written before the count was carried.
+        assert_eq!(from_undo("w0.0.-.w0.0.-"), Some((WatchedMark::default(), WatchedMark::default(), None)));
     }
 }

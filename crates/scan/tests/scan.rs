@@ -250,6 +250,36 @@ async fn editions_are_copies_of_one_movie() {
 }
 
 #[tokio::test]
+async fn a_renamed_edition_keeps_the_places_made_in_it() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
+    s.scan().await;
+    let (copy, work): (Uuid, Uuid) =
+        sqlx::query_as("SELECT id, work_id FROM copies").fetch_one(s.db.read()).await.unwrap();
+    let sam = Uuid::from_u128(1);
+    let played = catalog::PlayedTo {
+        profile: sam,
+        work,
+        copy,
+        edition_key: catalog::edition_key(Some("Director's Cut")),
+        position: 120_000,
+        duration: Some(600_000),
+    };
+    s.catalog.played_to(&played).await.unwrap();
+
+    std::fs::rename(
+        s.media.path().join("Heat (1995)/Heat (1995) - Director's Cut.mkv"),
+        s.media.path().join("Heat (1995)/Heat (1995) - Final Cut.mkv"),
+    )
+    .unwrap();
+    s.scan().await;
+    let copies = s.copies("Heat").await;
+    assert_eq!(copies, [(Some("Final Cut".to_owned()), vec!["Heat (1995)/Heat (1995) - Final Cut.mkv".to_owned()])]);
+    let place = s.catalog.progress(sam, work, &catalog::edition_key(Some("Final Cut"))).await.unwrap();
+    assert_eq!(place.map(|p| p.position), Some(120_000), "the place moved with its copy");
+}
+
+#[tokio::test]
 async fn a_file_moved_keeps_its_id_and_a_renamed_one_its_work() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);

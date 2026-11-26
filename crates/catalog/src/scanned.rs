@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use sqlx::{Sqlite, Transaction};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
@@ -524,6 +525,10 @@ impl Catalog {
             works.extend(candidates.iter().map(|c| c.work));
             if !by_owner {
                 let key = edition_key(group.guess.edition.as_deref());
+                let old =
+                    sqlx::query_scalar!("SELECT edition_key FROM copies WHERE id = ?1 AND NOT edition_by_owner", copy)
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 sqlx::query!(
                     "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1 AND NOT edition_by_owner",
                     copy,
@@ -532,6 +537,10 @@ impl Catalog {
                 )
                 .execute(&mut *tx)
                 .await?;
+                // A renamed edition keeps the places made in it.
+                if let Some(old) = old {
+                    crate::editions::rekey_copy(&mut tx, copy, work, &old, &key).await?;
+                }
             }
             sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
 
@@ -1124,10 +1133,11 @@ pub(crate) async fn availability(
     Ok(())
 }
 
-/// An edition as compared: lower case, without spaces or punctuation; ''
-/// for none (catalog.md#grouping-files-into-copies).
+/// An edition as compared: lower case, without spaces or punctuation, an
+/// accent and its letter as one character (as a Mac writes "é" as two in
+/// its names); '' for none (catalog.md#grouping-files-into-copies).
 pub fn edition_key(edition: Option<&str>) -> String {
-    edition.unwrap_or_default().chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    edition.unwrap_or_default().nfc().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 /// The key a title sorts by: lower case, without a leading English article,
@@ -1152,6 +1162,9 @@ mod tests {
     fn editions_compare_without_case_spaces_or_punctuation() {
         assert_eq!(edition_key(Some("Director's Cut")), edition_key(Some("directors cut")));
         assert_eq!(edition_key(None), "");
+        // As a Mac names it, "e" and its accent apart, and as one.
+        assert_eq!(edition_key(Some("Cafe\u{301} Cut")), edition_key(Some("Caf\u{e9} cut")));
+        assert_eq!(edition_key(Some("Cafe\u{301} Cut")), "caf\u{e9}cut");
     }
 
     #[test]

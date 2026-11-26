@@ -3,6 +3,8 @@
 //! Hiding changes what's shown, never access: a hidden library stays open
 //! to search, links and Settings.
 
+use std::collections::HashMap;
+
 use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError, Library, invalid};
@@ -40,6 +42,41 @@ impl Catalog {
                 placed: row.placed,
             })
             .collect())
+    }
+
+    /// How many works each of `libraries` has that `access` sees, counted
+    /// as a library's listing counts them: those at its top (movies,
+    /// shows, artists…), whether or not a copy is reachable now. A library
+    /// `access` doesn't see has none.
+    pub async fn library_work_counts(
+        &self,
+        access: &Access,
+        libraries: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        let seen: Vec<Uuid> = libraries.iter().copied().filter(|l| access.sees_library(*l)).collect();
+        let (seen, rules) = (crate::played::as_json(&seen), access.rules_json());
+        // Each library's top, as an index range.
+        let rows = sqlx::query!(
+            r#"SELECT lw.library_id AS "library!: Uuid", COUNT(*) AS "works!: i64"
+               FROM library_works lw JOIN works w ON w.id = lw.work_id
+               WHERE lw.library_id IN (SELECT unhex(value) FROM json_each(?1)) AND lw.parent_id IS NULL
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY lw.library_id"#,
+            seen,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut counts: HashMap<Uuid, i64> = libraries.iter().map(|l| (*l, 0)).collect();
+        counts.extend(rows.into_iter().map(|row| (row.library, row.works)));
+        Ok(counts)
     }
 
     /// Sets `profile`'s own order of the libraries (`None` follows the

@@ -1167,7 +1167,9 @@ pub(crate) async fn get_libraries(State(state): State<AppState>, headers: Header
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
             let own_order = seen.iter().any(|l| l.placed);
-            let items = seen.into_iter().map(crate::libraries::LibraryInfo::from).collect();
+            let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
+            let works = crate::libraries::work_counts(&state, &effective.access, &ids).await;
+            let items = seen.into_iter().map(|l| crate::libraries::LibraryInfo::of(l, works.as_ref())).collect();
             Json(ProfileLibrariesView { items, own_order }).into_response()
         }
         Err(err) => {

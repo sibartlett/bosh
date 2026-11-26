@@ -239,6 +239,65 @@ async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
 }
 
 #[tokio::test]
+async fn an_old_undo_is_refused_once_the_mark_came_back_to_what_it_left() {
+    let s = server().await;
+    let uri = format!("/api/v1/works/{}/watched", s.heat);
+    s.mark("sam", json!({ "watched": true })).await;
+    let unmarked = s.mark("sam", json!({ "watched": false })).await;
+    // Watched and unwatched again: the mark is as that Undo left it, but
+    // it has changed since.
+    s.clock.advance(Duration::from_secs(60));
+    s.mark("sam", json!({ "watched": true })).await;
+    s.mark("sam", json!({ "watched": false })).await;
+    let stale = json!({ "watched": true, "restore": unmarked["undo"] });
+    let response = s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.work("sam").await["watched"], false);
+}
+
+#[tokio::test]
+async fn an_undos_date_ahead_of_the_clock_is_put_back_as_now() {
+    let s = server().await;
+    let uri = format!("/api/v1/works/{}/watched", s.heat);
+    let now_ms = 1_795_000_000_000_i64;
+    let unmarked = s.mark("sam", json!({ "watched": false })).await;
+    let after: Vec<&str> = unmarked["undo"].as_str().unwrap().split('.').skip(3).collect();
+    // As a clock put back an hour since the mark leaves it.
+    let ahead = format!("w1.1.{}.{}", now_ms + 60 * 60 * 1000, after.join("."));
+    let undone = s.send(Some("sam"), Method::PUT, &uri, Some(json!({ "watched": true, "restore": ahead }))).await;
+    assert_eq!(undone.status(), StatusCode::OK);
+    let undone: Value = serde_json::from_slice(&undone.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let now: Vec<&str> = undone["undo"].as_str().unwrap().split('.').skip(3).take(3).collect();
+    assert_eq!(now, ["w1", "1", &now_ms.to_string()], "dated now");
+    // A play a moment later is a rewatch, not a place the mark holds.
+    s.clock.advance(Duration::from_secs(60));
+    s.play(SAM, 120_000).await;
+    assert_eq!(s.continuing("sam").await, ["Heat"]);
+}
+
+#[tokio::test]
+async fn an_undo_after_the_clock_went_back_keeps_the_place_it_held() {
+    let s = server().await;
+    // Sam's place, 2 minutes in, held by a mark a minute later.
+    s.clock.advance(Duration::from_secs(60));
+    s.mark("sam", json!({ "watched": true })).await;
+    let unmarked = s.mark("sam", json!({ "watched": false })).await;
+    assert_eq!(s.continuing("sam").await, ["Heat"]);
+    // The clock goes back an hour; Undo still holds the place.
+    s.clock.set(std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000 - 60 * 60));
+    let undone = s.mark("sam", json!({ "watched": true, "restore": unmarked["undo"] })).await;
+    assert_eq!(undone["held"]["position_ms"], 120_000, "{undone}");
+    assert!(s.continuing("sam").await.is_empty());
+    let dated: Vec<&str> = undone["undo"].as_str().unwrap().split('.').skip(5).take(1).collect();
+    assert_eq!(dated, ["1794996400000"], "dated now");
+    // A play a minute later, before the mark's old date, is a rewatch.
+    s.clock.advance(Duration::from_secs(60));
+    s.play(SAM, 300_000).await;
+    assert_eq!(s.continuing("sam").await, ["Heat"]);
+    assert_eq!(s.work("sam").await["resume"]["position_ms"], 300_000);
+}
+
+#[tokio::test]
 async fn marking_a_watched_work_again_changes_nothing() {
     let s = server().await;
     s.play(SAM, 590_000).await;

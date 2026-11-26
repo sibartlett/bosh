@@ -4,8 +4,8 @@ Status: **draft**. Expect changes. Built so far, in `crates/api`: the
 error shape, the event stream, the headers, the time and body limits,
 `/api/v1/server`, the health routes, the OpenAPI document, and signing in
 with a password (`/api/v1/auth/…`, `/api/v1/me`), libraries (listing
-them, and for administrators adding and removing them:
-`/api/v1/libraries`), scanning one and listing its works
+them, each with how many works at its top the profile sees there, and
+for administrators adding and removing them: `/api/v1/libraries`), scanning one and listing its works
 (`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
@@ -27,7 +27,8 @@ place and watched state in listings, marking a work watched or unwatched
 (`PUT /api/v1/works/{id}/watched`) and taking it off Continue Watching
 (`PUT /api/v1/works/{id}/hidden`), each with Undo by sending the state
 before it back (the answer's `was_watched` and `undo`, or
-`was_hidden`; an Undo is refused once the mark has changed since), and
+`was_hidden`; an Undo is refused once the mark has changed since, even
+back to what it was), and
 the `work_changed` event for each change to the profile's data on a
 work, searching works
 by their names and people by theirs (`/api/v1/search`), the folders on the

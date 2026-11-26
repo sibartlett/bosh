@@ -265,6 +265,7 @@ mod tests {
             include_str!("labels.rs"),
             include_str!("people.rs"),
             include_str!("played.rs"),
+            include_str!(concat!("profile_libraries", ".rs")),
             include_str!("scanned.rs"),
             // Not as one literal, which reads as a key of the catalogs.
             include_str!(concat!("search", ".rs")),
