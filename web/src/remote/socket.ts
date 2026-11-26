@@ -9,7 +9,7 @@
 // loaded. Where Play and Resume send things (`chooseTarget`) is kept per
 // tab: this browser, or one of the players listed.
 import { useSyncExternalStore } from "react";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 
@@ -81,7 +81,7 @@ function update(patch: Partial<Remote>) {
 }
 
 function byName(a: Target, b: Target): number {
-  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  return a.name.localeCompare(b.name, locale()) || a.id.localeCompare(b.id);
 }
 
 /** Puts the listing in `remote`, without this browser's own player. */

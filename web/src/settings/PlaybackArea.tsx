@@ -4,7 +4,10 @@
 // can't draw. Each saves when it changes; none needs a restart.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { count } from "../format";
+import { t } from "../i18n";
 import type { components } from "../schema";
 import { Badge, Button, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./common";
@@ -32,7 +35,7 @@ export function PlaybackArea() {
 
 /** One part's changes: saved one at a time with the others, in order; its
  * own error and its own "Saved", cleared as a change starts. */
-function usePart(words = "Saved.") {
+function usePart(words = t("settings:playback.saidSaved")) {
   const client = useQueryClient();
   const say = useSay();
   const [saved, setSaved] = useState(false);
@@ -63,6 +66,7 @@ function usePart(words = "Saved.") {
 }
 
 function PlaybackForm({ view }: { view: View }) {
+  const { t } = useTranslation(["settings", "common"]);
   const limits = usePart();
   const conversion = usePart();
   const subtitles = usePart();
@@ -73,56 +77,51 @@ function PlaybackForm({ view }: { view: View }) {
     <>
       <Section
         id="transcoder"
-        title="Transcoder"
-        badge={transcoder ? <Badge tone="count">Running</Badge> : <Badge tone="danger">Not running</Badge>}
+        title={t("playback.transcoder")}
+        badge={transcoder ? <Badge tone="count">{t("playback.running")}</Badge> : <Badge tone="danger">{t("playback.notRunning")}</Badge>}
       >
-        <p className="text-base text-ink-soft">
-          Converts what a device can't play as it is. It runs FFmpeg, started and managed by Bosh beside it.
-        </p>
+        <p className="text-base text-ink-soft">{t("playback.transcoderLine")}</p>
         {transcoder ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-base">
-            <dt className="text-ink-soft">Hardware found</dt>
+            <dt className="text-ink-soft">{t("playback.hardware")}</dt>
             <dd>
               {transcoder.hardware.length > 0 ? (
-                <span className="font-mono">{transcoder.hardware.join(", ")}</span>
+                <span className="font-mono">{transcoder.hardware.join(t("common:list.separator"))}</span>
               ) : (
-                "None: it converts on the processor"
+                t("playback.noHardware")
               )}
             </dd>
-            <dt className="text-ink-soft">Cores</dt>
-            <dd>{transcoder.cores}</dd>
-            <dt className="text-ink-soft">Version</dt>
+            <dt className="text-ink-soft">{t("playback.cores")}</dt>
+            <dd>{count(transcoder.cores)}</dd>
+            <dt className="text-ink-soft">{t("playback.version")}</dt>
             <dd>
               {transcoder.version}
-              {transcoder.ffmpeg && <span className="text-muted"> · FFmpeg {transcoder.ffmpeg}</span>}
+              {transcoder.ffmpeg && <span className="text-muted">{` · ${t("playback.ffmpeg", { version: transcoder.ffmpeg })}`}</span>}
             </dd>
           </dl>
         ) : (
-          <Notice tone="trouble" title="The transcoder isn't running.">
-            Copies that need converting can't play. Bosh starts it again by itself; its log says why it stopped.
+          <Notice tone="trouble" title={t("playback.down")}>
+            {t("playback.downMore")}
           </Notice>
         )}
       </Section>
 
-      <Section id="limits" title="Limits" saved={limits.saved}>
-        <p className="text-base text-ink-soft">
-          How much it does at once. The defaults follow the hardware: with a hardware encoder, 4 video conversions,
-          else 1 for every 4 cores; all streams, twice that, since copying and converting audio are cheap.
-        </p>
+      <Section id="limits" title={t("playback.limits")} saved={limits.saved}>
+        <p className="text-base text-ink-soft">{t("playback.limitsLine")}</p>
         <div className="flex flex-wrap gap-6">
           <Stepper
             revision={limits.failures.video_conversions}
-            label="Video conversions"
+            label={t("playback.conversions")}
             limit={view.video_conversions}
-            hint={(d) => `Default ${d}. Each one plays to one device.`}
+            hint={(d) => t("playback.conversionsHint", { default: d })}
             error={fieldError(limits.error, "video_conversions")}
             onChange={(n) => limits.change({ video_conversions: n })}
           />
           <Stepper
             revision={limits.failures.streams}
-            label="All streams"
+            label={t("playback.streams")}
             limit={view.streams}
-            hint={(d) => `Default ${d}: video conversions, and streams whose video plays as it is.`}
+            hint={(d) => t("playback.streamsHint", { default: d })}
             error={fieldError(limits.error, "streams")}
             onChange={(n) => limits.change({ streams: n })}
           />
@@ -131,37 +130,35 @@ function PlaybackForm({ view }: { view: View }) {
           <Button
             kind="quiet"
             className="self-start"
-            onClick={() => limits.change({ video_conversions: null, streams: null }, "Saved. The limits follow the hardware again.")}
+            onClick={() => limits.change({ video_conversions: null, streams: null }, t("playback.defaultsSaid"))}
           >
-            Use the defaults
+            {t("playback.useDefaults")}
           </Button>
         )}
         <Failed error={limits.error} />
       </Section>
 
-      <Section id="conversion" title="Video conversion" saved={conversion.saved}>
+      <Section id="conversion" title={t("playback.conversion")} saved={conversion.saved}>
         <Switch
-          label="Convert video for devices that can't play it"
+          label={t("playback.convertLabel")}
           checked={view.convert_video}
           hint={
-            view.convert_video
-              ? "On: a device gets every copy, converted where it needs to be."
-              : "Off: devices play only copies whose video they can play as it is, and say why when they can't. Audio is still converted."
+            view.convert_video ? t("playback.convertOn") : t("playback.convertOff")
           }
-          onChange={(on) => conversion.change({ convert_video: on }, `Video conversion ${on ? "on" : "off"}. Saved.`)}
+          onChange={(on) => conversion.change({ convert_video: on }, on ? t("playback.conversionOnSaid") : t("playback.conversionOffSaid"))}
         />
         <Failed error={conversion.error} />
       </Section>
 
-      <Section id="subtitles" title="Subtitles" saved={subtitles.saved}>
+      <Section id="subtitles" title={t("playback.subtitles")} saved={subtitles.saved}>
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold text-ink-soft">
-            Picture subtitles (PGS, VobSub, DVB), for players that can't draw them
+            {t("playback.pictureSubtitles")}
           </legend>
           {(
             [
-              ["burn", "Burn them into the picture", "Converts the video while they show"],
-              ["off", "Leave them out on those players", "Text subtitles still show"],
+              ["burn", t("playback.burn"), t("playback.burnLine")],
+              ["off", t("playback.leaveOut"), t("playback.leaveOutLine")],
             ] as const
           ).map(([value, label, line]) => (
             <label key={value} className="flex min-h-11 cursor-pointer items-start gap-3">
@@ -181,7 +178,7 @@ function PlaybackForm({ view }: { view: View }) {
           ))}
         </fieldset>
         {transcoder && !transcoder.burns_pictures && (
-          <p className="text-sm text-muted">This transcoder can't burn picture subtitles in, so they're left out either way.</p>
+          <p className="text-sm text-muted">{t("playback.cantBurn")}</p>
         )}
         <Failed error={subtitles.error} />
       </Section>

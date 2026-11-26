@@ -5,9 +5,11 @@
 // the reason.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 import { api, call } from "../api";
 import { count, when } from "../format";
+import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { needsMatchQuery } from "../waiting";
@@ -26,7 +28,7 @@ export const problemsQuery = {
   queryFn: () => call(api.GET("/api/v1/libraries/problems")),
 };
 
-const back = { to: "/settings/libraries", label: "Libraries" };
+const back = () => ({ to: "/settings/libraries", label: translate("settings:libraries.back") });
 
 /** How often Files with problems is asked for again while one is tried again, and how many times at most. */
 const retryEvery = 3000;
@@ -34,20 +36,26 @@ const retriesAtMost = 60;
 
 /** Settings → Libraries' three parts, with what waits in each. */
 export function LibraryTabs() {
+  const { t } = useTranslation("settings");
   const waiting = useQuery(needsMatchQuery);
   const problems = useQuery(problemsQuery);
   const tabs: { to: string; label: string; count?: number; said?: (n: string) => string }[] = [
-    { to: "/settings/libraries", label: "Libraries" },
-    { to: "/settings/libraries/match", label: "Needs a match", count: waiting.data?.total, said: (n) => `${n} waiting` },
+    { to: "/settings/libraries", label: t("libraries.back") },
+    {
+      to: "/settings/libraries/match",
+      label: t("attention.needsMatch"),
+      count: waiting.data?.total,
+      said: (n) => t("attention.waitingCount", { shown: n }),
+    },
     {
       to: "/settings/libraries/problems",
-      label: "Files with problems",
+      label: t("attention.problems"),
       count: problems.data?.total,
-      said: (n) => `${n} ${problems.data?.total === 1 ? "file" : "files"}`,
+      said: (n) => t("libraries.files", { count: problems.data?.total ?? 0, shown: n }),
     },
   ];
   return (
-    <nav aria-label="Libraries sections" className="flex flex-wrap gap-1 border-b border-line">
+    <nav aria-label={t("attention.sections")} className="flex flex-wrap gap-1 border-b border-line">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
@@ -64,7 +72,7 @@ export function LibraryTabs() {
           {tab.count ? (
             <Badge tone="count">
               <span aria-hidden="true">{count(tab.count)}</span>
-              <span className="sr-only">{`, ${tab.said?.(count(tab.count)) ?? count(tab.count)}`}</span>
+              <span className="sr-only">{t("attention.countSaid", { said: tab.said?.(count(tab.count)) ?? count(tab.count) })}</span>
             </Badge>
           ) : null}
         </NavLink>
@@ -77,21 +85,23 @@ export function LibraryTabs() {
 export function reasonText(reason: Reason, year?: number | null): string | null {
   switch (reason.kind) {
     case "title_same":
-      return "The title matches exactly";
+      return translate("settings:attention.reasons.titleSame");
     case "title_partly":
-      return "Part of the title matches";
+      return translate("settings:attention.reasons.titlePartly");
     case "title_different":
-      return "The title is different";
+      return translate("settings:attention.reasons.titleDifferent");
     case "year_same":
-      return year != null ? `The year matches: ${year}` : "The year matches";
+      return year != null ? translate("settings:attention.reasons.yearSameIs", { year }) : translate("settings:attention.reasons.yearSame");
     case "year_one_off":
-      return "The year is one off";
+      return translate("settings:attention.reasons.yearOneOff");
     case "year_off":
-      return reason.years_off != null ? `The year is ${reason.years_off} years off` : "The year is off";
+      return reason.years_off != null
+        ? translate("settings:attention.reasons.yearsOff", { years: count(reason.years_off) })
+        : translate("settings:attention.reasons.yearOff");
     case "year_unknown":
-      return "No year to compare";
+      return translate("settings:attention.reasons.yearUnknown");
     case "entered":
-      return "Looked up by its id";
+      return translate("settings:attention.reasons.entered");
     default:
       return null;
   }
@@ -115,13 +125,14 @@ export function CandidateList(props: {
   busy?: string | null;
   onChoose: (candidate: Candidate) => void;
 }) {
+  const { t } = useTranslation("settings");
   if (props.candidates.length === 0) {
-    return <p className="text-base text-ink-soft">No candidates. Search with another title or year, enter an id, or mark it as your own.</p>;
+    return <p className="text-base text-ink-soft">{t("attention.noCandidates")}</p>;
   }
   return (
-    <ol aria-label="Candidates, best first" className="flex flex-col gap-2">
+    <ol aria-label={t("attention.candidates")} className="flex flex-col gap-2">
       {props.candidates.map((candidate, n) => {
-        const label = candidate.year != null ? `${candidate.title} (${candidate.year})` : candidate.title;
+        const label = titled(candidate);
         const reasons = candidate.reasons.flatMap((reason) => {
           const text = reasonText(reason, candidate.year);
           return text ? [{ good: reason.good, text }] : [];
@@ -141,24 +152,24 @@ export function CandidateList(props: {
                 {candidate.year != null && <span className="ml-2 font-normal text-muted">{candidate.year}</span>}
               </h3>
               <p className="text-sm text-muted">
-                Movie · {candidate.provider === "tmdb" ? "TMDB" : candidate.provider} {candidate.id}
+                {t("attention.candidateLine", { provider: candidate.provider === "tmdb" ? t("attention.tmdb") : candidate.provider, id: candidate.id })}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                 <span aria-hidden="true" className="block h-1.5 w-24 overflow-hidden rounded-full bg-well">
                   <span className="block h-full rounded-full bg-primary-soft" style={{ width: `${candidate.score}%` }} />
                 </span>
                 <span>
-                  Score {candidate.score}
-                  <span className="sr-only"> out of 100</span>
+                  {t("attention.score", { score: candidate.score })}
+                  <span className="sr-only">{` ${t("attention.outOf")}`}</span>
                 </span>
-                {n === 0 && <Badge tone="state">Best match</Badge>}
+                {n === 0 && <Badge tone="state">{t("attention.best")}</Badge>}
               </p>
               {reasons.length > 0 && (
-                <ul aria-label={`Why it scored ${candidate.score}`} className="flex flex-col gap-0.5 text-sm">
+                <ul aria-label={t("attention.why", { score: candidate.score })} className="flex flex-col gap-0.5 text-sm">
                   {reasons.map((reason) => (
                     <li key={reason.text} className={cx("flex items-center gap-1.5", reason.good ? "text-ink" : "text-muted")}>
                       <Icon name={reason.good ? "check" : "minus"} className={cx("size-4", reason.good && "text-primary-strong")} />
-                      <span className="sr-only">{reason.good ? "For: " : "Against: "}</span>
+                      <span className="sr-only">{`${reason.good ? t("attention.for") : t("attention.against")} `}</span>
                       {reason.text}
                     </li>
                   ))}
@@ -168,12 +179,12 @@ export function CandidateList(props: {
             <Button
               kind="secondary"
               className="self-center"
-              aria-label={`Choose ${label}`}
-              busy={props.busy === candidate.id && "Choosing…"}
+              aria-label={t("attention.chooseNamed", { name: label })}
+              busy={props.busy === candidate.id && t("attention.choosing")}
               disabled={Boolean(props.busy) && props.busy !== candidate.id}
               onClick={() => props.onChoose(candidate)}
             >
-              Choose
+              {t("attention.choose")}
             </Button>
           </li>
         );
@@ -182,11 +193,17 @@ export function CandidateList(props: {
   );
 }
 
+/** A candidate's name, with its year where it has one: "Heat (1995)". */
+function titled(candidate: { title: string; year?: number | null }): string {
+  return candidate.year != null ? translate("settings:attention.titled", { title: candidate.title, year: candidate.year }) : candidate.title;
+}
+
 /** A choice made, said where the work was. */
 type Done = { item: Waiting; at: number; text: ReactNode; words: string };
 
 /** Needs a match: the works waiting, newest first. */
 export function NeedsMatchPage() {
+  const { t } = useTranslation("settings");
   const list = useQuery(needsMatchQuery);
   const [done, setDone] = useState<Record<string, Done>>({});
   // What was chosen stays where it was, said, after the list is read again.
@@ -199,20 +216,20 @@ export function NeedsMatchPage() {
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
       <AreaHead
         area="libraries"
-        title="Needs a match"
-        back={back}
-        line="Copies Bosh couldn't match with confidence, each with what it read from the path and its best candidates. A choice applies to other files in the folder named alike."
+        title={t("attention.needsMatch")}
+        back={back()}
+        line={t("attention.needsMatchLine")}
       />
       <LibraryTabs />
       {list.error && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-64 w-full max-w-[52rem]" />}
       {list.data && items.length === 0 && (
-        <EmptyState icon="check" title="Nothing needs a match">
-          Every copy Bosh has found is matched, or your own.
+        <EmptyState icon="check" title={t("attention.nothing")}>
+          {t("attention.nothingMore")}
         </EmptyState>
       )}
       {items.length > 0 && (
-        <ol aria-label="Works waiting for a match" className="flex max-w-[52rem] flex-col gap-stack">
+        <ol aria-label={t("attention.waitingList")} className="flex max-w-[52rem] flex-col gap-stack">
           {items.map((item, n) => (
             <WaitingItem
               key={item.id}
@@ -223,12 +240,13 @@ export function NeedsMatchPage() {
           ))}
         </ol>
       )}
-      {more > 0 && <p className="text-sm text-muted">And {count(more)} more, shown once these are matched.</p>}
+      {more > 0 && <p className="text-sm text-muted">{t("attention.moreWaiting", { more: count(more) })}</p>}
     </div>
   );
 }
 
 function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNode, words: string) => void }) {
+  const { t } = useTranslation("settings");
   const { item, done } = props;
   const client = useQueryClient();
   const say = useSay();
@@ -253,14 +271,17 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
         }),
       ),
     onSuccess: (answer, candidate) => {
-      const name = candidate.year != null ? `${candidate.title} (${candidate.year})` : candidate.title;
-      const others = answer.alike > 0 ? `, with the ${count(answer.alike)} other ${answer.alike === 1 ? "file" : "files"} named alike` : "";
+      const name = titled(candidate);
+      const alike = { count: answer.alike, shown: count(answer.alike) };
       finish(
-        <>
-          Matched to <strong>{name}</strong>
-          {others}. Bosh is fetching its details; it keeps playing meanwhile.
-        </>,
-        `Matched to ${name}${others}. Bosh is fetching its details; it keeps playing meanwhile.`,
+        <Trans
+          t={t}
+          i18nKey={answer.alike > 0 ? "attention.matchedAlike" : "attention.matched"}
+          count={answer.alike}
+          values={alike}
+          components={{ name: <strong>{name}</strong> }}
+        />,
+        answer.alike > 0 ? t("attention.matchedAlikeSaid", { ...alike, name }) : t("attention.matchedSaid", { name }),
       );
     },
   });
@@ -268,26 +289,28 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     mutationFn: () => call(api.POST("/api/v1/libraries/needs-match/{work}/own", { params: { path: work } })),
     onSuccess: () =>
       finish(
-        <>
-          <strong>{item.title}</strong> is now your own. It keeps the name from its path; fill in the rest on its page.
-        </>,
-        `${item.title} is now your own. It keeps the name from its path; fill in the rest on its page.`,
+        <Trans t={t} i18nKey="attention.own" components={{ name: <strong>{item.title}</strong> }} />,
+        t("attention.ownSaid", { name: item.title }),
       ),
   });
   const found = (answer: { items: Candidate[] }) => {
     setCandidates(answer.items);
-    say(answer.items.length === 0 ? "Nothing found." : `Found ${answer.items.length} ${answer.items.length === 1 ? "candidate" : "candidates"}.`);
+    say(
+      answer.items.length === 0
+        ? t("attention.nothingFound")
+        : t("attention.found", { count: answer.items.length, shown: count(answer.items.length) }),
+    );
   };
 
   // A show's waiting work gets the TV's icon: its library's kind says which it is.
   const libraryKind = useQuery(librariesQuery).data?.items.find((l) => l.id === item.library.id)?.kind;
   const parsed: [string, string][] = [
-    ["Title", item.parsed.title],
-    ...(item.parsed.year != null ? [["Year", String(item.parsed.year)] as [string, string]] : []),
-    ...(item.parsed.edition ? [["Edition", item.parsed.edition] as [string, string]] : []),
-    ...(item.parsed.part != null ? [["Part", String(item.parsed.part)] as [string, string]] : []),
-    ...(item.parsed.tmdb_id != null ? [["TMDB id", String(item.parsed.tmdb_id)] as [string, string]] : []),
-    ...(item.parsed.imdb_id ? [["IMDb id", item.parsed.imdb_id] as [string, string]] : []),
+    [t("attention.parsed.title"), item.parsed.title],
+    ...(item.parsed.year != null ? [[t("attention.parsed.year"), String(item.parsed.year)] as [string, string]] : []),
+    ...(item.parsed.edition ? [[t("attention.parsed.edition"), item.parsed.edition] as [string, string]] : []),
+    ...(item.parsed.part != null ? [[t("attention.parsed.part"), String(item.parsed.part)] as [string, string]] : []),
+    ...(item.parsed.tmdb_id != null ? [[t("attention.parsed.tmdb"), String(item.parsed.tmdb_id)] as [string, string]] : []),
+    ...(item.parsed.imdb_id ? [[t("attention.parsed.imdb"), item.parsed.imdb_id] as [string, string]] : []),
   ];
 
   return (
@@ -302,7 +325,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           <span className="text-muted">{folder}</span>
           {file}
         </p>
-        <p aria-label="Parsed from the path" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <p aria-label={t("attention.parsed.label")} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {parsed.map(([key, value]) => (
             <span key={key}>
               <span className="text-muted">{key}</span> {value}
@@ -310,8 +333,12 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           ))}
         </p>
         <p className="text-sm text-ink-soft">
-          {item.library.name} · {count(item.files)} {item.files === 1 ? "file" : "files"} · Looked up {when(item.tried)}. Meanwhile
-          it's in the library as “{item.title}”, marked as waiting, and plays like any other.
+          {t("attention.itemLine", {
+            library: item.library.name,
+            files: t("libraries.files", { count: item.files, shown: count(item.files) }),
+            when: when(item.tried),
+            title: item.title,
+          })}
         </p>
       </div>
       {done ? (
@@ -321,7 +348,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           {item.alike > 0 && (
             <label className="flex min-h-11 items-center gap-2 text-base">
               <input type="checkbox" className="size-5 accent-primary" checked={alike} onChange={(event) => setAlike(event.target.checked)} />
-              Also match the {count(item.alike)} other {item.alike === 1 ? "file" : "files"} named alike in {folderName(item.path)}
+              {t("attention.alsoMatch", { count: item.alike, shown: count(item.alike), folder: folderName(item.path) })}
             </label>
           )}
           <CandidateList
@@ -343,6 +370,7 @@ function OtherWays(props: {
   onFound: (answer: { items: Candidate[] }) => void;
   own: { mutate: () => void; isPending: boolean; error: unknown };
 }) {
+  const { t } = useTranslation("settings");
   const { item } = props;
   const id = useId();
   const library = item.library.id;
@@ -382,77 +410,74 @@ function OtherWays(props: {
     <details open={item.candidates.length === 0 || undefined} className="group rounded-md bg-sunken">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-base font-semibold text-ink-soft hover:text-ink">
         <Icon name="down" className="size-5 transition-transform group-open:rotate-180" />
-        Not these? Search again, enter an id, or mark it as your own
+        {t("attention.other.summary")}
       </summary>
       <div className="flex flex-col gap-5 px-3 pt-2 pb-4">
         <form onSubmit={searchAgain} noValidate aria-labelledby={`${id}-search`} className="flex flex-col gap-2">
           <h4 id={`${id}-search`} className="text-md font-semibold">
-            Search again
+            {t("attention.other.searchAgain")}
           </h4>
           <div className="flex flex-wrap items-end gap-3">
             <Field
-              label="Title"
+              label={t("attention.other.title")}
               className="min-w-[12rem] flex-1"
               value={title}
               maxLength={500}
               autoComplete="off"
-              error={titleEmpty ? "Enter a title to search for." : fieldError(search.error, "title")}
+              error={titleEmpty ? t("attention.other.titleEmpty") : fieldError(search.error, "title")}
               onChange={(event) => setTitle(event.target.value)}
             />
             <Field
-              label="Year (optional)"
+              label={t("attention.other.year")}
               className="w-28"
               value={year}
               required={false}
               inputMode="numeric"
               autoComplete="off"
-              error={yearWrong ? "Enter a year, like 1995." : fieldError(search.error, "year")}
+              error={yearWrong ? t("attention.other.yearWrong") : fieldError(search.error, "year")}
               onChange={(event) => setYear(event.target.value)}
             />
-            <Button type="submit" kind="secondary" icon="search" busy={search.isPending && "Searching…"}>
-              Search
+            <Button type="submit" kind="secondary" icon="search" busy={search.isPending && t("attention.other.searching")}>
+              {t("attention.other.search")}
             </Button>
           </div>
           {search.error && !aboutFields(search.error) && <Problem error={asError(search.error)} />}
         </form>
         <form onSubmit={look} noValidate aria-labelledby={`${id}-lookup`} className="flex flex-col gap-2">
           <h4 id={`${id}-lookup`} className="text-md font-semibold">
-            Enter an id
+            {t("attention.other.enterId")}
           </h4>
           <div className="flex flex-wrap items-end gap-3">
             <Choose
-              label="Provider"
+              label={t("attention.other.provider")}
               value={provider}
               choices={[
-                { value: "tmdb", label: "TMDB" },
-                { value: "imdb", label: "IMDb" },
+                { value: "tmdb", label: t("attention.tmdb") },
+                { value: "imdb", label: t("attention.imdb") },
               ]}
               onChange={setProvider}
             />
             <Field
-              label="Id"
+              label={t("attention.other.id")}
               className="min-w-[10rem] flex-1"
               value={entered}
               autoComplete="off"
               spellCheck={false}
-              hint="From the work's address on the provider's site, like 577922 on TMDB or tt6723592 on IMDb."
+              hint={t("attention.other.idHint")}
               error={fieldError(lookUp.error, "id")}
               onChange={(event) => setEntered(event.target.value)}
             />
-            <Button type="submit" kind="secondary" busy={lookUp.isPending && "Looking up…"}>
-              Look up
+            <Button type="submit" kind="secondary" busy={lookUp.isPending && t("attention.other.lookingUp")}>
+              {t("attention.other.lookUp")}
             </Button>
           </div>
           {lookUp.error && !aboutFields(lookUp.error) && <Problem error={asError(lookUp.error)} />}
         </form>
         <div className="flex flex-col items-start gap-2">
-          <h4 className="text-md font-semibold">Not on any provider?</h4>
-          <p className="max-w-[40rem] text-base text-ink-soft">
-            Home videos, concerts and anything else no provider has can be your own. It takes its name from the path, and you
-            fill in the rest on its page.
-          </p>
-          <Button kind="secondary" icon="home" busy={props.own.isPending && "Marking…"} onClick={() => props.own.mutate()}>
-            Mark as your own
+          <h4 className="text-md font-semibold">{t("attention.other.noProvider")}</h4>
+          <p className="max-w-[40rem] text-base text-ink-soft">{t("attention.other.noProviderLine")}</p>
+          <Button kind="secondary" icon="home" busy={props.own.isPending && t("attention.other.marking")} onClick={() => props.own.mutate()}>
+            {t("attention.other.mark")}
           </Button>
           {props.own.error != null && <Problem error={asError(props.own.error)} />}
         </div>
@@ -463,6 +488,7 @@ function OtherWays(props: {
 
 /** Files with problems: the files the probe couldn't read, with the reason. */
 export function ProblemsPage() {
+  const { t } = useTranslation("settings");
   // Asked for again every few seconds while one is being tried again: it
   // leaves the list when the probe reads it, or says it failed again.
   const list = useQuery({
@@ -478,26 +504,26 @@ export function ProblemsPage() {
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
       <AreaHead
         area="libraries"
-        title="Files with problems"
-        back={back}
-        line="Files Bosh couldn't read or probe, with the reason. They never stop the rest of a scan, and each is tried again on the next scan you ask for."
+        title={t("attention.problems")}
+        back={back()}
+        line={t("attention.problemsLine")}
       />
       <LibraryTabs />
       {list.error && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}
       {list.data && items.length === 0 && (
-        <EmptyState icon="check" title="No files with problems">
-          Every file Bosh has found could be read.
+        <EmptyState icon="check" title={t("attention.noProblems")}>
+          {t("attention.noProblemsMore")}
         </EmptyState>
       )}
       {items.length > 0 && (
-        <ul aria-label="Files with problems" className="flex max-w-[52rem] flex-col gap-2">
+        <ul aria-label={t("attention.problems")} className="flex max-w-[52rem] flex-col gap-2">
           {items.map((file) => (
             <ProblemRow key={file.id} file={file} />
           ))}
         </ul>
       )}
-      {more > 0 && <p className="text-sm text-muted">And {count(more)} more.</p>}
+      {more > 0 && <p className="text-sm text-muted">{t("attention.more", { more: count(more) })}</p>}
     </div>
   );
 }
@@ -506,32 +532,35 @@ export function ProblemsPage() {
 function problemWords(file: ProblemFile): { reason: string; todo: string } {
   if (file.kind === "rejected") {
     return {
-      reason: file.reason ? `FFprobe couldn't read it: ${file.reason}` : "FFprobe found no video or sound it can play.",
-      todo: "It may be damaged or only partly copied. Replace the file, then try it again.",
+      reason: file.reason
+        ? translate("settings:attention.problem.rejectedWhy", { reason: file.reason })
+        : translate("settings:attention.problem.rejected"),
+      todo: translate("settings:attention.problem.rejectedTodo"),
     };
   }
   return {
     reason:
       file.tries > 1
-        ? `It couldn't be opened, ${count(file.tries)} times in a row.`
-        : "It couldn't be opened just now.",
-    todo: "Check that its disk or share is awake and that Bosh may read it.",
+        ? translate("settings:attention.problem.unopenedTimes", { times: count(file.tries) })
+        : translate("settings:attention.problem.unopened"),
+    todo: translate("settings:attention.problem.unopenedTodo"),
   };
 }
 
 function ProblemRow({ file }: { file: ProblemFile }) {
+  const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const words = problemWords(file);
   const retry = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/problems/{file}/retry", { params: { path: { file: file.id } } })),
     onSuccess: async () => {
-      say("Trying it again. It leaves the list once it reads.");
+      say(t("attention.problem.tryingSaid"));
       await client.invalidateQueries({ queryKey: problemsQuery.queryKey });
     },
   });
   const trying = file.retrying || retry.isPending;
-  const later = file.retry_at ? `Tried again by itself ${when(file.retry_at)}` : "Tried again on the next scan you ask for";
+  const later = file.retry_at ? t("attention.problem.retryAt", { when: when(file.retry_at) }) : t("attention.problem.nextScan");
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-md border border-line bg-raised p-3">
       <Icon name="alert" className="mt-0.5 size-5 text-danger" />
@@ -540,7 +569,7 @@ function ProblemRow({ file }: { file: ProblemFile }) {
         <p className="text-base">{words.reason}</p>
         <p className="text-sm text-ink-soft">{words.todo}</p>
         <p className="text-sm text-muted">
-          {file.library.name} · {trying ? "Trying it again…" : later}
+          {t("attention.problem.line", { library: file.library.name, state: trying ? t("attention.problem.trying") : later })}
         </p>
         {retry.error && <Problem error={asError(retry.error)} />}
       </div>
@@ -548,11 +577,11 @@ function ProblemRow({ file }: { file: ProblemFile }) {
         kind="secondary"
         icon="refresh"
         className="self-center"
-        busy={retry.isPending && "Asking…"}
-        aria-label={`Try ${split(file.path)[1]} again now`}
+        busy={retry.isPending && t("attention.problem.asking")}
+        aria-label={t("attention.problem.tryNamed", { name: split(file.path)[1] })}
         onClick={() => retry.mutate()}
       >
-        Try again now
+        {t("attention.problem.tryNow")}
       </Button>
     </li>
   );

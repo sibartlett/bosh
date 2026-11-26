@@ -2,11 +2,12 @@
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
 import { HomePage } from "./home";
+import { setLanguage, type Language } from "./i18n";
 import { PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { PersonPage } from "./person";
@@ -119,6 +120,7 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
 function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
+  useProfileLanguage(me.data);
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -139,6 +141,21 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
     );
   if (!me.data) return <Starting />;
   return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
+}
+
+/**
+ * The language someone reads Bosh in: their profile's, set as they sign in
+ * (specs/web.md#languages). Profiles don't carry one yet, so it's English;
+ * when they do, this is the one place that changes.
+ */
+function languageOf(_me: Me): Language {
+  return "en";
+}
+
+function useProfileLanguage(me: Me | undefined) {
+  useEffect(() => {
+    if (me) setLanguage(languageOf(me));
+  }, [me]);
 }
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */
 function Outside({ children }: { children: ReactNode }) {

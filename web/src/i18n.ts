@@ -51,7 +51,7 @@ void i18next.use(initReactI18next).init({
 /**
  * The single place the language is chosen. Once profiles carry a language
  * (phase 1b's accounts), the shell sets the profile's here as someone
- * signs in (`useProfileLanguage`); until then it's English.
+ * signs in (`useProfileLanguage`, App.tsx); until then it's English.
  */
 export function setLanguage(language: Language): void {
   if (i18next.language !== language) void i18next.changeLanguage(language);

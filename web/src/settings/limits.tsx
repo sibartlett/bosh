@@ -1,6 +1,8 @@
 // The transcoder's limits (DESIGN.md#form-fields-and-errors): a number
 // with − and +, the same in setup's Playback step and Settings → Playback,
 // with the same labels (Video conversions, All streams).
+import { count } from "../format";
+import { t } from "../i18n";
 import type { components } from "../schema";
 import { NumberStepper } from "../ui";
 
@@ -15,7 +17,7 @@ export function limitShown(limit: Limit): number {
 export function LimitStepper(props: {
   label: string;
   limit: Limit;
-  hint: (byDefault: number | string) => string;
+  hint: (byDefault: string) => string;
   error?: string;
   revision?: number;
   /** What it shows, where the page holds it (setup, until Finish setup); else what's set or in force. */
@@ -30,7 +32,7 @@ export function LimitStepper(props: {
         value={shown}
         min={1}
         max={props.limit.at_most}
-        hint={props.hint(props.limit.default ?? "unknown until the transcoder runs")}
+        hint={props.hint(props.limit.default != null ? count(props.limit.default) : t("settings:playback.unknownDefault"))}
         revision={props.revision}
         onChange={props.onChange}
       />

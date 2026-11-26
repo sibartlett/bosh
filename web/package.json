@@ -9,7 +9,7 @@
     "build": "bun run generate && tsc -b && vite build",
     "typecheck": "bun run generate && tsc -b",
     "test": "bun run generate && vitest run",
-    "check": "bun run generate && tsc -b && vitest run",
+    "check": "bun run generate && tsc -b && eslint src && vitest run",
     "lint": "eslint src"
   },
   "dependencies": {
