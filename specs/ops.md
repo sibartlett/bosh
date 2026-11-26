@@ -527,7 +527,8 @@ each; Home shows administrators any that are unhealthy.
   every target in CI (Linux glibc and musl on x86-64 and ARM64, macOS on
   Apple silicon, Windows on x86-64 and ARM64). The server keeps the last
   hour, a sample every 10 seconds, in memory, and an average a minute for
-  30 days in the database, for the dashboard.
+  30 days in the database, for the dashboard
+  ([below](#history-and-the-dashboards-numbers)).
 - **Conversions by encoder**: the transcoder says which encoder each
   conversion uses, so video conversions count as `hardware` (with the
   encoder's name: Intel Quick Sync, VAAPI, NVENC, VideoToolbox, AMF) or
@@ -547,6 +548,25 @@ each; Home shows administrators any that are unhealthy.
   works without Prometheus. Free space comes from [Disk space](#disk-space)'s
   checks, a row per disk naming the folders on it, with the libraries'
   locations on local disks added.
+
+
+### History and the dashboard's numbers
+
+- **History** (Activity's plays: who played what, on which device, how
+  it played and for how long) is kept for **1 year** by default, set in
+  Settings → Server → History: 3 months, 1 year, 2 years or Forever.
+- **Pruning**: a daily Upkeep job removes plays older than that, and the
+  dashboard's minute averages older than 30 days (that length isn't a
+  setting). It touches nothing else: watched marks, resume points,
+  Continue Watching and ratings are the profile's own and stay. A play
+  still going is never removed. Shortening the setting asks first, saying
+  how many plays will go ("Remove 4,212 plays from before 26 November
+  2025?"), and the job runs within the hour; lengthening it brings back
+  nothing already removed.
+- **Backups carry both**: they're in the database, so a backup holds the
+  History and minute averages it had when made, and a restore brings them
+  back; the next pruning applies the setting to them again. A deleted
+  profile's plays go with it, in backups made after.
 
 ## Disk space
 

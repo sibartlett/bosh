@@ -1006,7 +1006,10 @@ to play.
   network two to a row from 940px, the processor across the width, and
   then **Later phases** (Live TV by provider, paired servers) as later
   notes under a small heading, not a card.
-- **History**: Profile, Library and Device selects in a row (Clear
+- **History**: at its foot, a `muted` line: "Plays are kept for a year.
+  Change in Settings → Server." (Settings → Server → History is a select:
+  3 months, 1 year, 2 years, Forever; shortening it asks first, naming how
+  many plays go.) Profile, Library and Device selects in a row (Clear
   filters once one is set), then days (`subheading`: Today, Yesterday,
   then the date), each a list of hairline rows: the time, a 16:9 still
   (52px), the title in semibold with its year or episode and library,
@@ -1412,6 +1415,14 @@ What the mockup uses, and the rules for the client:
   client has one of each.
 
 ## Settled with the owner
+
+- **Activity** (approved with #238): its own area, from the user menu
+  only, with no sidebar entry; it opens on Now playing. The server's
+  totals count every session, as `/metrics` does, even ones the viewer
+  can't see. Stop stays quiet, not danger-colored, and the ready-made stop
+  messages stay. History is kept a year by default (3 months, 1 year, 2
+  years or Forever, in Settings → Server → History); the dashboard keeps
+  30 days of minute averages.
 
 - **A birthday limit's month**: the limit goes up on the first of the
   birthday's month, a few weeks early at most, and the editor says so

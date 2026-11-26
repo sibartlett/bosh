@@ -923,7 +923,10 @@ as an unknown one does.
   title and its picture, who, the device and how it played, how long, and
   whether it finished or where it stopped; filtered by profile, library and
   device, each a list of what's in the history; Show earlier plays. A
-  profile deleted takes its history with it.
+  profile deleted takes its history with it. Plays are kept for a year by
+  default, set in Settings → Server → History (3 months, 1 year, 2 years
+  or Forever), and the page's foot says how long and links there
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)).
 - **Live**: the page follows the event stream's activity events, and
   numbers move in place without redrawing what's under the pointer or
   focus. When the stream drops, what's shown stays, under "Live updates

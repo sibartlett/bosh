@@ -608,7 +608,9 @@
         <span class="hist-dev">${esc(h[6])}<small>${esc(h[7])}</small></span>
         <span class="hist-len">${esc(h[8])}${h[9] ? `<small>${esc(h[9])}</small>` : ''}</span></li>`).join('')}</ul></section>`).join('') + (list.length > shown.length ? `<button type="button" class="btn secondary hist-more" data-hist-more>Show earlier plays</button>` : '')
       : empty('search', 'No plays match', 'Nothing was played with these filters. Try fewer of them.', '<button type="button" data-hist-clear>Clear filters</button>');
-    return frame('history', filters + `<p class="adm-sr" role="status">${plural(list.length, 'play')}</p>` + body);
+    const kept = A.historyKept?.() || '1 year';
+    const keptLine = `<p class="hist-kept">${kept === 'Forever' ? 'Plays are kept for good.' : `Plays are kept for ${kept === '1 year' ? 'a year' : kept}.`} <a href="#settings/server">Change in Settings → Server</a></p>`;
+    return frame('history', filters + `<p class="adm-sr" role="status">${plural(list.length, 'play')}</p>` + body + keptLine);
   }
 
   /* ---------- Rendering ---------- */
