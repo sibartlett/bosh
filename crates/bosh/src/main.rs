@@ -188,7 +188,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
     backups::restore::finish_pending(folder.path()).map_err(RunError::Restore)?;
     backups::restore::clear_uploads(folder.path());
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
-    let result = runtime.block_on(async {
+    // Boxed: the whole server's future is large, and `block_on` would keep
+    // it on the main thread's stack, which on Windows is 1 MiB, against
+    // 8 on Linux and macOS. It overflowed there once.
+    let result = runtime.block_on(Box::pin(async {
         // Listened for before anything slow, so a stop from then on is never
         // the system's default (ending the process at once).
         let stop = stop_signal();
@@ -544,7 +547,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         }
         tracing::info!("Bosh stopped");
         Ok(Ended::Stopped)
-    });
+    }));
     // Whatever is still running (requests past the stop's wait) is dropped
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));

@@ -129,6 +129,36 @@ fn the_server_answers_on_its_address() {
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
 }
 
+/// Windows gives a program's main thread 1 MiB of stack, against 8 on
+/// Linux and macOS, and a debug build's start once overflowed it there
+/// alone. Here, the same 1 MiB, so it's caught on every system.
+#[cfg(unix)]
+#[test]
+fn the_server_starts_on_a_windows_sized_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let server = server(&data);
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg("ulimit -s 1024 && exec \"$0\" \"$@\"")
+        .arg(server.get_program())
+        .args(server.get_args())
+        .envs(server.get_envs().filter_map(|(key, value)| Some((key, value?))))
+        .env_remove("BOSH_LISTEN")
+        .env_remove("BOSH_LOG")
+        .env_remove("BOSH_LOG_FORMAT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(stderr_file(&data)).unwrap());
+    let mut child = command.spawn().unwrap();
+    let listen = started(&data, &mut child);
+    let ready = get(listen, "/health/ready");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
+}
+
 #[test]
 fn a_port_in_use_is_explained() {
     let dir = tempfile::tempdir().unwrap();
