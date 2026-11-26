@@ -72,7 +72,8 @@ pub enum Mark {
     /// more than `changes` times ([`Marked::changes`]), so Undo never takes
     /// back a play that finished it, or another mark, made since, even one
     /// that brought it back to `after`. A date ahead of the clock is put
-    /// back as now, or as the latest place it held, if later.
+    /// back as now, and the places it held are dated now too, so they stay
+    /// held.
     Restore { mark: WatchedMark, after: WatchedMark, changes: i64 },
 }
 
@@ -106,8 +107,8 @@ pub struct Marked {
 
 /// How far ahead of the clock an Undo's date may be, for a clock put back
 /// since its mark was made. It's put back as now, so a place played
-/// meanwhile is never held by a date still to come; or as the latest
-/// place it held, if that's later, so those stay held.
+/// meanwhile is never held by a date still to come, and the places dated
+/// after now that it held are dated now, so they stay held.
 const AHEAD_AT_MOST_MS: i64 = 24 * 60 * 60 * 1000;
 
 impl Catalog {
@@ -174,21 +175,7 @@ impl Catalog {
             )
             .fetch_one(&mut *tx)
             .await?;
-        // Undo's date ahead of the clock: as late as the places it held.
-        let until = match mark {
-            Mark::Restore { mark: WatchedMark { last_watched: Some(at), .. }, .. } if at > now => sqlx::query_scalar!(
-                r#"SELECT MAX(updated) AS "u: i64" FROM progress
-                   WHERE profile_id = ?1 AND work_id = ?2 AND updated <= ?3"#,
-                profile,
-                work,
-                at
-            )
-            .fetch_one(&mut *tx)
-            .await?
-            .map_or(now, |held| held.max(now)),
-            _ => now,
-        };
-        let next = mark.applied_to(was, until, rewatching);
+        let next = mark.applied_to(was, now, rewatching);
         if next == was {
             return Ok(Some(Marked { was, now: next, changes }));
         }
@@ -208,6 +195,23 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // Undo's date ahead of the clock, put back as now: the places it
+        // held, dated between, are dated now, so they stay held.
+        if let Mark::Restore { mark: WatchedMark { last_watched: Some(at), .. }, .. } = mark
+            && at > now
+        {
+            sqlx::query!(
+                "UPDATE progress SET updated = ?3, seq = ?5
+                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
+                profile,
+                work,
+                now,
+                at,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         // Counted as it's written (the migration's trigger).
         let changes = sqlx::query_scalar!(
             "SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2",

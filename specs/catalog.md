@@ -515,9 +515,9 @@ Kept per profile, on works, never on copies or files:
   happened after: the profile's state on the work counts its mark's
   changes, and Undo carries the count. A date Undo puts back that's
   ahead of the clock (a clock put back since the mark, by up to 24
-  hours; further is refused) is put back as now, or as the latest place
-  it held if that's later, so a play meanwhile is a rewatch, never a
-  place held by a date still to come, and the places it held stay held. The
+  hours; further is refused) is put back as now, so a play meanwhile is
+  a rewatch, never a place held by a date still to come; the places it
+  held that are dated after now are dated now, so they stay held. The
   server's own API and the Jellyfin-compatible API mark by the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.

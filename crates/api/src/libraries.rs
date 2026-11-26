@@ -613,19 +613,15 @@ pub(crate) struct LibraryOrderRequest {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
-    // Counted as the administrator's own list counts them.
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
     match state.catalog.libraries().await {
         Ok(libraries) => {
             let ids: Vec<Uuid> = libraries.iter().map(|l| l.id).collect();
-            let works = work_counts(&state, &effective.access, &ids).await;
+            // An administrator has no limits: every work, as their own list
+            // counts them.
+            let works = work_counts(&state, &catalog::Access::everything(), &ids).await;
             let items = libraries
                 .into_iter()
                 .map(|l| {

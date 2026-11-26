@@ -289,7 +289,12 @@ async fn an_undo_after_the_clock_went_back_keeps_the_place_it_held() {
     assert_eq!(undone["held"]["position_ms"], 120_000, "{undone}");
     assert!(s.continuing("sam").await.is_empty());
     let dated: Vec<&str> = undone["undo"].as_str().unwrap().split('.').skip(5).take(1).collect();
-    assert_eq!(dated, ["1795000000000"], "dated as the place it held");
+    assert_eq!(dated, ["1794996400000"], "dated now");
+    // A play a minute later, before the mark's old date, is a rewatch.
+    s.clock.advance(Duration::from_secs(60));
+    s.play(SAM, 300_000).await;
+    assert_eq!(s.continuing("sam").await, ["Heat"]);
+    assert_eq!(s.work("sam").await["resume"]["position_ms"], 300_000);
 }
 
 #[tokio::test]
