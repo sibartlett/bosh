@@ -210,7 +210,17 @@ impl Casting {
         }
         let device = self.device(&cast.device).await?;
         self.count_cast(&cast.device)?;
-        let work = self.inner.catalog.work_to_play(cast.work).await.ok().flatten().ok_or(CastError::NotFound)?;
+        // Within the caster's limits: a work it doesn't see is one that
+        // isn't there.
+        let limits = self.inner.sees.play_limits(caster.profile).await;
+        let work = self
+            .inner
+            .catalog
+            .work_to_play(&limits.access, cast.work)
+            .await
+            .ok()
+            .flatten()
+            .ok_or(CastError::NotFound)?;
         if !self.inner.sees.sees(caster.profile, work.id).await {
             return Err(CastError::NotFound);
         }
@@ -645,6 +655,7 @@ impl Attempt<'_> {
             subtitles,
             choose_subtitles: false,
             direct_only: false,
+            limits: self.casting.inner.sees.play_limits(self.caster.profile).await,
         };
         // A device of its own for each try: playback ends a device's last
         // session as its next starts, and the cast playing on the device
@@ -776,6 +787,9 @@ fn play_error(err: PlayError) -> CastError {
         PlayError::NotPlayable(_) => CastError::NotCastable,
         PlayError::TooMany => CastError::TooMany(Duration::from_secs(1)),
         PlayError::Unavailable(_) => CastError::Failed("casting.failed.cantPlayNow"),
+        PlayError::LimitReached { limit: playback::Limit::NoConversion, .. } => {
+            CastError::Failed("casting.failed.noConversion")
+        }
         PlayError::LimitReached { .. } => CastError::Failed("casting.failed.streamsInUse"),
         PlayError::Catalog(_) => CastError::Failed("casting.failed.catalogUnreadable"),
     }

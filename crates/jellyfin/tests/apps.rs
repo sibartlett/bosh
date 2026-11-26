@@ -38,6 +38,9 @@ struct Server {
     work: Uuid,
     bytes: Vec<u8>,
     accounts: accounts::Accounts,
+    /// Profiles' limits, as the server's API sets them.
+    limits: limits::ProfileLimits,
+    db: db::Db,
 }
 
 /// A server with one account and one movie, an MP4 of H.264 and AAC,
@@ -132,12 +135,15 @@ async fn server_of(names: &[&str]) -> Server {
         playback::Transcoders::new(),
     );
     let server_language = i18n::ServerLanguage::default();
+    let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let db_kept = db.clone();
     let jellyfin = jellyfin::Jellyfin::new(
         context.clone(),
         accounts.clone(),
         catalog.clone(),
         playback.clone(),
         None,
+        limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
         server_language.clone(),
     );
@@ -146,7 +152,18 @@ async fn server_of(names: &[&str]) -> Server {
         .with_playback(playback)
         .with_server_language(server_language)
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
-    Server { _dir: dir, _media: media, clock, router: api.router(), cookie, work, bytes, accounts: named }
+    Server {
+        _dir: dir,
+        _media: media,
+        clock,
+        router: api.router(),
+        cookie,
+        work,
+        bytes,
+        accounts: named,
+        limits: profile_limits,
+        db: db_kept,
+    }
 }
 
 impl Server {
@@ -551,4 +568,58 @@ async fn a_movie_on_two_files_offers_no_one_file_to_play() {
     // An app that asks for the file anyway finds none.
     let url = format!("/Videos/{}/stream?Static=true&api_key={token}", s.id());
     assert_eq!(s.send(Method::GET, &url, None, &[]).await.status(), StatusCode::NOT_FOUND);
+}
+
+/// A profile whose limits hide the movie (accounts.md#limits): the app
+/// sees its library, empty, and the movie's id answers as one that isn't
+/// there, for its item, its playing, its pictures and its watch state.
+#[tokio::test]
+async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    // Sam's a member here, under an age limit of 12: the movie, unrated,
+    // is hidden.
+    let profile = Uuid::parse_str(&user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+
+    let views = json(s.app(Method::GET, &format!("/Users/{user}/Views"), None, &token).await).await;
+    assert_eq!(views["TotalRecordCount"], 1, "the library, which it sees");
+    let parent = views["Items"][0]["Id"].as_str().unwrap().to_owned();
+    for uri in [
+        format!("/Items?ParentId={parent}"),
+        "/Items?Recursive=true&IncludeItemTypes=Movie".to_owned(),
+        format!("/Items?Ids={}", s.id()),
+    ] {
+        let listed = json(s.app(Method::GET, &uri, None, &token).await).await;
+        assert_eq!(
+            (listed["TotalRecordCount"].as_u64(), listed["Items"].as_array().unwrap().len()),
+            (Some(0), 0),
+            "{uri}"
+        );
+    }
+    for (method, uri) in [
+        (Method::GET, format!("/Users/{user}/Items/{}", s.id())),
+        (Method::POST, format!("/Items/{}/PlaybackInfo?UserId={user}", s.id())),
+        (Method::GET, format!("/Items/{}/Images/Primary", s.id())),
+        (Method::POST, format!("/UserPlayedItems/{}", s.id())),
+        (Method::GET, format!("/Videos/{}/stream?static=true", s.id())),
+    ] {
+        let answer = s.app(method.clone(), &uri, None, &token).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+
+    // Its limits lifted, the movie is there again.
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
+    assert_eq!(opened.status(), StatusCode::OK);
+    // A member downloads only where its limits allow, off by default.
+    assert_eq!(json(opened).await["CanDownload"], false);
+    let download = format!("/Items/{}/Download", s.id());
+    assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::NOT_FOUND);
+    s.limits.set(profile, limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
+    assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::OK);
 }

@@ -89,7 +89,13 @@ impl Fixture {
     }
 
     async fn titles(&self, query: &str) -> Vec<String> {
-        self.search.works(query, PROFILE, 40).await.unwrap().into_iter().map(|f| f.title).collect()
+        self.search
+            .works(query, PROFILE, &catalog::Access::everything(), 40)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|f| f.title)
+            .collect()
     }
 }
 
@@ -143,13 +149,13 @@ async fn among_equals_what_was_watched_then_what_plays_comes_first() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let found = f.search.works("alien", PROFILE, 40).await.unwrap();
+    let found = f.search.works("alien", PROFILE, &catalog::Access::everything(), 40).await.unwrap();
     let years: Vec<_> = found.iter().map(|w| w.year).collect();
     assert_eq!(years, [Some(1980), Some(1981), Some(1979)]);
     assert!(found[0].watched && found[0].available);
     assert!(!found[2].available);
     // Another profile hasn't watched it.
-    let other = f.search.works("alien", Uuid::from_u128(1), 40).await.unwrap();
+    let other = f.search.works("alien", Uuid::from_u128(1), &catalog::Access::everything(), 40).await.unwrap();
     assert_eq!(other.iter().map(|w| w.year).collect::<Vec<_>>(), [Some(1980), Some(1981), Some(1979)]);
     assert!(other.iter().all(|w| !w.watched));
 }
@@ -162,10 +168,13 @@ async fn a_year_at_the_end_keeps_that_year_or_one_either_side() {
     f.movie("Blade Runner", None, 1982).await;
     f.movie("Blade Runner 2049", None, 2017).await;
     let years = |found: Vec<catalog::Found>| found.into_iter().map(|w| (w.title, w.year)).collect::<Vec<_>>();
-    assert_eq!(years(f.search.works("alien 1980", PROFILE, 40).await.unwrap()), [("Alien".into(), Some(1979))]);
+    assert_eq!(
+        years(f.search.works("alien 1980", PROFILE, &catalog::Access::everything(), 40).await.unwrap()),
+        [("Alien".into(), Some(1979))]
+    );
     // No Blade Runner is of 2049: it's a word of the title.
     assert_eq!(
-        years(f.search.works("blade runner 2049", PROFILE, 40).await.unwrap()),
+        years(f.search.works("blade runner 2049", PROFILE, &catalog::Access::everything(), 40).await.unwrap()),
         [("Blade Runner 2049".into(), Some(2017))]
     );
     // A year alone is a word.
@@ -191,11 +200,11 @@ async fn a_year_keeps_only_what_has_the_words_not_names_merely_alike() {
     f.search.build().await.unwrap();
     let years = |found: Vec<catalog::Found>| found.into_iter().map(|w| (w.title, w.year)).collect::<Vec<_>>();
     assert_eq!(
-        years(f.search.works("bladrunnr 1982", PROFILE, 40).await.unwrap()),
+        years(f.search.works("bladrunnr 1982", PROFILE, &catalog::Access::everything(), 40).await.unwrap()),
         [("Blade Runner".into(), Some(1982))]
     );
     assert_eq!(
-        years(f.search.works("bladrunnr 2049", PROFILE, 40).await.unwrap()),
+        years(f.search.works("bladrunnr 2049", PROFILE, &catalog::Access::everything(), 40).await.unwrap()),
         [("Blade Runner 2049".into(), Some(2017))]
     );
     // Typed in fullwidth, as input methods do, for names in either form.
@@ -343,7 +352,7 @@ async fn the_index_is_built_in_the_background_at_most_every_30_seconds() {
     let search = f.search.clone();
     let mut found = Vec::new();
     for _ in 0..200 {
-        found = search.works("haet", PROFILE, 40).await.unwrap();
+        found = search.works("haet", PROFILE, &catalog::Access::everything(), 40).await.unwrap();
         if !found.is_empty() {
             break;
         }
@@ -368,5 +377,5 @@ async fn results_stop_at_the_limit() {
     for n in 0..5 {
         f.movie(&format!("Saw {n}"), None, 2004 + n).await;
     }
-    assert_eq!(f.search.works("saw", PROFILE, 3).await.unwrap().len(), 3);
+    assert_eq!(f.search.works("saw", PROFILE, &catalog::Access::everything(), 3).await.unwrap().len(), 3);
 }

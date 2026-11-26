@@ -9,6 +9,7 @@ dependencies = [
  "argon2",
  "context",
  "db",
+ "limits",
  "serde",
  "serde_json",
  "sha2",
@@ -173,6 +174,7 @@ dependencies = [
  "i18n",
  "integrations",
  "jobs",
+ "limits",
  "metadata",
  "metadata-tmdb",
  "playback",
@@ -488,6 +490,7 @@ dependencies = [
  "integrations",
  "jellyfin",
  "jobs",
+ "limits",
  "metadata",
  "metadata-tmdb",
  "playback",
@@ -496,12 +499,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sources-local",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -566,6 +571,7 @@ dependencies = [
  "i18n",
  "if-addrs",
  "integrations",
+ "limits",
  "num-bigint",
  "playback",
  "plist",
@@ -2154,6 +2160,7 @@ dependencies = [
  "i18n",
  "integrations",
  "jobs",
+ "limits",
  "metadata",
  "playback",
  "scan",
@@ -2331,6 +2338,25 @@ dependencies = [
  "cc",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "limits"
+version = "0.0.0"
+dependencies = [
+ "catalog",
+ "context",
+ "db",
+ "i18n",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

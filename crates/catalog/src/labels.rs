@@ -1,0 +1,309 @@
+//! Labels and ages, what profiles' limits read of works
+//! ([accounts.md](../../../specs/accounts.md#limits)): the owner's labels on
+//! works, which only administrators and accounts' main profiles see, and
+//! the age each work's rating is for (`min_age`), worked out as its rating
+//! is written ([`crate::ratings`]).
+
+use std::collections::BTreeSet;
+
+use uuid::Uuid;
+
+use crate::access::{AGE_EXEMPT, WorkAccess};
+use crate::{Access, Catalog, CatalogError, Library, invalid, next_seq};
+
+/// A label, in characters.
+pub const LABEL_AT_MOST: usize = 50;
+/// Labels on one work.
+pub const LABELS_AT_MOST: usize = 50;
+
+/// A work as "Check a title" reads it: what each rule reads, and the
+/// libraries it's in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkChecked {
+    pub id: Uuid,
+    pub title: String,
+    pub year: Option<i64>,
+    pub content_rating: Option<String>,
+    pub access: WorkAccess,
+    /// The libraries it's in, in the shared order.
+    pub libraries: Vec<Library>,
+}
+
+/// `labels`, each trimmed, kept once whatever its case (the first
+/// spelling), in the order given; or why they can't be.
+pub fn clean_labels(labels: &[String]) -> Result<Vec<String>, CatalogError> {
+    let mut kept: Vec<String> = Vec::new();
+    for label in labels {
+        let label = label.trim();
+        if label.is_empty() || label.chars().count() > LABEL_AT_MOST || label.chars().any(char::is_control) {
+            return Err(invalid("labels", "catalog.invalid.label"));
+        }
+        if !kept.iter().any(|k| k.eq_ignore_ascii_case(label)) {
+            kept.push(label.to_owned());
+        }
+    }
+    if kept.len() > LABELS_AT_MOST {
+        return Err(invalid("labels", "catalog.invalid.tooManyLabels"));
+    }
+    Ok(kept)
+}
+
+impl Catalog {
+    /// Every label on a work, once each, by name.
+    pub async fn labels(&self) -> Result<Vec<String>, CatalogError> {
+        let labels = sqlx::query_scalar!(
+            r#"SELECT value AS "value!" FROM work_tags WHERE kind = 'label' GROUP BY value ORDER BY value"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(labels)
+    }
+
+    /// `work`'s labels, in the order they were given.
+    pub async fn work_labels(&self, work: Uuid) -> Result<Vec<String>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT t.value FROM works w JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
+             WHERE w.id = ?1 ORDER BY t.position, t.value",
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// Sets `work`'s labels to `labels` (an administrator's,
+    /// catalog.md#fields). `None` when there's no such work, or it's a
+    /// season, an episode or an extra, which go by their top-level work's
+    /// labels, as the rules read them; the labels as kept otherwise.
+    pub async fn set_work_labels(&self, work: Uuid, labels: &[String]) -> Result<Option<Vec<String>>, CatalogError> {
+        let labels = clean_labels(labels)?;
+        let mut tx = self.db.write().await?;
+        if sqlx::query_scalar!("SELECT 1 AS one FROM works WHERE id = ?1 AND root_id = id", work)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let had = sqlx::query_scalar!(
+            "SELECT value FROM work_tags WHERE work_id = ?1 AND kind = 'label' ORDER BY position, value",
+            work
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        if had == labels {
+            return Ok(Some(labels));
+        }
+        sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'label'", work).execute(&mut *tx).await?;
+        for (position, label) in labels.iter().enumerate() {
+            let position = i64::try_from(position).unwrap_or(i64::MAX);
+            sqlx::query!(
+                "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', ?2, ?3)",
+                work,
+                label,
+                position
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(Some(labels))
+    }
+
+    /// Whether `access` sees `work`: one of its libraries, and every rule.
+    /// A work it doesn't see answers as if there were no such work.
+    pub async fn sees(&self, access: &Access, work: Uuid) -> Result<bool, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        Ok(sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM works w
+               WHERE w.id = ?1
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            work,
+            libraries,
+            rules
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .is_some())
+    }
+
+    /// How many top-level works (movies, shows…) `access` sees, and how
+    /// many there are in every library.
+    pub async fn seen_count(&self, access: &Access) -> Result<(i64, i64), CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let mut read = self.db.read().begin().await?;
+        let seen = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM works w
+               WHERE w.parent_id IS NULL
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?1 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?1))))
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            libraries,
+            rules
+        )
+        .fetch_one(&mut *read)
+        .await?;
+        let all = sqlx::query_scalar!(
+            r#"SELECT COUNT(DISTINCT work_id) AS "n!: i64" FROM library_works WHERE parent_id IS NULL"#
+        )
+        .fetch_one(&mut *read)
+        .await?;
+        Ok((seen, all))
+    }
+
+    /// Each of `works` that's there, as "Check a title" reads it, in the
+    /// order given: the works search found for the person asking.
+    pub async fn works_checked(&self, works: &[Uuid]) -> Result<Vec<WorkChecked>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let mut checked = Vec::with_capacity(works.len());
+        for &work in works {
+            let Some(row) = sqlx::query!(
+                r#"SELECT w.id AS "id!: Uuid", w.title, w.year, w.kind, w.content_rating, w.min_age
+                   FROM works w WHERE w.id = ?1"#,
+                work
+            )
+            .fetch_optional(&mut *read)
+            .await?
+            else {
+                continue;
+            };
+            // A season's, an episode's or an extra's are its top-level
+            // work's, as the rules read them.
+            let labels = sqlx::query_scalar!(
+                "SELECT t.value FROM works w JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
+                 WHERE w.id = ?1 ORDER BY t.position, t.value",
+                row.id
+            )
+            .fetch_all(&mut *read)
+            .await?;
+            let in_libraries = sqlx::query!(
+                r#"SELECT b.id AS "id!: Uuid", b.name, b.kind FROM library_works lw
+                   JOIN libraries b ON b.id = lw.library_id
+                   WHERE lw.work_id = ?1 ORDER BY b.position, b.name"#,
+                row.id
+            )
+            .fetch_all(&mut *read)
+            .await?
+            .into_iter()
+            .map(|b| Library { id: b.id, name: b.name, kind: b.kind })
+            .collect();
+            checked.push(WorkChecked {
+                id: row.id,
+                title: row.title,
+                year: row.year,
+                content_rating: row.content_rating,
+                access: WorkAccess { kind: row.kind, min_age: row.min_age.and_then(|a| u8::try_from(a).ok()), labels },
+                libraries: in_libraries,
+            });
+        }
+        Ok(checked)
+    }
+
+    /// Works out every rated work's age again: at start, for works rated
+    /// before ages were kept. Returns how many changed.
+    pub async fn rate_all(&self) -> Result<u64, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let changed = rate_where(&mut tx, None).await?;
+        tx.commit().await?;
+        Ok(changed)
+    }
+}
+
+/// Works out `work`'s age from its rating, and its children's, which take
+/// their show's.
+pub(crate) async fn rate(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    rate_where(tx, Some(work)).await?;
+    Ok(())
+}
+
+/// Works out the ages of `work` (or of every rated work, and every one
+/// with an age it no longer has a rating for); how many changed.
+async fn rate_where(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    work: Option<Uuid>,
+) -> Result<u64, CatalogError> {
+    let country = sqlx::query_scalar!("SELECT country FROM catalog_defaults WHERE id = 1").fetch_one(&mut **tx).await?;
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id!: Uuid", kind, content_rating, rating_country, min_age FROM works
+           WHERE (?1 IS NULL AND parent_id IS NULL AND (content_rating IS NOT NULL OR min_age IS NOT NULL))
+              OR id = ?1"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut changed = 0;
+    let mut tops = BTreeSet::new();
+    for row in rows {
+        let age = row
+            .content_rating
+            .as_deref()
+            .and_then(|rating| crate::ratings::age_of(rating, row.rating_country.as_deref(), &country, &row.kind))
+            .filter(|_| !AGE_EXEMPT.contains(&row.kind.as_str()))
+            .map(i64::from);
+        if age != row.min_age {
+            sqlx::query!("UPDATE works SET min_age = ?2 WHERE id = ?1", row.id, age).execute(&mut **tx).await?;
+            changed += 1;
+        }
+        tops.insert((row.id, age));
+    }
+    // A show's seasons and episodes go by it.
+    for (top, age) in tops {
+        changed += sqlx::query!(
+            "UPDATE works SET min_age = ?2 WHERE root_id = ?1 AND id != ?1 AND min_age IS NOT ?2",
+            top,
+            age
+        )
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    }
+    Ok(changed)
+}
+
+/// Works out again the ages of works rated without a country, which read
+/// the server's: when its country changes.
+pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<(), CatalogError> {
+    let works = sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM works
+           WHERE parent_id IS NULL AND content_rating IS NOT NULL AND (rating_country IS NULL OR rating_country = '')"#
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for work in works {
+        rate(tx, work).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_are_trimmed_kept_once_and_checked() {
+        let given = ["  Scary ".to_owned(), "scary".to_owned(), "Family Night".to_owned()];
+        assert_eq!(clean_labels(&given).unwrap(), ["Scary", "Family Night"]);
+        assert!(clean_labels(&[" ".to_owned()]).is_err());
+        assert!(clean_labels(&["a".repeat(LABEL_AT_MOST + 1)]).is_err());
+        assert!(clean_labels(&["bad\nlabel".to_owned()]).is_err());
+        let many: Vec<String> = (0..=LABELS_AT_MOST).map(|n| format!("label {n}")).collect();
+        assert!(clean_labels(&many).is_err());
+    }
+}

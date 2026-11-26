@@ -126,6 +126,8 @@ pub enum Reason {
     /// The subtitles chosen can't be shown here (the transcoder can't
     /// draw them in, or the file plays as it is): it plays without.
     SubtitlesLeftOut,
+    /// The copy asked for is offline or out of reach: another plays.
+    CopyUnreachable,
 }
 
 impl Reason {
@@ -153,6 +155,7 @@ impl Reason {
             Self::SubtitlePictures => "subtitle_pictures",
             Self::SubtitleFormat => "subtitle_format",
             Self::SubtitlesLeftOut => "subtitles_left_out",
+            Self::CopyUnreachable => "copy_unreachable",
         }
     }
 }

@@ -25,6 +25,7 @@ i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 jellyfin.workspace = true
+limits.workspace = true
 metadata.workspace = true
 metadata-tmdb.workspace = true
 rpassword = "7.4.0"
@@ -33,11 +34,13 @@ scan.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sources-local.workspace = true
+sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }

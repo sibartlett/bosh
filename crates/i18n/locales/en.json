@@ -47,7 +47,8 @@
     "limit": {
       "streams": "You're playing as many things as you may at once. Stop one to play this.",
       "conversions": "The server is converting as many streams as it can. Try again when one ends.",
-      "noVideoConversion": "This server doesn't convert video, and this device can't play the video as it is. An administrator can turn video conversion on in Settings → Playback."
+      "noVideoConversion": "This server doesn't convert video, and this device can't play the video as it is. An administrator can turn video conversion on in Settings → Playback.",
+      "noConversion": "Your profile plays only files as they are, and no copy of this plays as it is on this device."
     },
     "tooManyRequests": "Too many requests to play. Try again in a second.",
     "unavailable": "This can't play now: {{why}}.",
@@ -128,7 +129,9 @@
       "date": "A date is YYYY-MM-DD.",
       "titleEmpty": "A title can't be empty.",
       "notALibrary": "That isn't one of the libraries.",
-      "libraryTwice": "A library can be in the order only once."
+      "libraryTwice": "A library can be in the order only once.",
+      "label": "A label needs 1 to 50 characters, none of them unprintable.",
+      "tooManyLabels": "A work can have at most 50 labels."
     }
   },
   "settings": {
@@ -210,6 +213,7 @@
     "busy": "The server is busy. Try again in a moment.",
     "notPlayable": "No copy of this plays now.",
     "noVideoConversion": "This server doesn't convert video, and no copy plays as it is.",
+    "noConversion": "This profile plays only files as they are, and no copy plays as it is.",
     "tooManyStreams": "Too many streams play at once.",
     "tooManyAttempts": "Too many attempts. Try again later."
   },
@@ -310,6 +314,7 @@
       "didntPlay": "the device refused it or lost it",
       "cantPlayNow": "it can't play now",
       "streamsInUse": "the profile's or the server's streams are in use",
+      "noConversion": "the profile plays files only as they are, and the device can't play this one as it is",
       "catalogUnreadable": "the catalog couldn't be read",
       "noAnswer": "it didn't answer",
       "noPin": "it didn't show a PIN",
@@ -355,7 +360,63 @@
     "note": "A note has at most {{most}} characters.",
     "limits": "The limits can't be read.",
     "age": "An age limit is 0 to {{most}}.",
-    "rating": "A rating needs its country, as two letters, and its name.",
-    "label": "A label has 1 to {{most}} characters, and each list at most {{labels}}."
+    "rating": "A rating needs its country, as two letters, and its name."
+  },
+  "limits": {
+    "invalid": {
+      "tooManyLibraries": "That's more libraries than a limit can name.",
+      "noSuchRating": "That country's ratings don't have that rating.",
+      "ageTooHigh": "An age limit goes up to 21.",
+      "birthday": "A birthday needs a month and a year, not in the future.",
+      "birthdayInInvitation": "An invitation's age limit is a rating or an age: a birthday is set once they've joined.",
+      "labels": "A label needs 1 to 50 characters, none of them unprintable.",
+      "tooManyLabels": "A limit can hide, or show, at most 50 labels.",
+      "streams": "Streams at once go from 1 to 20.",
+      "pastMainLibraries": "That's a library the main profile doesn't see.",
+      "pastMainAge": "That's past the main profile's age limit.",
+      "pastMainUnrated": "The main profile doesn't see unrated works.",
+      "pastMain": "That's past the main profile's own limits.",
+      "adminHasNone": "Administrators have no limits."
+    },
+    "mayNot": "Only an administrator, or the account's main profile for its other profiles, can do that.",
+    "unreadable": "The limits couldn't be read.",
+    "sees": {
+      "everyLibrary": "Every library, and new ones as they're added.",
+      "noLibrary": "No library.",
+      "libraries": "Only {{libraries}}.",
+      "anyRating": "Any rating.",
+      "upToRating": "Works rated {{rating}} and under, in {{country}}'s ratings.",
+      "ratingUnknown": "Works for all ages only: {{rating}} ({{country}}) isn't a rating Bosh knows now. Choose the limit again.",
+      "upToAge": "Works for {{age}} and under.",
+      "upToBirthday": "Works for {{age}} and under, going up to {{next}} on {{date}}. The limit ends at 21.",
+      "birthdayEnds": "Works for {{age}} and under, until {{date}}, when the limit ends.",
+      "birthdayEnded": "Any rating: the limit ended at 21.",
+      "unrated": "Unrated works too.",
+      "noUnrated": "No unrated works.",
+      "noUnratedUnlessLabelled": "No unrated works, unless a label shows them.",
+      "hidden": "Never anything labeled {{labels}}.",
+      "shownAsWell": "Also works labeled {{labels}}, whatever their rating.",
+      "shownOnly": "Only works labeled {{labels}}.",
+      "shownIdle": "Labels set to show works past an age limit change nothing until one is set.",
+      "streams_one": "{{count}} stream at once.",
+      "streams_other": "{{count}} streams at once.",
+      "noConversion": "Only copies that play as they are."
+    },
+    "why": {
+      "notInLibraries": "It's in {{libraries}}, which {{name}} doesn't see.",
+      "inLibraries": "It's in {{libraries}}.",
+      "hidden": "It's labeled {{labels}}, which {{name}} never sees. A hidden label wins over everything else.",
+      "onlyLabels": "{{name}} sees only works labeled {{labels}}.",
+      "labelShown": "It's labeled {{label}}, which {{name}} sees.",
+      "noAge": "{{name}} has no age limit.",
+      "music": "Music has no age limit.",
+      "unratedShown": "It isn't rated, and {{name}} sees unrated works.",
+      "unratedLabelled": "It isn't rated, but it's labeled {{label}}, which {{name}} always sees.",
+      "unratedHidden": "It isn't rated, and {{name}} doesn't see unrated works.",
+      "withinAge": "It's rated {{rating}}, for {{age}} and over, within {{name}}'s {{limit}}.",
+      "aboveAgeLabelled": "It's rated {{rating}}, above {{limit}}, but it's labeled {{label}}, which {{name}} always sees.",
+      "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name}}'s {{limit}}.",
+      "mainFirst": "{{main}}'s own limits come first. {{why}}"
+    }
   }
 }

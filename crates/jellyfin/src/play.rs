@@ -190,17 +190,27 @@ fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
     jellyfin.inner.keys.device(token.id, &token.device_id)
 }
 
-/// Asks playback to play `work` for `token`, and remembers the play: a new
+/// Asks playback to play `work` for `token`, within its profile's
+/// `effective` limits, and remembers the play: a new
 /// one, or `continues` played on under its id, so the app's reports with
 /// its `PlaySessionId` reach the new session.
 async fn start(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
+    effective: limits::Effective,
     request: PlayRequest,
     continues: Option<&Play>,
 ) -> Result<(Play, Played), PlayError> {
     let device = device_of(jellyfin, token);
     let work = request.work;
+    let request = PlayRequest {
+        limits: playback::PlayLimits {
+            access: effective.access,
+            streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+            conversion: effective.playing.conversion,
+        },
+        ..request
+    };
     let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
@@ -244,6 +254,8 @@ fn original() -> PlayRequest {
         subtitles: playback::SubtitlesAsked::Off,
         choose_subtitles: false,
         direct_only: false,
+        // Set from the token as it starts.
+        limits: playback::PlayLimits::default(),
     }
 }
 
@@ -275,15 +287,21 @@ struct PlaybackInfoResponse {
 }
 
 /// The copy of `work` that media source `id` names for `token`.
-async fn copy_named(jellyfin: &Jellyfin, token: Uuid, work: Uuid, id: &str) -> JfResult<Option<Uuid>> {
+async fn copy_named(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Uuid,
+    id: &str,
+) -> JfResult<Option<Uuid>> {
     if let Some(given) = jellyfin.plays().source(id)
-        && given.token == token
+        && given.token == token.id
         && given.work == work
     {
         return Ok(Some(given.copy));
     }
-    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(None) };
-    Ok(found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token, c.id), id)).map(|c| c.id))
+    let access = jellyfin.limits_of(token).await?.access;
+    let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(None) };
+    Ok(found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token.id, c.id), id)).map(|c| c.id))
 }
 
 /// `/Items/{id}/PlaybackInfo`: the server's decision for the app's device
@@ -308,7 +326,7 @@ async fn playback_info(
     // work's only version, or one from an earlier sign-in) leaves the copy
     // to the server.
     let copy = match body.str("MediaSourceId").or(q.get("MediaSourceId")) {
-        Some(source) => copy_named(&jellyfin, caller.token.id, work, source).await?,
+        Some(source) => copy_named(&jellyfin, &caller.token, work, source).await?,
         None => None,
     };
     let device_profile_body = body.get("DeviceProfile");
@@ -335,11 +353,11 @@ async fn playback_info(
         replaces: None,
         ..original()
     };
-    let (play, played) = match start(&jellyfin, &caller.token, request, None).await {
+    let (play, played) = match start(&jellyfin, &caller.token, caller.limits.clone(), request, None).await {
         Ok(started) => started,
         Err(err) => return play_info_error(err),
     };
-    let found = jellyfin.inner.catalog.work_to_play(work).await?.ok_or(JfError::NotFound)?;
+    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     let mut source = media_source(&jellyfin, &caller, &found.title, work, copy);
     if !play.direct {
@@ -361,9 +379,8 @@ async fn playback_info(
 fn play_info_error(err: PlayError) -> JfResult<Response> {
     let code = match err {
         PlayError::NotFound => return Err(JfError::NotFound),
-        PlayError::NotPlayable(_) | PlayError::LimitReached { limit: Limit::NoVideoConversion, .. } => {
-            "NoCompatibleStream"
-        }
+        PlayError::NotPlayable(_)
+        | PlayError::LimitReached { limit: Limit::NoVideoConversion | Limit::NoConversion, .. } => "NoCompatibleStream",
         PlayError::LimitReached { .. } | PlayError::TooMany => "RateLimitExceeded",
         PlayError::Unavailable(why) => return Err(JfError::Unavailable(can_t_play_now(why))),
         PlayError::Gone => return Err(JfError::NotFound),
@@ -385,7 +402,7 @@ async fn stream_caller(
     if let Some(Caller { token, .. }) = caller.0 {
         // One this sign-in wasn't given leaves the copy to the server.
         let copy = match source {
-            Some(source) => copy_named(jellyfin, token.id, work, source).await?,
+            Some(source) => copy_named(jellyfin, &token, work, source).await?,
             None => None,
         };
         return Ok((token, copy));
@@ -414,7 +431,8 @@ async fn video_file(
     direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
 }
 
-/// `/Items/{id}/Download`: the file as it is, as a direct play.
+/// `/Items/{id}/Download`: the file as it is, as a direct play, for a
+/// profile whose limits allow downloads (accounts.md#limits).
 async fn download(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
@@ -423,6 +441,19 @@ async fn download(
     method: Method,
     headers: HeaderMap,
 ) -> JfResult<Response> {
+    let downloads = match &caller.0 {
+        Some(caller) => caller.limits.playing.downloads,
+        // Without a token, the media source given names the sign-in.
+        None => {
+            let given = q.get("MediaSourceId").and_then(|s| jellyfin.plays().source(s)).ok_or(JfError::Unauthorized)?;
+            let token =
+                jellyfin.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::Unauthorized)?;
+            jellyfin.limits_of(&token).await?.playing.downloads
+        }
+    };
+    if !downloads {
+        return Err(JfError::NotFound);
+    }
     direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
 }
 
@@ -451,12 +482,14 @@ async fn direct_file(
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let request = direct_request(work, copy, named.as_ref().map(|play| play.position_ms));
-    let (play, _) = match start(jellyfin, &token, request, named.as_ref()).await {
+    let effective = jellyfin.limits_of(&token).await?;
+    let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
         // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
         Err(PlayError::NotPlayable(reasons))
-            if reasons.contains(&playback::Reason::SeveralParts) && only_parts(jellyfin, work, copy).await? =>
+            if reasons.contains(&playback::Reason::SeveralParts)
+                && only_parts(jellyfin, &token, work, copy).await? =>
         {
             return Err(JfError::NotFound);
         }
@@ -474,8 +507,14 @@ async fn direct_file(
 
 /// Whether the copies a file was asked of (the one named, or every one
 /// of the work reachable now) are all of several parts: none is one file.
-async fn only_parts(jellyfin: &Jellyfin, work: Uuid, copy: Option<Uuid>) -> JfResult<bool> {
-    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
+async fn only_parts(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Uuid,
+    copy: Option<Uuid>,
+) -> JfResult<bool> {
+    let access = jellyfin.limits_of(token).await?.access;
+    let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(false) };
     let mut tried = found.copies.iter().filter(|c| c.reachable() && copy.is_none_or(|id| c.id == id));
     Ok(tried.all(|c| c.parts.len() > 1))
 }
@@ -516,6 +555,9 @@ fn stream_error(err: PlayError) -> JfError {
         PlayError::Unavailable(why) => JfError::Unavailable(can_t_play_now(why)),
         PlayError::LimitReached { limit: Limit::NoVideoConversion, .. } => {
             JfError::Unavailable("jellyfin.noVideoConversion".into())
+        }
+        PlayError::LimitReached { limit: Limit::NoConversion, .. } => {
+            JfError::Unavailable("jellyfin.noConversion".into())
         }
         PlayError::LimitReached { .. } => JfError::Unavailable("jellyfin.tooManyStreams".into()),
         PlayError::TooMany => JfError::TooMany(1),
@@ -732,11 +774,11 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // it. No session is started for it, as one would end whatever the
     // device plays now.
     let named = match body.str("MediaSourceId") {
-        Some(source) => copy_named(jellyfin, token.id, work, source).await?,
+        Some(source) => copy_named(jellyfin, token, work, source).await?,
         None => None,
     };
     let copy = named.or(play.as_ref().map(|p| p.copy));
-    match keep(jellyfin, token.profile, work, copy, position, play.as_ref()).await {
+    match keep(jellyfin, &caller.limits.access, token.profile, work, copy, position, play.as_ref()).await {
         // Written: the play is where it was written to.
         Ok(true) => {
             if let Some(play) = &play {
@@ -758,13 +800,14 @@ const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
 /// it was written.
 async fn keep(
     jellyfin: &Jellyfin,
+    access: &catalog::Access,
     profile: Uuid,
     work: Uuid,
     copy: Option<Uuid>,
     position: i64,
     play: Option<&Play>,
 ) -> Result<bool, catalog::CatalogError> {
-    let Some(found) = jellyfin.inner.catalog.work_to_play(work).await? else { return Ok(false) };
+    let Some(found) = jellyfin.inner.catalog.work_to_play(access, work).await? else { return Ok(false) };
     let copy = match copy {
         Some(id) => found.copies.iter().find(|c| c.id == id),
         None => found.copies.first(),

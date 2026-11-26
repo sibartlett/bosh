@@ -308,6 +308,29 @@ pub struct PlayRequest {
     /// over, and with none left, nothing starts, so the device's session
     /// playing goes on.
     pub direct_only: bool,
+    /// What the profile's limits allow (accounts.md#limits).
+    pub limits: PlayLimits,
+}
+
+/// What a profile's limits allow in playing (accounts.md#limits): the
+/// works and copies it reaches, its streams at once, and whether its
+/// playback may be converted. The default is no limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayLimits {
+    /// The libraries and rules: copies elsewhere aren't chosen, and a work
+    /// it doesn't see isn't there.
+    pub access: catalog::Access,
+    /// Its streams at once.
+    pub streams: usize,
+    /// Whether its playback may be converted: without, only a file played
+    /// as it is.
+    pub conversion: bool,
+}
+
+impl Default for PlayLimits {
+    fn default() -> Self {
+        Self { access: catalog::Access::everything(), streams: PROFILE_STREAMS, conversion: true }
+    }
 }
 
 /// The subtitles a play request asks for (playback.md#asking-to-play).
@@ -469,6 +492,8 @@ pub enum Limit {
     VideoConversions,
     /// The server converts no video (Settings → Playback).
     NoVideoConversion,
+    /// The profile's limits allow no conversion.
+    NoConversion,
 }
 
 impl Limit {
@@ -478,6 +503,7 @@ impl Limit {
             Self::Conversions => "conversions",
             Self::VideoConversions => "video_conversions",
             Self::NoVideoConversion => "no_video_conversion",
+            Self::NoConversion => "no_conversion",
         }
     }
 }
@@ -700,21 +726,39 @@ impl Playback {
     /// Asks to play a work (playback.md#asking-to-play): chooses the copy,
     /// decides how it plays on the device, checks the limits, and starts
     /// its session, ending the device's previous one.
-    pub async fn play(&self, who: Who, request: PlayRequest) -> Result<Played, PlayError> {
+    pub async fn play(&self, who: Who, mut request: PlayRequest) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
         let profile = request.profile.clone().bounded();
-        let work = self.inner.catalog.work_to_play(request.work).await?.ok_or(PlayError::NotFound)?;
-        if let Some(copy) = request.copy
-            && !work.copies.iter().any(|c| c.id == copy)
-        {
-            return Err(PlayError::NotFound);
+        let work =
+            self.inner.catalog.work_to_play(&request.limits.access, request.work).await?.ok_or(PlayError::NotFound)?;
+        // A copy asked for that's offline, or that the profile doesn't
+        // reach (or that isn't one), leaves the copy to the server, which
+        // says so: Play plays what it can. One out of reach answers as one
+        // that isn't there, so nothing tells it apart. Only a file played
+        // as it is keeps to the copy named, as an app fetches that copy's
+        // file by its address: one that isn't there is `NotFound`, and one
+        // offline can't play now.
+        let mut fell_back = false;
+        if let Some(copy) = request.copy {
+            let named = work.copies.iter().find(|c| c.id == copy);
+            if request.direct_only {
+                if named.is_none() {
+                    return Err(PlayError::NotFound);
+                }
+            } else if !named.is_some_and(CopyToPlay::reachable) {
+                request.copy = None;
+                fell_back = true;
+            }
         }
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
-        // Qualities below a copy convert its video.
-        let can_convert = self.inner.transcoders.current().is_some() && self.settings().convert_video;
+        // Qualities below a copy convert its video; a profile whose limits
+        // allow no conversion is offered none, so a quality the device
+        // keeps doesn't take the Original from it.
+        let can_convert =
+            request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
         let mut candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
         if request.direct_only {
             let (direct, streamed): (Vec<_>, Vec<_>) =
@@ -730,7 +774,15 @@ impl Playback {
             }
             candidates = direct;
         }
-        self.check_streams(who, request.replaces)?;
+        if !request.limits.conversion {
+            let (direct, _): (Vec<_>, Vec<_>) =
+                candidates.into_iter().partition(|c| c.decision.method == Method::Direct);
+            if direct.is_empty() {
+                return Err(PlayError::LimitReached { limit: Limit::NoConversion, sessions: Vec::new() });
+            }
+            candidates = direct;
+        }
+        self.check_streams(who, request.replaces, request.limits.streams)?;
         let mut why = Unplayable::SourceUnreadable;
         let mut no_stream = None;
         // Once the transcoder can't start a stream, no other copy's stream
@@ -752,6 +804,9 @@ impl Playback {
                     let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
                     if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
                         reasons.push(Reason::SubtitlesLeftOut);
+                    }
+                    if fell_back {
+                        reasons.insert(0, Reason::CopyUnreachable);
                     }
                     started.network = request.address.and_then(|address| {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
@@ -1006,8 +1061,8 @@ impl Playback {
         })
     }
 
-    fn check_streams(&self, who: Who, replaces: Option<Uuid>) -> Result<(), PlayError> {
-        streams_limit(&self.state(), who, replaces)
+    fn check_streams(&self, who: Who, replaces: Option<Uuid>, streams: usize) -> Result<(), PlayError> {
+        streams_limit(&self.state(), who, replaces, streams)
     }
 
     /// The server's conversions; none to check without a transcoder, which
@@ -1454,12 +1509,13 @@ impl Playback {
             let mut state = self.state();
             // Checked again with the session running, in one look with
             // holding it: two requests at once may both have passed.
-            let limits = streams_limit(&state, who, replaces).and_then(|()| match conversions {
-                Some(conversions) if session.method.is_stream() => {
-                    conversions_limit(&state, who, replaces, session.method, conversions)
-                }
-                _ => Ok(()),
-            });
+            let limits =
+                streams_limit(&state, who, replaces, request.limits.streams).and_then(|()| match conversions {
+                    Some(conversions) if session.method.is_stream() => {
+                        conversions_limit(&state, who, replaces, session.method, conversions)
+                    }
+                    _ => Ok(()),
+                });
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
@@ -1990,6 +2046,80 @@ impl Playback {
         }
     }
 
+    /// The profiles with a session playing now.
+    pub fn live_profiles(&self) -> Vec<Uuid> {
+        let state = self.state();
+        let mut profiles: Vec<Uuid> =
+            state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.profile).collect();
+        profiles.sort_unstable();
+        profiles.dedup();
+        profiles
+    }
+
+    /// Ends `profile`'s sessions whose work or copy `access` no longer
+    /// reaches, writing their progress: limits changed apply to what plays
+    /// now as well (accounts.md#limits). A session whose work can't be
+    /// read (merged into another meanwhile, or the catalog busy) is left
+    /// to play. How many ended.
+    pub async fn end_unseen(&self, profile: Uuid, access: &catalog::Access) -> usize {
+        if access.is_everything() {
+            return 0;
+        }
+        let live: Vec<(Uuid, Uuid, Uuid)> = {
+            let state = self.state();
+            state
+                .sessions
+                .values()
+                .filter(|s| s.ended.is_none() && s.profile == profile)
+                .map(|s| (s.id, s.work, s.copy))
+                .collect()
+        };
+        let catalog = &self.inner.catalog;
+        let everything = catalog::Access::everything();
+        let mut unseen = Vec::new();
+        for (id, work, copy) in live {
+            let has =
+                |found: &Option<WorkToPlay>| found.as_ref().is_some_and(|w| w.copies.iter().any(|c| c.id == copy));
+            let reached = match catalog.work_to_play(access, work).await {
+                Ok(found) => has(&found),
+                Err(err) => {
+                    tracing::warn!(session = %id, "a session can't be checked against its profile's limits: {err}");
+                    continue;
+                }
+            };
+            if reached {
+                continue;
+            }
+            // Ended only when the copy is still the work's: one whose work
+            // went (merged into another) isn't known to be out of reach.
+            match catalog.work_to_play(&everything, work).await {
+                Ok(found) if has(&found) => unseen.push(id),
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(session = %id, "a session can't be checked against its profile's limits: {err}");
+                }
+            }
+        }
+        let ended: Vec<Ended> = {
+            let now = self.now();
+            let mut state = self.state();
+            unseen.iter().filter_map(|id| end(&mut state, *id, now)).collect()
+        };
+        let count = ended.len();
+        // In a task of its own, as `discard`: a caller gone meanwhile
+        // doesn't leave positions unwritten or jobs running.
+        let this = self.clone();
+        tokio::spawn(async move {
+            let mut jobs = Vec::new();
+            for ended in ended {
+                this.write_now(ended.id).await;
+                jobs.extend(ended.jobs);
+            }
+            futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
+        });
+        count
+    }
+
     /// Ends every session, writing their progress: at the server's stop.
     pub async fn end_all(&self) {
         let ended: Vec<Ended> = {
@@ -2125,9 +2255,9 @@ fn is_live(state: &State, id: Uuid) -> bool {
 
 /// The profile's streams (playback.md#sessions): a session a new one ends
 /// doesn't count.
-fn streams_limit(state: &State, who: Who, replaces: Option<Uuid>) -> Result<(), PlayError> {
+fn streams_limit(state: &State, who: Who, replaces: Option<Uuid>, streams: usize) -> Result<(), PlayError> {
     let own: Vec<Uuid> = others(state, who, replaces).filter(|s| s.profile == who.profile).map(|s| s.id).collect();
-    if own.len() >= PROFILE_STREAMS {
+    if own.len() >= streams {
         return Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own });
     }
     Ok(())

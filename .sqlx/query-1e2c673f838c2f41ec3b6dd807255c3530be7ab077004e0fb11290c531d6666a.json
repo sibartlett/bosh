@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.sort_title, w.year,\n                      COALESCE(SUM(lw.copies), 0) AS \"copies!: i64\", COALESCE(SUM(lw.reachable), 0) AS \"reachable!: i64\"\n               FROM works w LEFT JOIN library_works lw ON lw.work_id = w.id\n               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))\n               GROUP BY w.id",
+  "query": "SELECT id AS \"id!: Uuid\", kind, content_rating, rating_country, min_age FROM works\n           WHERE (?1 IS NULL AND parent_id IS NULL AND (content_rating IS NOT NULL OR min_age IS NOT NULL))\n              OR id = ?1",
   "describe": {
     "columns": [
       {
@@ -26,49 +26,37 @@
         }
       },
       {
-        "name": "title",
+        "name": "content_rating",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "title"
+            "name": "content_rating"
           }
         }
       },
       {
-        "name": "sort_title",
+        "name": "rating_country",
         "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "sort_title"
+            "name": "rating_country"
           }
         }
       },
       {
-        "name": "year",
+        "name": "min_age",
         "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "year"
+            "name": "min_age"
           }
         }
-      },
-      {
-        "name": "copies!: i64",
-        "ordinal": 5,
-        "type_info": "Integer",
-        "origin": "Expression"
-      },
-      {
-        "name": "reachable!: i64",
-        "ordinal": 6,
-        "type_info": "Integer",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -77,12 +65,10 @@
     "nullable": [
       true,
       false,
-      false,
-      false,
       true,
-      false,
-      false
+      true,
+      true
     ]
   },
-  "hash": "f2931ab9c8c2dbfedca8d01c7d5398f92c2d78b7c195977368ca348e038eadca"
+  "hash": "1e2c673f838c2f41ec3b6dd807255c3530be7ab077004e0fb11290c531d6666a"
 }

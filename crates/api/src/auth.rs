@@ -297,9 +297,9 @@ fn refused(why: Refused) -> Text {
         Refused::Limits => Text::new("invitations.limits"),
         Refused::Age => Text::new("invitations.age").with("most", accounts::AGE_AT_MOST),
         Refused::Rating => Text::new("invitations.rating"),
-        Refused::Label => {
-            Text::new("invitations.label").with("most", accounts::NAME_AT_MOST).with("labels", accounts::LABELS_AT_MOST)
-        }
+        // As a profile's limits say it: an invitation's become those.
+        Refused::Label => Text::new("limits.invalid.labels"),
+        Refused::TooManyLabels => Text::new("limits.invalid.tooManyLabels"),
     }
 }
 

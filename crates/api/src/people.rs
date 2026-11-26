@@ -134,7 +134,11 @@ pub(crate) async fn get(
     };
     // Someone with nothing the profile can see isn't there for it
     // (catalog.md#people), and isn't asked of the provider.
-    let mut person = match detail(&state, viewer.profile, id).await {
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let mut person = match detail(&state, viewer.profile, &effective.access, id).await {
         Ok(Some(person)) if !person.works.is_empty() => person,
         Ok(_) => return ApiError::not_found().into_response(),
         Err(err) => return failed(err),
@@ -160,13 +164,18 @@ pub(crate) async fn get(
     Json(person).into_response()
 }
 
-async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<PersonDetail>, CatalogError> {
+async fn detail(
+    state: &AppState,
+    profile: Uuid,
+    access: &catalog::Access,
+    id: Uuid,
+) -> Result<Option<PersonDetail>, CatalogError> {
     let Some(person) = state.catalog.person(id).await? else {
         return Ok(None);
     };
-    let works = state.catalog.person_works(id).await?;
+    let works = state.catalog.person_works(access, id).await?;
     let ids: Vec<Uuid> = works.iter().map(|w| w.work).collect();
-    let mut summaries = state.catalog.work_summaries(&ids).await?;
+    let mut summaries = state.catalog.work_summaries(access, &ids).await?;
     let ordered: Vec<catalog::WorkSummary> = ids.iter().filter_map(|id| summaries.remove(id)).collect();
     let mut cards: std::collections::HashMap<Uuid, WorkInfo> =
         cards(state, profile, ordered, false).await?.into_iter().map(|c| (c.id, c)).collect();
@@ -215,12 +224,25 @@ pub(crate) async fn photo(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<PictureQuery>, QueryRejection>,
 ) -> Response {
-    if state.auth.viewer(&headers).await.is_none() {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
-    }
+    };
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
+    // Someone in nothing the profile sees isn't there for it.
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    match state.catalog.people_counts(&effective.access, &[id]).await {
+        Ok(counts) if counts.get(&id).is_some_and(|n| *n > 0) => {}
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(err) => {
+            tracing::error!(person = %id, "can't read a person's works: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+        }
+    }
     let picture = match state.catalog.person_photo(id).await {
         Ok(Some(picture)) => picture,
         Ok(None) => return ApiError::not_found().into_response(),

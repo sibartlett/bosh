@@ -134,7 +134,8 @@ impl Setup {
 
     /// The library's works, as "Title (Year): copies/reachable".
     async fn works(&self) -> Vec<String> {
-        let page = self.catalog.library_works(self.library, None, 100).await.unwrap();
+        let page =
+            self.catalog.library_works(&catalog::Access::everything(), self.library, None, 100, false).await.unwrap();
         page.items
             .iter()
             .map(|w| match w.year {

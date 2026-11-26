@@ -19,6 +19,7 @@ futures-util.workspace = true
 i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+limits.workspace = true
 metadata.workspace = true
 playback.workspace = true
 rust-embed.workspace = true

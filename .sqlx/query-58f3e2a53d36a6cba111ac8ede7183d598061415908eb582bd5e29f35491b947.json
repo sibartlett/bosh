@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"copy!: Uuid\", c.edition, c.edition_key, c.duration AS \"copy_duration?: i64\",\n                      c.added AS \"added!: i64\", f.id AS \"file!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.path, f.size, l.reachable AS \"location_reachable!: bool\", f.missing_since,\n                      f.container, f.width, f.height, f.probe, p.start, p.\"end\" AS \"end_at\", f.sidecars\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1\n               ORDER BY c.added DESC, c.id DESC, p.position",
+  "query": "SELECT c.id AS \"copy!: Uuid\", c.edition, c.edition_key, c.duration AS \"copy_duration?: i64\",\n                      c.added AS \"added!: i64\", f.id AS \"file!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.path, f.size, l.reachable AS \"location_reachable!: bool\", f.missing_since,\n                      f.container, f.width, f.height, f.probe, p.start, p.\"end\" AS \"end_at\", f.sidecars\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1\n                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id\n                                                JOIN locations m ON m.id = g.location_id\n                                                WHERE q.copy_id = c.id\n                                                  AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))\n               ORDER BY c.added DESC, c.id DESC, p.position",
   "describe": {
     "columns": [
       {
@@ -214,7 +214,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -238,5 +238,5 @@
       false
     ]
   },
-  "hash": "a8ddf0c022fd1c39fde0cf7b6557be8506f8183f02b7c2c3926936fd447832d3"
+  "hash": "58f3e2a53d36a6cba111ac8ede7183d598061415908eb582bd5e29f35491b947"
 }

@@ -14,7 +14,7 @@ use crate::local::local_artwork;
 use crate::matched::{MatchCandidate, as_read, ids_of, owners_copies};
 use crate::scanned::{availability, remove_empty_copies};
 use crate::search::fold;
-use crate::{Catalog, CatalogError, Unmatched, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, Unmatched, next_seq, now_ms};
 
 /// The most works the waiting list reads; the rest are counted.
 pub const WAITING_AT_MOST: usize = 100;
@@ -444,8 +444,10 @@ impl Catalog {
         Ok(Some(forgotten))
     }
 
-    /// How far `library`'s files have got through identifying and fetching.
-    pub async fn library_counts(&self, library: Uuid) -> Result<LibraryCounts, CatalogError> {
+    /// How far `library`'s files of works `access` sees have got through
+    /// identifying and fetching.
+    pub async fn library_counts(&self, access: &Access, library: Uuid) -> Result<LibraryCounts, CatalogError> {
+        let rules = access.rules_json();
         let row = sqlx::query!(
             r#"SELECT COUNT(*) AS "files!: i64",
                       COALESCE(SUM(w.origin != 'unidentified' OR a.work_id IS NOT NULL), 0) AS "identified!: i64",
@@ -455,8 +457,17 @@ impl Catalog {
                FROM files f JOIN locations l ON l.id = f.location_id
                JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
                JOIN works w ON w.id = c.work_id LEFT JOIN match_attempts a ON a.work_id = w.id
-               WHERE l.library_id = ?1 AND f.missing_since IS NULL"#,
-            library
+               WHERE l.library_id = ?1 AND f.missing_since IS NULL
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            library,
+            rules
         )
         .fetch_one(self.db.read())
         .await?;

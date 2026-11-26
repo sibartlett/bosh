@@ -1,0 +1,339 @@
+//! What a profile may see ([catalog.md](../../../specs/catalog.md#access)):
+//! the libraries it sees, and the rules its limits make of ages and labels
+//! ([accounts.md](../../../specs/accounts.md#limits)). Every query that
+//! reads works for a profile takes an [`Access`] and checks it in SQL, so
+//! counts, pages and search never include what the profile may not see.
+//!
+//! The `limits` part works out a profile's [`Access`] from its limits and
+//! its main profile's; the catalog only applies it. Each limit set is one
+//! [`Rule`], and a work is seen only when every rule allows it: a profile
+//! held within its main profile's limits has two.
+//!
+//! In SQL, an access is two values bound to every such query: the
+//! libraries, as a JSON array of hex ids or NULL for every library, and the
+//! rules, as a JSON array or NULL for none. The rules' check is the same
+//! text in every query ([`RULES_SQL`], for a works row named `w`), which a
+//! test holds them to.
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+/// Kinds no age limit holds back: music (accounts.md#age-limits).
+pub const AGE_EXEMPT: &[&str] = &["artist", "album", "track"];
+
+/// What a profile may see. [`Access::everything`] for administrators, and
+/// for the server's own work.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Access {
+    /// `None`: every library, and new ones as they're added.
+    libraries: Option<Vec<Uuid>>,
+    rules: Vec<Rule>,
+}
+
+/// One limit set's rule of ages and labels (accounts.md#age-limits).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Rule {
+    /// The oldest age a work may be rated for; `None` for no age limit.
+    pub age: Option<u8>,
+    /// With an age limit, whether unrated works show.
+    pub unrated: bool,
+    /// Works with one of these labels never show, whatever else says.
+    pub hidden: Vec<String>,
+    /// Works with one of these labels show past the age limit, or unrated
+    /// ("as well as the rest"); with `only`, only they show.
+    pub shown: Vec<String>,
+    /// Only works with a label in `shown` show ("instead of the rest", or,
+    /// without an age limit, "only show works with these labels").
+    pub only: bool,
+}
+
+/// What a rule reads of a work.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkAccess {
+    pub kind: String,
+    /// The age its rating is for (its show's, for an episode); `None` when
+    /// it's unrated.
+    pub min_age: Option<u8>,
+    /// Its labels (its show's, for an episode).
+    pub labels: Vec<String>,
+}
+
+impl WorkAccess {
+    /// Labels compare as SQLite's NOCASE does: ASCII letters without case.
+    fn labelled(&self, labels: &[String]) -> bool {
+        self.labels.iter().any(|l| labels.iter().any(|x| x.eq_ignore_ascii_case(l)))
+    }
+}
+
+impl Rule {
+    /// The rule as it applies: shown labels that can change nothing left
+    /// out (with no age limit and not `only`, they're left over from an
+    /// age limit since removed), and `only` with no shown labels is no
+    /// `only`. `None` when it allows everything.
+    fn normal(mut self) -> Option<Self> {
+        self.hidden.retain(|l| !l.trim().is_empty());
+        self.shown.retain(|l| !l.trim().is_empty());
+        self.only &= !self.shown.is_empty();
+        if self.age.is_none() && !self.only {
+            self.shown.clear();
+        }
+        if self.age.is_none() {
+            self.unrated = false;
+        }
+        (self.age.is_some() || self.only || !self.hidden.is_empty()).then_some(self)
+    }
+
+    /// Whether the rule allows `work`: a hidden label wins over everything;
+    /// with `only`, a shown label is needed and enough; otherwise the age
+    /// limit allows it, or a shown label does.
+    pub fn allows(&self, work: &WorkAccess) -> bool {
+        if work.labelled(&self.hidden) {
+            return false;
+        }
+        let shown = work.labelled(&self.shown);
+        if self.only {
+            return shown;
+        }
+        let age = match (self.age, work.min_age) {
+            (None, _) => true,
+            _ if AGE_EXEMPT.contains(&work.kind.as_str()) => true,
+            (Some(limit), Some(rated)) => rated <= limit,
+            (Some(_), None) => self.unrated,
+        };
+        age || shown
+    }
+
+    /// Whether every work this rule allows, `than` allows too. Only sure
+    /// answers say yes: `false` when it can't be told this simply.
+    fn within(&self, than: &Self) -> bool {
+        let has = |list: &[String], label: &String| list.iter().any(|x| x.eq_ignore_ascii_case(label));
+        let subset = |a: &[String], b: &[String]| a.iter().all(|l| has(b, l));
+        if !subset(&than.hidden, &self.hidden) {
+            return false;
+        }
+        // Past its hidden labels, `than` allows every work.
+        if !than.only && than.age.is_none() {
+            return true;
+        }
+        if self.only {
+            // Each work this allows has one of its shown labels, which
+            // `than` allows whatever its age limit.
+            return subset(&self.shown, &than.shown);
+        }
+        if than.only {
+            return false;
+        }
+        match (self.age, than.age) {
+            (Some(own), Some(top)) => own <= top && (!self.unrated || than.unrated) && subset(&self.shown, &than.shown),
+            _ => false,
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "age": self.age,
+            "unrated": i64::from(self.unrated),
+            "hidden": self.hidden,
+            "shown": self.shown,
+            "only": i64::from(self.only),
+        })
+    }
+}
+
+impl Access {
+    /// Every library, every work.
+    pub fn everything() -> Self {
+        Self::default()
+    }
+
+    /// `libraries` (`None` for all) and `rules`, each of which must allow a
+    /// work for it to be seen.
+    pub fn new(libraries: Option<Vec<Uuid>>, rules: Vec<Rule>) -> Self {
+        let mut libraries = libraries;
+        if let Some(ids) = libraries.as_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        Self { libraries, rules: rules.into_iter().filter_map(Rule::normal).collect() }
+    }
+
+    /// Whether it sees every library and every work in them.
+    pub fn is_everything(&self) -> bool {
+        self.libraries.is_none() && self.rules.is_empty()
+    }
+
+    /// The libraries it sees: `None` for all.
+    pub fn libraries(&self) -> Option<&[Uuid]> {
+        self.libraries.as_deref()
+    }
+
+    /// Its rules, as they apply.
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
+    pub fn sees_library(&self, library: Uuid) -> bool {
+        self.libraries.as_ref().is_none_or(|ids| ids.contains(&library))
+    }
+
+    /// Whether its rules allow `work` (its libraries apart).
+    pub fn allows(&self, work: &WorkAccess) -> bool {
+        self.rules.iter().all(|rule| rule.allows(work))
+    }
+
+    /// Whether it sees no more than `than`: no other library, and no work
+    /// `than`'s rules keep out. `false` when that can't be told for sure
+    /// (accounts.md#switching-profile asks for a PIN then).
+    pub fn within(&self, than: &Self) -> bool {
+        let libraries = match (&self.libraries, &than.libraries) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(own), Some(top)) => own.iter().all(|l| top.contains(l)),
+        };
+        libraries && than.rules.iter().all(|top| self.rules.iter().any(|own| own.within(top)))
+    }
+
+    /// The libraries, bound to a query: NULL for every library.
+    pub(crate) fn libraries_json(&self) -> Option<String> {
+        self.libraries.as_deref().map(crate::played::as_json)
+    }
+
+    /// The rules, bound to a query: NULL for none.
+    pub(crate) fn rules_json(&self) -> Option<String> {
+        (!self.rules.is_empty()).then(|| Value::Array(self.rules.iter().map(Rule::to_json).collect()).to_string())
+    }
+}
+
+/// The rules' check, for a works row `w`, with `?R` the rules: every
+/// query that checks them has this text, its parameter's number in place
+/// of `R` (a test compares them).
+pub const RULES_SQL: &str = "(?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn work(kind: &str, min_age: Option<u8>, labels: &[&str]) -> WorkAccess {
+        WorkAccess { kind: kind.into(), min_age, labels: labels.iter().map(|l| (*l).to_owned()).collect() }
+    }
+
+    fn rule(age: Option<u8>, unrated: bool, hidden: &[&str], shown: &[&str], only: bool) -> Rule {
+        Rule {
+            age,
+            unrated,
+            hidden: hidden.iter().map(|l| (*l).to_owned()).collect(),
+            shown: shown.iter().map(|l| (*l).to_owned()).collect(),
+            only,
+        }
+    }
+
+    /// `sql` with each run of white space as one space, and each numbered
+    /// parameter as `?R`.
+    fn squashed(sql: &str) -> String {
+        let mut out = String::new();
+        let mut chars = sql.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c.is_whitespace() {
+                while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                    chars.next();
+                }
+                out.push(' ');
+            } else if c == '?' && chars.peek().is_some_and(char::is_ascii_digit) {
+                while chars.peek().is_some_and(char::is_ascii_digit) {
+                    chars.next();
+                }
+                out.push_str("?R");
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_query_checks_the_rules_alike() {
+        let sources = [
+            include_str!("attention.rs"),
+            include_str!("browse.rs"),
+            include_str!("labels.rs"),
+            include_str!("people.rs"),
+            include_str!("played.rs"),
+            include_str!("scanned.rs"),
+            // Not as one literal, which reads as a key of the catalogs.
+            include_str!(concat!("search", ".rs")),
+        ];
+        let canonical = squashed(RULES_SQL);
+        let start = "IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (";
+        let (mut checks, mut alike) = (0, 0);
+        for source in sources {
+            let source = squashed(source);
+            checks += source.matches(start).count();
+            alike += source.matches(canonical.as_str()).count();
+        }
+        assert!(checks >= 15, "{checks} checks found");
+        assert_eq!(alike, checks, "a query checks the rules differently from RULES_SQL");
+    }
+
+    #[test]
+    fn a_rule_that_allows_everything_is_left_out() {
+        assert!(Access::new(None, vec![rule(None, false, &[], &[], false)]).is_everything());
+        // Shown labels left over from a removed age limit change nothing.
+        assert!(Access::new(None, vec![rule(None, true, &[], &["Family"], false)]).is_everything());
+        // "Only" with no labels is no "only".
+        assert!(Access::new(None, vec![rule(None, false, &[], &[], true)]).is_everything());
+        assert!(!Access::new(Some(vec![]), vec![]).is_everything());
+    }
+
+    #[test]
+    fn music_is_exempt_from_ages_but_not_labels() {
+        let r = rule(Some(0), false, &["Loud"], &[], false);
+        assert!(r.allows(&work("album", Some(18), &[])));
+        assert!(r.allows(&work("track", None, &[])));
+        assert!(!r.allows(&work("track", None, &["loud"])));
+        assert!(!r.allows(&work("movie", None, &[])));
+    }
+
+    #[test]
+    fn every_rule_must_allow_a_work() {
+        let access = Access::new(
+            None,
+            vec![rule(Some(15), false, &[], &["Family"], false), rule(Some(8), false, &["Scary"], &[], false)],
+        );
+        // The child's own rule shows Family past 15, but the main profile's
+        // 8 still holds.
+        assert!(!access.allows(&work("movie", Some(12), &["Family"])));
+        assert!(access.allows(&work("movie", Some(8), &[])));
+        assert!(!access.allows(&work("movie", Some(0), &["Scary"])));
+    }
+
+    #[test]
+    fn one_access_is_within_another_only_when_it_surely_sees_no_more() {
+        let lib = |n: u128| Uuid::from_u128(n);
+        let everything = Access::everything();
+        let twelve = Access::new(None, vec![rule(Some(12), false, &["Scary"], &[], false)]);
+        let eight = Access::new(Some(vec![lib(1)]), vec![rule(Some(8), false, &["Scary", "Loud"], &[], false)]);
+        assert!(eight.within(&twelve) && twelve.within(&everything) && eight.within(&eight));
+        assert!(!twelve.within(&eight) && !everything.within(&twelve));
+        // Another library, or one hidden label fewer, is more.
+        let elsewhere = Access::new(Some(vec![lib(2)]), vec![rule(Some(8), false, &["Scary", "Loud"], &[], false)]);
+        assert!(!elsewhere.within(&eight));
+        let unscared = Access::new(None, vec![rule(Some(8), false, &[], &[], false)]);
+        assert!(!unscared.within(&twelve));
+        // Unrated works, or a label shown past the age limit, are more.
+        let unrated = Access::new(None, vec![rule(Some(8), true, &["scary"], &[], false)]);
+        assert!(!unrated.within(&twelve));
+        let family = Access::new(None, vec![rule(Some(8), false, &["Scary"], &["Family"], false)]);
+        assert!(!family.within(&twelve));
+        // Only works labeled Family are within any limit that shows Family.
+        let only = Access::new(None, vec![rule(None, false, &["Scary"], &["family"], true)]);
+        let twelve_family = Access::new(None, vec![rule(Some(12), false, &["Scary"], &["Family"], false)]);
+        assert!(only.within(&twelve_family) && !only.within(&twelve) && !twelve_family.within(&only));
+    }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "limits"
+description = "Profiles' limits: libraries, age limits and labels, and what they let a profile see and play"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+catalog.workspace = true
+context.workspace = true
+db.workspace = true
+i18n.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

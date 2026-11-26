@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT country FROM catalog_defaults WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "country",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_defaults",
+            "name": "country"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0b2696064d73a9067a6e781ab4ee8bf373792cb6f3a497b920143b9b466aa83e"
+}

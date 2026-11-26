@@ -192,6 +192,14 @@ async fn invitations_make_accounts_once() {
         "labels_shown": [],
         "show_mode": "as_well",
     });
+    // More labels than a profile's limits keep are refused as they are.
+    let many: Vec<String> = (0..=50).map(|n| format!("label {n}")).collect();
+    let too_many = json!({ "labels_hidden": many });
+    let body = json!({ "note": "Priya", "role": "member", "home": true, "limits": too_many, "days": 7 });
+    let (status, refused) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["details"]["fields"]["labels_hidden"], "A limit can hide, or show, at most 50 labels.");
+
     let body = json!({ "note": "Priya", "role": "member", "home": true, "limits": limits, "days": 7 });
     let (status, made) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{made}");

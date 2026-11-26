@@ -7,9 +7,7 @@ and country, which a library follows when it's added without its own, or
 when it's set to follow them again (it records which of its language and
 country follow the server's: one set for it stays, even set to the
 server's own) (a library that moves to another forgets when its waiting
-works were last looked up, so they are looked up again at once) (everyone
-sees all
-of them until profiles' limits), and what a scan of a movie library writes:
+works were last looked up, so they are looked up again at once), and what a scan of a movie library writes:
 unidentified works with their copies, files and parts, a file's fingerprint,
 moves, files missing for a day and then removed, and each work's
 availability per library; what matching writes: a provider's ids and
@@ -44,8 +42,10 @@ the background and again at most every 30 seconds after a change, ranked
 as it says, Chinese and Japanese by characters; and people credited in
 works a profile can see, by a word of their name starting with each word
 searched for (folded for case and accents), those in the most works
-first. Not yet in search: characters, collections, Live TV, and profiles'
-limits (everyone sees works in every library).
+first. Not yet in search: characters, collections and Live TV. And
+[access](#access): profiles' limits in every query that lists, counts,
+finds or opens works, people or copies; works' labels; and each work's age
+from its rating.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -476,8 +476,7 @@ Kept per profile, on works, never on copies or files:
   still show in search; it changes what's shown, never access. Home's own
   row order stays shared ([Home and rows](#home-and-rows)). Built so far: the
   profile's order and hiding (`PUT /api/v1/profiles/{id}/libraries`, and
-  `hidden` in the libraries list); Home doesn't leave hidden libraries out
-  yet.
+  `hidden` in the libraries list), and Home leaving hidden libraries out.
 - **Resuming by edition**: a work keeps a resume point for each edition
   watched, since 1:30:00 into an extended cut isn't the same scene as in
   the theatrical one. Continue Watching resumes the edition last watched;
@@ -708,6 +707,29 @@ number of one catalog counter (`catalog_seq`), so that:
   and "Movies 4K" offers someone with access to "Movies" only the HD copy.
 - Access is checked in the catalog's queries, not after them, so counts,
   pages and search never include what a person may not see.
+- An `Access` is what a profile's limits come to: the libraries it sees
+  (or all), and the rules of its own limits and its main profile's. Each
+  query takes it as two JSON parameters and checks it with one fragment
+  of SQL, the same in every query (a test holds them alike): a work is
+  seen when it's in a library seen and every rule lets it through.
+- A rule reads a work's **labels** (`work_tags` of kind `label`, on the
+  work itself or, for a season or episode, its show) and its **age**
+  (`works.min_age`): the age its rating is for, worked out as the rating
+  is written (by a match, an NFO, an edit) from the rating's country, or
+  the server's for a rating without one, by the table of 29 countries' ratings
+  ([accounts.md](accounts.md#age-limits)); a work with no rating, or one
+  the table doesn't know without a number in it, has none (unrated). The
+  ages are worked out again for works without a country of their own
+  when the server's changes, and checked at each start (one pass over the
+  rated works) for those written before.
+- Artists, albums and tracks are exempt from age limits.
+- What a person sees of a work's copies, availability and counts is of
+  the libraries they see: "available" means a copy in one of them plays
+  now, and the available filter and the counts agree with it. A work's
+  page, playback and the Jellyfin-compatible API offer only those copies;
+  a copy elsewhere answers as one that isn't there.
+- People are seen through their works: a person in no work a profile
+  sees has no page or photo for it, and search doesn't find them.
 
 ## Storage
 

@@ -16,6 +16,7 @@ mod config;
 mod data;
 mod database;
 mod health;
+mod limits_sink;
 mod logging;
 
 use std::io;
@@ -291,6 +292,19 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = playback.load_settings().await {
             tracing::error!("the playback settings can't be read, so the defaults hold: {err}");
         }
+        // Works' ages from their ratings, for age limits: those written
+        // before ratings were read, or since the table changed.
+        if let Err(err) = catalog.rate_all().await {
+            tracing::error!("works' ages can't be read from their ratings: {err}");
+        }
+        // What each profile may see and play (accounts.md#limits): the
+        // Jellyfin-compatible API and casting ask it as the server's API
+        // does.
+        let seer =
+            limits::Seer::new(limits::ProfileLimits::new(context.clone(), db.clone()), Arc::new(accounts.clone()));
+        // New profiles and invitations' accounts get their limits, and a
+        // switch asks whether the profile sees more, through it.
+        let accounts = accounts.with_limits(Arc::new(limits_sink::LimitsSink(seer.clone())));
         let backups = backups::Backups::new(
             context.clone(),
             db.clone(),
@@ -327,6 +341,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             catalog.clone(),
             playback.clone(),
             Some(blobs.clone()),
+            seer.clone(),
             keys.secret.bytes(),
             server_language.clone(),
         );
@@ -341,7 +356,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             catalog.clone(),
             playback.clone(),
             keys.secret.bytes(),
-            cast::Options::new(cast::Listening { address: listen, loopback: false }),
+            cast::Options {
+                seer: Some(seer),
+                ..cast::Options::new(cast::Listening { address: listen, loopback: false })
+            },
         );
         if let Err(err) = casting.load().await {
             tracing::error!("casting's settings can't be read, so casting is off for now: {err}");
@@ -686,7 +704,8 @@ async fn send_works_changes(
     }
 }
 
-/// Sends each scan's start and end on the event stream, to everyone.
+/// Sends each scan's start and end on the event stream, to those who see
+/// its library.
 async fn send_scan_changes(mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>, hub: api::Hub) {
     while let Some(change) = changes.recv().await {
         hub.publish(api::Event::scan(change));

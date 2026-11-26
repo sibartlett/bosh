@@ -223,7 +223,7 @@ async fn rematch_one(
         return Ok((Fixed::Stale, None));
     };
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
-    let (language, country) = match catalog.libraries_of(work).await?.first() {
+    let (language, country) = match catalog.libraries_of(&catalog::Access::everything(), work).await?.first() {
         Some(library) => match catalog.library(library.id).await? {
             Some(detail) => (detail.language, detail.country),
             None => return Ok((Fixed::Stale, None)),

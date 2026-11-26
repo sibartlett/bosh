@@ -92,6 +92,7 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
             docker_bridge: true,
             cast_within: cast::CAST_WITHIN,
             sees: None,
+            seer: None,
         };
         let casting = cast::Casting::new(context, db, catalog, playback, &[3; 32], options);
         casting.load().await.unwrap();

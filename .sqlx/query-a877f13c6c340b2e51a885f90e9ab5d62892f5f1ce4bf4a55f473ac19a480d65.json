@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a877f13c6c340b2e51a885f90e9ab5d62892f5f1ce4bf4a55f473ac19a480d65"
+}

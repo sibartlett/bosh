@@ -1,0 +1,88 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", kind, title, sort_title, year, copies AS \"copies!: i64\",\n                      reachable AS \"reachable!: i64\"\n               FROM (SELECT w.id, w.kind, w.title, w.sort_title, w.year,\n                            (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id\n                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS copies,\n                            (SELECT IFNULL(SUM(v.reachable), 0) FROM library_works v WHERE v.work_id = w.id\n                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS reachable\n                     FROM library_works lw JOIN works w ON w.id = lw.work_id\n                     WHERE lw.library_id = ?1 AND lw.parent_id IS NULL\n                       AND (?2 IS NULL OR (w.sort_title, w.id) > (?2, ?3))\n                       AND (?5 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?5)))\n                       AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n               WHERE ?7 = 0 OR reachable > 0\n               ORDER BY sort_title, id\n               LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort_title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "sort_title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c32a4ec3210d66f7dc58eeb33afbd736b7d335ff08a0777e6ead816f96038004"
+}

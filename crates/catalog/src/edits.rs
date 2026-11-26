@@ -585,6 +585,7 @@ async fn write_field(
         }
         "content_rating" => {
             sqlx::query!("UPDATE works SET content_rating = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;
+            crate::labels::rate(tx, work).await?;
         }
         "tagline" => {
             sqlx::query!("UPDATE works SET tagline = ?2 WHERE id = ?1", work, text).execute(&mut **tx).await?;

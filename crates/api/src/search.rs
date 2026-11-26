@@ -110,7 +110,11 @@ pub(crate) async fn search(
     if !(1..=RESULTS_AT_MOST).contains(&limit) || query.q.chars().count() > QUERY_AT_MOST {
         return bad();
     }
-    let found = match state.search.works(&query.q, viewer.profile, limit).await {
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let found = match state.search.works(&query.q, viewer.profile, &effective.access, limit).await {
         Ok(found) => found,
         Err(err) => return internal(&err),
     };
@@ -132,7 +136,7 @@ pub(crate) async fn search(
             watched: w.watched,
         })
         .collect();
-    let people = match state.catalog.find_people(&query.q, limit).await {
+    let people = match state.catalog.find_people(&effective.access, &query.q, limit).await {
         Ok(people) => people
             .into_iter()
             .map(|p| PersonFound {

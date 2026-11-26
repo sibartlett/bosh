@@ -456,7 +456,7 @@ pub(crate) async fn match_work(
         }
     }
     // Its libraries, told it changed: once matched, it may be gone.
-    let libraries = match state.catalog.libraries_of(work).await {
+    let libraries = match state.catalog.libraries_of(&catalog::Access::everything(), work).await {
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
@@ -579,6 +579,8 @@ pub(crate) async fn get_fields(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
+    // A rating changed changes who may see the work, now playing too.
+    crate::profile_limits::end_what_isnt_seen(&state).await;
     match provider_of(&state, work).await {
         Ok(provider) => Json(work_fields(fields, provider)).into_response(),
         Err(err) => internal(&err),

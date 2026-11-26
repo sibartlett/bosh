@@ -730,6 +730,19 @@ pub(crate) async fn merge(
     sqlx::query!("UPDATE OR IGNORE playlist_entries SET work_id = ?2 WHERE work_id = ?1", from, into)
         .execute(&mut **tx)
         .await?;
+    // The owner's labels go along: the same work, so a label hidden from a
+    // profile keeps hiding it (accounts.md#limits). All of them, past 50 if
+    // both had many: one dropped could show what it hid.
+    sqlx::query!(
+        "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)
+         SELECT ?2, kind, value,
+                position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')
+         FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
+        from,
+        into
+    )
+    .execute(&mut **tx)
+    .await?;
     sqlx::query!("DELETE FROM works WHERE id = ?1", from).execute(&mut **tx).await?;
     sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", into, seq)
         .execute(&mut **tx)
@@ -1033,6 +1046,7 @@ async fn apply(
     )
     .execute(&mut **tx)
     .await?;
+    crate::labels::rate(tx, work).await?;
     for (provider, value) in &found.ids {
         sqlx::query!(
             "INSERT INTO work_ids (provider, kind, value, work_id) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT limits FROM profile_limits WHERE profile_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "limits",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profile_limits",
+            "name": "limits"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "824e26fc57df8c549196df4a372e475f5ee37076f0e8296eaeb8a6cb62217bda"
+}

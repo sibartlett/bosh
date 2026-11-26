@@ -16,6 +16,7 @@ futures-util.workspace = true
 # Media source ids and the server's id, keyed with the server's key.
 hmac = { version = "0.13.0", default-features = false }
 i18n.workspace = true
+limits.workspace = true
 metadata.workspace = true
 playback.workspace = true
 serde.workspace = true

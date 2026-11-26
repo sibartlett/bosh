@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, DataField, PeopleChange, now_ms};
+use crate::{Access, Catalog, CatalogError, DataField, PeopleChange, now_ms};
 
 /// A resume point is kept only past the first minute.
 pub const RESUME_AFTER_MS: i64 = 60_000;
@@ -133,15 +133,32 @@ pub enum Kept {
 }
 
 impl Catalog {
-    /// A work and its copies, newest first, each with its parts; `None`
-    /// if there's no such work. Which copies a profile may see comes with
-    /// profiles' limits (phase 1b).
-    pub async fn work_to_play(&self, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+    /// A work `access` sees and its copies in the libraries it sees,
+    /// newest first, each with its parts; `None` if there's no such work,
+    /// or it isn't seen (catalog.md#access): a copy elsewhere isn't read.
+    pub async fn work_to_play(&self, access: &Access, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         // One snapshot, so a copy isn't read without its parts.
         let mut read = self.db.read().begin().await?;
-        let Some(row) = sqlx::query!(r#"SELECT id AS "id!: Uuid", kind, title, year FROM works WHERE id = ?1"#, work)
-            .fetch_optional(&mut *read)
-            .await?
+        let Some(row) = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year FROM works w
+               WHERE w.id = ?1
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            work,
+            libraries,
+            rules
+        )
+        .fetch_optional(&mut *read)
+        .await?
         else {
             return Ok(None);
         };
@@ -153,8 +170,13 @@ impl Catalog {
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
+                                                JOIN locations m ON m.id = g.location_id
+                                                WHERE q.copy_id = c.id
+                                                  AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                ORDER BY c.added DESC, c.id DESC, p.position"#,
-            work
+            work,
+            libraries
         )
         .fetch_all(&mut *read)
         .await?;
@@ -420,20 +442,33 @@ impl Catalog {
         Ok(data)
     }
 
-    /// The works `profile` may resume, the latest first: Continue
-    /// Watching's, before its rules for shows. A work taken off it stays
-    /// off until it's played again, and a place held by marking it watched
-    /// isn't offered (catalog.md#next-up).
-    pub async fn resumable(&self, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
+    /// The works `profile` may resume that `access` sees, the latest
+    /// first: Continue Watching's, before its rules for shows. A work taken
+    /// off it stays off until it's played again, and a place held by
+    /// marking it watched isn't offered (catalog.md#next-up).
+    pub async fn resumable(&self, access: &Access, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
         let limit = i64::from(limit);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query_scalar!(
-            r#"SELECT p.work_id AS "work!: Uuid" FROM progress p
+            r#"SELECT p.work_id AS "work!: Uuid" FROM progress p JOIN works w ON w.id = p.work_id
                LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
                WHERE p.profile_id = ?1 AND COALESCE(s.hidden, 0) = 0
                  AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))
+                 AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                GROUP BY p.work_id ORDER BY MAX(p.updated) DESC, p.work_id LIMIT ?2"#,
             profile,
-            limit
+            limit,
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?)

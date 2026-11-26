@@ -168,8 +168,9 @@ impl LibraryDetailInfo {
     }
 }
 
-/// The libraries the profile sees, in its own order (or the shared one),
-/// each saying whether the profile hides it from Home and navigation.
+/// The libraries the profile sees, those its limits allow
+/// (accounts.md#limits), in its own order (or the shared one), each saying
+/// whether the profile hides it from Home and navigation.
 #[utoipa::path(
     get,
     path = "/libraries",
@@ -185,10 +186,15 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
     match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
             let items = libraries
                 .into_iter()
+                .filter(|l| effective.access.sees_library(l.library.id))
                 .map(|l| LibraryInfo { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden })
                 .collect();
             Json(LibraryList { items }).into_response()
@@ -356,6 +362,12 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
+    // A library the profile doesn't see answers as if there were none.
+    match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) if effective.access.sees_library(id) => {}
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(response) => return *response,
+    }
     match state.catalog.library(id).await {
         Ok(Some(detail)) => match LibraryDetailInfo::read(&state, detail, viewer).await {
             Ok(info) => Json(info).into_response(),
@@ -754,11 +766,16 @@ pub(crate) async fn scan_status(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    if state.auth.viewer(&headers).await.is_none() {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
-    }
+    };
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) if effective.access.sees_library(id) => effective,
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(response) => return *response,
     };
     let locations: Vec<Uuid> = match state.catalog.library(id).await {
         Ok(Some(detail)) => detail.locations.iter().map(|l| l.id).collect(),
@@ -766,7 +783,7 @@ pub(crate) async fn scan_status(
         Err(err) => return internal(&err),
     };
     let queued = !scans_queued(&state, &locations).await.is_empty();
-    let counts = match state.catalog.library_counts(id).await {
+    let counts = match state.catalog.library_counts(&effective.access, id).await {
         Ok(counts) => counts,
         Err(err) => return internal(&err),
     };
@@ -941,6 +958,9 @@ pub(crate) struct WorksQuery {
     limit: Option<u32>,
     /// The `next` of the page before.
     after: Option<String>,
+    /// Only works one of whose copies, in a library the profile sees,
+    /// plays now.
+    available: Option<bool>,
 }
 
 /// A page of a library's works.
@@ -950,7 +970,8 @@ pub(crate) struct WorkList {
     /// Passed as `after`, the next page; none at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<String>,
-    /// Every work in the library.
+    /// Every work in the library the profile sees (only those available,
+    /// with `available`).
     total: i64,
 }
 
@@ -962,9 +983,10 @@ pub(crate) struct WorkInfo {
     kind: String,
     title: String,
     year: Option<i64>,
-    /// How many copies it has in the library.
+    /// How many copies it has in the libraries the profile sees.
     copies: i64,
     /// Whether one of them plays now: its files are there, and can be read.
+    /// A copy in a library the profile doesn't see never counts.
     available: bool,
     /// `provider` once matched online, `unidentified` while it's titled
     /// as its files' names say, or `owners_own`.
@@ -1092,12 +1114,18 @@ pub(crate) async fn works(
         Some(None) => return bad(),
         None => None,
     };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) if effective.access.sees_library(id) => effective,
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(response) => return *response,
+    };
     match state.catalog.library(id).await {
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let page = match state.catalog.library_works(id, after, limit).await {
+    let available = query.available.unwrap_or(false);
+    let page = match state.catalog.library_works(&effective.access, id, after, limit, available).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
