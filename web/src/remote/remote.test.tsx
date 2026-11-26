@@ -6,7 +6,7 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
-import { browserName } from "./socket";
+import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
   default: class {
@@ -121,14 +121,17 @@ const answers = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "an
 const commands = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "command");
 const states = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "state").map((m) => m.state as Record<string, unknown>);
 
-test("a browser's name says its browser and system", () => {
+test("a browser's name says its browser and system, as codes worded where it's shown", () => {
+  const named = (agent: string) => wordedName(browserCodes(agent));
   const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
-  expect(browserName(mac)).toBe("Safari on Mac");
-  expect(browserName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe("Edge on Windows");
-  expect(browserName("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe("Firefox on Linux");
-  expect(browserName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1")).toBe("Chrome on iPhone");
-  expect(browserName("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36")).toBe("Chrome on Android");
-  expect(browserName("")).toBe("A browser");
+  expect(browserCodes(mac)).toEqual({ browser: "safari", system: "mac" });
+  expect(named(mac)).toBe("Safari on Mac");
+  expect(named("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe("Edge on Windows");
+  expect(named("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe("Firefox on Linux");
+  expect(named("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1")).toBe("Chrome on iPhone");
+  expect(named("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36")).toBe("Chrome on Android");
+  expect(browserCodes("")).toEqual({});
+  expect(named("")).toBe("A browser");
 });
 
 test("signed in, the browser announces itself as a player, and connects again when it drops", async () => {
@@ -137,15 +140,62 @@ test("signed in, the browser announces itself as a player, and connects again wh
   start("/");
   const socket = await connected(sockets);
   expect(socket.url).toBe(`ws://${location.host}/api/v1/remote`);
-  expect(socket.sent[0]).toMatchObject({ type: "hello", name: expect.any(String), can: ["play", "pause", "seek", "tracks", "stop", "volume"] });
+  expect(socket.sent[0]).toMatchObject({ type: "hello", tab: expect.any(String), can: ["play", "pause", "seek", "tracks", "stop", "volume"] });
+  expect(socket.sent[0]!.name).toBeUndefined();
   expect(socket.sent[0]!.device).toBe(localStorage.getItem("bosh.device"));
+  const tab = socket.sent[0]!.tab;
+
+  // The session switched profile: the socket stays, and who's signed in
+  // is asked again.
+  let asked = sent.filter((s) => s.route === "GET /api/v1/me").length;
+  socket.say({ type: "profile", profile: "p-2" });
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(asked));
+  expect(sockets.length).toBe(1);
 
   // The server closed it for the sign-in: who's signed in is asked again,
   // and it connects again after a moment.
-  const asked = sent.filter((s) => s.route === "GET /api/v1/me").length;
+  asked = sent.filter((s) => s.route === "GET /api/v1/me").length;
   socket.drop(4401);
   await vi.waitFor(() => expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(asked));
   await vi.waitFor(() => expect(sockets.length).toBe(2), { timeout: 3000 });
+  // The same tab, so the same player.
+  const again = await connected(sockets);
+  expect(again.sent[0]!.tab).toBe(tab);
+
+  // Another socket of the tab took its place: a duplicated tab's copy,
+  // which connects again as a tab of its own.
+  again.drop(4409);
+  await vi.waitFor(() => expect(sockets.length).toBe(3), { timeout: 3000 });
+  const own = await connected(sockets);
+  expect(own.sent[0]!.tab).not.toBe(tab);
+});
+
+test("a command that came after its sender stopped waiting isn't carried out", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/");
+  const socket = await connected(sockets);
+  const now = performance.now();
+  socket.say({ type: "announced", id: "t-self", at_ms: 10_000 });
+  // Sent 1 s after the announcement, as quick: carried out.
+  vi.spyOn(performance, "now").mockReturnValue(now + 1000);
+  socket.say({ type: "command", id: 1, within_ms: 4000, at_ms: 11_000, command: { type: "play", work: "w1" } });
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 1, ok: true });
+  // Sent at once but come 5 s later: too late.
+  vi.spyOn(performance, "now").mockReturnValue(now + 7000);
+  socket.say({ type: "command", id: 2, within_ms: 4000, at_ms: 12_000, command: { type: "play", work: "w1" } });
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 2, ok: false, reason: "too_late" });
+});
+
+test("a player named by its codes is named in this page's language", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/");
+  await connected(sockets, [{ ...laptop, name: "Firefox sur Linux", browser: "firefox", system: "linux" }]);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Casting and remote control" }));
+  const menu = screen.getByRole("dialog", { name: "Casting and remote control" });
+  expect(within(menu).getByRole("button", { name: /Firefox on Linux/ })).toBeTruthy();
 });
 
 test("a remote's Play opens the player here, and it reports and obeys", async () => {
@@ -183,7 +233,7 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
 
   // Nothing plays now: what needs a player is answered as not done.
   socket.say({ type: "command", id: 7, command: { type: "pause" } });
-  expect(answers(socket).at(-1)).toMatchObject({ id: 7, ok: false, message: expect.any(String) });
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 7, ok: false, reason: "nothing_plays" });
 });
 
 test("a player that reached the end says nothing plays, and changes both tracks at once", async () => {

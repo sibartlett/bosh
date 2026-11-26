@@ -416,7 +416,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 - **Targets**: one model for everything a remote plays on. A target has an
   id, a name, a kind (`player` now; `google_cast` and `airplay` with
   casting; a list that grows), what it `can` be told (`play`, `pause`,
-  `seek`, `next`, `tracks`, `stop`, `volume`), and its state (`playing`:
+  `seek`, `next`, `tracks`, `stop`, `volume`: what the profile it's
+  listed to may tell it, so a cast device offers neither `seek` nor
+  `volume` to a profile that may not see what plays), and its state (`playing`:
   idle, starting, playing, paused or buffering; the work and its title,
   `position_ms`, `duration_ms`, `volume`, the audio and subtitles and the
   tracks to choose from). Every target takes the same commands: `play` (a
@@ -433,18 +435,41 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   and what it plays is shown only to a profile that may see the work:
   `state_for`, [casting.md](casting.md#who-may-cast)); its `problem` says
   why a cast it took didn't play, and a command refused for a PIN answers
-  `pairing_needed` ([casting.md](casting.md#airplay-pairing)). Jellyfin
+  `pairing_needed` ([casting.md](casting.md#airplay-pairing)). A device's
+  other refusals have the code they'd have over HTTP: `not_found` for a
+  title the profile may not see, `too_many_requests` with `retry_after_s`
+  (as `Retry-After`), `internal` when what the server keeps can't be read,
+  `cast_failed` when the device didn't play it, `conflict` when nothing
+  plays to control, `forbidden` for moving what the profile may not see. Jellyfin
   apps' sessions join as
   players in phase 1c, and watching together's messages join this socket.
 - **The socket**: on connecting, a client is sent `targets`, every target
   its profile sees, then `target` and `target_gone` as they change. It may
-  send `hello` (its device, name and what it can be told) to be listed as
-  a player until it disconnects, then `state` whenever its state changes;
-  it's sent `announced` with its id, and `command`s for it, each with an
-  `id` it answers with `answer` (`ok`, and a `message` when not); a player
-  that doesn't answer within 5 seconds is reported as not answering, and
-  a command of its still queued on the server then isn't sent (one
-  already on its way may still be carried out). A
+  send `hello` (its device, its tab, its browser and system as codes, and
+  what it can be told; a `name` only where it was given one) to be listed
+  as a player until it disconnects, then `state` whenever its state
+  changes; it's sent `announced` with its id, and `command`s for it, each
+  with an `id` it answers with `answer` (`ok`, and when not a `reason`
+  code: `nothing_plays`, `cant_now` or `too_late`; or a `message` in its
+  own words where it has no code). A player's name and reasons are worded
+  by the server in each reader's language (a name from codes comes with
+  them, so a client may word it itself); one with no browser it knows is
+  "A browser". A player's id is made from its account, device and tab, so
+  it's the same each time the tab connects. A socket of the same tab
+  still announced is pinged: one that answers within 2 seconds is a live
+  tab's, so the newcomer is a duplicated tab's copy and is closed (4409)
+  to connect again with a tab id of its own; one that doesn't is one the
+  tab left, and is replaced (closed with 4409). Without a tab, the
+  device's id while it's free. A player that doesn't answer within 5
+  seconds is reported as not answering, and a command of its still queued
+  on the server then isn't sent. A command sent says how long the player
+  may still carry it out (`within_ms`, the 5 seconds less one for the
+  answer's way back) and the socket's clock (`at_ms`): a player takes how
+  much later than its quickest message of the last 2 minutes a command
+  came as how late it is (a player is sent `clock`, the socket's clock, at
+  each 30-second check, so it always has one),
+  and answers `too_late` rather than carry out one its sender stopped
+  waiting for. A
   remote sends `command` with its own `id` and a target, answered `done`
   once the player answered, or `error` (the API's codes; a refusal
   carries the command's `id` when it could be read). An account has at
@@ -452,6 +477,12 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   40), up to 64 KiB each. A refused command is answered by its `id`;
   other refusals only the first of a run. A client is closed (1008) at
   100 refusals, five a second forgiven with time.
+- **Switching profile**: when the socket's session switches profile (seen
+  at the next check, or at once when the client sends `check`), the
+  socket switches in place: it's sent `profile` with the new profile,
+  then `targets` as that profile sees them, and its player stays listed
+  under the same id as the new profile's, its state idle until it
+  reports again and its commands waiting dropped.
 - **Profiles until phase 1b**: a command reaches a player on the sender's
   own profile only. Another profile's player of the same account is
   listed (`reachable: false`, its name only: its state is shown idle) and
@@ -466,8 +497,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   socket checks the sign-in every 30 seconds (without counting as the
   session being used) and before each `hello` and `command` (which do
   count, as a request does), and closes
-  with code 4401 when it ends or the profile changes, and 1001 when the
-  server stops. A sign-in that can't be checked for the moment (the
+  with code 4401 when it ends, and 1001 when the server stops. The
+  forwarded headers are honored from any peer for now: a page can't set
+  them, and the list of trusted proxies they'll be tied to comes with
+  reaching the server from away ([remote.md](remote.md#setting-it-up)). A sign-in that can't be checked for the moment (the
   database busy) keeps the socket. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
   the list.

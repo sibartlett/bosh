@@ -92,7 +92,7 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
  * A random UUID (v4). `crypto.randomUUID` is only in secure contexts, and a
  * server on the local network is often reached over plain HTTP.
  */
-function newUuid(): string {
+export function newUuid(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;

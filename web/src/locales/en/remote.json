@@ -1,8 +1,22 @@
 {
   "aBrowser": "A browser",
   "browserOn": "{{browser}} on {{system}}",
-  "nothingPlays": "Nothing plays there now.",
-  "cantDoThat": "That player can't do that right now.",
+  "browser": {
+    "chrome": "Chrome",
+    "edge": "Edge",
+    "firefox": "Firefox",
+    "opera": "Opera",
+    "safari": "Safari"
+  },
+  "system": {
+    "iphone": "iPhone",
+    "ipad": "iPad",
+    "android": "Android",
+    "chromeos": "ChromeOS",
+    "mac": "Mac",
+    "windows": "Windows",
+    "linux": "Linux"
+  },
   "lostConnection": "Lost the connection to the server. Try again.",
   "noAnswer": "The player didn't answer. Try again.",
   "awayOnAnotherProfile": "{{name}} is on another profile. Switch it to this profile to play there, or choose This browser.",

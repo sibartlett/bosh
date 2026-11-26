@@ -510,10 +510,45 @@ impl Casting {
         let seen = self.inner.look.look(&own).await;
         let own: Vec<IpAddr> = own.into_iter().map(IpAddr::V4).collect();
         let now = self.now();
+        let moved: Vec<(store::Moved, String, SocketAddr)> = {
+            let mut state = self.state();
+            // Turned off while it looked: nothing is kept.
+            if state.casting != Some(true) {
+                return;
+            }
+            let moved = state.kept.saw(seen, &own, now);
+            let row = |key: &String| state.added.get(key).copied();
+            moved
+                .into_iter()
+                .filter_map(|(key, from, to)| Some((store::Moved { id: row(&key)?, to }, key, from)))
+                .collect()
+        };
+        // A device added by address that moved is kept at its new one, as
+        // Settings → Network shows it and after a restart.
+        if moved.is_empty() {
+            return;
+        }
+        let moves: Vec<store::Moved> = moved.iter().map(|(m, _, _)| *m).collect();
+        let stayed = match store::move_added(&self.inner.db, &moves).await {
+            Ok(stayed) => {
+                if !stayed.is_empty() {
+                    tracing::warn!(
+                        "{} devices' new addresses are kept by other devices added by address",
+                        stayed.len()
+                    );
+                }
+                stayed
+            }
+            Err(err) => {
+                tracing::warn!("devices' new addresses couldn't be kept: {err}");
+                moves.iter().map(|m| m.id).collect()
+            }
+        };
+        // What wasn't kept is put back, so the next look tries again and
+        // the server agrees with Settings → Network meanwhile.
         let mut state = self.state();
-        // Turned off while it looked: nothing is kept.
-        if state.casting == Some(true) {
-            state.kept.saw(seen, &own, now);
+        for (m, key, from) in moved.iter().filter(|(m, _, _)| stayed.contains(&m.id)) {
+            state.kept.put_back(key, m.to, *from);
         }
     }
 
@@ -735,8 +770,10 @@ impl Casting {
     }
 
     /// Counts a try at pairing with `key` as a wrong PIN, unless 5 were
-    /// wrong in the last 15 minutes, or every device's count kept is fresh
-    /// (no more are kept).
+    /// wrong in the last 15 minutes. With every count kept fresh (no more
+    /// are kept), the count of a device no longer listed goes, the one
+    /// tried longest ago first: only a listed device can be paired with, so
+    /// a device's own count never goes while it can be tried.
     fn try_pin<'a>(&'a self, key: &'a str) -> Result<CountedTry<'a>, CastError> {
         let now = self.now();
         let mut state = self.state();
@@ -750,9 +787,21 @@ impl Casting {
                 fresh(times);
                 !times.is_empty()
             });
-            // Never a try uncounted: refused until counts expire.
             if state.wrong.len() >= KNOWN_AT_MOST {
-                return Err(CastError::TooMany(WRONG_PINS_FOR));
+                let listed: HashSet<String> = state.kept.listed(now).iter().map(Found::key).collect();
+                let unlisted = state
+                    .wrong
+                    .iter()
+                    // A device at its limit keeps its count, listed or not:
+                    // it may be listed again before the count expires.
+                    .filter(|(k, times)| !listed.contains(*k) && times.len() < WRONG_PINS)
+                    .min_by_key(|(_, times)| times.back().copied())
+                    .map(|(k, _)| k.clone());
+                // Never a try uncounted: with every count a listed
+                // device's or one at its limit, refused until counts
+                // expire.
+                let Some(unlisted) = unlisted else { return Err(CastError::TooMany(WRONG_PINS_FOR)) };
+                state.wrong.remove(&unlisted);
             }
         }
         let wrong = state.wrong.entry(key.to_owned()).or_default();

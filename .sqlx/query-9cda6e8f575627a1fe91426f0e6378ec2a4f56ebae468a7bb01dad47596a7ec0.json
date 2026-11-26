@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cast_devices SET address = ?1 WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "9cda6e8f575627a1fe91426f0e6378ec2a4f56ebae468a7bb01dad47596a7ec0"
+}

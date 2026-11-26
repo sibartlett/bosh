@@ -62,7 +62,8 @@ cards for a work that can't play here, is unavailable, can't start, or
 meets a limit; and the small player in a corner once it's left. Remote
 control ([below](#casting-and-remote-control)): every signed-in page is a
 player of the account on the remote socket, named from its browser and
-system ("Chrome on Mac"), reporting what its player plays and obeying
+system ("Chrome on Mac", sent as codes and worded on each page that shows
+it, in that page's language), reporting what its player plays and obeying
 play, pause, resume, seek, tracks, volume and stop; the casting and remote
 control menu in the top bar lists this browser, the account's other
 players and, for the household, its Cast and AirPlay devices (looked for
@@ -640,7 +641,10 @@ the device name and playback protocol.
   would, with this browser's session, so the place is kept as for any
   play ([playback.md](playback.md#sessions)).
 - **The one chosen** is kept for the tab, by its device as well as its
-  id, so a player that reconnects is still it. While it isn't open, Play
+  id. A player's id stays the same as its tab reconnects (the tab keeps
+  its own id for that), so a player that reconnects is still it; a tab
+  that was duplicated gets an id of its own as its copy connects. A
+  switch of profile keeps the socket, as the new profile. While it isn't open, Play
   and Resume say so and wait for it rather than playing here; This
   browser, or "Play here" under ▾, plays here.
 

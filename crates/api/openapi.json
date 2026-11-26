@@ -6370,7 +6370,7 @@
           "remote"
         ],
         "summary": "The remote control socket (upgraded from `GET`): players announce\nthemselves and report their state; remotes list the account's players\nand send them commands. Messages are JSON, each with a `type`: the\nclient's are `RemoteIn`, the server's `RemoteOut` (`x-websockets`).",
-        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. The socket closes with code 4401 when the\nsign-in ends or the profile changes, 4408 when the client stops\nanswering pings, and 1001 when the server stops.",
+        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. A session that switches profile switches\nits sockets in place (`profile`). The socket closes with code 4401 when\nthe sign-in ends, 4408 when the client stops answering pings, 4409 when\nanother socket of its tab announced the player in its place, and 1001\nwhen the server stops.",
         "operationId": "remote",
         "responses": {
           "101": {
@@ -8996,6 +8996,17 @@
             "minimum": 0
           }
         }
+      },
+      "Browser": {
+        "type": "string",
+        "description": "A player's browser, as a code its readers word: the name is the\nbrowser's own, the same in every language.",
+        "enum": [
+          "chrome",
+          "edge",
+          "firefox",
+          "opera",
+          "safari"
+        ]
       },
       "CandidateInfo": {
         "type": "object",
@@ -12449,6 +12460,15 @@
           }
         }
       },
+      "Reason": {
+        "type": "string",
+        "description": "Why a player refused a command, as a code: the server words it in the\nlanguage of the remote that sent the command.",
+        "enum": [
+          "nothing_plays",
+          "cant_now",
+          "too_late"
+        ]
+      },
       "ReasonInfo": {
         "type": "object",
         "description": "Why a candidate scored as it did.",
@@ -12504,11 +12524,21 @@
             "description": "Announces this client as a player of the account: it's listed to\nthe account's remotes until the socket closes. Once per socket.",
             "required": [
               "device",
-              "name",
               "can",
               "type"
             ],
             "properties": {
+              "browser": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Browser",
+                    "description": "Its browser, as a code; one the server doesn't know (a newer\nclient's) is taken as none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "can": {
                 "type": "array",
                 "items": {
@@ -12522,8 +12552,30 @@
                 "description": "The player's own id for its device, as it sends with `/play`."
               },
               "name": {
-                "type": "string",
-                "description": "What it's called, from the browser and system: \"Chrome on Mac\"."
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it's called, where it was given a name; left out, it's\nworded for each reader from `browser` and `system`."
+              },
+              "system": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/System",
+                    "description": "The system its browser runs on, as a code; one the server doesn't\nknow is taken as none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tab": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Its own id for its tab, kept while the tab is open: with it, the\nplayer's id is the same each time the tab connects, and a socket\nof the same tab still announced is replaced (closed with 4409).\nLeft out, the id is new each time but the first."
               },
               "type": {
                 "type": "string",
@@ -12548,6 +12600,21 @@
                 "type": "string",
                 "enum": [
                   "state"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Asks the server to check the sign-in now, as it does every 30\nseconds: after the client switched profile, so the socket switches\nwith it (`profile`) at once.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "check"
                 ]
               }
             }
@@ -12604,10 +12671,21 @@
                   "string",
                   "null"
                 ],
-                "description": "Why not, for people."
+                "description": "Why not, in the player's own words, for a reason it has no code\nfor: shown to the remote as it is."
               },
               "ok": {
                 "type": "boolean"
+              },
+              "reason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Reason",
+                    "description": "Why not, as a code, which the server words for the remote; one\nit doesn't know is taken as none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "type": {
                 "type": "string",
@@ -12688,9 +12766,16 @@
             "description": "This client is listed as the player `id`: its `hello` was taken.",
             "required": [
               "id",
+              "at_ms",
               "type"
             ],
             "properties": {
+              "at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The server's clock, as for `command`.",
+                "minimum": 0
+              },
               "id": {
                 "type": "string",
                 "format": "uuid"
@@ -12709,9 +12794,17 @@
             "required": [
               "id",
               "command",
+              "within_ms",
+              "at_ms",
               "type"
             ],
             "properties": {
+              "at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The server's clock as it was sent, in milliseconds from when the\nsocket opened. Only how two of them differ means anything: a\nplayer tells how late a command came by how much later than its\nquickest message it came, against its own clock.",
+                "minimum": 0
+              },
               "command": {
                 "$ref": "#/components/schemas/Command"
               },
@@ -12724,6 +12817,53 @@
                 "type": "string",
                 "enum": [
                   "command"
+                ]
+              },
+              "within_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How long after it was sent the player may still carry it out:\nafter, its sender was told it wasn't, and the player answers\n`too_late` instead.",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The socket's clock, sent to a player at each check (every 30\nseconds), as for `command`.",
+            "required": [
+              "at_ms",
+              "type"
+            ],
+            "properties": {
+              "at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "clock"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The socket's session switched profile: this client is now `profile`\n(its player too, under the same id), and `targets` follows, as the\nnew profile sees them.",
+            "required": [
+              "profile",
+              "type"
+            ],
+            "properties": {
+              "profile": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "profile"
                 ]
               }
             }
@@ -12773,6 +12913,15 @@
               },
               "message": {
                 "type": "string"
+              },
+              "retry_after_s": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "For `too_many_requests` where the server knows: the seconds to\nwait before trying again, as HTTP's `Retry-After`.",
+                "minimum": 0
               },
               "type": {
                 "type": "string",
@@ -13674,6 +13823,19 @@
         },
         "additionalProperties": false
       },
+      "System": {
+        "type": "string",
+        "description": "The system a player's browser runs on, as a code its readers word.",
+        "enum": [
+          "iphone",
+          "ipad",
+          "android",
+          "chromeos",
+          "mac",
+          "windows",
+          "linux"
+        ]
+      },
       "TargetInfo": {
         "type": "object",
         "description": "A target as a remote sees it.",
@@ -13686,6 +13848,17 @@
           "state"
         ],
         "properties": {
+          "browser": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Browser",
+                "description": "A player's browser, where its name is worded from it and `system`\n(it was given none): a client may word the name itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "can": {
             "type": "array",
             "items": {
@@ -13699,7 +13872,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "For a player, its own id for its device: a client knows its other\ntabs by it, and a remote knows the player again after it reconnects."
+            "description": "For a player, its own id for its device: a client knows its other\ntabs by it."
           },
           "id": {
             "type": "string",
@@ -13709,7 +13882,8 @@
             "$ref": "#/components/schemas/TargetKind"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Its name, in the remote's language where it's worded from\n`browser` and `system`."
           },
           "problem": {
             "type": [
@@ -13724,6 +13898,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/TargetState"
+          },
+          "system": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/System",
+                "description": "The system a player's browser runs on, where its name is worded\nfrom it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -14614,8 +14799,9 @@
       "close_codes": {
         "1001": "The server is stopping",
         "1008": "Too many messages",
-        "4401": "The sign-in ended, or the profile changed",
-        "4408": "The client stopped answering pings"
+        "4401": "The sign-in ended",
+        "4408": "The client stopped answering pings",
+        "4409": "Another socket of the same tab announced its player"
       },
       "server": {
         "$ref": "#/components/schemas/RemoteOut"

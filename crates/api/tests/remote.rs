@@ -350,10 +350,123 @@ async fn the_socket_closes_when_its_sign_in_ends() {
     // Checked every 100 ms here: it closes by itself, and its player goes.
     assert_eq!(next_of(&mut laptop, "never").await, json!({ "closed": 4401 }));
     assert_eq!(next_of(&mut phone, "target_gone").await["type"], "target_gone");
+}
 
-    // A profile that changed closes it too.
-    server.auth.sign_in("sam", SAMS_CHILD);
-    assert_eq!(next_of(&mut phone, "never").await, json!({ "closed": 4401 }));
+#[tokio::test]
+async fn a_socket_switches_profile_with_its_session_in_place() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    let id = hello(&mut laptop, "Firefox on Linux").await;
+    next_of(&mut phone, "target").await;
+    say(
+        &mut laptop,
+        json!({ "type": "state", "state": { "playing": "playing", "work": Uuid::from_u128(7), "title": "Heat" } }),
+    )
+    .await;
+    assert_eq!(next_of(&mut phone, "target").await["target"]["state"]["title"], "Heat");
+
+    // The laptop's session switches to the child's profile: it's told,
+    // then sent the targets again, and stays open.
+    server.auth.sign_in("sam-too", SAMS_CHILD);
+    let switched = next_of(&mut laptop, "profile").await;
+    assert_eq!(switched["profile"], SAMS_CHILD.profile.to_string());
+    let again = next(&mut laptop).await;
+    assert_eq!(again["type"], "targets");
+    // Its player, under the same id, is now the child's: the phone can't
+    // reach it, nor see what it played.
+    let moved = next_of(&mut phone, "target").await;
+    assert_eq!(moved["target"]["id"], id.as_str());
+    assert_eq!(moved["target"]["reachable"], false);
+    assert_eq!(moved["target"]["state"], json!({ "playing": "idle" }));
+    say(&mut phone, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
+    assert_eq!(next_of(&mut phone, "error").await["code"], "other_profile");
+}
+
+#[tokio::test]
+async fn a_tabs_player_keeps_its_id_and_its_last_socket_is_replaced() {
+    let server = server().await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let tab = Uuid::from_u128(500);
+    let hello_from_tab = json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": tab, "browser": "safari", "system": "mac", "can": ["pause"] });
+    let mut first = connect(&server, "sam-too").await;
+    next(&mut first).await;
+    say(&mut first, hello_from_tab.clone()).await;
+    let id = next_of(&mut first, "announced").await["id"].clone();
+    assert_eq!(next_of(&mut phone, "target").await["target"]["id"], id);
+
+    // The tab connects again while its first socket seems open: the same
+    // id, and the first socket is closed.
+    let mut second = connect(&server, "sam-too").await;
+    next(&mut second).await;
+    say(&mut second, hello_from_tab).await;
+    assert_eq!(next_of(&mut second, "announced").await["id"], id);
+    // Closed with 4409; a client that reads it late may first fail to
+    // answer the pings it missed, once the server has let it go.
+    let closed = next_of(&mut first, "never").await;
+    assert!(closed == json!({ "closed": 4409 }) || closed == json!({ "closed": null }), "{closed}");
+    drop(first);
+    // Its going doesn't take the player away.
+    let listed = next_of(&mut phone, "target").await;
+    assert_eq!(listed["target"]["id"], id);
+    quiet(&mut phone).await;
+    say(&mut phone, json!({ "type": "command", "id": 2, "target": id, "command": { "type": "pause" } })).await;
+    let told = next_of(&mut second, "command").await;
+    say(&mut second, json!({ "type": "answer", "id": told["id"], "ok": true })).await;
+    assert_eq!(next_of(&mut phone, "done").await["id"], 2);
+
+    // Another tab of the device is another player.
+    let mut other = connect(&server, "sam-too").await;
+    next(&mut other).await;
+    say(&mut other, json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": Uuid::from_u128(501), "can": [] }))
+        .await;
+    assert_ne!(next_of(&mut other, "announced").await["id"], id);
+}
+
+#[tokio::test]
+async fn a_players_name_and_reasons_are_worded_for_each_reader() {
+    let server = server().await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    say(&mut laptop, json!({ "type": "hello", "device": Uuid::from_u128(99), "browser": "firefox", "system": "linux", "can": ["pause"] })).await;
+    let id = next_of(&mut laptop, "announced").await["id"].clone();
+    let listed = next_of(&mut phone, "target").await;
+    assert_eq!(listed["target"]["name"], "Firefox on Linux");
+    assert_eq!(
+        (listed["target"]["browser"].clone(), listed["target"]["system"].clone()),
+        (json!("firefox"), json!("linux"))
+    );
+    // A browser this server doesn't know is no browser it can name.
+    let mut tablet = connect(&server, "sam-too").await;
+    next(&mut tablet).await;
+    say(
+        &mut tablet,
+        json!({ "type": "hello", "device": Uuid::from_u128(98), "browser": "netscape", "system": "ipad", "can": [] }),
+    )
+    .await;
+    next_of(&mut tablet, "announced").await;
+    assert_eq!(next_of(&mut phone, "target").await["target"]["name"], "A browser on iPad");
+
+    // A command says how long it may still be carried out; a refusal's
+    // reason is a code, worded for the remote.
+    say(&mut phone, json!({ "type": "command", "id": 4, "target": id, "command": { "type": "pause" } })).await;
+    let told = next_of(&mut laptop, "command").await;
+    let within = told["within_ms"].as_u64().unwrap();
+    assert!(within > 3000 && within <= 4000, "{told}");
+    assert!(told["at_ms"].is_u64(), "{told}");
+    // And a player is told the socket's clock at each check.
+    assert!(next_of(&mut laptop, "clock").await["at_ms"].is_u64());
+    say(&mut laptop, json!({ "type": "answer", "id": told["id"], "ok": false, "reason": "nothing_plays" })).await;
+    let refused = next_of(&mut phone, "error").await;
+    assert_eq!(
+        (refused["id"].clone(), refused["code"].clone(), refused["message"].clone()),
+        (json!(4), json!("conflict"), json!("Nothing plays on that player now."))
+    );
 }
 
 #[tokio::test]
@@ -560,4 +673,28 @@ async fn a_client_that_keeps_on_past_its_pace_is_closed() {
     // One for each message within its pace (more as the pace refills on a
     // slow machine), one when it ran out, and none for the rest.
     assert!(refusals < 100, "{refusals}");
+}
+
+#[tokio::test]
+async fn a_duplicated_tabs_copy_is_closed_to_come_back_as_its_own() {
+    let server = server().await;
+    let tab = Uuid::from_u128(600);
+    let hello_from_tab = json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": tab, "can": ["pause"] });
+    let mut original = connect(&server, "sam").await;
+    next(&mut original).await;
+    say(&mut original, hello_from_tab.clone()).await;
+    let id = next_of(&mut original, "announced").await["id"].clone();
+
+    // The copy says hello as the same tab while the original still answers
+    // (read meanwhile, so its pings are answered): the copy is closed.
+    let mut copy = connect(&server, "sam").await;
+    next(&mut copy).await;
+    say(&mut copy, hello_from_tab).await;
+    let (closed, _) = tokio::join!(next_of(&mut copy, "never"), async {
+        let _ = tokio::time::timeout(Duration::from_secs(3), next_of(&mut original, "never")).await;
+    });
+    assert_eq!(closed, json!({ "closed": 4409 }));
+    let listed = server.api.targets().list(&targets::Who { account: SAM.account, profile: SAM.profile });
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id.to_string(), id.as_str().unwrap());
 }

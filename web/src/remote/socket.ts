@@ -1,8 +1,10 @@
 // Remote control (specs/api.md#remote-control, specs/web.md#casting-and-remote-control):
 // one WebSocket per open page, while someone is signed in. Through it this
-// browser is a player of the account (it says hello with its name and what
-// it can be told to do, reports what plays, and obeys commands) and a
-// remote (it's told the account's players, and sends them commands).
+// browser is a player of the account (it says hello with its tab, its
+// browser and system as codes, and what it can be told to do, reports what
+// plays, and obeys commands) and a remote (it's told the account's players,
+// and sends them commands). Names and reasons go as codes, worded where
+// they're shown, in that reader's language.
 //
 // Small and free of React and the player's code, so the shell carries it;
 // the player reports and obeys through `reportState` and `obey` once it's
@@ -10,7 +12,7 @@
 // tab: this browser, or one of the players listed.
 import { useSyncExternalStore } from "react";
 import { locale, t } from "../i18n";
-import { deviceId } from "../profile";
+import { deviceId, newUuid } from "../profile";
 import type { components } from "../schema";
 
 export type Target = components["schemas"]["TargetInfo"];
@@ -19,14 +21,20 @@ export type TargetState = components["schemas"]["TargetState"];
 type Capability = components["schemas"]["Capability"];
 type ClientMessage = components["schemas"]["RemoteIn"];
 type ServerMessage = components["schemas"]["RemoteOut"];
+type Browser = components["schemas"]["Browser"];
+type System = components["schemas"]["System"];
+/** Why this player didn't carry a command out, as a code the remote words. */
+type Reason = components["schemas"]["Reason"];
 export type PlayCommand = Extract<Command, { type: "play" }>;
 /** A command the player carries out: all but Play, which opens it. */
 export type PlayerCommand = Exclude<Command, PlayCommand>;
 
 /** What the web client's player can be told to do. */
 export const PLAYER_CAN: Capability[] = ["play", "pause", "seek", "tracks", "stop", "volume"];
-/** The close code for a sign-in that ended, or a profile that changed. */
+/** The close code for a sign-in that ended. */
 export const SIGNED_OUT = 4401;
+/** The close code for a socket another of the same tab took the place of: a duplicated tab's. */
+export const REPLACED = 4409;
 /** How long after the socket drops it's opened again, at first, and at most. */
 export const reconnectAfter = 1000;
 export const reconnectAtMost = 30_000;
@@ -38,6 +46,23 @@ export const placeEvery = 5000;
 export const reportEvery = 250;
 /** Where the tab keeps where Play goes. */
 const CHOSEN_KEY = "bosh.playsOn";
+/** Where the tab keeps its own id, so its player keeps its id as it reconnects. */
+const TAB_KEY = "bosh.tab";
+
+let tab: string | null = null;
+
+/** The tab's own id: kept while it's open, made afresh with `fresh` (a duplicated tab's copy). */
+function tabId(fresh = false): string {
+  if (tab && !fresh) return tab;
+  try {
+    const kept = fresh ? null : sessionStorage.getItem(TAB_KEY);
+    tab = kept && /^[0-9a-f-]{36}$/i.test(kept) ? kept : newUuid();
+    sessionStorage.setItem(TAB_KEY, tab);
+  } catch {
+    tab ??= newUuid();
+  }
+  return tab;
+}
 
 export interface Remote {
   /** Whether the socket is open. */
@@ -86,7 +111,7 @@ function byName(a: Target, b: Target): number {
 
 /** Puts the listing in `remote`, without this browser's own player. */
 function relist(next: Target[]) {
-  listed = [...next].sort(byName);
+  listed = next.map(worded).sort(byName);
   update({ targets: listed.filter((t) => t.id !== remote.self) });
 }
 
@@ -95,7 +120,34 @@ let socket: WebSocket | null = null;
 let wanted = false;
 let attempts = 0;
 let reconnect: ReturnType<typeof setTimeout> | undefined;
-let handlers: { onPlay: (command: PlayCommand) => void; onSignedOut: () => void } | null = null;
+let handlers: Handlers | null = null;
+
+interface Handlers {
+  /** Plays a work here, as a remote said. */
+  onPlay: (command: PlayCommand) => void;
+  /** The server closed the socket for the sign-in. */
+  onSignedOut: () => void;
+  /** The session switched profile, in another tab or this one: the socket stays, as the new profile. */
+  onProfile: () => void;
+}
+
+/**
+ * How far ahead of this page's clock the socket's recent messages' `at_ms`
+ * were, by when each came (a player is sent the clock every 30 seconds): the
+ * most, of those of the last `aheadKept`, is its quickest, so a command that came later than that by its `within_ms`
+ * came too late to carry out. Only recent ones count, so the two clocks
+ * drifting apart (a server that slept) never makes every command late.
+ */
+let aheads: { ahead: number; at: number }[] = [];
+const aheadKept = 2 * 60_000;
+/** How far behind the quickest a `clock` may come before the clocks start afresh. */
+const clockJump = 10_000;
+
+/** Notes a message `ahead` of this page's clock, and gives the quickest recent one's. */
+function quickest(ahead: number, at: number): number {
+  aheads = [...aheads.filter((a) => at - a.at < aheadKept).slice(-63), { ahead, at }];
+  return Math.max(...aheads.map((a) => a.ahead));
+}
 let nextId = 1;
 const pending = new Map<number, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
@@ -116,35 +168,46 @@ function send(message: ClientMessage): boolean {
   return true;
 }
 
-/** The browser and system this page runs in, for people to tell players apart: "Chrome on Mac". */
-export function browserName(agent: string = globalThis.navigator?.userAgent ?? ""): string {
-  const browser = /Edg(e|A|iOS)?\//.test(agent)
-    ? "Edge"
+/** The browser and system this page runs in, as codes, for people to tell players apart. */
+export function browserCodes(agent: string = globalThis.navigator?.userAgent ?? ""): { browser?: Browser; system?: System } {
+  const browser: Browser | undefined = /Edg(e|A|iOS)?\//.test(agent)
+    ? "edge"
     : /OPR\/|Opera/.test(agent)
-      ? "Opera"
+      ? "opera"
       : /Firefox\/|FxiOS\//.test(agent)
-        ? "Firefox"
+        ? "firefox"
         : /Chrome\/|CriOS\/|Chromium\//.test(agent)
-          ? "Chrome"
+          ? "chrome"
           : /Safari\//.test(agent)
-            ? "Safari"
-            : t("remote:aBrowser");
-  const system = /iPhone/.test(agent)
-    ? "iPhone"
+            ? "safari"
+            : undefined;
+  const system: System | undefined = /iPhone/.test(agent)
+    ? "iphone"
     : /iPad/.test(agent)
-      ? "iPad"
+      ? "ipad"
       : /Android/.test(agent)
-        ? "Android"
+        ? "android"
         : /CrOS/.test(agent)
-          ? "ChromeOS"
+          ? "chromeos"
           : /Mac OS X|Macintosh/.test(agent)
-            ? "Mac"
+            ? "mac"
             : /Windows/.test(agent)
-              ? "Windows"
+              ? "windows"
               : /Linux/.test(agent)
-                ? "Linux"
-                : null;
-  return system ? t("remote:browserOn", { browser, system }) : browser;
+                ? "linux"
+                : undefined;
+  return { ...(browser ? { browser } : {}), ...(system ? { system } : {}) };
+}
+
+/** A player's name from its codes, in this page's language: "Chrome on Mac". */
+export function wordedName(codes: { browser?: Browser | null; system?: System | null }): string {
+  const browser = codes.browser ? t(`remote:browser.${codes.browser}`) : t("remote:aBrowser");
+  return codes.system ? t("remote:browserOn", { browser, system: t(`remote:system.${codes.system}`) }) : browser;
+}
+
+/** A target as this page shows it: a player named by its codes is named in this page's language. */
+function worded(target: Target): Target {
+  return target.browser || target.system ? { ...target, name: wordedName(target) } : target;
 }
 
 /** A command the server refused, with its error code (`pairing_needed`, say). */
@@ -182,7 +245,23 @@ function receive(message: ServerMessage) {
       // The choice stays: a player that comes back on its device is it again.
       relist(listed.filter((t) => t.id !== message.id));
       break;
+    case "clock": {
+      if (!Number.isFinite(message.at_ms)) break;
+      const ahead = message.at_ms - performance.now();
+      // Far behind the quickest (the server slept, its clock with it): the
+      // clocks start afresh rather than every command coming late.
+      if (aheads.length && Math.max(...aheads.map((a) => a.ahead)) - ahead > clockJump) aheads = [];
+      quickest(ahead, performance.now());
+      break;
+    }
+    case "profile":
+      // The new profile's targets follow; what plays here is said again.
+      sentKey = "";
+      reportState(state);
+      handlers?.onProfile();
+      break;
     case "announced":
+      if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
       relist(listed);
       // What plays already, said again on a new socket.
@@ -190,17 +269,23 @@ function receive(message: ServerMessage) {
       reportState(state);
       break;
     case "command": {
-      // Answered, so the remote learns whether it was carried out.
+      // Answered, so the remote learns whether it was carried out; one that
+      // came after its sender stopped waiting isn't.
+      const now = performance.now();
+      const ahead = message.at_ms - now;
+      const late = Number.isFinite(ahead) && Number.isFinite(message.within_ms) ? quickest(ahead, now) - ahead : 0;
       let ok = false;
-      let why = t("remote:nothingPlays");
-      if (message.command.type === "play") {
+      let reason: Reason = "nothing_plays";
+      if (late >= message.within_ms) {
+        reason = "too_late";
+      } else if (message.command.type === "play") {
         ok = !!handlers;
         handlers?.onPlay(message.command);
       } else if (obeyer) {
         ok = obeyer(message.command);
-        why = t("remote:cantDoThat");
+        reason = "cant_now";
       }
-      send({ type: "answer", id: message.id, ok, ...(ok ? {} : { message: why }) });
+      send({ type: "answer", id: message.id, ok, ...(ok ? {} : { reason }) });
       break;
     }
     case "done":
@@ -219,11 +304,12 @@ function open() {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new Socket(url.href);
   socket = ws;
+  aheads = [];
   ws.onopen = () => {
     if (socket !== ws) return;
     attempts = 0;
     update({ online: true });
-    send({ type: "hello", device: deviceId(), name: browserName(), can: PLAYER_CAN });
+    send({ type: "hello", device: deviceId(), tab: tabId(), ...browserCodes(), can: PLAYER_CAN });
   };
   ws.onmessage = (event: MessageEvent) => {
     if (socket !== ws || typeof event.data !== "string") return;
@@ -242,9 +328,10 @@ function open() {
     clearTimeout(held);
     held = undefined;
     if (!wanted) return;
-    // A sign-in that ended goes to sign-in; a profile that changed
-    // connects again as the new one.
+    // A sign-in that ended goes to sign-in. A duplicated tab's copy, whose
+    // first socket took its place, connects again as a tab of its own.
     if (event.code === SIGNED_OUT) handlers?.onSignedOut();
+    if (event.code === REPLACED) tabId(true);
     const wait = Math.min(reconnectAtMost, reconnectAfter * 2 ** attempts);
     attempts += 1;
     reconnect = setTimeout(open, wait);
@@ -256,7 +343,7 @@ function open() {
  * back is called: `onPlay` plays a work here when a remote says so, and
  * `onSignedOut` is told when the server closed it for the sign-in.
  */
-export function startRemote(given: { onPlay: (command: PlayCommand) => void; onSignedOut: () => void }): () => void {
+export function startRemote(given: Handlers): () => void {
   handlers = given;
   wanted = true;
   attempts = 0;
@@ -272,6 +359,14 @@ export function startRemote(given: { onPlay: (command: PlayCommand) => void; onS
     dropPending(t("remote:lostConnection"));
     update({ online: false, self: null, targets: [] });
   };
+}
+
+/**
+ * This page switched profile: the server switches its socket in place once
+ * it checks the sign-in, which this asks it to do now.
+ */
+export function profileSwitched() {
+  send({ type: "check" });
 }
 
 /** Sends `command` to `target`: settles once the server says it reached it, or why not. */
@@ -402,9 +497,12 @@ export function forgetRemote() {
   sentAt = 0;
   clearTimeout(held);
   held = undefined;
+  aheads = [];
+  tab = null;
   dropPending(t("remote:forgotten"));
   try {
     sessionStorage.removeItem(CHOSEN_KEY);
+    sessionStorage.removeItem(TAB_KEY);
   } catch {
     // Nothing kept.
   }
