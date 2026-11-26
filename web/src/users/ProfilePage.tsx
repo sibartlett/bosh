@@ -1,0 +1,346 @@
+// One profile, for administrators: its role (making an administrator is
+// the owner's alone, and a profile can't be one while its main profile is
+// a member), handing over ownership (with the password), its PIN, its
+// limits beside What … sees, and deleting it.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { andList } from "../format";
+import { api, call, Failure, type Me } from "../api";
+import type { Account, Profile, Role } from "../account/data";
+import { Segmented, useHeldOpen } from "../account/parts";
+import { LimitsEditor } from "../limits/LimitsEditor";
+import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
+import { AreaHead, AskFirst, asError, Section, useFlash, useSay } from "../settings/common";
+import { Button, Dialog, Field, Notice, Problem, Skeleton } from "../ui";
+import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
+import { Nobody } from "./AccountPage";
+import { RolePill, SubLine } from "./parts";
+
+export function ProfilePage({ me, account: accountId, profile: profileId }: { me: Me; account: string; profile: string }) {
+  const { t } = useTranslation(["users", "common"]);
+  const account = useQuery(oneAccountQuery(accountId));
+  const flash = useFlash();
+  if (account.error instanceof Failure && [400, 404].includes(account.error.status)) return <Nobody />;
+  if (!account.data) {
+    return (
+      <div className="flex flex-col gap-section" aria-busy={account.isPending || undefined}>
+        <AreaHead area="users" title={t("title")} back={{ to: `/settings/users/a/${accountId}`, label: t("back") }} />
+        {account.error ? <Problem error={account.error} retry={() => void account.refetch()} /> : <Skeleton className="h-96 w-full" />}
+      </div>
+    );
+  }
+  const profile = account.data.profiles.find((p) => p.id === profileId);
+  // Just added, and the account not fetched again yet: wait for it.
+  if (!profile && account.isFetching) return <Skeleton className="h-96 w-full" />;
+  if (!profile) return <Nobody />;
+  return <Page me={me} account={account.data} profile={profile} flash={flash} />;
+}
+
+function Page({ me, account, profile, flash }: { me: Me; account: Account; profile: Profile; flash: string | null }) {
+  const { t } = useTranslation(["users", "common"]);
+  const main = mainOf(account);
+  const holder = nameOf(account);
+  const manage = mayManage(me, account);
+  const head = (
+    <div className="flex flex-col gap-3">
+      <AreaHead
+        area="users"
+        title={profile.name}
+        back={{ to: `/settings/users/a/${account.id}`, label: profile.main ? t("profile.backOwn", { name: holder }) : t("profile.back", { name: holder }) }}
+      />
+      <SubLine>
+        <RolePill role={profile.role} always />
+        <span>
+          {profile.main ? t("profile.mainOf", { name: holder }) : t("profile.aProfileOf", { name: holder })} (<span className="font-mono">{account.name}</span>)
+        </span>
+      </SubLine>
+    </div>
+  );
+  const parts = (
+    <>
+      <RolePart me={me} account={account} profile={profile} main={main} />
+      <PinPart profile={profile} holder={main?.name ?? holder} manage={manage} />
+    </>
+  );
+  const danger = profile.main || !manage ? null : <DeletePart account={account} profile={profile} />;
+  if (profile.role !== "member") {
+    return (
+      <div className="flex flex-col gap-section">
+        {head}
+        {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
+        {parts}
+        {profile.role === "administrator" && <Notice tone="trouble" icon="info" live={false} title={t("profile.adminNoLimits", { name: profile.name })} className="max-w-[44rem]" />}
+        {danger}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-section">
+      {head}
+      {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
+      <LimitsLayout
+        main={
+          <>
+            {parts}
+            <LimitsEditor profile={profile.id} name={profile.name} admin />
+            {danger}
+          </>
+        }
+        panel={<SeesPanel profile={profile.id} name={profile.name} />}
+      />
+    </div>
+  );
+}
+
+function RolePart({ me, account, profile, main }: { me: Me; account: Account; profile: Profile; main: Profile | undefined }) {
+  const { t } = useTranslation(["users", "common"]);
+  const client = useQueryClient();
+  const say = useSay();
+  const accounts = useQuery(accountsQuery);
+  const owner = ownerName(accounts.data) ?? t("theOwner");
+  const [asking, setAsking] = useState<"admin" | "member" | null>(null);
+  const [saved, setSaved] = useState(false);
+  const may = isOwner(me) && profile.role !== "owner";
+  // A main profile made a member takes its account's other administrators with it.
+  const others = profile.main ? account.profiles.filter((p) => p.id !== profile.id && p.role === "administrator").map((p) => p.name) : [];
+  // Narrow, never widen: not an administrator over a main profile that isn't one.
+  const noAdmin = !profile.main && main?.role === "member" && profile.role !== "administrator";
+  const change = useMutation({
+    mutationFn: (role: Role) => call(api.PUT("/api/v1/profiles/{id}/role", { params: { path: { id: profile.id } }, body: { role } })),
+    onSuccess: (_, role) => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: ["limits", profile.id] });
+      setAsking(null);
+      setSaved(true);
+      say(role === "administrator" ? t("role.madeAdmin", { name: profile.name }) : t("role.madeMember", { name: profile.name }));
+    },
+  });
+  if (profile.role === "owner") {
+    return (
+      <Section id="profile-role" title={t("role.title")}>
+        <p className="text-base text-ink-soft">{t("role.owner", { name: profile.name })}</p>
+      </Section>
+    );
+  }
+  const hint = !may ? t("role.ownerOnly", { owner }) : noAdmin ? t("role.noAdmin", { name: profile.name, main: main?.name ?? "" }) : profile.role === "administrator" ? t("role.adminLine") : t("role.memberLine");
+  return (
+    <Section id="profile-role" title={t("role.title")} saved={saved && !change.isPending}>
+      <Segmented<Role>
+        legend={t("role.legend", { name: profile.name })}
+        value={profile.role}
+        onChange={(role) => {
+          setSaved(false);
+          if (role === "administrator") setAsking("admin");
+          else if (others.length) setAsking("member");
+          else change.mutate("member");
+        }}
+        choices={[
+          { value: "member", label: t("common:roles.member"), disabled: !may },
+          { value: "administrator", label: t("common:roles.administrator"), disabled: !may || noAdmin },
+        ]}
+      />
+      <p className="text-sm text-muted">{hint}</p>
+      {change.error && !asking && <Problem error={asError(change.error)} />}
+      {profile.role === "administrator" && profile.main && isOwner(me) && account.id !== me.account.id && <HandOver profile={profile} />}
+      {asking === "member" && (
+        <AskFirst
+          kind="primary"
+          title={t("role.demoteTitle", { name: profile.name })}
+          confirm={t("role.demoteConfirm", { count: others.length + 1 })}
+          busy={change.isPending && t("role.making")}
+          error={change.error}
+          onConfirm={() => change.mutate("member")}
+          onCancel={() => {
+            change.reset();
+            setAsking(null);
+          }}
+        >
+          <p>{t("role.demoteBody", { name: profile.name, others: andList(others), count: others.length })}</p>
+        </AskFirst>
+      )}
+      {asking === "admin" && (
+        <AskFirst
+          kind="primary"
+          title={t("role.askTitle", { name: profile.name })}
+          confirm={t("role.askConfirm")}
+          busy={change.isPending && t("role.making")}
+          error={change.error}
+          onConfirm={() => change.mutate("administrator")}
+          onCancel={() => {
+            change.reset();
+            setAsking(null);
+          }}
+        >
+          <p>{t("role.askBody", { name: profile.name })}</p>
+          <p>{profile.main ? t("role.askConfirmMain", { main: main?.name ?? "" }) : t("role.askConfirmOther", { main: main?.name ?? "" })}</p>
+        </AskFirst>
+      )}
+    </Section>
+  );
+}
+
+/** Handing ownership to another account's main profile that's an administrator, with the owner's password. */
+function HandOver({ profile }: { profile: Profile }) {
+  const { t } = useTranslation(["users", "common"]);
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [problem, setProblem] = useState<string | undefined>();
+  const hand = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/profiles/{id}/ownership", { params: { path: { id: profile.id } }, body: { password } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+      setOpen(false);
+      navigate(`/settings/users/a/${profile.account}`, { state: { flash: t("hand.done", { name: profile.name }) } });
+    },
+  });
+  // Closed, it forgets the password and what went wrong.
+  const close = () => {
+    setOpen(false);
+    setPassword("");
+    setProblem(undefined);
+    hand.reset();
+  };
+  const held = useHeldOpen(hand.isPending, close);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!password) {
+      setProblem(t("hand.passwordNeeded"));
+      return;
+    }
+    setProblem(undefined);
+    hand.mutate();
+  };
+  const wrong = hand.error instanceof Failure && hand.error.status === 422 ? hand.error.message : undefined;
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-md border border-line p-4">
+      <p className="text-base text-ink-soft">
+        <strong className="text-ink">{t("hand.title", { name: profile.name })}</strong> {t("hand.line", { name: profile.name })}
+      </p>
+      <Button kind="secondary" onClick={() => setOpen(true)}>
+        {t("hand.open")}
+      </Button>
+      {open && (
+        <Dialog key={held.key} open onClose={held.onClose} title={t("hand.ask", { name: profile.name })} description={t("hand.lede", { name: profile.name })}>
+          <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+            <Field
+              label={t("hand.password")}
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              error={problem ?? wrong}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            {hand.error && !wrong && <Problem error={asError(hand.error)} />}
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button kind="quiet" onClick={close} disabled={hand.isPending}>
+                {t("cancel")}
+              </Button>
+              <Button type="submit" kind="primary" busy={hand.isPending && t("hand.handing")}>
+                {t("hand.confirm")}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+/** A PIN is set by the profile or its main profile; an administrator only takes one off. */
+function PinPart({ profile, holder, manage }: { profile: Profile; holder: string; manage: boolean }) {
+  const { t } = useTranslation(["users", "common"]);
+  const client = useQueryClient();
+  const say = useSay();
+  const [asking, setAsking] = useState(false);
+  const clear = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/profiles/{id}/pin", { params: { path: { id: profile.id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      setAsking(false);
+      say(t("pin.removed", { name: profile.name }));
+    },
+  });
+  const line = profile.has_pin
+    ? profile.main
+      ? t("pin.hasMain", { name: profile.name })
+      : t("pin.has", { name: profile.name, main: holder })
+    : t("pin.none", { name: holder, profile: profile.name });
+  return (
+    <Section id="profile-pin" title={t("pin.title")}>
+      <p className="text-base text-ink-soft">
+        {line} {profile.main ? "" : t("pin.whoSets", { name: profile.name, main: holder })}
+      </p>
+      {profile.has_pin && manage && (
+        <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
+          {t("pin.remove")}
+        </Button>
+      )}
+      {asking && (
+        <AskFirst
+          kind="primary"
+          title={t("pin.askTitle", { name: profile.name })}
+          confirm={t("pin.askConfirm")}
+          busy={clear.isPending && t("pin.removing")}
+          error={clear.error}
+          onConfirm={() => clear.mutate()}
+          onCancel={() => {
+            clear.reset();
+            setAsking(false);
+          }}
+        >
+          <p>{profile.main ? t("pin.askBodyMain", { name: profile.name }) : t("pin.askBody", { name: profile.name, main: holder })}</p>
+        </AskFirst>
+      )}
+    </Section>
+  );
+}
+
+function DeletePart({ account, profile }: { account: Account; profile: Profile }) {
+  const { t } = useTranslation(["users", "common"]);
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const holder = nameOf(account);
+  const remove = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/profiles/{id}", { params: { path: { id: profile.id } } })),
+    onSuccess: async () => {
+      // The account page opens with the profile gone, not from what was cached.
+      await client.invalidateQueries({ queryKey: ["accounts"] });
+      client.removeQueries({ queryKey: ["limits", profile.id] });
+      navigate(`/settings/users/a/${account.id}`, { state: { flash: t("deleteProfile.deleted", { name: profile.name }) } });
+    },
+  });
+  return (
+    <section aria-labelledby="profile-danger" className="flex max-w-[44rem] flex-col items-start gap-3 border-t border-line pt-6">
+      <h2 id="profile-danger" className="font-display text-subheading">
+        {t("deleteProfile.title")}
+      </h2>
+      <p className="text-base text-ink-soft">{t("deleteProfile.line", { name: profile.name })}</p>
+      <Button kind="danger" onClick={() => setAsking(true)}>
+        {t("deleteProfile.open", { name: profile.name })}
+      </Button>
+      {asking && (
+        <AskFirst
+          title={t("deleteProfile.ask", { name: profile.name })}
+          confirm={t("deleteProfile.confirm", { name: profile.name })}
+          busy={remove.isPending && t("deleteProfile.deleting")}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => {
+            remove.reset();
+            setAsking(false);
+          }}
+        >
+          <p>{t("deleteProfile.body", { name: profile.name, holder })}</p>
+          <p>{t("delete.cantUndo")}</p>
+        </AskFirst>
+      )}
+    </section>
+  );
+}

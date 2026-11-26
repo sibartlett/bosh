@@ -70,7 +70,7 @@
     // An option with no one in it is left out; if it was the one chosen, back to Everyone.
     // Three segments; the rarer views wait in More.
     const filters = [['all', 'Everyone'], ['admins', 'Administrators'], ['no-two-step', 'No two-step']].filter(([k]) => k === 'all' || count(k));
-    const more = [['away', 'Away from home network'], ['disabled', 'Disabled']].filter(([k]) => count(k));
+    const more = [['away', 'Away from home'], ['disabled', 'Disabled']].filter(([k]) => count(k));
     if (![...filters, ...more].some(([k]) => k === U.filter)) U.filter = 'all';
     const list = filtered();
     return `${A.areaHead('users', { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg('plus')}Invite someone</a>` })}${flash()}${tabs('')}
@@ -226,15 +226,13 @@
   /* ---------- Sign-in and home ---------- */
 
   function signInPage() {
-    const without = accounts.filter(a => !a.twoStep && !a.disabled);
-    const me = accountOf('simon');
     return `${A.areaHead('users')}${flash()}${tabs('sign-in')}
       <section class="pb-section" aria-labelledby="si-2-h">
-        <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2><span class="saved-note" id="saved-2all" hidden>${svg('check')}Saved</span></div>
-        <div class="switch-row${me.twoStep ? '' : ' is-locked'}"><label class="switch" for="si-2all"><input type="checkbox" role="switch" id="si-2all"${U.twoStepAll ? ' checked' : ''}${me.twoStep ? '' : ' disabled'} aria-describedby="si-2all-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Ask everyone for a code as well as their password</span></label>
-        <p class="hint" id="si-2all-desc">${me.twoStep ? (U.twoStepAll ? 'On. Anyone without it set it up at their next sign-in, before anything else.' : `${without.length} of ${accounts.filter(a => !a.disabled).length} accounts don't use it yet. Turning this on signs them out, and they set it up when they next sign in.`) : 'Turn it on for your own account first, in Account → Sign-in.'}</p></div>
-        ${without.length && !U.twoStepAll ? `<p class="si-who">${svg('lock')}Without it: ${without.map(a => `<a href="#settings/users/a/${a.id}">${esc(mainOf(a).name)}</a>`).join(', ')}</p>` : ''}
-        <p class="hint si-apps">Jellyfin's apps can't ask for a code, so accounts with two-step use them through Quick Connect.</p>
+        <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2><span class="pill later-pill">${svg('clock')}Phase 1d</span></div>
+        <div class="later-note">${svg('clock')}<p>Asking everyone for a code as well as their password comes with two-step sign-in, in a later phase. Its place is drawn here so the area is whole.</p></div>
+        <fieldset class="sso-set" disabled><legend class="adm-sr">Two-step sign-in for everyone</legend>
+          ${A.sw('si-2all', 'Ask everyone for a code as well as their password', false, 'Anyone without it sets it up at their next sign-in, before anything else.')}
+        </fieldset>
       </section>
       <section class="pb-section" aria-labelledby="si-sso-h">
         <div class="pb-head"><h2 id="si-sso-h">Single sign-on</h2><span class="pill later-pill">${svg('clock')}Phase 1d</span></div>
@@ -373,7 +371,7 @@
     const del = t.closest('[data-delete-acct]');
     if (del) {
       const a = accountOf(del.dataset.deleteAcct), m = mainOf(a), ps = a.profiles.map(id => profiles[id]);
-      return A.askFirst({ title: `Delete ${esc(possessive(m.name))} account?`, confirm: `Delete ${esc(a.sign)}${ps.length > 1 ? ` and ${ps.length} profiles` : ''}`,
+      return A.askFirst({ title: `Delete ${esc(possessive(m.name))} account (${esc(a.sign)})?`, confirm: `Delete ${esc(a.sign)}${ps.length > 1 ? ` and ${ps.length} profiles` : ''}`,
         body: `<p>These go, for good:</p><ul class="goes"><li>${ps.length === 1 ? `${esc(m.name)}, the profile` : `${ps.length} profiles: ${ps.map(p => esc(p.name)).join(', ')}`}</li><li>Their progress, ratings, My List, history and playlists</li><li>Every browser, app and app password signed in to it</li></ul><p>Requests they made stay, without their name. Nothing in your libraries is touched.</p><p>${esc(m.name)} can download their data from Account before you do this. This can't be undone.</p>`,
         onConfirm: () => { accounts.splice(accounts.indexOf(a), 1); U.flash = `Deleted ${esc(a.sign)}.`; location.hash = '#settings/users'; } });
     }

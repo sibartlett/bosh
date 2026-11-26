@@ -9,7 +9,7 @@ export default [
   {
     files: ["src/**/*.{ts,tsx}"],
     // Tests say what they expect to read, in English.
-    ignores: ["src/**/*.test.{ts,tsx}", "src/testing.tsx", "src/testSetup.ts"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/testing.tsx", "src/*/testing.ts", "src/testSetup.ts"],
     languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } },
     linterOptions: { reportUnusedDisableDirectives: "error" },
     plugins: { bosh: { rules: { "no-literal-words": noLiteralWords } } },

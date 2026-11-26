@@ -1,0 +1,769 @@
+// A profile's limits (DESIGN.md#the-limits-editor), the same editor for
+// administrators (Settings → Users) and an account's main profile
+// (Account → Profiles): Libraries, Age limit, Labels, Playing, then what
+// later phases add. Every change saves on its own and says "Saved".
+// Narrow, never widen: under a main profile with limits, the editor opens
+// saying so, and choices past them are grayed out, not hidden.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { api, call, Failure, type Library } from "../api";
+import { LaterBox, PhasePill, Segmented } from "../account/parts";
+import { date } from "../format";
+import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
+import { librariesQuery } from "../shell/Shell";
+import { cx, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
+import {
+  AGE_AT_MOST,
+  ageOf,
+  awayQualities,
+  BORN_SINCE,
+  hasLabel,
+  sameLabel,
+  clampTo,
+  countryName,
+  labelsQuery,
+  limitsQuery,
+  nextBirthday,
+  qualityRank,
+  ratingFor,
+  ratingsQuery,
+  startingCountry,
+  STREAMS_AT_MOST,
+  thisMonth,
+  type AgeHow,
+  type AgeLimit,
+  type Limits,
+  type LimitsInfo,
+  type RatingSystem,
+} from "./data";
+import { Labels } from "./Labels";
+
+/** The editor's parts, for the jump list on phones. */
+export type Part = "libraries" | "age" | "labels" | "playing";
+
+/** The id of a part's heading, for the jump list. */
+export function partId(profile: string, part: Part): string {
+  return `limits-${profile}-${part}`;
+}
+
+/** Which part a field the server refused belongs to. */
+const partOf: Record<string, Part> = {
+  libraries: "libraries",
+  age: "age",
+  unrated: "age",
+  hidden: "labels",
+  shown: "labels",
+  show: "labels",
+  streams: "playing",
+  away: "playing",
+  conversion: "playing",
+  away_quality: "playing",
+  subtitles: "playing",
+};
+
+/** The editor, given its profile's id and name; `admin` says who's setting them. */
+export function LimitsEditor(props: { profile: string; name: string; admin: boolean }) {
+  const { t } = useTranslation(["limits", "common"]);
+  const info = useQuery(limitsQuery(props.profile));
+  const ratings = useQuery(ratingsQuery);
+  const labels = useQuery(labelsQuery);
+  const libraries = useQuery(librariesQuery);
+  const pending = info.isPending || ratings.isPending || labels.isPending || libraries.isPending;
+  const failed = info.error ?? ratings.error ?? labels.error ?? libraries.error;
+  if (failed && !(info.data && ratings.data && labels.data && libraries.data)) {
+    return (
+      <Problem
+        error={failed}
+        retry={() => {
+          void info.refetch();
+          void ratings.refetch();
+          void labels.refetch();
+          void libraries.refetch();
+        }}
+      />
+    );
+  }
+  if (pending || !info.data || !ratings.data || !labels.data || !libraries.data) {
+    return <Skeleton className="h-96 w-full max-w-[44rem]" />;
+  }
+  if (info.data.role !== "member") {
+    return <Notice tone="trouble" icon="info" title={t("adminHasNone", { name: props.name })} className="max-w-[44rem]" />;
+  }
+  return (
+    <Editor
+      key={props.profile}
+      {...props}
+      info={info.data}
+      systems={ratings.data.items}
+      labels={labels.data.items}
+      libraries={libraries.data.items}
+      t={t}
+    />
+  );
+}
+
+function Editor(props: {
+  profile: string;
+  name: string;
+  admin: boolean;
+  info: LimitsInfo;
+  systems: RatingSystem[];
+  labels: string[];
+  libraries: Library[];
+  t: ReturnType<typeof useTranslation<"limits">>["t"];
+}) {
+  const { t, info, systems, name } = props;
+  const client = useQueryClient();
+  const say = useSay();
+  // What's shown: what was last changed here, ahead of the server's answer.
+  const [draft, setDraft] = useState<Limits | null>(null);
+  const [saved, setSaved] = useState<Part | null>(null);
+  const [failedAt, setFailedAt] = useState<{ part: Part | null; error: unknown } | null>(null);
+  // Saves not yet answered: the draft stands until the last is.
+  const waiting = useRef(0);
+  const top = info.within?.limits ?? null;
+  // A main profile saves within its own limits, which the server holds it to.
+  const held = (l: Limits) => (top && !props.admin ? clampTo(l, top, systems) : l);
+  const limits = held(draft ?? info.limits);
+  const save = useMutation({
+    // One at a time, in the order they were made.
+    scope: { id: `limits-${props.profile}` },
+    // Each sends only what it changed, onto what the server holds by then:
+    // a refused change ahead of it in the queue isn't carried along.
+    mutationFn: ({ patch }: { patch: Partial<Limits>; part: Part }) => {
+      const base = client.getQueryData<LimitsInfo>(limitsQuery(props.profile).queryKey)?.limits ?? info.limits;
+      return call(api.PUT("/api/v1/profiles/{id}/limits", { params: { path: { id: props.profile } }, body: held({ ...base, ...patch }) }));
+    },
+    onSuccess: (answer, { part }) => {
+      client.setQueryData(limitsQuery(props.profile).queryKey, answer);
+      void client.invalidateQueries({ queryKey: ["limits", props.profile, "sees"] });
+      void client.invalidateQueries({ queryKey: ["limits", props.profile, "check"] });
+      setSaved(part);
+      say(t("saved"));
+    },
+    onError: (error, { part }) => {
+      // Back to what the server holds, not the refused change; later changes build on that.
+      setDraft(null);
+      setSaved(null);
+      const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
+      setFailedAt({ part: (field && partOf[field]) || (aboutFields(error) ? part : null), error });
+    },
+    onSettled: () => {
+      waiting.current -= 1;
+      // Nothing left to answer: show what the server holds, its last answer.
+      if (waiting.current === 0) setDraft(null);
+    },
+  });
+  const change = (part: Part, next: Limits) => {
+    setDraft(next);
+    setSaved(null);
+    setFailedAt(null);
+    waiting.current += 1;
+    const patch = Object.fromEntries(
+      (Object.keys(next) as (keyof Limits)[]).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(limits[key])).map((key) => [key, next[key]]),
+    ) as Partial<Limits>;
+    save.mutate({ patch, part });
+  };
+  const errorIn = (part: Part): string | undefined => {
+    if (failedAt?.part !== part) return undefined;
+    const error = failedAt.error;
+    if (error instanceof Failure) return Object.values(error.fields)[0] ?? error.message;
+    return asError(error).message;
+  };
+  const main = info.within?.name ?? null;
+  const now = thisMonth();
+  const topAge = top ? ageOf(top.age, systems, now) : null;
+  const ownAge = ageOf(limits.age, systems, now);
+  const ids = (part: Part) => partId(props.profile, part);
+  return (
+    <div className="flex flex-col gap-6">
+      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} libraries={props.libraries} mainEditing={!props.admin} />}
+      {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
+      <LibrariesPart
+        id={ids("libraries")}
+        limits={limits}
+        top={top}
+        main={main}
+        name={name}
+        libraries={props.libraries}
+        saved={saved === "libraries"}
+        error={errorIn("libraries")}
+        onChange={(next) => change("libraries", next)}
+        onRefuse={(words) => say(words)}
+      />
+      <AgePart
+        id={ids("age")}
+        limits={limits}
+        top={top}
+        topAge={topAge}
+        main={main}
+        name={name}
+        systems={systems}
+        saved={saved === "age"}
+        error={errorIn("age")}
+        onChange={(next, words) => {
+          change("age", next);
+          if (words) say(words);
+        }}
+      />
+      <LabelsPart
+        id={ids("labels")}
+        profile={props.profile}
+        limits={limits}
+        top={top}
+        main={main}
+        name={name}
+        admin={props.admin}
+        hasAge={ownAge !== null}
+        available={props.labels}
+        saved={saved === "labels"}
+        error={errorIn("labels")}
+        onChange={(next) => change("labels", next)}
+      />
+      <PlayingPart
+        id={ids("playing")}
+        limits={limits}
+        top={top}
+        main={main}
+        saved={saved === "playing"}
+        error={errorIn("playing")}
+        onChange={(next) => change("playing", next)}
+      />
+      <LaterParts limits={limits} name={name} />
+    </div>
+  );
+}
+
+/** "Priya's own limits are as far as Mila can go." */
+function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; libraries: Library[]; mainEditing: boolean }) {
+  const { t } = useTranslation(["limits", "common"]);
+  const age = ageOf(props.top.age, props.systems);
+  const parts = [
+    props.top.libraries === null
+      ? t("ceiling.everyLibrary")
+      : t("ceiling.libraries", {
+          libraries: props.libraries
+            .filter((l) => props.top.libraries?.includes(l.id))
+            .map((l) => l.name)
+            .join(t("common:list.separator")),
+        }),
+  ];
+  if (age !== null) parts.push(props.top.age?.how === "rating" ? t("ceiling.rating", { rating: props.top.age.rating }) : t("ceiling.age", { age }));
+  return (
+    <Notice tone="trouble" icon="lock" live={false} title={t("ceiling.title", { main: props.main, name: props.name })} className="max-w-[44rem]">
+      <p>
+        {t("ceiling.theirs", { main: props.main, limits: parts.join(t("common:list.separator")) })} {t("ceiling.grayed")}
+      </p>
+      {/* A main profile's save narrows whatever an administrator set wider, not only what it touched. */}
+      {props.mainEditing && <p className="text-sm text-muted">{t("ceiling.saving", { name: props.name })}</p>}
+    </Notice>
+  );
+}
+
+function LibrariesPart(props: {
+  id: string;
+  limits: Limits;
+  top: Limits | null;
+  main: string | null;
+  name: string;
+  libraries: Library[];
+  saved: boolean;
+  error?: string;
+  onChange: (next: Limits) => void;
+  onRefuse: (words: string) => void;
+}) {
+  const { t } = useTranslation(["limits", "common"]);
+  const { limits, top } = props;
+  const radio = useId();
+  const allowed = (id: string) => !top?.libraries || top.libraries.includes(id);
+  const every = limits.libraries === null;
+  const choose = (all: boolean) => {
+    if (all === every) return;
+    props.onChange({ ...limits, libraries: all ? null : props.libraries.filter((l) => allowed(l.id)).map((l) => l.id) });
+  };
+  const toggle = (id: string, on: boolean) => {
+    // Only libraries the server still has: a deleted one's id keeps nothing.
+    const known = props.libraries.map((l) => l.id);
+    const now = new Set((limits.libraries ?? known).filter((l) => known.includes(l)));
+    if (on) now.add(id);
+    else now.delete(id);
+    if (![...now].some(allowed)) {
+      props.onRefuse(t("libraries.keepOne"));
+      return;
+    }
+    props.onChange({ ...limits, libraries: [...now] });
+  };
+  return (
+    <Section id={props.id} title={t("libraries.title")} saved={props.saved}>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="sr-only">{t("libraries.legend", { name: props.name })}</legend>
+        <Choice
+          name={radio}
+          checked={every}
+          disabled={Boolean(top?.libraries)}
+          label={t("libraries.every")}
+          line={t("libraries.everyLine")}
+          onChange={() => choose(true)}
+        />
+        <Choice name={radio} checked={!every} label={t("libraries.some")} onChange={() => choose(false)} />
+        <ul className="ml-7 flex flex-col">
+          {props.libraries.map((library) => {
+            const ok = allowed(library.id);
+            const on = every || (limits.libraries?.includes(library.id) ?? false);
+            return (
+              <li key={library.id}>
+                <label className={cx("flex min-h-11 items-start gap-3 py-1.5", ok && !every ? "cursor-pointer" : "cursor-default")}>
+                  <input
+                    type="checkbox"
+                    checked={on && ok}
+                    disabled={!ok || every}
+                    onChange={(event) => toggle(library.id, event.target.checked)}
+                    className="mt-1 size-4 accent-primary"
+                  />
+                  <span className={cx("flex flex-col", !ok && "opacity-60")}>
+                    <span className="text-md text-ink">{library.name}</span>
+                    {/* The mock's count of works waits on the server (a follow-up); its kind would only repeat the name. */}
+                    {!ok && <small className="text-sm text-muted">{t("libraries.notMain", { main: props.main })}</small>}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      </fieldset>
+      <FieldProblem error={props.error} />
+    </Section>
+  );
+}
+
+function AgePart(props: {
+  id: string;
+  limits: Limits;
+  top: Limits | null;
+  topAge: number | null;
+  main: string | null;
+  name: string;
+  systems: RatingSystem[];
+  saved: boolean;
+  error?: string;
+  onChange: (next: Limits, words?: string) => void;
+}) {
+  const { t } = useTranslation(["limits", "common"]);
+  const { limits, systems, topAge, name } = props;
+  const now = thisMonth();
+  const age = ageOf(limits.age, systems, now);
+  const how: AgeHow = limits.age?.how ?? "none";
+  const most = topAge ?? AGE_AT_MOST;
+  const set = (next: AgeLimit | null, words?: string) => props.onChange({ ...limits, age: next }, words);
+  const choose = (next: AgeHow) => {
+    if (next === how) return;
+    const base = Math.min(age ?? topAge ?? 12, most);
+    if (next === "none") return set(null);
+    if (next === "age") return set({ how: "age", age: base });
+    if (next === "rating") {
+      const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null);
+      const system = systems.find((s) => s.country === country);
+      return set({ how: "rating", country, rating: ratingFor(system, base) ?? "" });
+    }
+    return set({ how: "birthday", month: now.month, year: now.year - base });
+  };
+  const above = props.main ? (n: number) => topAge !== null && n > topAge : () => false;
+  return (
+    <Section id={props.id} title={t("age.title")} saved={props.saved}>
+      <p className="text-base text-ink-soft">{t("age.line", { name })}</p>
+      <Segmented<AgeHow>
+        legend={t("age.setBy")}
+        value={how}
+        onChange={choose}
+        choices={[
+          { value: "none", label: t("age.none"), disabled: topAge !== null },
+          { value: "rating", label: t("age.rating") },
+          { value: "age", label: t("age.age") },
+          { value: "birthday", label: t("age.birthday") },
+        ]}
+      />
+      {topAge !== null && how === "none" && <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>}
+      {how === "none" && topAge === null && <p className="text-sm text-muted">{t("age.noneLine", { name })}</p>}
+      {limits.age?.how === "rating" && (
+        <RatingPick
+          value={limits.age}
+          systems={systems}
+          most={topAge}
+          main={props.main}
+          onChange={(value) => set(value)}
+        />
+      )}
+      {limits.age?.how === "age" && (
+        <>
+          <p className="text-sm text-muted">{t("age.ageMeans")}</p>
+          <NumberStepper
+            label={t("age.ageLabel")}
+            value={limits.age.age}
+            min={0}
+            max={most}
+            hint={props.main && topAge !== null ? t("age.atMostMain", { age: topAge, main: props.main }) : undefined}
+            onChange={(n) => set({ how: "age", age: n })}
+          />
+        </>
+      )}
+      {limits.age?.how === "birthday" && (
+        <BirthdayPick
+          value={limits.age}
+          name={name}
+          above={above}
+          main={props.main}
+          onChange={(value, words) => set(value, words)}
+        />
+      )}
+      {limits.age && <Held age={age} limit={limits.age} name={name} systems={systems} />}
+      {limits.age && (
+        <Switch
+          label={t("age.unrated")}
+          checked={limits.unrated && !(topAge !== null && props.top && !props.top.unrated)}
+          disabled={Boolean(topAge !== null && props.top && !props.top.unrated)}
+          hint={
+            topAge !== null && props.top && !props.top.unrated
+              ? t("lockedOff", { main: props.main })
+              : limits.unrated
+                ? t("age.unratedOn")
+                : t("age.unratedOff")
+          }
+          onChange={(on) => props.onChange({ ...limits, unrated: on })}
+        />
+      )}
+      <FieldProblem error={props.error} />
+    </Section>
+  );
+}
+
+function RatingPick(props: {
+  value: Extract<AgeLimit, { how: "rating" }>;
+  systems: RatingSystem[];
+  most: number | null;
+  main: string | null;
+  onChange: (value: AgeLimit) => void;
+}) {
+  const { t } = useTranslation(["limits", "common"]);
+  const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
+  const system = props.systems.find((s) => s.country === props.value.country);
+  const held = system?.ratings.find((r) => sameLabel(r.rating, props.value.rating))?.age ?? null;
+  return (
+    <>
+      <p className="text-sm text-muted">{t("age.ratingMeans")}</p>
+      <div className="flex flex-wrap gap-4">
+        <Choose
+          label={t("age.country")}
+          value={props.value.country}
+          choices={countries.map((s) => ({ value: s.country, label: countryName(s.country) }))}
+          onChange={(country) => {
+            const next = props.systems.find((s) => s.country === country);
+            const keep = Math.min(held ?? 12, props.most ?? AGE_AT_MOST);
+            props.onChange({ how: "rating", country, rating: ratingFor(next, keep) ?? "" });
+          }}
+        />
+        <div className="flex min-w-[14rem] flex-1 flex-col gap-1.5">
+          <RatingSelect system={system} value={props.value.rating} most={props.most} main={props.main} onChange={(rating) => props.onChange({ ...props.value, rating })} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function RatingSelect(props: { system: RatingSystem | undefined; value: string; most: number | null; main: string | null; onChange: (rating: string) => void }) {
+  const { t } = useTranslation(["limits", "common"]);
+  const id = useId();
+  const ratings = props.system?.ratings ?? [];
+  // The table's own spelling of it, as the server matches: in any case.
+  const current = ratings.find((r) => sameLabel(r.rating, props.value))?.rating;
+  const known = current !== undefined;
+  return (
+    <>
+      <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
+        {t("age.upTo")}
+      </label>
+      <select
+        id={id}
+        value={current ?? props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+        className="block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink"
+      >
+        {!known && <option value={props.value}>{props.value}</option>}
+        {ratings.map((r) => {
+          const past = props.most !== null && r.age > props.most;
+          return (
+            <option key={r.rating} value={r.rating} disabled={past}>
+              {[
+                r.age === 0 ? t("age.ratingAll", { rating: r.rating }) : t("age.ratingAge", { rating: r.rating, age: r.age }),
+                past && props.main ? t("age.aboveMain", { main: props.main }) : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </option>
+          );
+        })}
+      </select>
+    </>
+  );
+}
+
+function BirthdayPick(props: {
+  value: Extract<AgeLimit, { how: "birthday" }>;
+  name: string;
+  above: (age: number) => boolean;
+  main: string | null;
+  onChange: (value: AgeLimit, words?: string) => void;
+}) {
+  const { t } = useTranslation(["limits", "common"]);
+  const now = thisMonth();
+  const { month, year } = props.value;
+  const ageAt = (m: number, y: number) => Math.max(0, now.year - y - (now.month < m ? 1 : 0));
+  // This year back to the year a limit ends, and the one set if it's older.
+  const years: number[] = [];
+  for (let y = now.year; y >= now.year - AGE_AT_MOST; y--) years.push(y);
+  if (year < now.year - AGE_AT_MOST && year >= BORN_SINCE) years.push(year);
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    value: String(i + 1),
+    label: date(Date.UTC(2000, i, 1), { month: "long", timeZone: "UTC" }),
+  }));
+  return (
+    <>
+      <p className="text-sm text-muted">{t("age.birthdayMeans", { name: props.name })}</p>
+      <div className="flex flex-wrap gap-4">
+        <Choose
+          label={t("age.month")}
+          value={String(month)}
+          choices={months}
+          onChange={(value) => {
+            const m = Number(value);
+            // A month that takes it past the main profile's: a year later keeps it within.
+            let y = year;
+            while (props.above(ageAt(m, y)) && y < now.year) y += 1;
+            const held = y !== year && props.main !== null;
+            // Not born yet: a month still to come this year means last year.
+            if (m > now.month && y === now.year) y = now.year - 1;
+            const words =
+              y === year ? undefined : held && y > year ? t("age.yearMoved", { year: y, main: props.main }) : t("age.yearMovedFuture", { year: y, month: months[m - 1]?.label ?? "" });
+            props.onChange({ how: "birthday", month: m, year: y }, words);
+          }}
+        />
+        <YearSelect
+          years={years}
+          value={year}
+          disabledYear={(y) => props.above(ageAt(month, y)) || (y === now.year && month > now.month)}
+          main={props.main}
+          onChange={(y) => props.onChange({ how: "birthday", month, year: y })}
+        />
+      </div>
+    </>
+  );
+}
+
+function YearSelect(props: { years: number[]; value: number; disabledYear: (y: number) => boolean; main: string | null; onChange: (y: number) => void }) {
+  const { t } = useTranslation(["limits", "common"]);
+  const id = useId();
+  return (
+    <div className="flex min-w-[10rem] flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
+        {t("age.year")}
+      </label>
+      <select
+        id={id}
+        value={String(props.value)}
+        onChange={(event) => props.onChange(Number(event.target.value))}
+        className="block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink"
+      >
+        {props.years.map((y) => {
+          const off = props.disabledYear(y);
+          return (
+            <option key={y} value={y} disabled={off && y !== props.value}>
+              {off && props.main ? t("age.yearAbove", { year: y, main: props.main }) : String(y)}
+            </option>
+          );
+        })}
+      </select>
+    </div>
+  );
+}
+
+/** The readout: "Kids is held to age 9. 10 on March 1, 2027, and the limit ends at 21." */
+function Held(props: { age: number | null; limit: AgeLimit; name: string; systems: RatingSystem[] }) {
+  const { t } = useTranslation(["limits", "common"]);
+  const { age, limit, name } = props;
+  let more = "";
+  if (limit.how === "birthday") {
+    const next = nextBirthday(limit.month, limit.year);
+    const on = next ? date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
+    more = !next ? "" : next.to === null ? t("age.endsOn", { date: on, most: AGE_AT_MOST }) : t("age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
+  } else if (limit.how === "rating") {
+    more = t("age.heldRating", { rating: limit.rating });
+  } else if (age !== null) {
+    const country = startingCountry(props.systems);
+    const rating = ratingFor(
+      props.systems.find((s) => s.country === country),
+      age,
+    );
+    if (rating) more = t("age.heldAbout", { rating, country: countryName(country) });
+  }
+  if (age === null) {
+    return (
+      <p className="flex items-center gap-3.5 rounded-md bg-tint-soft px-4 py-3 text-base">
+        <span>{t("age.ended", { name, most: AGE_AT_MOST })}</span>
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-center gap-3.5 rounded-md bg-tint-soft px-4 py-3 text-base">
+      <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-raised font-display text-[26px] text-primary-strong tabular-nums shadow-xs">
+        {age}
+      </span>
+      <span>
+        <strong className="font-semibold">{t("age.held", { name, age })}</strong> {more}
+      </span>
+    </p>
+  );
+}
+
+function LabelsPart(props: {
+  id: string;
+  profile: string;
+  limits: Limits;
+  top: Limits | null;
+  main: string | null;
+  name: string;
+  admin: boolean;
+  hasAge: boolean;
+  available: string[];
+  saved: boolean;
+  error?: string;
+  onChange: (next: Limits) => void;
+}) {
+  const { limits } = props;
+  return (
+    <Labels
+        headingId={props.id}
+        scope={`limits:${props.profile}`}
+        value={{ hidden: limits.hidden, shown: limits.shown, show: limits.show }}
+        hasAge={props.hasAge}
+        // An administrator may still take the profile's own copy of one off.
+        locked={(props.top?.hidden ?? []).filter((label) => !props.admin || !hasLabel(limits.hidden, label))}
+        lockedBy={props.main ?? undefined}
+        subject={props.name}
+        admin={props.admin}
+        available={props.available}
+        saved={props.saved}
+        error={props.error}
+      onChange={(next) => props.onChange({ ...limits, ...next })}
+    />
+  );
+}
+
+function PlayingPart(props: {
+  id: string;
+  limits: Limits;
+  top: Limits | null;
+  main: string | null;
+  saved: boolean;
+  error?: string;
+  onChange: (next: Limits) => void;
+}) {
+  const { t } = useTranslation(["limits", "common"]);
+  const { limits, top } = props;
+  // An administrator may have set more than the main profile's: shown as it is.
+  const most = Math.max(Math.min(STREAMS_AT_MOST, top?.streams ?? STREAMS_AT_MOST), limits.streams);
+  const locked = (key: "away" | "conversion" | "subtitles") => Boolean(top && !top[key]);
+  const flag = (key: "away" | "conversion" | "subtitles", label: string, line: string) => (
+    <Switch
+      label={label}
+      checked={limits[key] && !locked(key)}
+      disabled={locked(key)}
+      hint={locked(key) ? t("lockedOff", { main: props.main }) : line}
+      onChange={(on) => props.onChange({ ...limits, [key]: on })}
+    />
+  );
+  return (
+    <Section id={props.id} title={t("playing.title")} saved={props.saved}>
+      <NumberStepper
+        label={t("playing.streams")}
+        value={limits.streams}
+        min={1}
+        max={most}
+        hint={top && props.main ? t("playing.streamsMain", { count: top.streams, main: props.main }) : t("playing.streamsHint")}
+        onChange={(n) => props.onChange({ ...limits, streams: n })}
+      />
+      {flag("away", t("playing.away"), t("playing.awayOff"))}
+      {flag("conversion", t("playing.conversion"), t("playing.conversionOff"))}
+      {limits.away && limits.conversion && !locked("away") && !locked("conversion") && (
+        <div className="max-w-[22rem]">
+          <Choose
+            label={t("playing.quality")}
+            value={limits.away_quality}
+            choices={awayQualities
+              .filter((q) => !top || q === limits.away_quality || qualityRank(q) <= qualityRank(top.away_quality))
+              .map((q) => ({ value: q, label: t(`playing.qualities.${q}`) }))}
+            onChange={(value) => props.onChange({ ...limits, away_quality: value as Limits["away_quality"] })}
+          />
+        </div>
+      )}
+      {flag("subtitles", t("playing.subtitles"), t("playing.subtitlesLine"))}
+      <FieldProblem error={props.error} />
+    </Section>
+  );
+}
+
+/** What later phases add, drawn disabled where it will go (DESIGN.md#later-phases-on-todays-pages). */
+function LaterParts({ limits, name }: { limits: Limits; name: string }) {
+  const { t } = useTranslation(["limits", "common"]);
+  return (
+    <>
+      <Later id="limits-live" title={t("later.live")} pill={t("later.livePhase")}>
+        <Switch label={t("later.liveWatch")} checked={limits.live_tv.watch} disabled hint={t("later.liveLine")} onChange={() => undefined} />
+      </Later>
+      <Later id="limits-downloads" title={t("later.downloads")} pill={t("later.downloadsPhase")}>
+        <Switch label={t("later.downloadsKeep")} checked={limits.downloads} disabled hint={t("later.downloadsLine")} onChange={() => undefined} />
+      </Later>
+      <Later id="limits-wanting" title={t("later.wanting")} pill={t("later.wantingPhase")}>
+        <LaterBox>{t("later.wantingLine", { name })}</LaterBox>
+      </Later>
+    </>
+  );
+}
+
+function Later(props: { id: string; title: string; pill: string; children: ReactNode }) {
+  return (
+    <Section id={props.id} title={props.title} badge={<PhasePill>{props.pill}</PhasePill>}>
+      <fieldset disabled className="opacity-80">
+        {props.children}
+      </fieldset>
+    </Section>
+  );
+}
+
+function Choice(props: { name: string; checked: boolean; disabled?: boolean; label: string; line?: string; onChange: () => void }) {
+  return (
+    <label className={cx("flex min-h-11 items-start gap-3 py-1.5", props.disabled ? "cursor-default opacity-60" : "cursor-pointer")}>
+      <input
+        type="radio"
+        name={props.name}
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onChange}
+        className="mt-1 size-4 accent-primary"
+      />
+      <span className="flex flex-col">
+        <span className="text-md text-ink">{props.label}</span>
+        {props.line && <small className="text-sm text-muted">{props.line}</small>}
+      </span>
+    </label>
+  );
+}
+
+function FieldProblem({ error }: { error?: string }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
+      <Icon name="alert" className="size-4" />
+      {error}
+    </p>
+  );
+}

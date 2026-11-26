@@ -776,7 +776,8 @@ or a label never is. Try it with **See it as Kids** in the mock's
 What a later phase adds is drawn where it will go, so the page doesn't
 reshuffle when it arrives: a disabled fieldset with a phase pill, or a
 `.later-note` (a dashed box with a clock) saying what comes and when.
-Single sign-on (phase 1d), passkeys, Quick Connect, Notifications and Your
+Single sign-on and asking everyone for two-step sign-in (phase 1d, on
+Sign-in and home), passkeys, Quick Connect, Notifications and Your
 data use these. **More like this in Kids Movies** (a later phase) will sit
 under an unavailable work's notice and on Nothing here, offering works
 the profile can play from the same library; it isn't drawn, since those
@@ -950,7 +951,9 @@ What the mockup uses, and the rules for the client:
   page and, for all accounts at once, on Sign-in and home.
 - **The restore's notice** says how many people are watching, never who.
 - **The account filter** keeps three segments (Everyone, Administrators,
-  No two-step); Away from home network and Disabled are in More.
+  No two-step); Away from home and Disabled are in More.
+- **Two-step for everyone** on Sign-in and home is phase 1d: drawn as a
+  later phase, its switch disabled, like single sign-on beside it.
 - **A new profile** starts at its main profile's limits, and the dialog
   says so.
 - **PINs**: a profile's PIN is set only by that profile or the account's

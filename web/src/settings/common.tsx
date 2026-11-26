@@ -145,6 +145,8 @@ export function AskFirst(props: {
   confirm: string;
   busy?: string | false;
   error?: unknown;
+  /** The action's look: danger, unless it can be undone (Disable, Make an administrator). */
+  kind?: "danger" | "primary";
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -178,7 +180,7 @@ export function AskFirst(props: {
         title={props.title}
         actions={
           <>
-            <Button kind="danger" busy={props.busy} onClick={props.onConfirm}>
+            <Button kind={props.kind ?? "danger"} busy={props.busy} onClick={props.onConfirm}>
               {props.confirm}
             </Button>
             <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>

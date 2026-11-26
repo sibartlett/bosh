@@ -1,0 +1,274 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { serve, start, type Handler } from "../testing";
+import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { forgetLabelsOpened, labelsLine } from "./Labels";
+import { limitsServer, ratings } from "./testing";
+
+const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+const KIDS = "p0000000-0000-4000-8000-000000000002";
+const PRIYA_A = "a0000000-0000-4000-8000-000000000003";
+const PRIYA = "p0000000-0000-4000-8000-000000000004";
+const MILA = "p0000000-0000-4000-8000-000000000005";
+
+const profile = (id: string, account: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  account,
+  name,
+  role: "member",
+  main: false,
+  has_pin: false,
+  subtitles: "foreign",
+  picture: null,
+  created: "2026-10-02T09:12:00Z",
+  ...more,
+});
+const simonA = {
+  id: ACCOUNT,
+  name: "simon",
+  home: true,
+  password_change_needed: false,
+  two_step: false,
+  created: "2026-10-02T09:12:00Z",
+  profiles: [profile(SIMON, ACCOUNT, "Simon", { role: "owner", main: true }), profile(KIDS, ACCOUNT, "Kids")],
+};
+const owner = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
+const priyaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed: false }, profile: { id: PRIYA, name: "Priya", role: "member", main: true } };
+const milaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed: false }, profile: { id: MILA, name: "Mila", role: "member", main: false } };
+const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
+const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
+
+function signedIn(routes: Record<string, Handler>, who: unknown = owner, libraries = [movies, kidsMovies]) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/accounts": () => ({ status: 200, body: [simonA] }),
+    [`GET /api/v1/accounts/${ACCOUNT}`]: () => ({ status: 200, body: simonA }),
+    "GET /api/v1/invitations": () => ({ status: 200, body: [] }),
+    ...routes,
+  });
+}
+
+const puts = (sent: { route: string; body: unknown }[], id = KIDS) => sent.filter((s) => s.route === `PUT /api/v1/profiles/${id}/limits`).map((s) => s.body as Record<string, unknown>);
+const kidsPage = `/settings/users/a/${ACCOUNT}/${KIDS}`;
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
+});
+
+afterEach(() => {
+  forgetLabelsOpened();
+  vi.useRealTimers();
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("an age limit comes down to an age, however it's set", () => {
+  const now = { year: 2026, month: 11 };
+  const systems = ratings.items;
+  expect(ageOf(null, systems, now)).toBeNull();
+  expect(ageOf({ how: "age", age: 12 }, systems, now)).toBe(12);
+  expect(ageOf({ how: "rating", country: "GB", rating: "12A" }, systems, now)).toBe(12);
+  expect(ageOf({ how: "rating", country: "US", rating: "PG" }, systems, now)).toBe(10);
+  // A rating the table doesn't know holds to all ages, as the server reads it.
+  expect(ageOf({ how: "rating", country: "GB", rating: "X" }, systems, now)).toBe(0);
+  // A birthday goes up on the first of its month, and stops at 21.
+  expect(birthdayAge(3, 2017, now)).toBe(9);
+  expect(birthdayAge(11, 2017, now)).toBe(9);
+  expect(birthdayAge(12, 2017, now)).toBe(8);
+  expect(birthdayAge(1, 2005, now)).toBe(null);
+  expect(nextBirthday(3, 2017, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: 10 });
+  expect(nextBirthday(3, 2006, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: null });
+  expect(ratingFor(systems[0], 13)).toBe("12A");
+  expect(ratingFor(systems[0], 0)).toBe("U");
+});
+
+test("the labels' summary leaves idle labels out", () => {
+  expect(labelsLine({ hidden: [], shown: [], show: "as_well" }, true)).toBeNull();
+  expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, true)).toBe("Hides 1 label · Shows 1 past the age limit");
+  // No age limit: shown "as well" labels do nothing.
+  expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, false)).toBe("Hides 1 label");
+  expect(labelsLine({ hidden: [], shown: ["Christmas", "Family Night"], show: "instead" }, false)).toBe("Only works labeled “Christmas” or “Family Night”");
+  // The main profile's hidden labels count too.
+  expect(labelsLine({ hidden: ["Scary"], shown: [], show: "as_well" }, false, ["Scary", "Too sad"])).toBe("Hides 2 labels");
+});
+
+test("each age kind saves on its own, and the readout says the age", async () => {
+  const server = limitsServer(KIDS);
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  const how = await screen.findByRole("group", { name: "Set it by" });
+  await userEvent.click(within(how).getByLabelText("A rating"));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "PG" }));
+  expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "GB");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "GB", rating: "PG" }));
+  await userEvent.selectOptions(screen.getByLabelText("Up to"), "12A");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "GB", rating: "12A" }));
+  await userEvent.click(within(how).getByLabelText("An age"));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "age", age: 12 }));
+  await userEvent.click(screen.getByRole("button", { name: "Fewer: Age" }));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "age", age: 11 }));
+  await userEvent.click(within(how).getByLabelText("A birthday"));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "birthday", month: 11, year: 2015 }));
+  await userEvent.selectOptions(screen.getByLabelText("Month"), "3");
+  await userEvent.selectOptions(screen.getByLabelText("Year"), "2017");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "birthday", month: 3, year: 2017 }));
+  expect(await screen.findByText("Kids is held to age 9.")).toBeTruthy();
+  expect(screen.getByText("10 on March 1, 2027, and the limit ends at 21.")).toBeTruthy();
+  expect(screen.getByText(/goes up a year on the first of the month they were born in/)).toBeTruthy();
+  // Unrated works, once there's an age limit.
+  await userEvent.click(screen.getByRole("switch", { name: "Show unrated works" }));
+  await waitFor(() => expect(puts(sent).at(-1)?.unrated).toBe(true));
+  await userEvent.click(within(how).getByLabelText("No limit"));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toBeNull());
+  expect(screen.queryByRole("switch", { name: "Show unrated works" })).toBeNull();
+  expect(screen.getAllByText("Saved").length).toBeGreaterThan(0);
+});
+
+test("labels: collapsed while none are set; with an age limit, also show as well as or instead of the rest", async () => {
+  const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  const toggle = await screen.findByRole("button", { name: "Add labels" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("combobox", { name: "Add a label to hide" })).toBeNull();
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.textContent).toBe("Done");
+  expect(document.activeElement).toBe(toggle);
+  await userEvent.selectOptions(screen.getByLabelText("Add a label to hide"), "Scary");
+  await waitFor(() => expect(puts(sent).at(-1)?.hidden).toEqual(["Scary"]));
+  expect(screen.getByRole("heading", { name: "Also show works with these labels" })).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("Add a label to show"), "Family Night");
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ shown: ["Family Night"], show: "as_well" }));
+  expect(screen.getByText("Hides 1 label · Shows 1 past the age limit")).toBeTruthy();
+  expect(screen.getByText("If a work has labels in both lists, it stays hidden.")).toBeTruthy();
+  await userEvent.click(screen.getByLabelText(/Instead of the rest/));
+  await waitFor(() => expect(puts(sent).at(-1)?.show).toBe("instead"));
+  await userEvent.click(screen.getByRole("button", { name: "Stop hiding Scary" }));
+  await waitFor(() => expect(puts(sent).at(-1)?.hidden).toEqual([]));
+  // A child never reads the labels: the intro says so.
+  expect(screen.getByText(/Kids never sees the labels\./)).toBeTruthy();
+});
+
+test("labels without an age limit only show, and leftovers from a removed one are idle", async () => {
+  const server = limitsServer(KIDS, { shown: ["Christmas"], show: "as_well" });
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  // Open, since a label is set.
+  expect(await screen.findByRole("heading", { name: "Only show works with these labels" })).toBeTruthy();
+  expect(screen.getByText(/they change nothing until one is set/)).toBeTruthy();
+  expect(screen.getByText("None", { selector: "span" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show only these works instead" }));
+  await waitFor(() => expect(puts(sent).at(-1)?.show).toBe("instead"));
+  expect(await screen.findByText("Only works labeled “Christmas”")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Stop showing Christmas" }));
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ shown: [], show: "as_well" }));
+  // The first label shown with no age limit: only these.
+  await userEvent.selectOptions(screen.getByLabelText("Add a label to show"), "Family Night");
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ shown: ["Family Night"], show: "instead" }));
+});
+
+test("a main profile's own limits are as far as its other profiles go: past them is grayed out", async () => {
+  const server = limitsServer(
+    MILA,
+    { libraries: [kidsMovies.id], age: { how: "age", age: 8 }, streams: 1 },
+    { within: { profile: PRIYA, name: "Priya", limits: { libraries: [kidsMovies.id, "l3"], age: { how: "rating", country: "GB", rating: "12A" }, hidden: ["Scary"], streams: 2, conversion: false } } },
+  );
+  const mila = profile(MILA, PRIYA_A, "Mila");
+  const sent = signedIn(
+    {
+      ...server.routes,
+      [`GET /api/v1/profiles/${MILA}`]: () => ({ status: 200, body: mila }),
+      "GET /api/v1/account": () => ({ status: 200, body: { ...simonA, id: PRIYA_A, profiles: [profile(PRIYA, PRIYA_A, "Priya", { main: true }), mila] } }),
+    },
+    priyaMe,
+    [movies, kidsMovies],
+  );
+  start(`/account/profiles/${MILA}`);
+  expect(await screen.findByText("Priya's own limits are as far as Mila can go.")).toBeTruthy();
+  expect(screen.getByText("Saving also brings Mila within your account's limits.")).toBeTruthy();
+  // Libraries past hers, and Every library, are grayed out, not hidden.
+  expect((screen.getByLabelText(/Every library/) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("checkbox", { name: /Not one of Priya's libraries/ }) as HTMLInputElement).disabled).toBe(true);
+  // No age limit isn't hers to give; ratings above hers are grayed.
+  const how = screen.getByRole("group", { name: "Set it by" });
+  expect((within(how).getByLabelText("No limit") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByLabelText("Age").getAttribute("max")).toBe("12");
+  await userEvent.click(within(how).getByLabelText("A rating"));
+  const rating = await screen.findByLabelText("Up to");
+  const restricted = within(rating).getByRole("option", { name: /^R:/ }) as HTMLOptionElement;
+  expect(restricted.disabled).toBe(true);
+  expect(restricted.textContent).toContain("(above Priya)");
+  // Her hidden labels hide here too, locked.
+  expect(screen.getByText("Scary")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop hiding Scary" })).toBeNull();
+  // Playing: no more streams than hers; conversion off as hers is.
+  expect(screen.getByText("At most 2, as Priya.")).toBeTruthy();
+  const conversion = screen.getByRole("switch", { name: "Convert video when a device needs it" }) as HTMLButtonElement;
+  expect(conversion.disabled).toBe(true);
+  expect(screen.getAllByText("Off for Priya, so off here too.").length).toBeGreaterThan(0);
+  // The main profile's wording: the administrators' tags.
+  expect(screen.getByText(/tags your server's administrators put on works/)).toBeTruthy();
+  // What it saves stays within hers, wider values left from an administrator narrowed with it.
+  await waitFor(() => expect(puts(sent, MILA).length).toBeGreaterThan(0));
+  expect(puts(sent, MILA)[0]).toMatchObject({ libraries: [kidsMovies.id], conversion: false, streams: 1 });
+});
+
+test("a refused change says why beside its part, and goes back to what's saved", async () => {
+  const server = limitsServer(KIDS, {}, { refuse: (body) => (body.streams > 5 ? { field: "streams", message: "At most 5 here." } : null) });
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  const streams = await screen.findByLabelText("Streams at once");
+  await userEvent.clear(streams);
+  await userEvent.type(streams, "9");
+  await userEvent.tab();
+  expect(await screen.findByText("At most 5 here.")).toBeTruthy();
+  await waitFor(() => expect((screen.getByLabelText("Streams at once") as HTMLInputElement).value).toBe("3"));
+  // The next change carries only itself, not the refused one.
+  await userEvent.click(screen.getByRole("switch", { name: "Add subtitles to copies" }));
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ subtitles: false, streams: 3 }));
+});
+
+test("What Kids sees: the count, the limits in words, and Check a title", async () => {
+  vi.useRealTimers();
+  const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
+  signedIn(server.routes);
+  start(kidsPage);
+  const panel = await screen.findByRole("complementary", { name: "What Kids sees" });
+  expect(await within(panel).findByText("96")).toBeTruthy();
+  expect(within(panel).getByText("of 1,570 works")).toBeTruthy();
+  expect(within(panel).getByText("Works rated for age 9 and under.")).toBeTruthy();
+  // The jump list, for phones.
+  const jump = within(panel).getByRole("navigation", { name: "Go to" });
+  await userEvent.click(within(jump).getByRole("button", { name: "Labels" }));
+  expect(document.activeElement?.textContent).toBe("Labels");
+  await userEvent.type(within(panel).getByRole("searchbox", { name: "Check a title" }), "Tenet");
+  await userEvent.click(await within(panel).findByRole("button", { name: /Tenet/ }));
+  expect(await within(panel).findByText("Hidden from Kids")).toBeTruthy();
+  expect(within(panel).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
+});
+
+test("a child's profile never asks for labels, limits or what anyone sees", async () => {
+  const sent = signedIn({}, milaMe);
+  start(`/account/profiles/${PRIYA}`);
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/me")).toBe(true));
+  start("/settings/users");
+  await screen.findAllByText(/Settings/);
+  const asked = sent.map((s) => s.route);
+  expect(asked.some((r) => r.includes("/limits") || r.includes("/labels") || r.includes("/sees") || r.includes("/accounts"))).toBe(false);
+});
+
+test("an administrator's profile has no limits to set", async () => {
+  signedIn(limitsServer(KIDS, {}, { role: "administrator" }).routes);
+  start(kidsPage);
+  expect(await screen.findByText(/Kids is an administrator: administrators see every library and every rating/)).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
+});

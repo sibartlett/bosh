@@ -1,0 +1,413 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { limitsServer } from "../limits/testing";
+import { forgetShellShown } from "../shell/Shell";
+import { at, serve, start, type Handler } from "../testing";
+import { forgetLabelsOpened } from "../limits/Labels";
+
+const SIMON_A = "a0000000-0000-4000-8000-000000000001";
+const JORDAN_A = "a0000000-0000-4000-8000-000000000002";
+const PRIYA_A = "a0000000-0000-4000-8000-000000000003";
+const MARCUS_A = "a0000000-0000-4000-8000-000000000004";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+const KIDS = "p0000000-0000-4000-8000-000000000002";
+const JORDAN = "p0000000-0000-4000-8000-000000000003";
+const PRIYA = "p0000000-0000-4000-8000-000000000004";
+const MILA = "p0000000-0000-4000-8000-000000000005";
+const MARCUS = "p0000000-0000-4000-8000-000000000006";
+
+const profile = (id: string, account: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  account,
+  name,
+  role: "member",
+  main: false,
+  has_pin: false,
+  subtitles: "foreign",
+  picture: null,
+  created: "2026-10-02T09:12:00Z",
+  ...more,
+});
+
+const account = (id: string, name: string, profiles: unknown[], more: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  home: false,
+  password_change_needed: false,
+  two_step: false,
+  created: "2026-10-02T09:12:00Z",
+  last_seen: "2026-11-20T20:40:00Z",
+  profiles,
+  ...more,
+});
+
+const simonA = account(SIMON_A, "simon", [profile(SIMON, SIMON_A, "Simon", { role: "owner", main: true }), profile(KIDS, SIMON_A, "Kids", { has_pin: true })], { home: true });
+const jordanA = account(JORDAN_A, "jordan", [profile(JORDAN, JORDAN_A, "Jordan", { role: "administrator", main: true })], { home: true, two_step: true });
+const priyaA = account(PRIYA_A, "priya.n", [profile(PRIYA, PRIYA_A, "Priya", { main: true }), profile(MILA, PRIYA_A, "Mila")]);
+const marcusA = account(MARCUS_A, "marcus", [profile(MARCUS, MARCUS_A, "Marcus", { main: true })], { disabled: "2026-11-01T09:00:00Z" });
+const household = [simonA, jordanA, priyaA, marcusA];
+
+const ownerMe = { account: { id: SIMON_A, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
+const jordanMe = { account: { id: JORDAN_A, name: "jordan", password_change_needed: false }, profile: { id: JORDAN, name: "Jordan", role: "administrator", main: true } };
+
+const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
+const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
+
+function signedIn(more: Record<string, Handler> = {}, who: unknown = ownerMe, accounts: unknown[] = household) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, kidsMovies] } }),
+    "GET /api/v1/accounts": () => ({ status: 200, body: accounts }),
+    "GET /api/v1/invitations": () => ({ status: 200, body: [] }),
+    ...Object.fromEntries(
+      (accounts as { id: string }[]).map((a) => [`GET /api/v1/accounts/${a.id}`, () => ({ status: 200, body: a })]),
+    ),
+    ...Object.fromEntries((accounts as { id: string }[]).map((a) => [`GET /api/v1/accounts/${a.id}/sessions`, () => ({ status: 200, body: [] })])),
+    ...more,
+  });
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  forgetLabelsOpened();
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("the accounts list: two lines each, an account versus a profile, and filters with their counts", async () => {
+  signedIn();
+  start("/settings/users");
+  const list = await screen.findByRole("list", { name: "Accounts" });
+  const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+  // The owner, administrators, members, then those disabled.
+  expect(rows.map((r) => within(r).getAllByRole("strong")[0]?.textContent ?? r.querySelector("strong")?.textContent)).toEqual(["Simon", "Jordan", "Priya", "Marcus"]);
+  expect(within(rows[0]!).getByText("Owner")).toBeTruthy();
+  expect(within(rows[1]!).getByText("Administrator")).toBeTruthy();
+  expect(within(rows[1]!).getByText("Two-step")).toBeTruthy();
+  expect(within(rows[0]!).getByText("Home network")).toBeTruthy();
+  expect(within(rows[0]!).getByText("2 profiles")).toBeTruthy();
+  expect(within(rows[2]!).queryByText("Member")).toBeNull();
+  expect(within(rows[3]!).getByText("Disabled")).toBeTruthy();
+  // Its own + Profile, named for the account; none on a disabled one.
+  expect(within(rows[2]!).getByRole("button", { name: "Add a profile to Priya's account" })).toBeTruthy();
+  expect(within(rows[3]!).queryByRole("button")).toBeNull();
+  expect(screen.getByText(/is a person who signs in/)).toBeTruthy();
+  expect(screen.getByText(/is someone watching on an account/)).toBeTruthy();
+  expect(screen.getByText("4 accounts, 6 profiles")).toBeTruthy();
+  // Three segments; Away from home and Disabled in More.
+  const filter = screen.getByRole("group", { name: "Show" });
+  expect(within(filter).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Everyone 4", "Administrators 2", "No two-step 2"]);
+  await userEvent.click(within(filter).getByLabelText("Administrators 2"));
+  expect(screen.getByText("2 of 4 accounts")).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("More ways to show accounts"), "Away from home (1)");
+  expect(within(screen.getByRole("list", { name: "Accounts" })).getByText("Priya")).toBeTruthy();
+  expect(screen.getByText("1 of 4 accounts")).toBeTruthy();
+  // A household of 3 has no search; one of 30 has.
+  expect(screen.queryByLabelText("Find an account")).toBeNull();
+});
+
+test("a household of 30 can be searched by sign-in or profile name", async () => {
+  const many = Array.from({ length: 30 }, (_, n) =>
+    account(`a${String(n).padStart(7, "0")}-0000-4000-8000-000000000000`, `person${n}`, [profile(`p${n}`, "x", n === 7 ? "Grandad" : `Person ${n}`, { main: true })]),
+  );
+  signedIn({}, ownerMe, many);
+  start("/settings/users");
+  const find = await screen.findByLabelText("Find an account");
+  await userEvent.type(find, "grand");
+  expect(screen.getByText("1 of 30 accounts")).toBeTruthy();
+  await userEvent.clear(find);
+  await userEvent.type(find, "nobody");
+  expect(screen.getByText("No account matches “nobody”.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show everyone" }));
+  expect(screen.getByText("30 accounts, 30 profiles")).toBeTruthy();
+});
+
+test("+ Profile adds a profile at its main profile's limits, and opens it to narrow them", async () => {
+  const mila2 = profile("p-new", SIMON_A, "Robin");
+  const sent = signedIn({
+    ...limitsServer("p-new").routes,
+    [`POST /api/v1/accounts/${SIMON_A}/profiles`]: () => ({ status: 201, body: mila2 }),
+  });
+  start("/settings/users");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a profile to Simon's account" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a profile to Simon's account" });
+  expect(within(dialog).getByText(/as an administrator, that's every library and rating, so narrow them on the next page/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
+  await userEvent.type(within(dialog).getByLabelText("Name"), "Robin");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  await waitFor(() => expect(at.current).toBe(`/settings/users/a/${SIMON_A}/p-new`));
+  expect(sentTo(sent, `POST /api/v1/accounts/${SIMON_A}/profiles`)[0]?.body).toEqual({ name: "Robin" });
+});
+
+test("a member's account says a new profile can only narrow its limits", async () => {
+  signedIn();
+  start("/settings/users");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a profile to Priya's account" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a profile to Priya's account" });
+  expect(within(dialog).getByText(/starts with Priya's limits, and can only narrow them/)).toBeTruthy();
+});
+
+test("an account is disabled after asking, and enabled again", async () => {
+  let current = { ...priyaA };
+  const sent = signedIn({
+    [`GET /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: current }),
+    [`PATCH /api/v1/accounts/${PRIYA_A}`]: (body) => {
+      const { disabled } = body as { disabled: boolean };
+      current = { ...current, disabled: disabled ? "2026-11-26T09:00:00Z" : undefined } as typeof current;
+      return { status: 200, body: current };
+    },
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Disable…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Disable Priya?" });
+  expect(within(dialog).getByText(/Nothing is removed/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Disable the account" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ disabled: true }]));
+  await userEvent.click(await screen.findByRole("button", { name: "Enable the account" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ disabled: true }, { disabled: false }]));
+});
+
+test("deleting an account says what goes with it, then goes back to the list", async () => {
+  const sent = signedIn({ [`DELETE /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 204 }) });
+  start(`/settings/users/a/${PRIYA_A}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Delete the account…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Priya's account (priya.n)?" });
+  expect(within(dialog).getByText("2 profiles: Priya and Mila")).toBeTruthy();
+  expect(within(dialog).getByText(/Requests they made stay/)).toBeTruthy();
+  // Cancel has focus: the safe choice.
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete priya.n and 2 profiles" }));
+  await waitFor(() => expect(at.current).toBe("/settings/users"));
+  expect(sentTo(sent, `DELETE /api/v1/accounts/${PRIYA_A}`)).toHaveLength(1);
+  expect(await screen.findByText("Deleted priya.n.")).toBeTruthy();
+});
+
+test("nobody disables or deletes their own account, or the owner's", async () => {
+  signedIn();
+  start(`/settings/users/a/${SIMON_A}`);
+  expect(await screen.findByText(/The owner's account can't be disabled or deleted. To leave, hand ownership/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Disable…" })).toBeNull();
+  cleanup();
+  signedIn({}, jordanMe);
+  start(`/settings/users/a/${JORDAN_A}`);
+  expect(await screen.findByText("Nobody disables or deletes their own account.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete the account…" })).toBeNull();
+});
+
+test("an administrator who isn't the owner can't manage an account holding an administrator", async () => {
+  const other = account("a-other", "lee", [profile("p-lee", "a-other", "Lee", { role: "administrator", main: true })]);
+  signedIn({}, jordanMe, [...household, other]);
+  start("/settings/users/a/a-other");
+  expect(await screen.findByText("Only Simon, the owner, manages an account with an administrator.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Disable…" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Delete the account…" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Set a new password…" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("switch", { name: "Lives here" }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  // Nor add, delete or unlock its profiles, or list it to add one to.
+  signedIn({ ...limitsServer("p-kid").routes }, jordanMe, [...household, { ...other, profiles: [...other.profiles, profile("p-kid", "a-other", "Kid", { has_pin: true })] }]);
+  start("/settings/users/a/a-other/p-kid");
+  expect(await screen.findByRole("heading", { name: "Kid", level: 1 })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove the PIN…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Delete Kid/ })).toBeNull();
+  cleanup();
+  signedIn({}, jordanMe, [...household, other]);
+  start("/settings/users");
+  expect(await screen.findByRole("button", { name: "Add a profile to Priya's account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a profile to Lee's account" })).toBeNull();
+  cleanup();
+  // A member's account, they manage.
+  signedIn({}, jordanMe);
+  start(`/settings/users/a/${PRIYA_A}`);
+  expect(((await screen.findByRole("button", { name: "Disable…" })) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("only the owner sees when an administrator's account was last seen, and where it's signed in", async () => {
+  // As the server answers another administrator: no last_seen, and sessions as not there.
+  const other = account("a-other", "lee", [profile("p-lee", "a-other", "Lee", { role: "administrator", main: true })], { last_seen: undefined });
+  const hidden = { ...simonA, last_seen: undefined };
+  const notThere = { "GET /api/v1/accounts/a-other/sessions": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }) };
+  signedIn(notThere, jordanMe, [hidden, jordanA, priyaA, marcusA, other]);
+  start("/settings/users");
+  const lee = (await screen.findByText("lee")).closest("li") as HTMLElement;
+  expect(within(lee).queryByText(/Not signed in yet|Seen /)).toBeNull();
+  const simon = screen.getByText("simon").closest("li") as HTMLElement;
+  expect(within(simon).queryByText(/Not signed in yet|Seen /)).toBeNull();
+  // A member's account still says.
+  const priya = screen.getByText("priya.n").closest("li") as HTMLElement;
+  expect(within(priya).getByText(/^Seen /)).toBeTruthy();
+  cleanup();
+  const sent = signedIn(notThere, jordanMe, [hidden, jordanA, priyaA, marcusA, other]);
+  start("/settings/users/a/a-other");
+  expect(await screen.findByText("Only Simon, the owner, sees where Lee is signed in.")).toBeTruthy();
+  expect(screen.queryByText(/not signed in yet|seen /)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+  expect(sentTo(sent, "GET /api/v1/accounts/a-other/sessions")).toHaveLength(0);
+});
+
+test("the owner makes an administrator after asking; another administrator can't", async () => {
+  const sent = signedIn({ ...limitsServer(JORDAN, {}, { role: "administrator" }).routes, ...limitsServer(PRIYA).routes, [`PUT /api/v1/profiles/${PRIYA}/role`]: () => ({ status: 204 }) });
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  const role = await screen.findByRole("group", { name: "Priya is" });
+  await userEvent.click(within(role).getByLabelText("Administrator"));
+  const dialog = await screen.findByRole("dialog", { name: "Make Priya an administrator?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Make an administrator" }));
+  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${PRIYA}/role`).map((s) => s.body)).toEqual([{ role: "administrator" }]));
+  cleanup();
+  signedIn({ ...limitsServer(PRIYA).routes }, jordanMe);
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  const theirs = await screen.findByRole("group", { name: "Priya is" });
+  expect((within(theirs).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
+  expect(await screen.findByText("Only Simon, the owner, makes or unmakes administrators.")).toBeTruthy();
+});
+
+test("a profile can't be an administrator while its main profile is a member", async () => {
+  signedIn({ ...limitsServer(MILA, {}, { within: { profile: PRIYA, name: "Priya", limits: {} } }).routes });
+  start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  const role = await screen.findByRole("group", { name: "Mila is" });
+  expect((within(role).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
+  expect((within(role).getByLabelText("Member") as HTMLInputElement).disabled).toBe(false);
+  expect(screen.getByText(/can't be an administrator while Priya, the account's main profile, is a member/)).toBeTruthy();
+  // An administrator's saves aren't narrowed, so the main profile's line isn't theirs.
+  expect(await screen.findByText(/own limits are as far as Mila can go/)).toBeTruthy();
+  expect(screen.queryByText(/Saving also brings/)).toBeNull();
+});
+
+test("handing over ownership asks for the password, and says when it's wrong", async () => {
+  let tries = 0;
+  const sent = signedIn({
+    ...limitsServer(JORDAN, {}, { role: "administrator" }).routes,
+    [`POST /api/v1/profiles/${JORDAN}/ownership`]: () =>
+      ++tries === 1 ? { status: 422, body: { code: "wrong_password", message: "That password isn't right." } } : { status: 204 },
+  });
+  start(`/settings/users/a/${JORDAN_A}/${JORDAN}`);
+  expect(await screen.findByText(/Administrators see every library and every rating/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Hand over ownership…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Hand ownership to Jordan?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Hand over ownership" }));
+  expect(await within(dialog).findByText("Enter your password.")).toBeTruthy();
+  await userEvent.type(within(dialog).getByLabelText("Your password"), "wrong");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Hand over ownership" }));
+  expect(await within(dialog).findByText("That password isn't right.")).toBeTruthy();
+  await userEvent.clear(within(dialog).getByLabelText("Your password"));
+  await userEvent.type(within(dialog).getByLabelText("Your password"), "right");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Hand over ownership" }));
+  expect(await screen.findByText("Jordan owns the server now. You're an administrator.")).toBeTruthy();
+  expect(at.current).toBe(`/settings/users/a/${JORDAN_A}`);
+  expect(sentTo(sent, `POST /api/v1/profiles/${JORDAN}/ownership`).map((s) => s.body)).toEqual([{ password: "wrong" }, { password: "right" }]);
+});
+
+test("a profile is deleted after asking, its account staying", async () => {
+  const sent = signedIn({ ...limitsServer(MILA).routes, [`DELETE /api/v1/profiles/${MILA}`]: () => ({ status: 204 }) });
+  start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Delete Mila…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Mila?" });
+  expect(within(dialog).getByText(/Priya's account and its other profiles stay/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete Mila" }));
+  await waitFor(() => expect(at.current).toBe(`/settings/users/a/${PRIYA_A}`));
+  expect(sentTo(sent, `DELETE /api/v1/profiles/${MILA}`)).toHaveLength(1);
+});
+
+const waiting = {
+  id: "i1",
+  note: "Sam, next door",
+  role: "member",
+  home: false,
+  limits: { libraries: [movies.id], age_limit: { kind: "rating", country: "GB", rating: "15" }, labels_hidden: ["Scary"], labels_shown: [], show_mode: "as_well" },
+  created: "2026-11-24T19:40:00Z",
+  expires: "2026-12-01T19:40:00Z",
+  state: "waiting",
+  made_by: "Simon",
+};
+const used = { ...waiting, id: "i2", note: "Priya", state: "used", used: "2026-10-20T18:31:00Z", used_by: "priya.n", limits: {} };
+
+test("invitations: waiting, used, and withdrawn after asking", async () => {
+  let list = [waiting, used];
+  const sent = signedIn({
+    "GET /api/v1/invitations": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/invitations/i1": () => {
+      list = [{ ...waiting, state: "withdrawn", withdrawn: "2026-11-26T09:00:00Z" } as typeof waiting, used];
+      return { status: 204 };
+    },
+  });
+  start("/settings/users/invitations");
+  expect(await screen.findByText("Sam, next door")).toBeTruthy();
+  expect(screen.getByText(/Member · Movies · Up to 15 \(United Kingdom\) · Hides “Scary”/)).toBeTruthy();
+  expect(screen.getByText(/By priya.n/)).toBeTruthy();
+  // The tab says how many wait.
+  expect(screen.getByText("1 waiting")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Withdraw the invitation for Sam, next door" }));
+  const dialog = await screen.findByRole("dialog", { name: "Withdraw the invitation for Sam, next door?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw it" }));
+  expect(await screen.findByText("No invitation is waiting.")).toBeTruthy();
+  expect(sentTo(sent, "DELETE /api/v1/invitations/i1")).toHaveLength(1);
+});
+
+test("an invitation is made with its limits, and its link shown once", async () => {
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const sent = signedIn({
+    ...limitsServer("none").routes,
+    "POST /api/v1/invitations": (body) => ({
+      status: 201,
+      body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), limits: (body as { limits: object }).limits, expires: "2026-12-03T10:00:00Z" } },
+    }),
+  });
+  start("/settings/users/invitations/new");
+  await userEvent.type(await screen.findByLabelText("Who it's for (optional)"), "Grandma");
+  const age = screen.getByRole("group", { name: "Age limit" });
+  await userEvent.click(within(age).getByLabelText("An age"));
+  // No birthday on an invitation: it's set once they've joined.
+  expect(within(age).queryByLabelText("A birthday")).toBeNull();
+  // Labels: collapsed with a summary while none are set.
+  expect(screen.getByText("None", { selector: "span" })).toBeTruthy();
+  const toggle = screen.getByRole("button", { name: "Add labels" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(toggle);
+  await userEvent.selectOptions(screen.getByLabelText("Add a label to hide"), "Scary");
+  await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
+  expect(await screen.findByText("This is the only time the link is shown.")).toBeTruthy();
+  expect((screen.getByLabelText("Invitation link") as HTMLInputElement).value).toMatch(/\/invite\/K7QM-3XRP-9TWD-H4NB$/);
+  expect(sentTo(sent, "POST /api/v1/invitations")[0]?.body).toEqual({
+    note: "Grandma",
+    role: "member",
+    home: false,
+    days: 7,
+    limits: { libraries: null, age_limit: { kind: "age", age: 12 }, labels_hidden: ["Scary"], labels_shown: [], show_mode: "as_well" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(await screen.findByText("Copied.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(at.current).toBe("/settings/users/invitations"));
+  expect(screen.queryByLabelText("Invitation link")).toBeNull();
+});
+
+test("only the owner invites an administrator", async () => {
+  signedIn({ ...limitsServer("none").routes }, jordanMe);
+  start("/settings/users/invitations/new");
+  const role = await screen.findByRole("group", { name: "Role" });
+  expect((within(role).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
+  expect(await screen.findByText("Only Simon, the owner, invites administrators.")).toBeTruthy();
+});
+
+test("sign-in and home: two-step and single sign-on wait for phase 1d; home is set for each account", async () => {
+  const sent = signedIn({ [`PATCH /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: { ...priyaA, home: true } }) });
+  start("/settings/users/sign-in");
+  expect(await screen.findByRole("heading", { name: "Two-step sign-in" })).toBeTruthy();
+  expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
+  const owner = await screen.findByRole("switch", { name: "Simon lives here" });
+  expect((owner as HTMLButtonElement).disabled).toBe(true);
+  // Disabled accounts aren't listed.
+  expect(screen.queryByRole("switch", { name: "Marcus lives here" })).toBeNull();
+  await userEvent.click(screen.getByRole("switch", { name: "Priya lives here" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ home: true }]));
+});

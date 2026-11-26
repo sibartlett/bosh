@@ -1,0 +1,209 @@
+// What the limits editor asks the server (specs/accounts.md#limits), and
+// the arithmetic it shares with the server: every age limit comes down to
+// an age (#age-limits), so the editor can say which, and gray out what's
+// past the main profile's. Only administrators and an account's main
+// profile ever reach these: a child's profile never reads labels, limits
+// or a birthday.
+import { api, call } from "../api";
+import { locale } from "../i18n";
+import type { components } from "../schema";
+
+export type Limits = components["schemas"]["Limits"];
+export type AgeLimit = components["schemas"]["AgeLimit"];
+export type LimitsInfo = components["schemas"]["ProfileLimitsInfo"];
+export type ShowMode = components["schemas"]["ShowMode"];
+export type AwayQuality = components["schemas"]["AwayQuality"];
+export type RatingSystem = components["schemas"]["RatingSystem"];
+export type Sees = components["schemas"]["Sees"];
+export type SeesLine = components["schemas"]["SeesLine"];
+export type CheckedWork = components["schemas"]["CheckedWork"];
+
+/** How an age limit is picked: none, or one of three ways. */
+export type AgeHow = "none" | AgeLimit["how"];
+
+/** The oldest age a limit holds to; a birthday's ends here (accounts.md#age-limits). */
+export const AGE_AT_MOST = 21;
+/** Streams at once, at most. */
+export const STREAMS_AT_MOST = 20;
+/** The earliest birth year a birthday limit takes. */
+export const BORN_SINCE = 1900;
+/** Labels a list holds, at most. */
+export const LABELS_AT_MOST = 50;
+
+export function limitsQuery(profile: string) {
+  return {
+    queryKey: ["limits", profile],
+    queryFn: () => call(api.GET("/api/v1/profiles/{id}/limits", { params: { path: { id: profile } } })),
+  };
+}
+
+export function seesQuery(profile: string) {
+  return {
+    queryKey: ["limits", profile, "sees"],
+    queryFn: () => call(api.GET("/api/v1/profiles/{id}/sees", { params: { path: { id: profile } } })),
+  };
+}
+
+export function checkQuery(profile: string, q: string) {
+  return {
+    queryKey: ["limits", profile, "check", q],
+    queryFn: () => call(api.GET("/api/v1/profiles/{id}/sees/check", { params: { path: { id: profile }, query: { q } } })),
+  };
+}
+
+/** The server's labels: for administrators and accounts' main profiles. */
+export const labelsQuery = {
+  queryKey: ["labels"],
+  queryFn: () => call(api.GET("/api/v1/labels")),
+};
+
+/** Each country's ratings, youngest first. */
+export const ratingsQuery = {
+  queryKey: ["limits", "ratings"],
+  queryFn: () => call(api.GET("/api/v1/limits/ratings")),
+  staleTime: Infinity,
+};
+
+/** The month now, as the server counts it: UTC's (accounts.md#age-limits). */
+export function thisMonth(now = new Date()): { year: number; month: number } {
+  return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+}
+
+/** The age a rating is for, if the table knows it. */
+export function ratingAge(systems: readonly RatingSystem[], country: string, rating: string): number | null {
+  const system = systems.find((s) => s.country === country);
+  const found = system?.ratings.find((r) => r.rating.toLowerCase() === rating.toLowerCase());
+  return found ? found.age : null;
+}
+
+/** A birthday's age in `now`: going up on the first of the month, none from 21 on. */
+export function birthdayAge(month: number, year: number, now = thisMonth()): number | null {
+  const age = Math.max(0, now.year - year - (now.month < month ? 1 : 0));
+  return age < AGE_AT_MOST ? age : null;
+}
+
+/** The age a limit holds a profile to, or null for none. A rating the table doesn't know holds to all ages, as the server reads it. */
+export function ageOf(age: AgeLimit | null | undefined, systems: readonly RatingSystem[], now = thisMonth()): number | null {
+  if (!age) return null;
+  switch (age.how) {
+    case "age":
+      return age.age;
+    case "rating":
+      return ratingAge(systems, age.country, age.rating) ?? 0;
+    case "birthday":
+      return birthdayAge(age.month, age.year, now);
+  }
+}
+
+/** When a birthday's limit next goes up: the first of the birth month, and to what (none once it ends). */
+export function nextBirthday(month: number, year: number, now = thisMonth()): { at: Date; to: number | null } | null {
+  const age = birthdayAge(month, year, now);
+  if (age === null) return null;
+  const nextYear = now.month < month ? now.year : now.year + 1;
+  return { at: new Date(Date.UTC(nextYear, month - 1, 1)), to: age + 1 < AGE_AT_MOST ? age + 1 : null };
+}
+
+/** The highest rating of a system at or under an age; else its youngest. */
+export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
+  if (!system?.ratings.length) return null;
+  const under = system.ratings.filter((r) => r.age <= age);
+  return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
+}
+
+/** A country's name in the language shown ("United Kingdom"), from its ISO code. */
+export function countryName(code: string): string {
+  try {
+    return new Intl.DisplayNames([locale()], { type: "region" }).of(code.toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The country whose ratings a new limit starts in: the one given, else the browser's, else the US. */
+export function startingCountry(systems: readonly RatingSystem[], prefer?: string | null): string {
+  const has = (code: string | null | undefined) => code && systems.some((s) => s.country === code);
+  if (has(prefer)) return prefer as string;
+  let region: string | undefined;
+  try {
+    region = new Intl.Locale(locale()).maximize().region;
+  } catch {
+    region = undefined;
+  }
+  if (has(region)) return region as string;
+  if (has("US")) return "US";
+  return systems[0]?.country ?? "US";
+}
+
+/** Labels equal without regard to ASCII case, as the server matches them. */
+export function sameLabel(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+export function hasLabel(list: readonly string[], label: string): boolean {
+  return list.some((x) => sameLabel(x, label));
+}
+
+/**
+ * Whether shown labels do anything: with an age limit, or showing only
+ * them. Left over from an age limit taken off, they're idle.
+ */
+export function shownApply(shown: readonly string[], mode: ShowMode, hasAge: boolean): boolean {
+  return shown.length > 0 && (hasAge || mode === "instead");
+}
+
+/** The best quality away from home, in its order: higher ranks are wider. */
+export const awayQualities: AwayQuality[] = ["original", "p1080", "p720", "p480"];
+
+export function qualityRank(q: AwayQuality): number {
+  return awayQualities.length - awayQualities.indexOf(q);
+}
+
+/** Limits as the server's defaults have them: none. */
+export function noLimits(): Limits {
+  return {
+    age: null,
+    away: true,
+    away_quality: "original",
+    conversion: true,
+    downloads: false,
+    hidden: [],
+    libraries: null,
+    live_tv: { record: true, watch: true },
+    show: "as_well",
+    shown: [],
+    streams: 3,
+    subtitles: true,
+    unrated: false,
+  };
+}
+
+/**
+ * Limits brought within a main profile's (`top`), as the server's own check
+ * has it (crates/limits `Limits::within`): what a main profile saves for its
+ * other profiles. A profile an administrator set wider keeps its wider
+ * values in storage; a main profile's next change narrows them all, since
+ * the server refuses the change otherwise.
+ */
+export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem[], now = thisMonth()): Limits {
+  const out: Limits = { ...own, live_tv: { ...own.live_tv } };
+  if (top.libraries) {
+    // Only ever narrower: none in common stays none, never all of the main profile's.
+    out.libraries = own.libraries === null ? [...top.libraries] : own.libraries.filter((id) => top.libraries?.includes(id));
+  }
+  const topAge = ageOf(top.age, systems, now);
+  if (topAge !== null) {
+    const ownAge = ageOf(own.age, systems, now);
+    // A birthday is the main profile's own: the profile is held to the age it gives.
+    if (ownAge === null || ownAge > topAge) out.age = top.age?.how === "birthday" ? { how: "age", age: topAge } : top.age ? { ...top.age } : null;
+    if (own.unrated && !top.unrated) out.unrated = false;
+  }
+  out.streams = Math.min(own.streams, top.streams);
+  out.away = own.away && top.away;
+  out.conversion = own.conversion && top.conversion;
+  if (qualityRank(own.away_quality) > qualityRank(top.away_quality)) out.away_quality = top.away_quality;
+  out.subtitles = own.subtitles && top.subtitles;
+  out.downloads = own.downloads && top.downloads;
+  out.live_tv.watch = own.live_tv.watch && top.live_tv.watch;
+  out.live_tv.record = own.live_tv.record && top.live_tv.record;
+  return out;
+}
