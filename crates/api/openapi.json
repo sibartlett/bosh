@@ -12820,6 +12820,27 @@
           },
           {
             "type": "object",
+            "description": "The socket's clock, sent to a player at each check (every 30\nseconds), as for `command`.",
+            "required": [
+              "at_ms",
+              "type"
+            ],
+            "properties": {
+              "at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "clock"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The socket's session switched profile: this client is now `profile`\n(its player too, under the same id), and `targets` follows, as the\nnew profile sees them.",
             "required": [
               "profile",

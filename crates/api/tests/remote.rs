@@ -456,6 +456,8 @@ async fn a_players_name_and_reasons_are_worded_for_each_reader() {
     let within = told["within_ms"].as_u64().unwrap();
     assert!(within > 3000 && within <= 4000, "{told}");
     assert!(told["at_ms"].is_u64(), "{told}");
+    // And a player is told the socket's clock at each check.
+    assert!(next_of(&mut laptop, "clock").await["at_ms"].is_u64());
     say(&mut laptop, json!({ "type": "answer", "id": told["id"], "ok": false, "reason": "nothing_plays" })).await;
     let refused = next_of(&mut phone, "error").await;
     assert_eq!(

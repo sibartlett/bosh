@@ -133,13 +133,13 @@ interface Handlers {
 
 /**
  * How far ahead of this page's clock the socket's recent messages' `at_ms`
- * were, by when each came: the most, of those of the last `aheadKept`, is
- * its quickest, so a command that came later than that by its `within_ms`
+ * were, by when each came (a player is sent the clock every 30 seconds): the
+ * most, of those of the last `aheadKept`, is its quickest, so a command that came later than that by its `within_ms`
  * came too late to carry out. Only recent ones count, so the two clocks
  * drifting apart (a server that slept) never makes every command late.
  */
 let aheads: { ahead: number; at: number }[] = [];
-const aheadKept = 5 * 60_000;
+const aheadKept = 2 * 60_000;
 
 /** Notes a message `ahead` of this page's clock, and gives the quickest recent one's. */
 function quickest(ahead: number, at: number): number {
@@ -242,6 +242,9 @@ function receive(message: ServerMessage) {
     case "target_gone":
       // The choice stays: a player that comes back on its device is it again.
       relist(listed.filter((t) => t.id !== message.id));
+      break;
+    case "clock":
+      if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       break;
     case "profile":
       // The new profile's targets follow; what plays here is said again.

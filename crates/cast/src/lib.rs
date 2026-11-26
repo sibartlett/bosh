@@ -518,7 +518,7 @@ impl Casting {
             }
             let moved = state.kept.saw(seen, &own, now);
             let row = |key: &String| state.added.get(key).copied();
-            moved.into_iter().filter_map(|(key, from, to)| Some(store::Moved { id: row(&key)?, from, to })).collect()
+            moved.into_iter().filter_map(|(key, to)| Some(store::Moved { id: row(&key)?, to })).collect()
         };
         // A device added by address that moved is kept at its new one, as
         // Settings → Network shows it and after a restart.

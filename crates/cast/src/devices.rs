@@ -96,16 +96,15 @@ impl Kept {
     /// Takes what a look saw at `now`, leaving out devices at one of `own`
     /// addresses (this computer's: a Mac takes AirPlay, but a cast to it
     /// would play on the server itself). Gives the devices added by address
-    /// that it saw at a new one, by key, with the address they were at and
-    /// the new one.
-    pub fn saw(&mut self, seen: Vec<Found>, own: &[IpAddr], now: Duration) -> Vec<(String, SocketAddr, SocketAddr)> {
+    /// that it saw at a new one, by key, with the new address.
+    pub fn saw(&mut self, seen: Vec<Found>, own: &[IpAddr], now: Duration) -> Vec<(String, SocketAddr)> {
         let mut moved = Vec::new();
         for device in seen.into_iter().filter(|d| !own.contains(&d.address.ip())) {
             // A device added by address that moved is followed there.
             if let Some(added) = self.added.get_mut(&device.key())
                 && added.address != device.address
             {
-                moved.push((device.key(), added.address, device.address));
+                moved.push((device.key(), device.address));
                 added.address = device.address;
             }
             if self.found.len() < KEPT_AT_MOST || self.found.contains_key(&device.key()) {

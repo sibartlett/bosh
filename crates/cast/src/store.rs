@@ -3,6 +3,7 @@
 //! `secret.key` (ops.md#keys). A pairing's keys never leave this module but
 //! to pair-verify with its device: the listing has names and times only.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 
 use chacha20poly1305::aead::{Aead, Payload};
@@ -189,46 +190,63 @@ pub async fn add(db: &Db, id: Uuid, found: &Found, now: i64) -> Result<(), Store
     Ok(())
 }
 
-/// A device added by address that a look found at another: its row, the
-/// address it was kept at, and the new one.
+/// A device added by address that a look found at another: its row, and
+/// the address it was found at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Moved {
     pub id: Uuid,
-    pub from: SocketAddr,
     pub to: SocketAddr,
 }
 
 /// Keeps the devices added by address at the addresses a look found them
 /// at since, together, so two that swapped addresses are both kept. One
-/// whose new address another device added by address still holds stays
-/// where it was: the rows that didn't move.
+/// whose new address another device added by address keeps (one that
+/// didn't move, or another that moved there too) stays where it was: the
+/// rows that stayed. The last of several moves of one row counts.
 pub async fn move_added(db: &Db, moved: &[Moved]) -> Result<Vec<Uuid>, StoreError> {
     let mut tx = db.write().await?;
-    // Out of the way first, so the moves don't meet each other's old rows.
-    for m in moved {
-        let aside = format!("moving:{}", m.id);
-        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", aside, m.id).execute(&mut *tx).await?;
+    let rows = sqlx::query!(r#"SELECT id AS "id!: Uuid", address FROM cast_devices"#).fetch_all(&mut *tx).await?;
+    let now: HashMap<Uuid, String> = rows.into_iter().map(|r| (r.id, r.address)).collect();
+    let mut wanted: HashMap<Uuid, String> = HashMap::new();
+    for m in moved.iter().filter(|m| now.contains_key(&m.id)) {
+        wanted.insert(m.id, m.to.to_string());
     }
-    let mut stayed = Vec::new();
-    for m in moved {
-        let to = m.to.to_string();
-        let done = sqlx::query!(
-            "UPDATE cast_devices SET address = ?1
-             WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM cast_devices WHERE address = ?1)",
-            to,
-            m.id
-        )
-        .execute(&mut *tx)
-        .await?;
-        if done.rows_affected() == 0 {
-            stayed.push(m.id);
+    // Where each row ends: where it's wanted, unless that's held, until no
+    // two rows meet. A row put back where it was may meet one that moved
+    // there, which goes back too; each round puts one back at least, so
+    // it ends, with rows back where they were, which never meet.
+    let mut end: HashMap<Uuid, String> = now.clone();
+    end.extend(wanted.iter().map(|(id, to)| (*id, to.clone())));
+    loop {
+        let mut by_address: HashMap<&str, Vec<Uuid>> = HashMap::new();
+        for (id, address) in &end {
+            by_address.entry(address.as_str()).or_default().push(*id);
+        }
+        let mut back: Vec<Uuid> = Vec::new();
+        for ids in by_address.values().filter(|ids| ids.len() > 1) {
+            // Those that moved there go back: a row that stayed keeps it.
+            back.extend(ids.iter().filter(|id| end[*id] != now[*id]));
+        }
+        if back.is_empty() {
+            break;
+        }
+        for id in back {
+            end.insert(id, now[&id].clone());
         }
     }
-    for m in moved.iter().filter(|m| stayed.contains(&m.id)) {
-        let from = m.from.to_string();
-        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", from, m.id).execute(&mut *tx).await?;
+    let changed: Vec<(Uuid, &String)> =
+        end.iter().filter(|(id, to)| now[*id] != **to).map(|(id, to)| (*id, to)).collect();
+    // Out of the way first, so the moves don't meet each other's old rows.
+    for (id, _) in &changed {
+        let aside = format!("moving:{id}");
+        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", aside, id).execute(&mut *tx).await?;
+    }
+    for (id, to) in &changed {
+        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", to, id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    let mut stayed: Vec<Uuid> = wanted.iter().filter(|(id, to)| end[*id] != **to).map(|(id, _)| *id).collect();
+    stayed.sort();
     Ok(stayed)
 }
 

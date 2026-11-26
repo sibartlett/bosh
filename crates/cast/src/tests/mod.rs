@@ -931,15 +931,15 @@ async fn two_devices_added_by_address_that_swapped_are_kept_swapped() {
     crate::store::add(&s.casting.inner.db, one, &tv("one", 20), 0).await.unwrap();
     crate::store::add(&s.casting.inner.db, two, &tv("two", 21), 0).await.unwrap();
     crate::store::add(&s.casting.inner.db, Uuid::from_u128(3), &tv("three", 22), 0).await.unwrap();
-    let moved = [
-        crate::store::Moved { id: one, from: at(20), to: at(21) },
-        crate::store::Moved { id: two, from: at(21), to: at(20) },
-    ];
+    let moved = [crate::store::Moved { id: one, to: at(21) }, crate::store::Moved { id: two, to: at(20) }];
     assert!(crate::store::move_added(&s.casting.inner.db, &moved).await.unwrap().is_empty());
-    // One onto an address another still holds stays where it was.
-    let blocked = [crate::store::Moved { id: one, from: at(21), to: at(22) }];
-    assert_eq!(crate::store::move_added(&s.casting.inner.db, &blocked).await.unwrap(), [one]);
+    // One onto an address another still holds stays where it was, and so
+    // does one onto the address that one didn't leave after all.
+    let four = Uuid::from_u128(4);
+    crate::store::add(&s.casting.inner.db, four, &tv("four", 23), 0).await.unwrap();
+    let blocked = [crate::store::Moved { id: one, to: at(22) }, crate::store::Moved { id: four, to: at(21) }];
+    assert_eq!(crate::store::move_added(&s.casting.inner.db, &blocked).await.unwrap(), [one, four]);
     let kept: HashMap<Uuid, SocketAddr> =
         s.casting.added().await.unwrap().into_iter().map(|(id, found)| (id, found.address)).collect();
-    assert_eq!((kept[&one], kept[&two]), (at(21), at(20)));
+    assert_eq!((kept[&one], kept[&two], kept[&four]), (at(21), at(20), at(23)), "four's way was held by one");
 }

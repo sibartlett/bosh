@@ -304,6 +304,9 @@ pub(crate) enum RemoteOut {
         /// quickest message it came, against its own clock.
         at_ms: u64,
     },
+    /// The socket's clock, sent to a player at each check (every 30
+    /// seconds), as for `command`.
+    Clock { at_ms: u64 },
     /// The socket's session switched profile: this client is now `profile`
     /// (its player too, under the same id), and `targets` follows, as the
     /// new profile sees them.
@@ -404,6 +407,9 @@ struct SocketPlayer {
     probe: tokio::sync::Notify,
     /// Told whenever anything comes from the client, pongs included.
     heard: tokio::sync::Notify,
+    /// Its socket's loop ended: told once it has, and set.
+    gone: tokio::sync::Notify,
+    ended: std::sync::atomic::AtomicBool,
     /// The commands passed on and not answered yet, by their number.
     waiting: Mutex<Waiting>,
     next: AtomicU64,
@@ -470,11 +476,21 @@ impl Target for SocketPlayer {
 
     fn answers(&self, within: Duration) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
         Box::pin(async move {
-            let heard = self.heard.notified();
-            tokio::pin!(heard);
+            let (heard, gone) = (self.heard.notified(), self.gone.notified());
+            tokio::pin!(heard, gone);
             heard.as_mut().enable();
+            gone.as_mut().enable();
+            if self.ended.load(Ordering::SeqCst) {
+                return false;
+            }
             self.probe.notify_one();
-            tokio::time::timeout(within, heard).await.is_ok()
+            let answered = async {
+                tokio::select! {
+                    () = heard => true,
+                    () = gone => false,
+                }
+            };
+            tokio::time::timeout(within, answered).await.unwrap_or(false)
         })
     }
 
@@ -745,7 +761,8 @@ impl Remote {
                 message = socket.recv() => match message {
                     Some(Ok(message)) => {
                         self.silent = 0;
-                        if let Some(player) = &me {
+                        // A socket that's closing isn't one still there.
+                        if let Some(player) = me.as_ref().filter(|_| !matches!(message, Message::Close(_))) {
                             player.heard.notify_waiters();
                         }
                         match message {
@@ -859,7 +876,9 @@ impl Remote {
         if self.silent >= SILENT_CHECKS || socket.send(Message::Ping(Default::default())).await.is_err() {
             return Next::Close(CLOSE_NO_ANSWER, "No answer.");
         }
-        Next::Carry
+        // A player is told the socket's clock now and then, so it always
+        // has a recent message to tell a late command by.
+        if self.player.is_some() { Next::say(RemoteOut::Clock { at_ms: self.at_ms() }) } else { Next::Carry }
     }
 
     /// Whether the sign-in still holds, as the same account; switched to
@@ -1012,6 +1031,8 @@ impl Remote {
         // duplicated tab), closed to come back as a tab of its own; one
         // that doesn't is one the tab left, and is replaced. Without a tab,
         // the device's id while it's free.
+        // The ask holds this socket's loop for up to STILL_THERE_WITHIN,
+        // once, and only when its tab's id is taken.
         let stable = player_id(self.who.account, hello.device, hello.tab);
         let replacing = hello.tab.is_some() && self.state.targets.taken(stable);
         if replacing && self.state.targets.answers(stable, STILL_THERE_WITHIN).await {
@@ -1050,6 +1071,8 @@ impl Remote {
             replaced: tokio::sync::Notify::new(),
             probe: tokio::sync::Notify::new(),
             heard: tokio::sync::Notify::new(),
+            gone: tokio::sync::Notify::new(),
+            ended: std::sync::atomic::AtomicBool::new(false),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             context: self.state.context.clone(),
@@ -1084,9 +1107,12 @@ impl Remote {
 
 impl Drop for Remote {
     fn drop(&mut self) {
-        // Commands still waiting on this player's answer never get one.
+        // Commands still waiting on this player's answer never get one,
+        // and a socket of its tab asking whether it's there learns it isn't.
         if let Some((_, player)) = &self.player {
             player.waiting().clear();
+            player.ended.store(true, Ordering::SeqCst);
+            player.gone.notify_waiters();
         }
     }
 }

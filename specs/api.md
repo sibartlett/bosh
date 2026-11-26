@@ -456,8 +456,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   on the server then isn't sent. A command sent says how long the player
   may still carry it out (`within_ms`, the 5 seconds less one for the
   answer's way back) and the socket's clock (`at_ms`): a player takes how
-  much later than its quickest message of the last 5 minutes a command
-  came as how late it is,
+  much later than its quickest message of the last 2 minutes a command
+  came as how late it is (a player is sent `clock`, the socket's clock, at
+  each 30-second check, so it always has one),
   and answers `too_late` rather than carry out one its sender stopped
   waiting for. A
   remote sends `command` with its own `id` and a target, answered `done`
