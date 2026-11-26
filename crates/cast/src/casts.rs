@@ -336,7 +336,7 @@ impl Casting {
             Err(_) if off => return Err(CastError::Failed("casting.failed.turnedOff")),
             Err(Tried::Superseded) => {
                 tracing::info!("a cast gave way to a newer one to the same device");
-                return Err(CastError::Failed("casting.failed.replaced"));
+                return Err(CastError::Superseded);
             }
             Err(Tried::Pairing) => return Err(CastError::PairingNeeded),
             Err(Tried::Error(err)) => return Err(err),

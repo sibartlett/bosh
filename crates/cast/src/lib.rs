@@ -94,6 +94,9 @@ pub enum CastError {
     /// Why, as a key of the server's catalogs ("casting.failed.…").
     #[error("the device didn't play it: {}", i18n::Text::new(.0))]
     Failed(&'static str),
+    /// A newer cast to the device took its place before it played.
+    #[error("a newer cast to the device took its place")]
+    Superseded,
     #[error("the device keeps its volume to itself")]
     KeepsVolume,
     #[error("the PIN was wrong")]

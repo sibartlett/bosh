@@ -802,6 +802,25 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_targets_problem_is_written_beside_its_state_in_the_sockets_language() {
+        let listed = targets::Listed {
+            id: Uuid::nil(),
+            description: Description {
+                name: "Living room TV".into(),
+                kind: TargetKind::GoogleCast,
+                can: vec![Capability::Play],
+                profile: None,
+                device: None,
+            },
+            state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
+            reachable: true,
+        };
+        let info = serde_json::to_value(TargetInfo::new(Lang("en"), listed)).unwrap();
+        assert_eq!(info["problem"], "That device doesn't play this.");
+        assert!(info["state"].get("problem").is_none(), "{info}");
+    }
+
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();
         for (name, value) in pairs {

@@ -154,6 +154,7 @@ pub(crate) fn cast_error(err: CastError) -> Response {
         CastError::KeepsVolume => ApiError::new(ErrorCode::NotCastable, "casting.keepsVolume").into_response(),
         CastError::PairingNeeded => ApiError::new(ErrorCode::PairingNeeded, "casting.pairingNeeded").into_response(),
         CastError::Unreachable => ApiError::new(ErrorCode::CastUnreachable, "casting.unreachable").into_response(),
+        CastError::Superseded => ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response(),
         CastError::Failed(why) => {
             tracing::info!("a cast didn't play: {}", i18n::Text::new(why));
             ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response()

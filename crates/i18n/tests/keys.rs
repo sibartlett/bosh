@@ -26,6 +26,8 @@ const CONSTRUCTORS: &[&str] = &[
     r#"Invalid \{\s*field:\s*"[^"]*",\s*why:\s*"([^"]*)""#,
     r#"\bText::new\(\s*"([^"]*)""#,
     r#"\bText::from\(\s*"([^"]*)""#,
+    // Why a cast failed or was refused, as keys.
+    r#"CastError::(?:Failed|Invalid)\(\s*"([^"]*)""#,
     // The remote control socket's refusals.
     r#"RemoteOut::error\(\s*[\w.]+,\s*\w+,\s*ErrorCode::\w+,\s*"([^"]*)""#,
     // The Jellyfin-compatible API's plain-text errors.

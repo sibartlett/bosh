@@ -298,7 +298,7 @@
       "stopped": "it stopped",
       "turnedOff": "casting was turned off",
       "replaced": "a newer cast to the device took its place",
-      "didntPlay": "it didn't play",
+      "didntPlay": "the device refused it or lost it",
       "cantPlayNow": "it can't play now",
       "streamsInUse": "the profile's or the server's streams are in use",
       "catalogUnreadable": "the catalog couldn't be read",
@@ -310,7 +310,7 @@
       "notAnIp": "Not an IP address.",
       "notLocal": "Not an address of a local network.",
       "noDevice": "No Google Cast or AirPlay device that shows video answers there.",
-      "pin": "Enter a PIN of 1 to 32 characters."
+      "pin": "Enter the PIN the device shows."
     },
     "network": {
       "notSettings": "The body isn't settings.",

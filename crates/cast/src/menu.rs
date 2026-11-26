@@ -131,6 +131,9 @@ pub(crate) fn said(err: &CastError) -> Text {
         CastError::PairingNeeded => Text::new("casting.said.pairingNeeded"),
         CastError::Unreachable => Text::new("casting.said.unreachable"),
         CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
+        CastError::Superseded => {
+            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.replaced"))
+        }
         CastError::TooMany(_) => Text::new("casting.tooManyTries"),
         CastError::KeepsVolume => Text::new("casting.keepsVolume"),
         CastError::WrongPin | CastError::Invalid(_) => Text::new("casting.said.tryAgain"),
@@ -232,7 +235,7 @@ impl Casting {
     /// Shows why a cast to the device of `key`, already answered for,
     /// didn't play. A cast that gave way to a newer one isn't a problem.
     fn problem(&self, key: &str, err: &CastError) {
-        if matches!(err, CastError::Failed("casting.failed.replaced")) {
+        if matches!(err, CastError::Superseded) {
             return;
         }
         let mut state = self.state();
