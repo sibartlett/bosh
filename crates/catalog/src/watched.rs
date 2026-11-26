@@ -99,7 +99,9 @@ pub struct Marked {
     pub now: WatchedMark,
 }
 
-/// How far ahead of the clock a mark's date may be, for a clock put back.
+/// How far ahead of the clock a mark's date may be, for a clock put back
+/// since it was made. Within it, a place played meanwhile is held until
+/// then; marking it unwatched frees it.
 const AHEAD_AT_MOST_MS: i64 = 24 * 60 * 60 * 1000;
 
 impl Catalog {
@@ -121,7 +123,11 @@ impl Catalog {
         let now = now_ms(&self.context);
         if let Mark::Restore { mark: m, .. } = mark
             && (!(0..=TIMES_AT_MOST).contains(&m.times_watched)
-                || m.last_watched.is_some_and(|t| !(0..=now.saturating_add(AHEAD_AT_MOST_MS)).contains(&t)))
+                || m.last_watched.is_some_and(|t| !(0..=now.saturating_add(AHEAD_AT_MOST_MS)).contains(&t))
+                // Every mark the server makes dates a watched work, and
+                // only a watched one: a watched work with no date would
+                // hold every later place.
+                || m.watched != m.last_watched.is_some())
         {
             return Err(crate::invalid("restore", "That Undo can't be read: mark it again instead."));
         }
@@ -147,8 +153,10 @@ impl Catalog {
                 "It has changed since, so it can't be undone: mark it again instead.",
             ));
         }
-        let since = was.last_watched.unwrap_or(i64::MIN);
-        let rewatching = was.watched
+        // A watched work with no date holds every place, as plays read it.
+        let since = was.last_watched.unwrap_or(i64::MAX);
+        let rewatching = mark == Mark::Watched
+            && was.watched
             && sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3)
                    AS "x!: bool""#,

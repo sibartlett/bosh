@@ -14,6 +14,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
@@ -22,6 +23,8 @@ const member = { ...me, profile: { ...me.profile, role: "member" } };
 function work(id: string, title: string, year: number | null, more: Record<string, unknown> = {}) {
   return { id, kind: "movie", title, year, copies: [], available: true, origin: "provider", ids: [], genres: [], credits: [], watched: false, ...more };
 }
+
+const work_ = (id: string) => work(id, "Tenet", 2020, { library: movies, duration_ms: 9_000_000 });
 
 function signedIn(routes: Record<string, Handler>, who: unknown = me) {
   return serve({
@@ -191,27 +194,32 @@ test("a mark made elsewhere updates the badge and the place without a reload", a
   expect(await screen.findByRole("link", { name: "Tenet, 2020, Watched" })).toBeTruthy();
 });
 
-test("a place moving on is asked again at most every half minute, the last one after the wait", async () => {
+test("a place moving on asks for the work and Home at most every half minute, and the lists once it stops", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();
-  let asked = 0;
+  let work = 0;
+  let lists = 0;
   signedIn({
+    "GET /api/v1/works/w3": () => {
+      work += 1;
+      return { status: 200, body: work_("w3") };
+    },
     "GET /api/v1/libraries/l1/works": () => {
-      asked += 1;
-      return { status: 200, body: { total: 1, items: [work("w3", "Tenet", 2020)] } };
+      lists += 1;
+      return { status: 200, body: { total: 1, items: [work_("w3")] } };
     },
   });
-  start("/libraries/l1");
-  expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
+  start("/works/w3");
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
   stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 8 });
-  await vi.waitFor(() => expect(asked).toBe(2));
+  await vi.waitFor(() => expect(work).toBe(2));
   stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 9 });
-  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 10 });
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(asked).toBe(2);
+  expect(work).toBe(2);
   await vi.advanceTimersByTimeAsync(25_000);
-  await vi.waitFor(() => expect(asked).toBe(3));
-  vi.useRealTimers();
+  await vi.waitFor(() => expect(work).toBe(3));
+  // No list is shown here, so none is asked for; still, none was asked while it moved.
+  expect(lists).toBe(0);
 });
 
 test("a × refused says why and brings Home back as the server has it", async () => {

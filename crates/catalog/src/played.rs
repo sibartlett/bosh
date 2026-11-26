@@ -241,15 +241,16 @@ impl Catalog {
         // Whether the edition offered a place to resume before: a held one
         // isn't offered.
         let held = |updated: i64| rewatch && last_watched.is_none_or(|at| updated <= at);
-        let offered_before = sqlx::query_scalar!(
-            "SELECT updated FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+        let before = sqlx::query!(
+            "SELECT position, updated FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
             played.profile,
             played.work,
             played.edition_key
         )
         .fetch_optional(&mut *tx)
-        .await?
-        .is_some_and(|updated| !held(updated));
+        .await?;
+        let offered_before = before.as_ref().is_some_and(|row| !held(row.updated));
+        let moved = before.as_ref().is_none_or(|row| row.position != played.position);
         let kept = if watched {
             Kept::Watched
         } else if played.position < RESUME_AFTER_MS {
@@ -316,7 +317,8 @@ impl Catalog {
         // what they ask again for a place moving on), when it's watched,
         // and when it's back on Continue Watching.
         let mut fields = Vec::new();
-        if offered_before || (kept == Kept::Resume && !held(now)) {
+        let offered_now = kept == Kept::Resume && !held(now);
+        if offered_before != offered_now || (offered_now && moved) {
             fields.push(DataField::Progress);
         }
         if kept == Kept::Watched {

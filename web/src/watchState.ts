@@ -19,36 +19,45 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** Everything that shows `work`'s watched mark or place, asked for again; done once they're back. */
-export function refreshWatchState(client: QueryClient, work: string): Promise<unknown> {
+/** The lists that show a work's badge and place: libraries', search, people's pages. */
+function refreshLists(client: QueryClient): Promise<unknown> {
   return Promise.all([
-    client.invalidateQueries({ queryKey: ["work", work] }),
-    client.invalidateQueries({ queryKey: ["home"] }),
-    // Libraries' lists, search and people's pages show the badge and the place.
     client.invalidateQueries({ queryKey: ["works"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
     client.invalidateQueries({ queryKey: ["person"] }),
   ]);
 }
 
+/** The work's page and Home, which show its place first. */
+function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
+  return Promise.all([client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] })]);
+}
+
+/** Everything that shows `work`'s watched mark or place, asked for again; done once they're back. */
+export function refreshWatchState(client: QueryClient, work: string): Promise<unknown> {
+  return Promise.all([refreshPlace(client, work), refreshLists(client)]);
+}
+
 /** How long at least between asking again for a place that moves on. */
 export const placeEvery = 30_000;
 
 /**
- * What `work_changed` refreshes: at once for a mark or a place offered or
- * gone; for a place moving on (only `progress`, every few seconds while
- * something plays), at once and then at most every `placeEvery`, with the
- * last one asked after the wait, so the place shown is never far behind.
+ * What `work_changed` refreshes: everything at once for a mark or a place
+ * offered or gone. For a place moving on (only `progress`, every few
+ * seconds while something plays), the work and Home at once and then at
+ * most every `placeEvery`, the last after the wait; the lists, a few
+ * pages deep perhaps, once it has stopped moving.
  */
 export function watchChanges(client: QueryClient) {
   // The works waiting out the spacing, and whether one moved meanwhile.
   const waiting = new Map<string, { moved: boolean; timer: ReturnType<typeof setTimeout> }>();
   const spaced = (work: string) => {
-    void refreshWatchState(client, work);
+    void refreshPlace(client, work);
     const timer = setTimeout(() => {
       const was = waiting.get(work);
       waiting.delete(work);
       if (was?.moved) spaced(work);
+      else void refreshLists(client);
     }, placeEvery);
     waiting.set(work, { moved: false, timer });
   };

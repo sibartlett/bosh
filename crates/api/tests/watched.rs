@@ -231,7 +231,7 @@ async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
         .skip(3)
         .collect::<Vec<_>>()
         .join(".");
-    for was in ["w1.1.99999999999999", "w1.9999999999.1"] {
+    for was in ["w1.1.99999999999999", "w1.9999999999.1", "w1.1.-", "w0.0.5"] {
         let body = json!({ "watched": true, "restore": format!("{was}.{now}") });
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{was}");
@@ -362,6 +362,11 @@ async fn each_change_goes_to_the_profiles_event_stream_alone() {
     s.clock.advance(Duration::from_secs(10));
     s.play(SAM, 210_000).await;
     assert_eq!(changes.recv().await.unwrap().fields, [DataField::Progress]);
+    // A report where it already was says nothing.
+    s.clock.advance(Duration::from_secs(10));
+    s.play(SAM, 210_000).await;
+    s.hide("sam", true).await;
+    assert_eq!(changes.recv().await.unwrap().fields, [DataField::Hidden]);
 
     let mut sams = s.send(Some("sam"), Method::GET, "/api/v1/events", None).await.into_body();
     let mut alexs = s.send(Some("alex"), Method::GET, "/api/v1/events", None).await.into_body();
