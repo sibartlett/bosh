@@ -174,7 +174,10 @@ function Check({ profile, name }: { profile: string; name: string }) {
             <button
               type="button"
               aria-pressed={picked === work.id}
-              onClick={() => setPicked(work.id)}
+              onClick={() => {
+                setPicked(work.id);
+                setPickFirst(false);
+              }}
               className={cx(
                 "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-md hover:bg-well",
                 picked === work.id && "bg-well font-semibold",

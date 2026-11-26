@@ -137,6 +137,8 @@ function Editor(props: {
       say(t("saved"));
     },
     onError: (error, { part }) => {
+      // Back to what the server holds, not the refused change; later changes build on that.
+      setDraft(null);
       setSaved(null);
       const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
       setFailedAt({ part: (field && partOf[field]) || (aboutFields(error) ? part : null), error });

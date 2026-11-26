@@ -217,7 +217,7 @@
     "madeAdmin": "{{name}} is an administrator. Saved.",
     "madeMember": "{{name}} is a member again, with the limits below. Saved.",
     "demoteTitle": "Make {{name}} a member?",
-    "demoteBody_one": "{{others}} can't stay an administrator while {{name}}, the account's main profile, is a member, so becomes a member too, with limits. You can undo this.",
+    "demoteBody_one": "{{others}} can't stay an administrator while {{name}}, the account's main profile, is a member, so they become a member too, with limits. You can undo this.",
     "demoteBody_other": "{{others}} can't stay administrators while {{name}}, the account's main profile, is a member, so they become members too, with limits. You can undo this.",
     "demoteConfirm_one": "Make a member",
     "demoteConfirm_other": "Make them members"

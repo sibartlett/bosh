@@ -87,9 +87,9 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
           </Button>
         )}
       </Section>
-      <SigningIn account={account} manage={manage} own={own} />
+      <SigningIn account={account} manage={manage} own={own} ownMain={me.profile.main} />
       <HomePart account={account} manage={manage} />
-      {!account.disabled && <Sessions account={account} manage={manage} own={own} />}
+      {!account.disabled && <Sessions account={account} manage={manage} own={own} ownMain={me.profile.main} />}
       <Danger account={account} manage={manage} own={own} ownersAccount={ownersAccount} viewerOwner={isOwner(me)} />
       {adding && <AddProfileDialog account={account} onClose={() => setAdding(false)} />}
     </div>
@@ -174,7 +174,8 @@ function DisabledNotice({ account, manage }: { account: Account; manage: boolean
   );
 }
 
-function SigningIn({ account, manage, own }: { account: Account; manage: boolean; own: boolean }) {
+/** `ownMain`: the viewer is their account's main profile, whose Account pages hold its password and sessions. */
+function SigningIn({ account, manage, own, ownMain }: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const [setting, setSetting] = useState(false);
   return (
@@ -188,8 +189,8 @@ function SigningIn({ account, manage, own }: { account: Account; manage: boolean
         <dd className="flex flex-col items-start gap-1">
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
           {own ? (
-            // Your own password is changed with the old one, in Account.
-            <Link to="/account/sign-in">{t("signing.own")}</Link>
+            // Your own password is changed with the old one, in Account, by the main profile.
+            ownMain && <Link to="/account/sign-in">{t("signing.own")}</Link>
           ) : (
             <Button kind="secondary" onClick={() => setSetting(true)} disabled={!manage || Boolean(account.disabled)}>
               {t("signing.setNew")}
@@ -281,7 +282,7 @@ function HomePart({ account, manage }: { account: Account; manage: boolean }) {
   );
 }
 
-function Sessions({ account, manage, own }: { account: Account; manage: boolean; own: boolean }) {
+function Sessions({ account, manage, own, ownMain }: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
@@ -341,10 +342,12 @@ function Sessions({ account, manage, own }: { account: Account; manage: boolean;
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
           {own ? (
-            // Everywhere would include this browser: Account keeps it.
-            <Link to="/account/sessions" className="self-start">
-              {t("sessions.own")}
-            </Link>
+            // Everywhere would include this browser: Account keeps it, for the main profile.
+            ownMain && (
+              <Link to="/account/sessions" className="self-start">
+                {t("sessions.own")}
+              </Link>
+            )
           ) : (
             manage && (
               <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
@@ -394,7 +397,7 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
     onSuccess: async () => {
       client.removeQueries({ queryKey: oneAccountQuery(account.id).queryKey });
       // The list opens without it, not from what was cached.
-      await client.invalidateQueries({ queryKey: ["accounts"] });
+      await client.invalidateQueries({ queryKey: accountsQuery.queryKey, exact: true });
       navigate("/settings/users", { state: { flash: t("delete.deleted", { name: account.name }) } });
     },
   });

@@ -187,8 +187,8 @@ export function noLimits(): Limits {
 export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem[], now = thisMonth()): Limits {
   const out: Limits = { ...own, live_tv: { ...own.live_tv } };
   if (top.libraries) {
-    const kept = (own.libraries ?? []).filter((id) => top.libraries?.includes(id));
-    out.libraries = kept.length > 0 ? kept : [...top.libraries];
+    // Only ever narrower: none in common stays none, never all of the main profile's.
+    out.libraries = own.libraries === null ? [...top.libraries] : own.libraries.filter((id) => top.libraries?.includes(id));
   }
   const topAge = ageOf(top.age, systems, now);
   if (topAge !== null) {
