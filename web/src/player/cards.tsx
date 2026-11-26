@@ -137,7 +137,7 @@ export function ErrorCard(props: { problem: Problem; title: string | null; admin
       {reasons.length > 0 && (
         <ul>
           {reasons.map((reason) => (
-            <li key={reason}>{reasonWords[reason] ?? reason}</li>
+            <li key={reason}>{reasonWords(reason)}</li>
           ))}
         </ul>
       )}

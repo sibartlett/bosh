@@ -424,7 +424,7 @@ export function Details(props: {
         <ul className="p-why">
           <li>{methods[decision.method]}</li>
           {decision.reasons.map((reason) => (
-            <li key={reason}>{reasonWords[reason] ?? reason}</li>
+            <li key={reason}>{reasonWords(reason)}</li>
           ))}
         </ul>
       </section>

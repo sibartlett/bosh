@@ -1,21 +1,22 @@
 // Words for what the server sends as numbers and codes: times, a copy's
-// picture, an audio track. In American English until the client has its
-// catalogs of words (specs/web.md#languages).
+// picture, an audio track. In the language shown (specs/web.md#languages):
+// the words from its catalog, numbers and dates through its `Intl`.
+import { locale, t } from "./i18n";
 import { languageName } from "./subtitles";
 
 /** "2 hr 10 min", "42 min", "under a minute". */
 export function duration(ms: number): string {
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return "under a minute";
+  if (minutes < 1) return t("duration.underAMinute");
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${rest} min`;
-  return rest === 0 ? `${hours} hr` : `${hours} hr ${rest} min`;
+  if (hours === 0) return t("duration.minutes", { minutes: rest });
+  return rest === 0 ? t("duration.hours", { hours }) : t("duration.hoursMinutes", { hours, minutes: rest });
 }
 
 /** What's left from `position` of `total`, as Play's place says it: "42 min left". */
 export function timeLeft(position: number, total: number): string {
-  return `${duration(Math.max(0, total - position))} left`;
+  return t("duration.left", { duration: duration(Math.max(0, total - position)) });
 }
 
 /** A position as a clock shows it: "1:02:14", "4:05". */
@@ -51,29 +52,32 @@ export function isHdr(range?: string | null): boolean {
 /** Channels as they're said: "Stereo", "5.1", "7.1", "Mono". */
 export function channels(count?: number | null): string | null {
   if (!count) return null;
-  if (count === 1) return "Mono";
-  if (count === 2) return "Stereo";
+  if (count === 1) return t("audio.mono");
+  if (count === 2) return t("audio.stereo");
   if (count === 6) return "5.1";
   if (count === 8) return "7.1";
-  return `${count} channels`;
+  return t("audio.channels", { count });
 }
 
 /** An audio track in a few words: "English 5.1", "English · Commentary". */
 export function audioLabel(track: { id: number; language?: string | null; title?: string | null; channels?: number | null }): string {
   const language = track.language ? languageName(track.language) : null;
-  const first = [language ?? track.title ?? `Track ${track.id}`, channels(track.channels)].filter(Boolean).join(" ");
+  const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)].filter(Boolean).join(" ");
   const titled = track.title && language && track.title.toLowerCase() !== language.toLowerCase();
   return titled ? `${first} · ${track.title}` : first;
 }
 
 /** A count as it's said: "4,810". */
 export function count(n: number): string {
-  return n.toLocaleString("en-US");
+  return n.toLocaleString(locale());
 }
 
-const timeOfDay = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
-const dayOfYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const dayOfAnyYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+/** A date or time as the language shown writes it. */
+export function date(time: Date | number, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale(), options).format(time);
+}
+
+const timeOfDay = (then: Date) => date(then, { hour: "numeric", minute: "2-digit" });
 
 /**
  * When something happened, near now: "today at 9:31 AM", "yesterday at
@@ -81,22 +85,23 @@ const dayOfAnyYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "nu
  * never.
  */
 export function when(time: string | null | undefined, now: Date = new Date()): string {
-  if (!time) return "not yet";
+  if (!time) return t("when.notYet");
   const then = new Date(time);
-  if (Number.isNaN(then.getTime())) return "not yet";
+  if (Number.isNaN(then.getTime())) return t("when.notYet");
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(then)) / 86_400_000);
-  if (days === 0) return `today at ${timeOfDay.format(then)}`;
-  if (days === 1) return `yesterday at ${timeOfDay.format(then)}`;
-  return then.getFullYear() === now.getFullYear() ? dayOfYear.format(then) : dayOfAnyYear.format(then);
+  if (days === 0) return t("when.today", { time: timeOfDay(then) });
+  if (days === 1) return t("when.yesterday", { time: timeOfDay(then) });
+  return then.getFullYear() === now.getFullYear()
+    ? date(then, { month: "short", day: "numeric" })
+    : date(then, { month: "short", day: "numeric", year: "numeric" });
 }
 
 /** About how long a scan has left: "About 4 minutes left"; "Working out the time left…" until it's known. */
 export function scanLeft(seconds: number | null | undefined): string {
-  if (seconds == null) return "Working out the time left…";
-  if (seconds < 60) return "Less than a minute left";
+  if (seconds == null) return t("scanLeft.unknown");
+  if (seconds < 60) return t("scanLeft.underAMinute");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 90) return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left`;
-  const hours = Math.round(minutes / 60);
-  return `About ${hours} hours left`;
+  if (minutes < 90) return t("scanLeft.minutes", { count: minutes });
+  return t("scanLeft.hours", { count: Math.round(minutes / 60) });
 }

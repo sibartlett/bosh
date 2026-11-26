@@ -745,7 +745,7 @@ test("a work every copy of which is offline says so, and tries again", async () 
     "POST /api/v1/play": () => {
       n += 1;
       return n === 1
-        ? { status: 503, body: { code: "unavailable", message: "This can't play now: every copy's location is offline.", details: { why: "every copy's location is offline" } } }
+        ? { status: 503, body: { code: "unavailable", message: "This can't play now: every copy's location is offline.", details: { why: "offline" } } }
         : { status: 200, body: direct };
     },
   });
@@ -762,7 +762,7 @@ test("a work every copy of which is offline says so, and tries again", async () 
 });
 
 test("the cards say what stops it playing, and who can change it", async () => {
-  let answer: ReturnType<Handler> = { status: 503, body: { code: "unavailable", message: "This can't play now: the transcoder isn't running.", details: { why: "the transcoder isn't running" } } };
+  let answer: ReturnType<Handler> = { status: 503, body: { code: "unavailable", message: "This can't play now: the transcoder isn't running.", details: { why: "transcoder_down" } } };
   const routes = { "POST /api/v1/play": () => answer };
   signedIn(routes);
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });

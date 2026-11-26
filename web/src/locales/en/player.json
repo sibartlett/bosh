@@ -1,0 +1,26 @@
+{
+  "reasons": {
+    "container": "This browser doesn't open the file's format.",
+    "video_codec": "This browser doesn't play the video's codec.",
+    "video_profile": "This browser doesn't play the video's profile.",
+    "video_size": "The video is larger than this browser plays.",
+    "frame_rate": "The video's frame rate is higher than this browser plays.",
+    "bit_depth": "This browser doesn't play the video's bit depth.",
+    "video_level": "This browser doesn't play the video's level.",
+    "video_bitrate": "The video's bitrate is higher than this browser plays.",
+    "dynamic_range": "This screen doesn't show the video's HDR, so it's converted to SDR.",
+    "audio_codec": "This browser doesn't play the audio's codec.",
+    "audio_track": "The audio chosen isn't the file's first, and this browser doesn't switch tracks.",
+    "not_probed": "The file hasn't been read yet.",
+    "several_parts": "It's in several files, joined into one stream.",
+    "no_streams": "This browser plays no streams the server converts.",
+    "asked_direct": "Played as it is, as asked.",
+    "asked_stream": "Streamed, as asked.",
+    "quality": "A lower quality was chosen.",
+    "lowered_network": "Lowered for your connection.",
+    "lowered_device": "Lowered for this device.",
+    "subtitle_pictures": "The subtitles are pictures and are drawn into the video.",
+    "subtitle_format": "This browser doesn't show the subtitles' format, so they're drawn into the video.",
+    "subtitles_left_out": "The subtitles chosen can't be shown here."
+  }
+}

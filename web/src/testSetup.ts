@@ -6,7 +6,8 @@
 // passes returns as soon as it does, so a longer limit costs nothing
 // unless the test was going to fail anyway.
 import { configure } from "@testing-library/react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
+import { i18n } from "./i18n";
 
 /** How long a wait for the page to show something may take, in ms. */
 export const WAIT_MS = 5000;
@@ -23,3 +24,14 @@ const waitFor = vi.waitFor;
 const waitUntil = vi.waitUntil;
 vi.waitFor = ((callback, options?: Options) => waitFor(callback, withLimit(options))) as typeof vi.waitFor;
 vi.waitUntil = ((callback, options?: Options) => waitUntil(callback, withLimit(options))) as typeof vi.waitUntil;
+
+// A key the client asks for that English lacks fails the test that asked:
+// `tsc` catches a key written out, this one made at run time
+// (specs/web.md#languages).
+const missing: string[] = [];
+i18n.options.saveMissing = true;
+i18n.on("missingKey", (_languages, namespace, key) => missing.push(`${namespace}:${key}`));
+afterEach(() => {
+  const asked = missing.splice(0);
+  if (asked.length) throw new Error(`Not in the English catalog: ${[...new Set(asked)].join(", ")}`);
+});
