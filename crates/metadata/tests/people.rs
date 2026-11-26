@@ -1118,7 +1118,7 @@ async fn a_refresh_without_a_provider_waits_until_one_is_added() {
     // When it last ended, while it waits; `None` while it's due or running.
     let parked = async || {
         let job = jobs.list(10).await.unwrap().into_iter().find(|j| j.kind == metadata::REFRESH)?;
-        let due = jobs.due(metadata::REFRESH, &[job.subject.clone()]).await.unwrap();
+        let due = jobs.due(metadata::REFRESH, std::slice::from_ref(&job.subject)).await.unwrap();
         due.is_empty().then_some(job.queued)
     };
     let until_parked_after = async |before: i64| {
