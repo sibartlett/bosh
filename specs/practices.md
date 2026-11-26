@@ -43,8 +43,10 @@ Taken unchanged, with Pley's names replaced:
 - **Languages**: every word people read goes in the English catalogs,
   never the code, from the first commit (the server's in
   `crates/i18n/locales`, by a key of what it says, such as
-  `connections.didntOpen`); dates and numbers go through the
-  language shown. Other languages are added for the version 1 release
+  `connections.didntOpen`; the web client's in `web/src/locales`, by
+  area, with a lint and tests that fail on words in the code and on keys
+  missing or unused: [web.md](web.md#languages)); dates and numbers go
+  through the language shown. Other languages are added for the version 1 release
   (GEN-4); from then, each change puts its words in every language as its
   last step, and the checks fail when a language misses a key.
 - **Notes to the maintainer** (open questions, to-dos, test logs, a
