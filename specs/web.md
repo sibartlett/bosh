@@ -69,9 +69,9 @@ policy loads pictures only from the server); uploading artwork;
 splitting copies, merging works and editions; sorts,
 filters and the alphabet bar; virtualized grids; casting; profiles'
 switching; the administrator's indicator; the player's Play on… and the
-copy that plays here as it is, offered when the one asked for can't, and,
-for administrators, which folder can't be reached and since when (the API
-doesn't say yet); end-to-end tests.
+copy that plays here as it is, offered when the one asked for can't;
+the works a finished first scan made ready, by kind (the scan's status
+counts files, so Home says how many files are ready); end-to-end tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web
@@ -290,8 +290,10 @@ owner's account, as the server keeps no record of it yet.
 - **Badges** on posters: watched, in progress, a new episode, and where a
   copy is (another server's name) when it isn't local. A show the profile
   has started shows how many aired episodes are left; one it has
-  finished shows watched. Unavailable (every copy offline) and not
-  matched (waiting in Needs a match) show to everyone.
+  finished shows watched. Unavailable (every copy offline) shows to
+  everyone; not matched (waiting in Needs a match) shows to
+  administrators, who can match it, and to others such a work's details
+  are on the way.
 - **Posters** show the work's dominant color until the picture loads; a
   work without artwork yet shows a drawn placeholder with its title.
 - **Collections** with their categories and pinned rows; a collection's
@@ -347,6 +349,9 @@ What it shows and in what order comes with the work from the server:
     work ([catalog.md](catalog.md#choosing-among-copies)).
   - **Audio and subtitles**, chosen before playing, remembered per show
     or work ([playback.md](playback.md#tracks)).
+- **Waiting for a match**: a work titled as its files' names say tells
+  administrators it isn't matched yet, named from its file (or folder),
+  with the way to Needs a match; to others its details are on the way.
 - **Seasons and episodes** for a show: seasons as tabs, opening on the
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of

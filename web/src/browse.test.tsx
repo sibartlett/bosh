@@ -28,11 +28,13 @@ function work(id: string, title: string, year: number | null, more: Record<strin
   return { id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], genres: [], credits: [], watched: false, ...more };
 }
 
-/** A signed-in owner's server with the Movies library, and `routes`. */
-function signedIn(routes: Record<string, Handler> = {}) {
+const member = { ...me, profile: { ...me.profile, role: "member" } };
+
+/** A signed-in server with the Movies library, as `who` (its owner unless said), and `routes`. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     ...routes,
@@ -67,6 +69,9 @@ test("Home leads with what's in progress, then the rows the server composes", as
   expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
   expect(within(hero).getByText("8 min left")).toBeTruthy();
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
+  // Its title is a heading, and opens it too.
+  expect(within(hero).getByRole("heading", { level: 2, name: "Heat" })).toBeTruthy();
+  expect(within(within(hero).getByRole("heading", { level: 2 })).getByRole("link", { name: "Heat" }).getAttribute("href")).toBe("/works/w1");
   // The rest of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
@@ -183,18 +188,20 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   expect(screen.getByText("8 min left")).toBeTruthy();
   // Its library is where it goes back to, and current in the sidebar, as the page of something in it.
   expect(screen.getByRole("link", { name: "Movies", current: true }).getAttribute("href")).toBe("/libraries/l1");
-  const line = screen.getByRole("button", { name: "1080p · English 5.1 · English · Forced subtitles" });
+  // An administrator is told of the offline copy: only they can bring it back.
+  const line = screen.getByRole("button", { name: "1080p (4K offline) · English 5.1 · English · Forced subtitles" });
 
   await user.click(line);
   const menu = screen.getByRole("dialog", { name: "How it plays" });
   // An offline copy is listed, and can't be chosen.
   expect((within(menu).getByRole("radio", { name: /4K/ }) as HTMLInputElement).disabled).toBe(true);
-  expect(within(menu).getByText("Offline: its files can't be reached now.")).toBeTruthy();
+  expect(within(menu).getByText("Offline")).toBeTruthy();
+  expect(within(menu).getByText("Bosh remembers these for this movie.")).toBeTruthy();
   await user.click(within(menu).getByRole("radio", { name: "English Stereo · Commentary" }));
   await user.click(within(menu).getByRole("radio", { name: "French · File" }));
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "How it plays" })).toBeNull();
-  expect(screen.getByRole("button", { name: "1080p · English Stereo · Commentary · French · File subtitles" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "1080p (4K offline) · English Stereo · Commentary · French · File subtitles" })).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "Resume" }));
   await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(true));
@@ -293,7 +300,57 @@ test("other audio leaves the subtitles to the server, and says so", async () => 
   start("/works/w1");
   await user.click(await screen.findByRole("button", { name: /^1080p/ }));
   await user.click(within(screen.getByRole("dialog", { name: "How it plays" })).getByRole("radio", { name: "English Stereo · Commentary" }));
-  expect(screen.getByRole("button", { name: "1080p · English Stereo · Commentary · Subtitles as usual" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "1080p (4K offline) · English Stereo · Commentary · Subtitles as usual" })).toBeTruthy();
+});
+
+test("a watcher sees each copy in plain words, and why an offline one can't be chosen", async () => {
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) }, member);
+  const user = userEvent.setup();
+  start("/works/w1");
+  // The offline copy is the administrators' to fix: the line doesn't say it.
+  await user.click(await screen.findByRole("button", { name: "1080p · English 5.1 · English · Forced subtitles" }));
+  const menu = screen.getByRole("dialog", { name: "How it plays" });
+  expect(within(menu).getByRole("radio", { name: /^1080p/ }).getAttribute("aria-describedby")).toBeTruthy();
+  expect(within(menu).getByText("Plays on every device")).toBeTruthy();
+  expect(within(menu).getByText("Best picture, in HDR")).toBeTruthy();
+  expect(within(menu).getByText("Offline: its folder can't be reached")).toBeTruthy();
+  expect(within(menu).queryByText("Offline")).toBeNull();
+});
+
+test("an administrator sees each copy's HDR and audio, its size and its folder", async () => {
+  const file = (path: string, size: number, available = true) => ({ path, size, available, container: null, video_codec: null, width: null, height: null, bit_rate: null });
+  const copies = [
+    { ...heatDetail.copies[0], files: [file("/media/Movies/Heat (1995)/Heat.mkv", 6_200_000_000)] },
+    { ...heatDetail.copies[1], audio: 7, audio_tracks: [{ id: 7, codec: "truehd", language: "en", title: null, channels: 8, default: true }], files: [file("/media/Movies 4K/Heat (1995)/Heat.mkv", 19_600_000_000, false)] },
+  ];
+  const location = (id: string, root: string, reachable: boolean) => ({
+    id,
+    root,
+    reachable,
+    connection: "c",
+    files: 1,
+    last_scanned: null,
+    offline_since: null,
+    walk_every_hours: 24,
+    watched: true,
+  });
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies } }),
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: { ...movies, country: "US", country_follows: true, language: "en", language_follows: true, locations: [location("o1", "/media/Movies", true), location("o2", "/media/Movies 4K/", false)] },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: /^1080p \(4K offline\)/ }));
+  const menu = screen.getByRole("dialog", { name: "How it plays" });
+  expect(within(menu).getByText("SDR · English 5.1")).toBeTruthy();
+  // Its folder, once the library's are known: "Movies" isn't "Movies 4K".
+  expect(await within(menu).findByText((_, el) => el?.tagName === "SMALL" && el.textContent === "6.2\u00a0GB · /media/Movies")).toBeTruthy();
+  expect(within(menu).getByText("HDR10 · English 7.1")).toBeTruthy();
+  const offline = within(menu).getByText("Offline");
+  expect(offline.parentElement?.textContent).toBe("19.6\u00a0GB · /media/Movies 4K/ · Offline");
 });
 
 test("only films have Scan now, as only films are read", async () => {
@@ -823,4 +880,74 @@ test("Home says when its libraries can't be listed", async () => {
   signedIn({ "GET /api/v1/libraries": () => ({ status: 500, body: { code: "internal", message: "The libraries broke." } }) });
   start("/");
   expect((await screen.findByRole("alert")).textContent).toMatch(/The libraries broke\./);
+});
+
+test("a work waiting for a match is badged Not matched for administrators; to others its details are on the way", async () => {
+  const routes = {
+    "GET /api/v1/libraries/l1/works": () => ({
+      status: 200,
+      body: { total: 2, items: [work("w1", "Beast", 2026, { origin: "unidentified" }), work("w2", "Heat", 1995)] },
+    }),
+  };
+  signedIn(routes);
+  start("/libraries/l1");
+  const beast = await screen.findByRole("link", { name: "Beast, 2026, not matched yet" });
+  expect(within(beast).getByText("Not matched")).toBeTruthy();
+  expect(within(beast).getByText("2026 · Not matched yet")).toBeTruthy();
+  const heat = screen.getByRole("link", { name: "Heat, 1995" });
+  expect(within(heat).queryByText("Not matched")).toBeNull();
+  cleanup();
+
+  signedIn(routes, member);
+  start("/libraries/l1");
+  const theirs = await screen.findByRole("link", { name: "Beast, 2026, details on the way" });
+  expect(within(theirs).queryByText("Not matched")).toBeNull();
+  expect(within(theirs).getByText("2026 · Details on the way")).toBeTruthy();
+});
+
+test("search offers the kinds it found, with their counts, when there's more than one", async () => {
+  signedIn({
+    "GET /api/v1/search": (_, url) => ({
+      status: 200,
+      body:
+        url.searchParams.get("q") === "heat"
+          ? {
+              titles: [{ id: "w1", kind: "movie", title: "Heat", year: 1995, available: true, watched: false }],
+              people: [{ id: "p1", name: "Heather Graham", works: 1, role: "cast" }],
+            }
+          : { titles: [{ id: "w1", kind: "movie", title: "Heat", year: 1995, available: true, watched: false }], people: [] },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/search?q=heat");
+  const kinds = await screen.findByRole("navigation", { name: "Show" });
+  expect(within(kinds).getAllByRole("link").map((l) => l.textContent)).toEqual(["All 2", "Movies 1", "People 1"]);
+  expect(within(kinds).getByRole("link", { name: "All 2" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("region", { name: "Movies" })).toBeTruthy();
+  expect(screen.getByText("2 matches")).toBeTruthy();
+
+  await user.click(within(kinds).getByRole("link", { name: "People 1" }));
+  expect(at.current).toBe("/search?q=heat&kind=people");
+  expect(screen.queryByRole("region", { name: "Movies" })).toBeNull();
+  expect(screen.getByRole("region", { name: "People" })).toBeTruthy();
+  expect(screen.getByText("1 of 2 matches")).toBeTruthy();
+  expect(within(kinds).getByRole("link", { name: "People 1" }).getAttribute("aria-current")).toBe("page");
+  cleanup();
+
+  // One kind found: nothing to choose between.
+  start("/search?q=heath");
+  expect(await screen.findByRole("region", { name: "Movies" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Show" })).toBeNull();
+});
+
+test("a search that finds nothing offers Edit search, back in the field with its words chosen", async () => {
+  signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [], people: [] } }) });
+  const user = userEvent.setup();
+  start("/search?q=zzz");
+  expect(await screen.findByRole("heading", { level: 1, name: "No matches for “zzz”" })).toBeTruthy();
+  const field = screen.getByRole("searchbox", { name: "Search everything" }) as HTMLInputElement;
+  await user.click(screen.getByRole("button", { name: "Edit search" }));
+  expect(document.activeElement).toBe(field);
+  expect(field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0)).toBe(field.value);
+  expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/");
 });

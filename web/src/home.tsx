@@ -122,9 +122,11 @@ function Hero({ work }: { work: WorkInfo }) {
     <section className="hero" aria-label={`Continue ${work.title}`}>
       {work.backdrop && <Picture className="backdrop" src={work.backdrop.address} eager />}
       <div className="hero-copy">
-        <p className="hero-title">
-          <bdi>{work.title}</bdi>
-        </p>
+        <h2 className="hero-title">
+          <Link to={`/works/${work.id}`}>
+            <bdi>{work.title}</bdi>
+          </Link>
+        </h2>
         <p className="film-meta">{[work.year, runtime].filter((part) => part != null).join(" · ")}</p>
         {work.summary && (
           <p className="summary" dir="auto">

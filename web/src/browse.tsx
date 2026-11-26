@@ -2,7 +2,8 @@
 // the rows and grids they sit in, and skeletons in their shapes.
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import type { WorkSummary } from "./api";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Me, WorkSummary } from "./api";
 import { Icon, kindIcon, Skeleton } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
@@ -40,12 +41,19 @@ export function Picture(props: { src: string; className?: string; width?: number
 /**
  * A work as a poster (DESIGN.md#poster): 2:3, its title and year under it,
  * the whole card one link. Without artwork, a drawn placeholder with its
- * title; badges for watched and unavailable; a bar for its place. One a
- * scan has just found (`arriving`) comes in gently, and, until its
- * artwork is fetched, carries Bosh's ticket mark.
+ * title; badges for watched and unavailable, and, for administrators, not
+ * matched; a bar for its place. One a scan has just found (`arriving`)
+ * comes in gently, and, until its artwork is fetched, carries Bosh's
+ * ticket mark and says it's just found. One waiting for a match says so to
+ * administrators, who can match it; to others its details are on the way
+ * (mockups/web/states.js, the placeholder entry).
  */
 export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
-  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", arriving ? "just found" : null].filter(Boolean);
+  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const admin = !!me && me.profile.role !== "member";
+  const unmatched = work.origin === "unidentified";
+  const note = unmatched ? (admin ? "Not matched yet" : "Details on the way") : arriving && !work.poster ? "Just found" : null;
+  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", note ? note.toLowerCase() : arriving ? "just found" : null].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
@@ -61,6 +69,12 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
               <bdi>{work.title}</bdi>
             </span>
             {work.year != null && <span className="placeholder-year">{work.year}</span>}
+          </span>
+        )}
+        {admin && unmatched && (
+          <span className="state-badge match">
+            <Icon name="match" />
+            Not matched
           </span>
         )}
         {(work.watched || !work.available) && (
@@ -82,7 +96,11 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {work.year != null && <small>{work.year}</small>}
+      {(work.year != null || note) && (
+        <small>
+          {[work.year, note].filter((part) => part != null).join(" · ")}
+        </small>
+      )}
     </Link>
   );
 }

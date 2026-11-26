@@ -8,11 +8,12 @@
 // its folder) and each copy's files folded at the foot. Ratings, My List,
 // marks and seasons come with their parts of the server.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
-import { api, call, Failure, type CopyInfo, type Me, type WorkDetail } from "./api";
+import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
 import type { components } from "./schema";
 import { audioLabel, duration, isHdr, resolution } from "./format";
+import { folderOf, useFolders, type Folder } from "./folders";
 import { PlayButton } from "./play";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
@@ -32,10 +33,7 @@ export function WorkPage() {
 }
 
 function Work({ id }: { id: string }) {
-  const work = useQuery({
-    queryKey: ["work", id],
-    queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id } } })),
-  });
+  const work = useQuery(workQuery(id));
   useSetCurrentLibrary(work.data?.library?.id ?? null);
   if (work.error instanceof Failure && work.error.status === 404) {
     return (
@@ -74,10 +72,13 @@ function Loaded({ work }: { work: WorkDetail }) {
   // match that merged it into another says so on that one's page.
   const arrived = (useLocation().state as { flash?: string } | null)?.flash;
   const [flash, setFlash] = useState<Flash | null>(arrived ? { tone: "good", title: arrived } : null);
+  const unmatched = work.origin === "unidentified";
   const facts = [
     work.year,
     work.duration_ms ? duration(work.duration_ms) : null,
     work.original_title && work.original_title !== work.title ? work.original_title : null,
+    // Titled as its files' names say, until it's matched: an administrator's to fix.
+    admin && unmatched ? `Named from its ${work.kind === "show" ? "folder" : "file"}` : null,
   ].filter((fact) => fact != null);
   const back = work.library;
   const shown = shownCopy(work.copies, chosen.copy);
@@ -90,6 +91,7 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
   const directors = uniqueBy(work.credits.filter((c) => c.role === "director"));
+  const folders = useFolders(admin ? work.library?.id : undefined);
   return (
     <article className="title">
       {work.backdrop ? (
@@ -142,9 +144,17 @@ function Loaded({ work }: { work: WorkDetail }) {
             <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
             {admin && <MoreMenu work={work} onDone={setFlash} />}
             {work.copies.length > 0 && (
-              <PlaybackLine work={work} chosen={chosen} plays={pinned && shown ? shown.id : "best"} onChoose={setChosen} />
+              <PlaybackLine
+                work={work}
+                chosen={chosen}
+                plays={pinned && shown ? shown.id : "best"}
+                onChoose={setChosen}
+                admin={admin}
+                folders={folders}
+              />
             )}
           </div>
+          {unmatched && <Unmatched work={work} admin={admin} />}
           {(work.summary || directors.length > 0) && (
             <section className="sheet-story" aria-label="Synopsis">
               {work.summary && (
@@ -172,6 +182,42 @@ function Loaded({ work }: { work: WorkDetail }) {
       <Credits work={work} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && <CopiesAndFiles copies={work.copies} />}
     </article>
+  );
+}
+
+/** A work's kind in a sentence: "movie", "show". */
+function kindWord(kind: string): string {
+  return kind === "show" ? "show" : kind === "movie" ? "movie" : "video";
+}
+
+/**
+ * A work waiting for a match (mockups/web/states.js, the placeholder
+ * page): only administrators can match one, so they're told it isn't
+ * matched and where to choose; to anyone else, its details are on the way.
+ */
+function Unmatched({ work, admin }: { work: WorkDetail; admin: boolean }) {
+  const what = kindWord(work.kind);
+  if (!admin) {
+    return (
+      <Notice tone="trouble" icon="scan" live={false} title="Details on the way." className="page-flash">
+        <p>Bosh is fetching this {what}'s poster and summary. It plays already.</p>
+      </Notice>
+    );
+  }
+  return (
+    <Notice
+      tone="trouble"
+      icon="match"
+      live={false}
+      title="Not matched yet."
+      className="page-flash"
+      action={<Link to="/settings/libraries/match">See it in Needs a match</Link>}
+    >
+      <p>
+        Bosh couldn't tell which {what} this is, so it shows the name from {work.kind === "show" ? "its folder" : "its file"}. It
+        plays like any other. Choose the match from More.
+      </p>
+    </Notice>
   );
 }
 
@@ -218,11 +264,58 @@ function copyName(copy: CopyInfo, editions: boolean): string {
     .join(" · ");
 }
 
-/** What a copy is like, for the person choosing. */
-function copyNote(copy: CopyInfo): string | null {
-  if (!copy.available) return "Offline: its files can't be reached now.";
-  if (isHdr(copy.dynamic_range)) return "Best picture, in HDR";
-  return null;
+/** What a copy is like, in a watcher's words: "Best picture, in HDR", "Plays on every device". */
+function plainNote(copy: CopyInfo): string | null {
+  if (resolution(copy.width, copy.height) === "4K") return isHdr(copy.dynamic_range) ? "Best picture, in HDR" : "Best picture";
+  // Until it's read, what it's like isn't known.
+  if (!copy.dynamic_range) return null;
+  return isHdr(copy.dynamic_range) ? "HDR" : "Plays on every device";
+}
+
+/** A line under a copy in How it plays; `off` says it's offline. */
+interface NoteLine {
+  text: ReactNode;
+  off?: boolean;
+}
+
+/** The bytes a copy's files take: two parts may be ranges of one file, counted once. */
+function copyBytes(copy: CopyInfo): { bytes: number; files: number } {
+  const distinct = new Map((copy.files ?? []).map((f) => [f.path, f.size]));
+  return { bytes: [...distinct.values()].reduce((n, size) => n + size, 0), files: distinct.size };
+}
+
+/**
+ * What a copy is like, for the person choosing. Watchers get it in plain
+ * words, and why it can't be chosen when it's offline; administrators its
+ * HDR and audio, its size and where it is.
+ */
+function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLine[] {
+  if (!admin) {
+    const plain = plainNote(copy);
+    return [...(plain ? [{ text: plain }] : []), ...(copy.available ? [] : [{ text: "Offline: its folder can't be reached", off: true }])];
+  }
+  const audio = copy.audio_tracks.find((t) => t.id === copy.audio) ?? copy.audio_tracks[0];
+  const range = copy.dynamic_range ? (rangeWords[copy.dynamic_range] ?? copy.dynamic_range) : "Not yet read";
+  const { bytes, files } = copyBytes(copy);
+  const place = [files > 0 ? size(bytes) : null, where].filter(Boolean).join(" · ");
+  const lines: NoteLine[] = [{ text: [range, audio ? audioLabel(audio) : null].filter(Boolean).join(" · ") }];
+  if (!place && copy.available) return lines;
+  return [
+    ...lines,
+    {
+      text: (
+        <>
+          {place}
+          {!copy.available && (
+            <>
+              {place && " · "}
+              <b className="off">Offline</b>
+            </>
+          )}
+        </>
+      ),
+    },
+  ];
 }
 
 /**
@@ -235,8 +328,12 @@ function PlaybackLine(props: {
   /** The copy that plays: "best", or the one a choice pinned. */
   plays: string;
   onChoose: (chosen: Chosen) => void;
+  /** Whether an administrator is looking: they see each copy's details, and what's offline. */
+  admin: boolean;
+  /** The work's library's folders, where they're known. */
+  folders: readonly Folder[];
 }) {
-  const { work, chosen, plays, onChoose } = props;
+  const { work, chosen, plays, onChoose, admin, folders } = props;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const copy = shownCopy(work.copies, chosen.copy);
@@ -252,11 +349,27 @@ function PlaybackLine(props: {
   const subtitles = copy.subtitle_tracks.find((t) => t.id === subtitlesId);
   const subtitlesWords =
     subtitlesId === undefined ? "Subtitles as usual" : subtitles ? `${subtitleLabel(subtitles)} subtitles` : "Subtitles off";
-  const line = [
-    resolution(copy.width, copy.height),
+  // Only administrators can bring an offline copy back, so only they are told of one here.
+  const offline = admin
+    ? work.copies.filter((c) => c !== copy && !c.available).map((c) => resolution(c.width, c.height) ?? "A copy")
+    : [];
+  const quality = resolution(copy.width, copy.height);
+  const line: ReactNode[] = [
+    quality || offline.length > 0 ? (
+      <Fragment key="copy">
+        {quality}
+        {quality && offline.length > 0 && " "}
+        {offline.length > 0 && <span className="off">{`(${offline.join(" and ")} offline)`}</span>}
+      </Fragment>
+    ) : null,
     audio ? audioLabel(audio) : null,
     copy.subtitle_tracks.length === 0 ? null : subtitlesWords,
   ].filter(Boolean);
+  /** Where a copy is: its folder, else its library. */
+  const whereOf = (c: CopyInfo) => {
+    const first = (c.files ?? [])[0];
+    return (first && folderOf(first.path, folders)?.root) ?? work.library?.name ?? null;
+  };
   const editions = new Set(work.copies.map((c) => c.edition ?? "")).size > 1;
   const choose = (next: Chosen, words: string) => {
     onChoose(next);
@@ -266,7 +379,16 @@ function PlaybackLine(props: {
     <div className="play-line">
       <button ref={trigger} type="button" className="play-settings" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
         <Icon name="sliders" />
-        <span>{line.length > 0 ? line.join(" · ") : "How it plays"}</span>
+        <span>
+          {line.length > 0
+            ? line.map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && " · "}
+                  {part}
+                </Fragment>
+              ))
+            : "How it plays"}
+        </span>
         <Icon name="down" />
       </button>
       <p className="sr-only" role="status">
@@ -291,7 +413,7 @@ function PlaybackLine(props: {
                   checked={plays === c.id}
                   disabled={!c.available}
                   label={copyName(c, editions)}
-                  note={copyNote(c)}
+                  notes={copyNotes(c, admin, admin ? whereOf(c) : null)}
                   // Another copy has its own tracks.
                   onChoose={() => choose({ copy: c.id }, `Copy: ${copyName(c, editions)}`)}
                 />
@@ -333,15 +455,18 @@ function PlaybackLine(props: {
             </fieldset>
           )}
         </div>
-        {copy.subtitle_tracks.length > 0 && <p className="picker-note">Bosh remembers the subtitles for this {work.kind === "show" ? "show" : "film"}.</p>}
+        {(copy.audio_tracks.length > 0 || copy.subtitle_tracks.length > 0) && (
+          <p className="picker-note">Bosh remembers these for this {work.kind === "show" ? "show" : "movie"}.</p>
+        )}
       </Menu>
     </div>
   );
 }
 
 /** A radio row in How it plays. */
-function Choice(props: { name: string; checked: boolean; disabled?: boolean; label: string; note?: string | null; onChoose: () => void }) {
+function Choice(props: { name: string; checked: boolean; disabled?: boolean; label: string; note?: string | null; notes?: NoteLine[]; onChoose: () => void }) {
   const id = useId();
+  const notes = props.notes ?? (props.note ? [{ text: props.note }] : []);
   return (
     <label className={props.disabled ? "choice disabled" : "choice"} htmlFor={id}>
       <input
@@ -351,15 +476,17 @@ function Choice(props: { name: string; checked: boolean; disabled?: boolean; lab
         checked={props.checked}
         disabled={props.disabled}
         onChange={() => props.onChoose()}
-        aria-describedby={props.note ? `${id}-note` : undefined}
+        aria-describedby={notes.length > 0 ? `${id}-note` : undefined}
       />
       <span>
         {props.label}
-        {props.note && (
-          <small id={`${id}-note`} className={props.disabled ? "off" : undefined}>
-            {props.note}
-          </small>
-        )}
+        <span id={`${id}-note`}>
+          {notes.map((line, i) => (
+            <small key={i} className={line.off ? "off" : undefined}>
+              {line.text}
+            </small>
+          ))}
+        </span>
       </span>
     </label>
   );
@@ -553,9 +680,7 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
         <ul className="copy-files">
           {copies.map((copy) => {
             const files = copy.files ?? [];
-            // Two parts may be ranges of one file: it's counted once.
-            const distinct = new Map(files.map((f) => [f.path, f.size]));
-            const bytes = [...distinct.values()].reduce((n, size) => n + size, 0);
+            const { bytes, files: distinct } = copyBytes(copy);
             const title = [copy.edition, resolution(copy.width, copy.height) ?? "Not yet read", copy.dynamic_range ? rangeWords[copy.dynamic_range] : null]
               .filter(Boolean)
               .join(" · ");
@@ -567,7 +692,7 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                     <span className="cf-title">
                       <strong>{title}</strong>
                       <small>
-                        {size(bytes)} · {distinct.size === 1 ? "1 file" : `${distinct.size} files`}
+                        {size(bytes)} · {distinct === 1 ? "1 file" : `${distinct} files`}
                       </small>
                     </span>
                     <span className={copy.available ? "pill ok" : "pill bad"}>{copy.available ? "Online" : "Offline"}</span>
@@ -628,7 +753,7 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                       </dd>
                     </div>
                     <div>
-                      <dt>{distinct.size > 1 ? "Total size" : "Size"}</dt>
+                      <dt>{distinct > 1 ? "Total size" : "Size"}</dt>
                       <dd>{size(bytes)}</dd>
                     </div>
                   </dl>

@@ -1,0 +1,36 @@
+// A library's folders (its locations), as administrators are given them,
+// and which of them a file is in: a copy's files name their location's
+// root and their path there (specs/api.md), so a work's page and Play can
+// say which folder can't be reached, and since when.
+import { useQuery } from "@tanstack/react-query";
+import { api, call } from "./api";
+import type { components } from "./schema";
+
+export type Folder = components["schemas"]["LocationInfo"];
+
+/** A library with its settings and, for administrators, its folders. */
+export function libraryQuery(id: string) {
+  return {
+    queryKey: ["settings", "library", id],
+    queryFn: () => call(api.GET("/api/v1/libraries/{id}", { params: { path: { id } } })),
+  };
+}
+
+/** The folder `path` is in: the one whose root it starts with, the deepest where folders nest. */
+export function folderOf(path: string, folders: readonly Folder[]): Folder | undefined {
+  let best: Folder | undefined;
+  for (const folder of folders) {
+    const root = folder.root.replace(/[\\/]+$/, "");
+    const inside = path === root || (path.startsWith(root) && /[\\/]/.test(path.charAt(root.length)));
+    if (inside && (!best || root.length > best.root.replace(/[\\/]+$/, "").length)) best = folder;
+  }
+  return best;
+}
+
+/** `library`'s folders, for an administrator: none until they're known, or for anyone else. */
+export function useFolders(library: string | undefined): readonly Folder[] {
+  const detail = useQuery({ ...libraryQuery(library ?? ""), enabled: library !== undefined });
+  return detail.data?.locations ?? none;
+}
+
+const none: readonly Folder[] = [];

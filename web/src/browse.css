@@ -303,6 +303,15 @@
   margin: 12px 0 8px;
   text-wrap: balance;
 }
+.hero-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.hero-title a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 .film-meta {
   font-size: var(--text-sm);
   color: var(--color-on-night-soft);
@@ -719,6 +728,18 @@ progress::-moz-progress-bar {
 }
 
 /* ---- Search ---- */
+.search-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 24px;
+  row-gap: 12px;
+  margin-bottom: 24px;
+}
+.search-head .search-line {
+  margin-bottom: 0;
+}
 .search-line {
   display: flex;
   align-items: baseline;
@@ -936,4 +957,44 @@ progress.scan-bar::-moz-progress-bar {
   .scan-turning {
     animation: none;
   }
+}
+.choice span small {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.choice .off {
+  font-weight: 600;
+  color: var(--color-caution);
+}
+.play-settings .off {
+  color: var(--color-caution);
+}
+/* Not matched, for administrators, in the top left (DESIGN.md#poster). */
+.state-badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: calc(100% - 16px);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  font: 600 var(--text-xs) / 1 var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.state-badge .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  stroke-width: 2.2;
+}
+.state-badge.match {
+  background: var(--color-caution-soft);
+  color: var(--color-caution);
+  box-shadow: var(--shadow-xs);
 }

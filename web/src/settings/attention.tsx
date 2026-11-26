@@ -9,7 +9,8 @@ import { NavLink } from "react-router";
 import { api, call } from "../api";
 import { count, when } from "../format";
 import type { components } from "../schema";
-import { Badge, Button, cx, EmptyState, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { librariesQuery } from "../shell";
+import { Badge, Button, cx, EmptyState, Field, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
 
 type Waiting = components["schemas"]["WaitingInfo"];
@@ -133,7 +134,7 @@ export function CandidateList(props: {
               {candidate.poster ? (
                 <img src={candidate.poster} alt="" loading="lazy" className="size-full object-cover" />
               ) : (
-                <Icon name="movie" className="size-6" />
+                <Icon name={candidate.kind === "show" ? "tv" : "movie"} className="size-6" />
               )}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -280,6 +281,8 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     say(answer.items.length === 0 ? "Nothing found." : `Found ${answer.items.length} ${answer.items.length === 1 ? "candidate" : "candidates"}.`);
   };
 
+  // A show's waiting work gets the TV's icon: its library's kind says which it is.
+  const libraryKind = useQuery(librariesQuery).data?.items.find((l) => l.id === item.library.id)?.kind;
   const parsed: [string, string][] = [
     ["Title", item.parsed.title],
     ...(item.parsed.year != null ? [["Year", String(item.parsed.year)] as [string, string]] : []),
@@ -293,7 +296,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     <li aria-labelledby={heading} className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-col gap-1.5">
         <h2 id={heading} className="flex flex-wrap items-center gap-2 font-display text-subheading">
-          <Icon name="movie" className="size-5 text-muted" />
+          <Icon name={kindIcon(libraryKind ?? "movies")} className="size-5 text-muted" />
           <bdi>{item.title}</bdi>
           {item.year != null && <span className="font-sans text-md text-muted">{item.year}</span>}
         </h2>

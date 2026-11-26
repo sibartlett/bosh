@@ -46,7 +46,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1" });
   const panel = await screen.findByRole("region", { name: "First scan of Movies" });
-  expect(within(panel).getByText("Working out the time left…")).toBeTruthy();
+  expect(within(panel).getByText("Working out how long it will take")).toBeTruthy();
   expect(within(panel).getByText("120 files ready so far")).toBeTruthy();
   expect(within(panel).getByText("What's found so far can be played.")).toBeTruthy();
   // It comes before the rows.
@@ -72,8 +72,9 @@ test("once it ends, Home says the library is ready until it's dismissed", async 
   expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
   status = idle;
   stream.send("scan_finished", { library: "l1", location: "o1" });
-  const done = await screen.findByRole("region", { name: "First scan of Movies finished" });
-  expect(within(done).getByText("400 files are ready.")).toBeTruthy();
+  const done = await screen.findByRole("region", { name: "First scan finished" });
+  // The files, not the works: the scan's status counts only files.
+  expect(within(done).getByText("400 files in Movies are ready.")).toBeTruthy();
   await userEvent.click(within(done).getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
 });
@@ -143,6 +144,8 @@ test("works a scan finds arrive marked as just found; those there before aren't"
   await vi.advanceTimersByTimeAsync(5000);
   const ronin = await screen.findByRole("link", { name: "Ronin, 1998, just found" });
   expect(ronin.classList.contains("arriving")).toBe(true);
+  // Said under its title too, until its poster comes.
+  expect(within(ronin).getByText("1998 · Just found")).toBeTruthy();
   // The ticket mark, until its poster comes.
   expect(ronin.querySelector("path")?.getAttribute("d")).toMatch(/^M3 6h18v3\.75/);
   const heat = screen.getByRole("link", { name: "Heat, 1995" });

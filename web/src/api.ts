@@ -10,7 +10,7 @@ export type Library = components["schemas"]["LibraryInfo"];
 export type WorkInfo = components["schemas"]["WorkInfo"];
 /** A work as a card shows it: a list's, or what a search found. */
 export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster"> &
-  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary">>;
+  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary" | "origin">>;
 export type HomeRow = components["schemas"]["HomeRow"];
 export type WorkDetail = components["schemas"]["WorkDetail"];
 export type CopyInfo = components["schemas"]["CopyInfo"];
@@ -26,6 +26,14 @@ export const api = createClient<paths>({
   // Looked up at each call, so tests can stand in their own.
   fetch: (request) => globalThis.fetch(request),
 });
+
+/** A work's page: its details, copies and credits. */
+export function workQuery(id: string) {
+  return {
+    queryKey: ["work", id],
+    queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id } } })),
+  };
+}
 
 /** An answer that wasn't a success, or no answer at all (status 0). */
 export class Failure extends Error {
