@@ -311,7 +311,12 @@ async fn a_library_is_renamed_and_its_language_changed() {
     let changed = json(changed).await;
     assert_eq!((changed["name"].as_str(), changed["kind"].as_str()), (Some("Films"), Some("movies")));
     assert_eq!((changed["language"].as_str(), changed["country"].as_str()), (Some("fr"), Some("FR")));
-    assert_eq!(changed["locations"], added["locations"], "its folders stay");
+    // As they were, but for what the first scan has done since.
+    let folders = |library: &serde_json::Value| -> Vec<(String, String)> {
+        let locations = library["locations"].as_array().unwrap();
+        locations.iter().map(|l| (l["id"].to_string(), l["root"].to_string())).collect()
+    };
+    assert_eq!(folders(&changed), folders(&added), "its folders stay");
     let renamed = json(s.send(Method::PATCH, &uri, Some(json!({ "name": "Movies" }))).await).await;
     assert_eq!(renamed["language"], "fr", "a field not sent stays");
 
