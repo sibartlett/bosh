@@ -849,3 +849,31 @@ async fn a_profiles_library_order_is_its_own_and_its_main_profiles() {
     assert_eq!(call(&s, Method::PUT, &kids, Some(&jo), Some(shared.clone())).await.0, StatusCode::NO_CONTENT);
     assert_eq!(call(&s, Method::PUT, &jos, Some(&jo), Some(shared)).await.0, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn the_account_says_its_cap_its_sessions_place_and_the_servers_language() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (_, account) = call(&s, Method::GET, "/api/v1/account", Some(&sam), None).await;
+    assert_eq!(account["profiles_at_most"], 50);
+    let (_, sessions) = call(&s, Method::GET, "/api/v1/account/sessions", Some(&sam), None).await;
+    // A request with no address known is no home network's.
+    assert_eq!(sessions[0]["home_network"], false, "{sessions}");
+    // A member reads the server's language, for "The server's (English)".
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let (status, server) = call(&s, Method::GET, "/api/v1/server", Some(&jo), None).await;
+    assert_eq!((status, server["language"].as_str()), (StatusCode::OK, Some("en")));
+}
+
+#[tokio::test]
+async fn a_refused_language_names_its_own_field() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    for field in ["language", "audio_language", "subtitle_language"] {
+        let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ field: "english" }))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let fields = body["details"]["fields"].as_object().unwrap();
+        assert_eq!(fields.keys().collect::<Vec<_>>(), [field], "{body}");
+    }
+}

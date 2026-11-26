@@ -44,7 +44,8 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
   it has one, its limits, and its own data (progress, watched, ratings, My
   List, history, playlists). Every account has a **main profile**, its
   holder's, and as many more as the household needs (at most 50 in all, a
-  bound only so input stays bounded).
+  bound only so input stays bounded; the account says it,
+  `profiles_at_most`).
 - Tokens and sessions are for one profile of one account. What someone sees
   and does is always their profile's.
 - Friends on paired servers have no account here: a pairing shares with a

@@ -164,8 +164,9 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A BCP 47 language tag as people pick them: `en`, `pt-BR`, `zh-Hant`.
-fn check_language(tag: Option<String>) -> Result<Option<String>, AccountsError> {
+/// A BCP 47 language tag as people pick them: `en`, `pt-BR`, `zh-Hant`;
+/// refused as `field`, the one it was sent as.
+fn check_language(field: &'static str, tag: Option<String>) -> Result<Option<String>, AccountsError> {
     let Some(tag) = tag else { return Ok(None) };
     let tag = tag.trim();
     let mut parts = tag.split('-');
@@ -173,7 +174,7 @@ fn check_language(tag: Option<String>) -> Result<Option<String>, AccountsError> 
     let first_ok = (2..=3).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic());
     let rest_ok = parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()));
     if !first_ok || !rest_ok || tag.len() > 35 {
-        return Err(AccountsError::Invalid { field: "language", why: Refused::Language });
+        return Err(AccountsError::Invalid { field, why: Refused::Language });
     }
     Ok(Some(tag.to_owned()))
 }
@@ -624,9 +625,9 @@ impl Accounts {
     ) -> Result<Profile, AccountsError> {
         self.reached_to_change(viewer, id).await?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
-        let language = change.language.map(check_language).transpose()?;
-        let audio = change.audio_language.map(check_language).transpose()?;
-        let subtitle = change.subtitle_language.map(check_language).transpose()?;
+        let language = change.language.map(|l| check_language("language", l)).transpose()?;
+        let audio = change.audio_language.map(|l| check_language("audio_language", l)).transpose()?;
+        let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", l)).transpose()?;
         let subtitles = change.subtitles.map(Subtitles::name);
         let mut tx = self.inner.db.write().await?;
         if let Some(name) = name {
@@ -935,11 +936,16 @@ mod tests {
 
     #[test]
     fn languages_are_tags() {
-        assert_eq!(check_language(Some(" pt-BR ".into())).unwrap().as_deref(), Some("pt-BR"));
-        assert_eq!(check_language(Some("zh-Hant".into())).unwrap().as_deref(), Some("zh-Hant"));
-        assert_eq!(check_language(None).unwrap(), None);
-        assert!(check_language(Some("english".into())).is_err());
-        assert!(check_language(Some("en-".into())).is_err());
-        assert!(check_language(Some("e".into())).is_err());
+        let check = |tag: Option<&str>| check_language("language", tag.map(str::to_owned));
+        assert_eq!(check(Some(" pt-BR ")).unwrap().as_deref(), Some("pt-BR"));
+        assert_eq!(check(Some("zh-Hant")).unwrap().as_deref(), Some("zh-Hant"));
+        assert_eq!(check(None).unwrap(), None);
+        assert!(check(Some("english")).is_err());
+        assert!(check(Some("en-")).is_err());
+        assert!(check(Some("e")).is_err());
+        assert!(matches!(
+            check_language("audio_language", Some("e".into())),
+            Err(AccountsError::Invalid { field: "audio_language", .. })
+        ));
     }
 }

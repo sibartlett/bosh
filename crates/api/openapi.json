@@ -6300,7 +6300,7 @@
         "tags": [
           "server"
         ],
-        "summary": "What the server is: its name, version and the API versions it answers.",
+        "summary": "What the server is: its name, language, version and the API versions\nit answers.",
         "operationId": "get_server",
         "responses": {
           "200": {
@@ -8071,7 +8071,8 @@
           "password_change_needed",
           "two_step",
           "created",
-          "profiles"
+          "profiles",
+          "profiles_at_most"
         ],
         "properties": {
           "created": {
@@ -8113,6 +8114,11 @@
               "$ref": "#/components/schemas/ProfileView"
             },
             "description": "Its profiles, the main profile first."
+          },
+          "profiles_at_most": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most profiles an account may have, for \"4 of 50\"."
           },
           "two_step": {
             "type": "boolean",
@@ -12988,6 +12994,13 @@
             },
             "description": "The API versions it answers."
           },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's BCP 47 language (Settings → Server's), which a\nprofile with none of its own reads titles and summaries in. Left\nout while it can't be read."
+          },
           "name": {
             "type": [
               "string",
@@ -13097,6 +13110,7 @@
           "profile",
           "user_agent",
           "address",
+          "home_network",
           "created",
           "last_used",
           "current"
@@ -13112,6 +13126,10 @@
           "current": {
             "type": "boolean",
             "description": "It's this session."
+          },
+          "home_network": {
+            "type": "boolean",
+            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). Until proxies can be named (phase 1d), a session\nthrough a proxy on the server's computer or network looks local too."
           },
           "id": {
             "type": "string",

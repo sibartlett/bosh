@@ -612,13 +612,19 @@ async fn ready(State(state): State<AppState>) -> StatusCode {
 struct ServerInfo {
     /// The server's name, once setup or Settings names it.
     name: Option<String>,
+    /// The server's BCP 47 language (Settings → Server's), which a
+    /// profile with none of its own reads titles and summaries in. Left
+    /// out while it can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
     /// The server's version.
     version: &'static str,
     /// The API versions it answers.
     api_versions: &'static [&'static str],
 }
 
-/// What the server is: its name, version and the API versions it answers.
+/// What the server is: its name, language, version and the API versions
+/// it answers.
 #[utoipa::path(
     get,
     path = "/server",
@@ -633,7 +639,14 @@ async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
         tracing::error!("the server's name can't be read: {err}");
         None
     });
-    Json(ServerInfo { name, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
+    let language = match state.catalog.defaults().await {
+        Ok(defaults) => Some(defaults.language),
+        Err(err) => {
+            tracing::error!("the server's language can't be read: {err}");
+            None
+        }
+    };
+    Json(ServerInfo { name, language, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
 }
 
 /// This document.

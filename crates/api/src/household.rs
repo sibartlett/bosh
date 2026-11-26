@@ -137,6 +137,8 @@ pub(crate) struct AccountView {
     last_seen: Option<String>,
     /// Its profiles, the main profile first.
     profiles: Vec<ProfileView>,
+    /// The most profiles an account may have, for "4 of 50".
+    profiles_at_most: i64,
 }
 
 impl From<Account> for AccountView {
@@ -151,6 +153,7 @@ impl From<Account> for AccountView {
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
             profiles: a.profiles.into_iter().map(ProfileView::from).collect(),
+            profiles_at_most: accounts::PROFILES_AT_MOST,
         }
     }
 }
@@ -171,15 +174,25 @@ pub(crate) struct SessionView {
     user_agent: String,
     /// Where it signed in from.
     address: String,
+    /// It signed in from a local network's address (private, link-local or
+    /// this computer's). Until proxies can be named (phase 1d), a session
+    /// through a proxy on the server's computer or network looks local too.
+    home_network: bool,
     created: String,
     last_used: String,
     /// It's this session.
     current: bool,
 }
 
+/// Whether `address`, as a session keeps it, is a local network's.
+fn on_home_network(address: &str) -> bool {
+    address.parse::<std::net::IpAddr>().is_ok_and(|ip| cast::network::local(ip.to_canonical(), true))
+}
+
 fn session_view(s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
+        home_network: on_home_network(&s.address),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
         user_agent: s.user_agent,
