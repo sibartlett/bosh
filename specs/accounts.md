@@ -690,7 +690,10 @@ its own app passwords), and nothing of the others'. Built so far
 signed in (the password, Quick Connect and which profile approved it, or
 which app password), and app passwords, with how many apps each has
 signed in now; app grants and tool tokens join as they come. Sessions
-stay on their own page, the main profile's.
+stay on their own page, the main profile's. An app ended here is refused
+whatever it asks next; one holding Jellyfin's `/socket` open stops being
+a remote-control target when the socket next checks its token, within 30
+seconds.
 
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's

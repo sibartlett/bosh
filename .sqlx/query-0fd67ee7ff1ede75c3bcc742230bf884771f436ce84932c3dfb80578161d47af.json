@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.app, t.device, t.version, t.profile_id AS \"profile: Uuid\",\n                      p.name AS profile_name, t.made_by, t.approved_by AS \"approved_by?: Uuid\",\n                      ap.name AS \"approver_name?: String\", t.app_password_id AS \"app_password?: Uuid\",\n                      w.name AS \"app_password_name?: String\", t.address, t.created, t.last_used\n               FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id\n                    LEFT JOIN profiles ap ON ap.id = t.approved_by\n                    LEFT JOIN app_passwords w ON w.id = t.app_password_id\n               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3\n               ORDER BY t.last_used DESC, t.id",
+  "query": "SELECT t.id AS \"id: Uuid\", t.app, t.device, t.version, t.profile_id AS \"profile: Uuid\",\n                      p.name AS profile_name, t.made_by, t.approved_by AS \"approved_by?: Uuid\",\n                      ap.name AS \"approver_name?: String\", t.app_password_id AS \"app_password?: Uuid\",\n                      w.name AS \"app_password_name?: String\", t.address, t.created, t.last_used\n               FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id\n                    LEFT JOIN profiles ap ON ap.id = t.approved_by\n                    LEFT JOIN app_passwords w ON w.id = t.app_password_id\n               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3\n               ORDER BY t.last_used DESC, t.id DESC",
   "describe": {
     "columns": [
       {
@@ -178,5 +178,5 @@
       false
     ]
   },
-  "hash": "0a90a92e687dd18802788d2437a1ed7e1e6bd7be9af05b2f445e4fa7ba3c51b7"
+  "hash": "0fd67ee7ff1ede75c3bcc742230bf884771f436ce84932c3dfb80578161d47af"
 }

@@ -88,7 +88,7 @@ pub struct TokenViewer {
 
 /// A name from an app: unprintable characters out, cut to
 /// [`NAME_AT_MOST`].
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect::<String>().trim().to_owned()
 }
 

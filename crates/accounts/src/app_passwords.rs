@@ -117,11 +117,19 @@ pub struct Apps {
 
 /// An app password as typed, if it could be one: any case, with or
 /// without the dashes or spaces between its groups. Anything else isn't
-/// looked up.
+/// looked up. It's written in lower case, where `l` reads like `1` or
+/// `I`: those, never in one, are read as `l`.
 fn typed(text: &str) -> Option<String> {
     let alphabet = CODE_ALPHABET.to_ascii_lowercase();
-    let plain: String =
-        text.chars().filter(|c| !matches!(c, '-' | ' ')).map(|c| c.to_ascii_lowercase()).take(LEN + 1).collect();
+    let plain: String = text
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' '))
+        .map(|c| match c.to_ascii_lowercase() {
+            '1' | 'i' => 'l',
+            c => c,
+        })
+        .take(LEN + 1)
+        .collect();
     (plain.len() == LEN && plain.bytes().all(|b| alphabet.contains(&b))).then_some(plain)
 }
 
@@ -143,6 +151,14 @@ impl Accounts {
         let password = AppPasswordSecret(written.join("-"));
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&plain), self.now());
         let mut tx = self.inner.db.write().await?;
+        // The session making it still signed in, checked in the write:
+        // signing out everywhere meanwhile leaves no app password made.
+        let signed_in = sqlx::query_scalar!("SELECT COUNT(*) FROM sessions WHERE id = ?1", viewer.session)
+            .fetch_one(&mut *tx)
+            .await?;
+        if signed_in == 0 {
+            return Err(AccountsError::NotFound);
+        }
         let profile_name = sqlx::query_scalar!(
             "SELECT name FROM profiles WHERE id = ?1 AND account_id = ?2",
             viewer.profile,
@@ -191,7 +207,7 @@ impl Accounts {
                     LEFT JOIN profiles ap ON ap.id = t.approved_by
                     LEFT JOIN app_passwords w ON w.id = t.app_password_id
                WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3
-               ORDER BY t.last_used DESC, t.id"#,
+               ORDER BY t.last_used DESC, t.id DESC"#,
             viewer.account,
             only,
             idle_since
@@ -231,7 +247,7 @@ impl Accounts {
                        WHERE t.app_password_id = w.id AND t.last_used >= ?3) AS "apps!: i64"
                FROM app_passwords w JOIN profiles p ON p.id = w.profile_id
                WHERE w.account_id = ?1 AND (?2 IS NULL OR w.profile_id = ?2)
-               ORDER BY w.created DESC, w.id"#,
+               ORDER BY w.created DESC, w.id DESC"#,
             viewer.account,
             only,
             idle_since
@@ -345,6 +361,8 @@ impl Accounts {
         if still.rows_affected() == 0 {
             return Ok(None);
         }
+        // As the token keeps it, so it matches.
+        let device_id = crate::jellyfin::clean(device_id);
         if !device_id.is_empty() {
             sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2", id, device_id)
                 .execute(&mut **tx)
@@ -371,7 +389,12 @@ mod tests {
         assert_eq!(typed("H7QK M2XP 9WTD R4NB C8FZ J3VS").as_deref(), Some("h7qkm2xp9wtdr4nbc8fzj3vs"));
         assert_eq!(typed("h7qkm2xp9wtdr4nbc8fzj3v"), None, "too short");
         assert_eq!(typed("h7qkm2xp9wtdr4nbc8fzj3vsx"), None, "too long");
-        assert_eq!(typed("h7qkm2xp9wtdr4nbc8fzj3v1"), None, "no 1, 0, I or O");
+        assert_eq!(typed("h7qkm2xp9wtdr4nbc8fzj3v0"), None, "no 0 or O");
+        assert_eq!(
+            typed("h7q1-m2xp-9wtd-r4nb-c8fz-j3vI").as_deref(),
+            Some("h7qlm2xp9wtdr4nbc8fzj3vl"),
+            "1 and I read as l"
+        );
         assert_eq!(typed("correct horse battery"), None);
         assert_eq!(typed(&"a".repeat(10_000)), None, "read no further than it needs");
     }

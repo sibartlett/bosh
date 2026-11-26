@@ -8,6 +8,18 @@
 //! says otherwise, and an `X-Request-Id`; errors have the one shape in
 //! [`ApiError`].
 
+/// The request's session, as the household's rules take who asks, or the
+/// answer that it has none: for routes that are the web client's
+/// session's only.
+macro_rules! with_session {
+    ($state:expr, $headers:expr) => {
+        match $crate::auth::session(&$state, &$headers).await {
+            Ok(viewer) => viewer,
+            Err(response) => return *response,
+        }
+    };
+}
+
 mod apps;
 mod artwork;
 mod auth;

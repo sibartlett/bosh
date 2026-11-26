@@ -300,3 +300,44 @@ async fn deleting_a_profile_ends_its_app_passwords() {
     let refused = s.accounts.jellyfin_sign_in("sam", kids.password.expose(), &home_assistant(), &device()).await;
     assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
 }
+
+#[tokio::test]
+async fn an_app_password_clears_no_failures_at_the_accounts_password() {
+    // Any profile makes one, so signing in with it mustn't reset the limit
+    // on guessing the account's password from the same address.
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = with_kid(&s, &sam).await;
+    let kids = s.accounts.make_app_password(&kid, "Kodi").await.unwrap();
+    for _ in 0..4 {
+        assert!(s.accounts.sign_in("sam", "a guess at it", &device()).await.is_err());
+    }
+    s.accounts.jellyfin_sign_in("sam", kids.password.expose(), &home_assistant(), &device()).await.unwrap();
+    assert!(s.accounts.sign_in("sam", "one more guess", &device()).await.is_err());
+    let limited = s.accounts.sign_in("sam", PASSWORD, &device()).await;
+    assert!(matches!(limited, Err(AccountsError::TooManyAttempts { .. })), "{limited:?}");
+}
+
+#[tokio::test]
+async fn a_session_signed_out_makes_no_app_password() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let elsewhere = s.accounts.sign_in("sam", PASSWORD, &device()).await.unwrap();
+    let other = s.accounts.session(elsewhere.token.expose()).await.unwrap().unwrap();
+    s.accounts.sign_out_everywhere(&sam, sam.account).await.unwrap();
+    let refused = s.accounts.make_app_password(&other, "Home Assistant").await;
+    assert!(matches!(refused, Err(AccountsError::NotFound)), "{refused:?}");
+    assert!(s.accounts.apps(&sam).await.unwrap().app_passwords.is_empty());
+}
+
+#[tokio::test]
+async fn a_long_device_id_signing_in_again_still_replaces_its_sign_in() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let app = AppDevice { device_id: "d".repeat(200), ..home_assistant() };
+    for _ in 0..3 {
+        s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
+    }
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 1);
+}

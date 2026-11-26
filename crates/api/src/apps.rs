@@ -15,20 +15,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::auth::{error, session};
+use crate::auth::error;
 use crate::error::ApiError;
 use crate::household::on_home_network;
 use crate::time::rfc3339;
-
-/// The request's session, or the answer that it has none.
-macro_rules! with_session {
-    ($state:expr, $headers:expr) => {
-        match session(&$state, &$headers).await {
-            Ok(viewer) => viewer,
-            Err(response) => return *response,
-        }
-    };
-}
 
 /// A profile something is signed in as.
 #[derive(Serialize, ToSchema)]

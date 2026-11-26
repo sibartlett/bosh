@@ -759,8 +759,11 @@ impl Accounts {
             && let Some((account, profile)) = app_password
             && account == row.id
         {
+            // This attempt is taken back, but the name's failures from this
+            // address stay: an app password, which any of the account's
+            // profiles can make, mustn't clear the limit on guessing the
+            // account's password.
             drop(counted);
-            self.attempts().from_an_address.forget(&by_address);
             let checked =
                 Checked { id: row.id, name: row.name.clone(), password_change_needed: row.password_change_needed };
             return Ok((checked, profile));

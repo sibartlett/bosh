@@ -64,7 +64,19 @@ export function AppsArea({ me }: { me: Me }) {
   return (
     <div ref={page} className="flex flex-col gap-6" aria-busy={apps.isPending || undefined}>
       <AccountHead title={t("areas.apps.name")} line={me.profile.main ? t("apps.line") : t("apps.lineOwn")} />
-      {made && <Shown made={made} me={me} onDone={() => setMade(null)} />}
+      {made && (
+        <Shown
+          // A new one is a new panel: nothing said of the last carries over.
+          key={made.password}
+          made={made}
+          me={me}
+          onDone={() => {
+            setMade(null);
+            // Focus stays near: on the way to make another.
+            requestAnimationFrame(() => page.current?.querySelector<HTMLButtonElement>("button[data-app-new]")?.focus());
+          }}
+        />
+      )}
       <div className="has-[>div:empty]:absolute">
         <Stale error={data ? apps.error : null} retry={() => void apps.refetch()} className="max-w-[44rem]" />
       </div>
@@ -84,7 +96,7 @@ export function AppsArea({ me }: { me: Me }) {
             ))}
           </Group>
           <div className="-mt-2">
-            <Button icon="plus" onClick={() => setMaking(true)}>
+            <Button data-app-new icon="plus" onClick={() => setMaking(true)}>
               {t("apps.new")}
             </Button>
           </div>
