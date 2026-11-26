@@ -6,7 +6,8 @@
 // restored.
 import { api, call, Failure } from "../api";
 import { date } from "../format";
-import { t } from "../i18n";
+import { answers, confirmAdministration } from "../confirm/confirmation";
+import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
 export type BackupsPage = components["schemas"]["BackupsPage"];
@@ -50,17 +51,40 @@ export async function callWithCode<T>(request: Promise<{ data?: T; error?: unkno
 
 /**
  * Sends a backup file as it is (`application/octet-stream`), to Settings'
- * upload or, with the setup code, to a new server's.
+ * upload or, with the setup code, to a new server's. Not through `api`'s
+ * own fetch, which keeps a copy of every request's body to send again once
+ * administration is confirmed: a backup can be gigabytes, and a file can
+ * simply be read again. So it asks for confirming itself, as `api` does.
  */
-export function uploadBackup(file: Blob, setupCode?: string): Promise<Uploaded> {
-  const options = {
-    body: file as unknown as number[],
-    bodySerializer: (body: unknown) => body as BodyInit,
-    headers: { "Content-Type": "application/octet-stream" },
+export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uploaded> {
+  const path = setupCode === undefined ? "/api/v1/server/backups/uploads" : "/api/v1/auth/setup/backups";
+  const send = () => {
+    const headers = new Headers({ "X-Requested-With": "web", "Accept-Language": locale(), "Content-Type": "application/octet-stream" });
+    if (setupCode !== undefined) headers.set("X-Setup-Code", setupCode);
+    return globalThis.fetch(new Request(`${globalThis.location?.origin ?? ""}${path}`, { method: "POST", body: file, headers, credentials: "same-origin" }));
   };
-  if (setupCode !== undefined)
-    return callWithCode(api.POST("/api/v1/auth/setup/backups", { ...options, params: { header: { "X-Setup-Code": setupCode } } }));
-  return callWithCode(api.POST("/api/v1/server/backups/uploads", options));
+  const answered = async (): Promise<{ data?: Uploaded; error?: unknown; response: Response }> => {
+    const before = answers();
+    let response = await send();
+    if (setupCode === undefined && (await confirmationRequired(response))) {
+      const now = answers();
+      const confirmed = now.confirmations !== before.confirmations || (await confirmAdministration());
+      if (confirmed) response = await send();
+    }
+    const body: unknown = await response.json().catch(() => undefined);
+    return response.ok ? { data: body as Uploaded, response } : { error: body, response };
+  };
+  return callWithCode(answered());
+}
+
+/** Whether the server refused because administration needs confirming. */
+async function confirmationRequired(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { code?: unknown } | null;
+  return body?.code === "confirmation_required";
 }
 
 /** How often the server is asked whether it's back, while it restarts. */

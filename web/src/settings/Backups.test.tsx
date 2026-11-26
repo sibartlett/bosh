@@ -274,3 +274,29 @@ test("the next backup says tomorrow, with its time", async () => {
   start("/settings/backups");
   expect(await screen.findByText(/Next: tomorrow at 3:00\sAM\./)).toBeTruthy();
 });
+
+test("an upload the server wants confirmed asks for the password, then sends the file again", async () => {
+  let confirmed = false;
+  const sent = signedIn({
+    "POST /api/v1/server/backups/uploads": () =>
+      confirmed
+        ? { status: 200, body: { upload: "u1", backup: facts } }
+        : { status: 403, body: { code: "confirmation_required", message: "Confirm it's you first." } },
+    "POST /api/v1/auth/confirm": () => {
+      confirmed = true;
+      return { status: 204 };
+    },
+  });
+  start("/settings/backups");
+  await userEvent.click(await screen.findByRole("button", { name: "Restore from a file…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Restore from a file" });
+  await userEvent.upload(dialog.querySelector<HTMLInputElement>("input[type=file]")!, new File(["SQLite format 3"], "b.backup"));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
+  const prompt = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.type(within(prompt).getByLabelText("Password"), "right");
+  await userEvent.click(within(prompt).getByRole("button", { name: "Confirm" }));
+  expect(await screen.findByRole("dialog", { name: /^Restore the backup from November 24/ })).toBeTruthy();
+  const uploads = sent.filter((s) => s.route === "POST /api/v1/server/backups/uploads");
+  expect(uploads).toHaveLength(2);
+  expect(uploads.map((s) => s.body)).toEqual(["SQLite format 3", "SQLite format 3"]);
+});
