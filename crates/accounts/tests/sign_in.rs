@@ -120,6 +120,19 @@ async fn failures_are_limited_from_each_address_and_from_all() {
 }
 
 #[tokio::test]
+async fn a_sign_in_dropped_mid_check_uses_no_attempt() {
+    let s = setup().await;
+    with_owner(&s).await;
+    // Each is polled once, then dropped, as a request is when its client
+    // goes or its time runs out: counted, then taken back.
+    for _ in 0..10 {
+        let from = device("10.0.0.6");
+        let _ = tokio::time::timeout(Duration::ZERO, s.accounts.sign_in("Sam", PASSWORD, &from)).await;
+    }
+    s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.6")).await.expect("no attempt was used up");
+}
+
+#[tokio::test]
 async fn guesses_sent_at_once_are_limited_too() {
     let s = setup().await;
     with_owner(&s).await;

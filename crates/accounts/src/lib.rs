@@ -321,13 +321,38 @@ struct Setup {
     wrong_in_all: usize,
 }
 
-struct Attempts {
+pub(crate) struct Attempts {
     from_an_address: Window<(String, Option<IpAddr>)>,
     from_all: Window<String>,
     /// Wrong PINs for each profile (accounts.md#pins).
     pins: Window<Uuid>,
     /// Wrong invitation codes from each address.
     invitations: Window<Option<IpAddr>>,
+}
+
+/// An attempt counted before it's checked, taken back when it's dropped
+/// unless it's [kept](Counted::keep): one that was right, couldn't be
+/// checked, or whose request was dropped mid-check (the client gone, the
+/// time limit) uses up no attempt.
+#[must_use]
+pub(crate) struct Counted<'a> {
+    accounts: &'a Accounts,
+    take_back: Option<Box<dyn FnOnce(&mut Attempts) + Send + 'a>>,
+}
+
+impl Counted<'_> {
+    /// It was wrong: it stays counted.
+    pub(crate) fn keep(mut self) {
+        self.take_back = None;
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        if let Some(take_back) = self.take_back.take() {
+            take_back(&mut self.accounts.attempts());
+        }
+    }
 }
 
 struct Inner {
@@ -430,6 +455,24 @@ impl Accounts {
 
     fn attempts(&self) -> MutexGuard<'_, Attempts> {
         self.inner.attempts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts an attempt with `count` before it's checked, so many at once
+    /// can't all pass before the first is found wrong; or how long to wait,
+    /// when `wait` says it can't be tried now. The answer takes it back
+    /// with `take_back` when it's dropped, unless it's kept.
+    pub(crate) fn count_attempt<'a>(
+        &'a self,
+        wait: impl FnOnce(&mut Attempts) -> Option<Duration>,
+        count: impl FnOnce(&mut Attempts),
+        take_back: impl FnOnce(&mut Attempts) + Send + 'a,
+    ) -> Result<Counted<'a>, AccountsError> {
+        let mut attempts = self.attempts();
+        if let Some(retry_after) = wait(&mut attempts) {
+            return Err(AccountsError::TooManyAttempts { retry_after });
+        }
+        count(&mut attempts);
+        Ok(Counted { accounts: self, take_back: Some(Box::new(take_back)) })
     }
 
     fn random<const N: usize>(&self) -> [u8; N] {
@@ -593,24 +636,23 @@ impl Accounts {
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
-        // The attempt is counted before the password is checked, so many
-        // at once can't all pass before the first fails; it's taken back if
-        // it was right, or couldn't be checked.
+        // Counted before the password is checked; taken back if it was
+        // right, couldn't be checked, or the request was dropped meanwhile.
         let at = self.elapsed();
-        {
-            let mut attempts = self.attempts();
-            let wait = attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at));
-            if let Some(retry_after) = wait {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            attempts.from_an_address.count(by_address.clone(), at);
-            attempts.from_all.count(key.clone(), at);
-        }
-        let take_back = || {
-            let mut attempts = self.attempts();
-            attempts.from_an_address.uncount(&by_address, at);
-            attempts.from_all.uncount(&key, at);
-        };
+        let counted = self.count_attempt(
+            |attempts| attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at)),
+            |attempts| {
+                attempts.from_an_address.count(by_address.clone(), at);
+                attempts.from_all.count(key.clone(), at);
+            },
+            {
+                let (by_address, key) = (by_address.clone(), key.clone());
+                move |attempts| {
+                    attempts.from_an_address.uncount(&by_address, at);
+                    attempts.from_all.uncount(&key, at);
+                }
+            },
+        )?;
         let trimmed = name.trim();
         let row = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, password_hash, disabled AS "disabled: bool",
@@ -619,29 +661,19 @@ impl Accounts {
             trimmed
         )
         .fetch_optional(self.inner.db.read())
-        .await;
-        let row = match row {
-            Ok(row) => row,
-            Err(err) => {
-                take_back();
-                return Err(err.into());
-            }
-        };
+        .await?;
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.
-        let matches = match self.inner.passwords.verify(password, hash).await {
-            Ok(matches) => matches,
-            Err(err) => {
-                take_back();
-                return Err(err.into());
-            }
-        };
+        let matches = self.inner.passwords.verify(password, hash).await?;
         let account = match row {
             Some(row) if matches && !row.disabled => row,
-            _ => return Err(AccountsError::WrongNameOrPassword),
+            _ => {
+                counted.keep();
+                return Err(AccountsError::WrongNameOrPassword);
+            }
         };
         // Right: this address's failures for the name start again.
-        take_back();
+        drop(counted);
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(

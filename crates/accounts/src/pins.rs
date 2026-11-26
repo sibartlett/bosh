@@ -109,39 +109,33 @@ impl Accounts {
             return Err(AccountsError::PinLocked);
         }
         let Some(pin) = pin.filter(|p| !p.is_empty()) else { return Err(AccountsError::PinNeeded) };
-        // Counted before it's checked, so many at once can't all pass
-        // before the first fails; taken back if it was right or couldn't be
-        // checked.
+        // Counted before it's checked; taken back if it was right, couldn't
+        // be checked, or the request was dropped meanwhile.
         let at = self.elapsed();
-        {
-            let mut attempts = self.attempts();
-            if let Some(retry_after) = attempts.pins.wait(&profile, at) {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            attempts.pins.count(profile, at);
-        }
-        let matches = match self.inner.passwords.verify(pin, row.pin_hash.as_deref()).await {
-            Ok(matches) => matches,
-            Err(err) => {
-                self.attempts().pins.uncount(&profile, at);
-                return Err(err.into());
-            }
-        };
-        let mut tx = self.inner.db.write().await?;
-        if matches {
-            sqlx::query!("UPDATE profiles SET pin_wrong = 0 WHERE id = ?1", profile).execute(&mut *tx).await?;
-        } else {
-            sqlx::query!("UPDATE profiles SET pin_wrong = pin_wrong + 1 WHERE id = ?1", profile)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
+        let counted = self.count_attempt(
+            |attempts| attempts.pins.wait(&profile, at),
+            |attempts| attempts.pins.count(profile, at),
+            move |attempts| attempts.pins.uncount(&profile, at),
+        )?;
+        let matches = self.inner.passwords.verify(pin, row.pin_hash.as_deref()).await?;
         if !matches {
+            counted.keep();
+            self.pin_wrong(profile).await?;
             return Err(AccountsError::WrongPin);
         }
-        let mut attempts = self.attempts();
-        attempts.pins.uncount(&profile, at);
-        attempts.pins.forget(&profile);
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE profiles SET pin_wrong = 0 WHERE id = ?1", profile).execute(&mut *tx).await?;
+        tx.commit().await?;
+        drop(counted);
+        self.attempts().pins.forget(&profile);
+        Ok(())
+    }
+
+    /// One more wrong PIN in a row for `profile`.
+    async fn pin_wrong(&self, profile: Uuid) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE profiles SET pin_wrong = pin_wrong + 1 WHERE id = ?1", profile).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(())
     }
 }

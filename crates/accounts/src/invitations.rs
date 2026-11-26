@@ -243,14 +243,13 @@ impl Accounts {
         let address: Option<IpAddr> = device.address;
         let at = self.elapsed();
         // Counted before it's looked up, so many at once can't all pass
-        // before the first is counted; taken back if it's an invitation's.
-        {
-            let mut attempts = self.attempts();
-            if let Some(retry_after) = attempts.invitations.wait(&address, at) {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            attempts.invitations.count(address, at);
-        }
+        // before the first is counted; taken back if it's an invitation's,
+        // can't be looked up, or the request was dropped meanwhile.
+        let counted = self.count_attempt(
+            |attempts| attempts.invitations.wait(&address, at),
+            |attempts| attempts.invitations.count(address, at),
+            move |attempts| attempts.invitations.uncount(&address, at),
+        )?;
         let plain = normalize_code(code);
         let hash = hash_token(&plain);
         let row = sqlx::query!(
@@ -260,18 +259,12 @@ impl Accounts {
             hash
         )
         .fetch_optional(self.inner.db.read())
-        .await;
-        let row = match row {
-            Ok(row) => row,
-            Err(err) => {
-                self.attempts().invitations.uncount(&address, at);
-                return Err(err.into());
-            }
-        };
+        .await?;
         let Some(row) = row.filter(|_| plain.len() == CODE_LEN) else {
+            counted.keep();
             return Err(AccountsError::NotFound);
         };
-        self.attempts().invitations.uncount(&address, at);
+        drop(counted);
         if row.used.is_some() || row.withdrawn.is_some() || row.expires <= self.now() {
             return Err(AccountsError::Conflict(Clash::InvitationGone));
         }
