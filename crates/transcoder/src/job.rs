@@ -922,13 +922,20 @@ impl JobManager {
                         }
                         if first {
                             this.init_ahead(&job, &rendition, false).await;
-                        } else if this.refresh_ahead(&job, &rendition).await {
+                        } else {
+                            // Made again or not, two checks in a row again.
+                            this.refresh_ahead(&job, &rendition).await;
                             stale[i] = false;
                         }
                     }
-                    // A copied video's init holds no encoder: it can't go
-                    // stale.
-                    if job.renditions().iter().all(|r| r.plan.encoder().is_none()) {
+                    // Only a hardware encoder's session, and the automatic
+                    // preset, move with the load: a copied video's init, or
+                    // one at a set preset, can't go stale.
+                    let moves = |r: &Arc<Job>| {
+                        r.plan.encoder().is_some_and(|e| e.hardware)
+                            || r.plan.video.as_ref().is_some_and(|v| !v.copy && v.preset == adaptive::AUTO)
+                    };
+                    if !job.renditions().iter().any(moves) {
                         return;
                     }
                     first = false;
@@ -1100,7 +1107,8 @@ impl JobManager {
                 }
                 return false;
             }
-            if guard.as_ref().is_some_and(Proc::running) {
+            let running = guard.as_ref().is_some_and(Proc::running);
+            if again && running {
                 return false;
             }
             if again {
@@ -1118,15 +1126,22 @@ impl JobManager {
                 );
                 job.forget_init();
             }
-            // One that ended stays until another starts.
-            if let Some(old) = guard.take() {
-                old.stop().await;
-            }
-            match self.spawn(job, 0, None) {
-                Ok(process) => *guard = Some(process),
-                Err(err) => {
-                    tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
-                    return false;
+            // A process running makes it: waited for, and stopped, as one
+            // started here. One that ended stays until another starts.
+            if !running {
+                if let Some(old) = guard.take() {
+                    old.stop().await;
+                }
+                match self.spawn(job, 0, None) {
+                    Ok(process) => *guard = Some(process),
+                    Err(err) if again => {
+                        tracing::warn!(job = %job.id, "a stale init made ahead was forgotten, and can't be made again: {err:?}");
+                        return false;
+                    }
+                    Err(err) => {
+                        tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: {err:?}");
+                        return false;
+                    }
                 }
             }
         }

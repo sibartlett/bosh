@@ -584,7 +584,8 @@ them:
     ([TRANSCODER.md](../docs/TRANSCODER.md#jobs)), their FFmpeg started by
     the first segment the player asks of them (an fMP4 one's inits, every
     rendition's, made ahead, made again ahead while the player hasn't come
-    whenever a process would make them otherwise, and kept if the
+    when a process would make them otherwise (within the limits in
+    [TRANSCODER.md](../docs/TRANSCODER.md#jobs)), and kept if the
     player's first request finds them still what a process would make, so
     a seek into it starts FFmpeg once, at the segment); the part it starts in is made first. The session's reports keep the jobs
     of the parts after the one playing from expiring (a player reads
