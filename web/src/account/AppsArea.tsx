@@ -73,7 +73,9 @@ export function AppsArea({ me }: { me: Me }) {
           onDone={() => {
             setMade(null);
             // Focus stays near: on the way to make another.
-            requestAnimationFrame(() => page.current?.querySelector<HTMLButtonElement>("button[data-app-new]")?.focus());
+            requestAnimationFrame(() =>
+              (page.current?.querySelector<HTMLElement>("button[data-app-new]") ?? document.querySelector<HTMLElement>("main h1"))?.focus(),
+            );
           }}
         />
       )}

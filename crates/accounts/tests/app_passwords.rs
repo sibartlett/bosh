@@ -340,4 +340,8 @@ async fn a_long_device_id_signing_in_again_still_replaces_its_sign_in() {
         s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
     }
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 1);
+    // Another device whose long id begins alike is another device.
+    let other = AppDevice { device_id: format!("{}e", "d".repeat(199)), ..home_assistant() };
+    s.accounts.jellyfin_sign_in("sam", made.password.expose(), &other, &device()).await.unwrap();
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 2);
 }

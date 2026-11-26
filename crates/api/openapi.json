@@ -90,6 +90,16 @@
               }
             }
           },
+          "404": {
+            "description": "This session was signed out while the request came",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
             "description": "`too_many_app_passwords`: the profile has 25",
             "content": {

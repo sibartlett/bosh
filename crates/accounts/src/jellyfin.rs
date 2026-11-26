@@ -23,6 +23,9 @@ pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
 pub const JELLYFIN_TOKENS_AT_MOST: i64 = 100;
 /// The longest app or device name kept, in characters.
 const NAME_AT_MOST: usize = 128;
+/// The longest device id kept, in characters: whole, as the Jellyfin API's
+/// headers bound it, so two devices whose ids begin alike stay apart.
+const DEVICE_ID_AT_MOST: usize = 256;
 
 /// The app and device signing in, as the app's `Authorization` header
 /// names them.
@@ -88,8 +91,18 @@ pub struct TokenViewer {
 
 /// A name from an app: unprintable characters out, cut to
 /// [`NAME_AT_MOST`].
-pub(crate) fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect::<String>().trim().to_owned()
+fn clean(text: &str) -> String {
+    clean_to(text, NAME_AT_MOST)
+}
+
+/// A device id from an app, as a token keeps it: unprintable characters
+/// out, cut only past [`DEVICE_ID_AT_MOST`].
+pub(crate) fn clean_device_id(text: &str) -> String {
+    clean_to(text, DEVICE_ID_AT_MOST)
+}
+
+fn clean_to(text: &str, at_most: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(at_most).collect::<String>().trim().to_owned()
 }
 
 impl Accounts {
@@ -171,7 +184,7 @@ impl Accounts {
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         let (app_name, device_name, device_id, version) =
-            (clean(&app.app), clean(&app.device), clean(&app.device_id), clean(&app.version));
+            (clean(&app.app), clean(&app.device), clean_device_id(&app.device_id), clean(&app.version));
         let address = address.map(|a| a.to_string()).unwrap_or_default();
         let idle_since = now - ms(JELLYFIN_IDLE);
         let keep = JELLYFIN_TOKENS_AT_MOST - 1;

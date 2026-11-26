@@ -213,6 +213,7 @@ pub(crate) struct MadeAppPasswordView {
     responses(
         (status = 201, description = "Made; the password is shown only now", body = MadeAppPasswordView),
         (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "This session was signed out while the request came", body = ApiError),
         (status = 409, description = "`too_many_app_passwords`: the profile has 25", body = ApiError),
         (status = 422, description = "The name can't be used", body = ApiError),
     ),
