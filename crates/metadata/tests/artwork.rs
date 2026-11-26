@@ -189,8 +189,10 @@ async fn the_chosen_pictures_are_fetched_once_into_the_blob_store() {
             ],
         )
         .await;
+    let mut changes = s.fetcher.changes();
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (2, 0), "{fetched:?}");
+    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Pictures, "pages showing it refresh");
     let mut asked = s.pictures.asked();
     asked.sort();
     assert_eq!(asked, ["/backdrop.png", "/poster.png"], "only the chosen ones");
@@ -206,6 +208,7 @@ async fn the_chosen_pictures_are_fetched_once_into_the_blob_store() {
 
     assert_eq!(s.run().await, Fetched::default(), "nothing left to fetch");
     assert_eq!(s.pictures.asked().len(), 2, "and nothing asked");
+    assert!(changes.try_recv().is_err(), "nor said");
 }
 
 #[tokio::test]
@@ -464,8 +467,10 @@ async fn peoples_photos_are_fetched_after_the_works_pictures() {
         ..Metadata::default()
     };
     s.catalog.write_metadata(unmatched.id, unmatched.revision, "tmdb", &found, false).await.unwrap();
+    let mut changes = s.fetcher.changes();
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (1, 1), "{fetched:?}");
+    assert!(changes.try_recv().is_err(), "people's photos aren't on the pages of works");
     let credits = s.catalog.credits(work).await.unwrap();
     let pacino = credits.iter().find(|c| c.name == "Al Pacino").unwrap();
     let photo = pacino.photo.as_ref().unwrap();

@@ -172,7 +172,8 @@ as Pley's scanner does (its `scope.rs`), not the whole location for one
 new episode:
 
 - **Where it looks**: the folders directly in the location's root that
-  hold the paths that changed (a movie's folder, a show's), or the root's
+  hold the paths that changed, as the watch's nudges carry them
+  ([sources.md](sources.md#finding-changes)) (a movie's folder, a show's), or the root's
   own files when one of those changed, and only those works' sidecars.
   The ignore files above what it looks at (the root's, and those of the
   folders on the way) apply as in a full walk. What lies outside is left
@@ -664,7 +665,12 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   fetched, with time left once the pace can be told. The event stream
   says when each location's scan starts and ends (`scan_started`,
   `scan_finished`; [api.md](api.md#events)); while one runs, a client asks
-  `GET /libraries/{id}/scan` every few seconds for the counts. The
+  `GET /libraries/{id}/scan` every few seconds for the counts. That also
+  says whether a scan of one of its locations is queued or under way, so
+  a library scanned now shows it queued until every location's scan has
+  ended, and Settings says the same of each location (`scan_queued`,
+  `scanning`), which a client reads again after `reset` rather than
+  waiting for an end it may have missed. The
   scanner keeps each running scan's progress in memory: whether it has
   listed everything, the files found, those new or changed to read and
   read, and those grouped into copies. Identified and fetched are the
@@ -772,9 +778,3 @@ Other scanner targets:
    as built; works found nothing for wait from a day to a month ([Needs a
    match](#needs-a-match)). Pley has no such wait to follow: do both take
    the growing wait, or does the week stay?
-3. **What a nudge carries.** [Scanning what changed](#scanning-what-changed)
-   needs the paths that changed and whether events were lost, but
-   sources.md's `Nudge` carries nothing and the `local` backend's
-   `changes` is a full listing ([sources.md](sources.md#finding-changes)).
-   Does `Nudge` carry them, or does `changes` answer a push backend with
-   the paths since the last call? sources.md changes with the answer.

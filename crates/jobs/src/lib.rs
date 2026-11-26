@@ -399,6 +399,12 @@ impl Jobs {
         store::paused(&self.inner.db).await
     }
 
+    /// Of `subjects`, those with a job of `kind` due to run, or running:
+    /// not those waiting for a retry or a later time.
+    pub async fn due(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+        store::due(&self.inner.db, kind, subjects, self.now()).await
+    }
+
     /// The jobs, running first, then in the order they'll run.
     pub async fn list(&self, limit: u32) -> Result<Vec<JobInfo>, DbError> {
         store::list(&self.inner.db, i64::from(limit)).await

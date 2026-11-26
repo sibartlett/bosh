@@ -35,7 +35,8 @@ tokio = { workspace = true, features = ["fs", "macros", "rt-multi-thread", "test
 # The workspace's lints, but for `unsafe_code`: denied, not forbidden, so
 # that the fuzz tests' counting allocator (src/fuzz.rs, in the test build
 # alone) may implement `GlobalAlloc`, an unsafe trait. src/lib.rs forbids it
-# again outside tests. Keep the rest as the workspace's.
+# again outside tests. The rest are the workspace's, as
+# scripts/check-boundaries.mjs checks.
 [lints.rust]
 unsafe_code = "deny"
 

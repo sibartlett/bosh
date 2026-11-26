@@ -82,6 +82,25 @@ pub(crate) async fn queue(
     Ok(())
 }
 
+/// Of `subjects`, those with a job of `kind` due to run, or running:
+/// waiting with no wait left (a retry's,
+/// [`Done::After`](crate::Done::After)'s), or running.
+pub(crate) async fn due(db: &Db, kind: &str, subjects: &[String], now: i64) -> Result<Vec<String>, DbError> {
+    // A JSON array, so the list is one value however long it is.
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    Ok(sqlx::query_scalar!(
+        "SELECT subject FROM jobs
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))
+             AND (running = 1 OR not_before <= ?3)
+         ORDER BY subject",
+        kind,
+        subjects,
+        now,
+    )
+    .fetch_all(db.read())
+    .await?)
+}
+
 /// Moves jobs that waited longer than their class allows up one class.
 pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) -> Result<u64, DbError> {
     let mut tx = db.write().await?;

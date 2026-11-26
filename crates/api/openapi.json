@@ -9920,7 +9920,9 @@
           "reachable",
           "files",
           "watched",
-          "walk_every_hours"
+          "walk_every_hours",
+          "scanning",
+          "scan_queued"
         ],
         "properties": {
           "connection": {
@@ -9958,6 +9960,14 @@
           "root": {
             "type": "string",
             "description": "A folder on this computer, or a root in the connection's store."
+          },
+          "scan_queued": {
+            "type": "boolean",
+            "description": "Whether a scan of it is queued or under way: asked for, or due, and\nnot ended. A scan waiting for its time, as a walk on a schedule\ndoes, isn't. It may be queued and not yet `scanning`."
+          },
+          "scanning": {
+            "type": "boolean",
+            "description": "Whether it's being scanned now."
           },
           "walk_every_hours": {
             "type": "integer",
@@ -11862,6 +11872,7 @@
         "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
         "required": [
           "scanning",
+          "queued",
           "first",
           "listed",
           "found",
@@ -11904,6 +11915,10 @@
           "listed": {
             "type": "boolean",
             "description": "Whether every scan running has listed its files and counted those\nit has to read, so `found` and `to_read` are all there are."
+          },
+          "queued": {
+            "type": "boolean",
+            "description": "Whether a scan of one of its locations is queued or under way:\nasked for, or due, and not ended. A library scanned now is queued\nuntil every location's scan has ended, however many there are."
           },
           "read": {
             "type": "integer",

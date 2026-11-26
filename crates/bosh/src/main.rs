@@ -277,6 +277,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // A library's matched works, fetched again when its language or
         // country changes.
         let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
+        let works_changes = (matcher.changes(), fetcher.changes(), catalog.clone());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -372,6 +373,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
+        tokio::spawn(send_works_changes(works_changes, api.hub().clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
@@ -647,6 +649,39 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
             // Changes missed in a burst: clients read them next time they ask.
             Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} changes to people's data weren't sent"),
             Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Sends `library_changed` for each library whose works matching changed
+/// after their scan, and for every library when pictures were fetched, so
+/// pages showing their works refresh.
+async fn send_works_changes(
+    (mut matched, mut fetched, catalog): (
+        tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
+        tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
+        catalog::Catalog,
+    ),
+    hub: api::Hub,
+) {
+    loop {
+        let change = tokio::select! {
+            Some(change) = matched.recv() => change,
+            Some(change) = fetched.recv() => change,
+            else => return,
+        };
+        let libraries = match change {
+            metadata::WorksChange::Library(library) => vec![library],
+            metadata::WorksChange::Pictures => match catalog.libraries().await {
+                Ok(libraries) => libraries.into_iter().map(|library| library.id).collect(),
+                Err(err) => {
+                    tracing::warn!("pictures fetched can't be told of: {err}");
+                    continue;
+                }
+            },
+        };
+        for library in libraries {
+            hub.publish(api::Event::library_changed(library));
         }
     }
 }
