@@ -102,7 +102,7 @@ function WhoPart({ profile }: { profile: Profile }) {
   return (
     <Section id="account-who" title={t("profile.who")} saved={saved && !change.isPending && !picture.isPending}>
       <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-        <Avatar name={profile.name} picture={profile.picture} size="big" />
+        <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="big" />
         <div className="flex max-w-[26rem] flex-1 flex-col gap-4">
           <Field
             label={t("profile.name")}

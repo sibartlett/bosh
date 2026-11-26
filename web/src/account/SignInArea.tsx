@@ -141,7 +141,7 @@ function PasswordPart({ name }: { name: string }) {
             </small>
           </span>
         </label>
-        <div role="status">{done && <Notice tone="good" live={false} title={done} />}</div>
+        <div role="status" className="empty:absolute">{done && <Notice tone="good" live={false} title={done} />}</div>
         {other && <Problem error={asError(other)} />}
         <div>
           <Button type="submit" kind="primary" busy={change.isPending && t("signIn.changing")}>

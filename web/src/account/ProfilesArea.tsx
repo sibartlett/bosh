@@ -63,7 +63,7 @@ function Row({ profile }: { profile: Profile }) {
   if (profile.main) {
     return (
       <div className="flex min-h-16 items-center gap-3.5 rounded-md bg-sunken px-3 py-2.5">
-        <Avatar name={profile.name} picture={profile.picture} size="mid" />
+        <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
         {text}
       </div>
     );
@@ -73,7 +73,7 @@ function Row({ profile }: { profile: Profile }) {
       to={`/account/profiles/${profile.id}`}
       className="group flex min-h-16 items-center gap-3.5 rounded-md px-3 py-2.5 text-ink no-underline hover:bg-sunken"
     >
-      <Avatar name={profile.name} picture={profile.picture} size="mid" />
+      <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
       {text}
       <Icon name="right" className="ml-auto size-5 shrink-0 text-faint group-hover:text-ink" />
     </Link>

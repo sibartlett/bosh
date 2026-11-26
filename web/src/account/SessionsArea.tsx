@@ -45,8 +45,13 @@ export function SessionsArea() {
   return (
     <div className="flex flex-col gap-section" aria-busy={sessions.isPending || undefined}>
       <AccountHead title={t("areas.sessions.name")} line={t("sessions.line")} />
-      <div role="status">{done && <Notice tone="good" live={false} title={done} className="max-w-[44rem]" />}</div>
-      {sessions.data && <Stale error={sessions.error} retry={() => void sessions.refetch()} className="max-w-[44rem]" />}
+      {/* Always in the page, so what fills them is heard; out of the flow while empty. */}
+      <div role="status" className="empty:absolute">
+        {done && <Notice tone="good" live={false} title={done} className="max-w-[44rem]" />}
+      </div>
+      <div className="has-[>div:empty]:absolute">
+        <Stale error={sessions.data ? sessions.error : null} retry={() => void sessions.refetch()} className="max-w-[44rem]" />
+      </div>
       {sessions.error && !sessions.data && <Problem error={sessions.error} retry={() => void sessions.refetch()} />}
       {sessions.isPending && <Skeleton className="h-48 w-full max-w-[52rem]" />}
       {sessions.data && (

@@ -50,12 +50,21 @@ export function PhasePill({ children }: { children: ReactNode }) {
   );
 }
 
-/** A profile's face: its picture, or its initial on a tint. */
-export function Avatar({ name, picture, size }: { name: string; picture?: string | null; size: "mid" | "big" }) {
-  const box = size === "big" ? "size-24 text-4xl" : "size-11 text-xl";
+const tones = ["bg-profile-sky", "bg-profile-sand", "bg-profile-heather"];
+
+/** A profile's tone, the same wherever its face shows: from its id. */
+function toneOf(id: string): string {
+  let sum = 0;
+  for (const char of id) sum = (sum + char.charCodeAt(0)) % 997;
+  return tones[sum % tones.length] ?? "bg-tint";
+}
+
+/** A profile's face: its picture, or its initial on its tone. */
+export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "mid" | "big" }) {
+  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : "size-11 text-[19px]";
   if (picture) return <img src={picture} alt="" className={cx("shrink-0 rounded-full object-cover", box)} />;
   return (
-    <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full bg-tint-soft font-brand text-primary-strong", box)}>
+    <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic", toneOf(id), box)}>
       {[...name.trim()][0]?.toUpperCase() ?? "?"}
     </span>
   );
@@ -72,12 +81,12 @@ export function Segmented<T extends string>(props: {
   return (
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-sm font-semibold text-ink-soft">{props.legend}</legend>
-      <div className="inline-flex max-w-full flex-wrap self-start rounded-md bg-well p-0.5">
+      <div className="grid max-w-full auto-cols-fr grid-flow-col self-start rounded-md bg-well p-0.5 max-sm:w-full">
         {props.choices.map((choice) => (
           <label
             key={choice.value}
             className={cx(
-              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 text-sm font-semibold pointer-coarse:min-h-11",
+              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold pointer-coarse:min-h-11 max-sm:px-2",
               "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
               props.value === choice.value ? "border-line-control bg-raised text-ink shadow-xs" : "border-transparent text-ink-soft hover:text-ink",
             )}
