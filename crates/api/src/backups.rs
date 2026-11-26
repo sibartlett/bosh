@@ -47,7 +47,8 @@ pub(crate) struct BackupEntry {
     /// for a copy that doesn't say. More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'static str>,
-    /// Why it's kept: `daily`, `weekly`, `until_next_upgrade`, or
+    /// Why it's kept: `daily`, `weekly`, `until_next_upgrade`,
+    /// `until_next_restore`, or
     /// `left_alone` for a file Bosh can't read and doesn't remove.
     kept_as: &'static str,
     /// Its size, in bytes.
@@ -255,6 +256,7 @@ fn kept_name(kept: KeptAs) -> &'static str {
         KeptAs::Daily => "daily",
         KeptAs::Weekly => "weekly",
         KeptAs::UntilNextUpgrade => "until_next_upgrade",
+        KeptAs::UntilNextRestore => "until_next_restore",
         KeptAs::LeftAlone => "left_alone",
     }
 }
@@ -613,7 +615,8 @@ fn upload_path(data: &Path, id: &str) -> Option<PathBuf> {
 /// one before goes), then checks it.
 async fn receive(state: &AppState, backups: &Backups, body: Body) -> Response {
     let Ok(_receiving) = state.receiving.try_lock() else {
-        return ApiError::new(ErrorCode::Conflict, "Another backup is being uploaded.").into_response();
+        return ApiError::new(ErrorCode::Conflict, "A backup is being uploaded or restored. Try again once it's done.")
+            .into_response();
     };
     let folder = backups.data().join(restore::UPLOADS);
     let _ = tokio::fs::remove_dir_all(&folder).await;
@@ -674,7 +677,7 @@ async fn write_body(path: &Path, body: Body) -> Result<(), Box<Response>> {
         (status = 200, description = "Uploaded and checked", body = Uploaded),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator's own session", body = ApiError),
-        (status = 409, description = "Another is being uploaded", body = ApiError),
+        (status = 409, description = "A backup is being uploaded or restored", body = ApiError),
         (status = 413, description = "Over 64 GiB", body = ApiError),
         (status = 422, description = "`backup_damaged` or `backup_newer`", body = ApiError),
     ),
@@ -773,14 +776,9 @@ async fn run_restore(
         if uploaded && !path.is_file() {
             return ApiError::not_found().into_response();
         }
-        let prepared = async {
-            let checked = backups::file::check(&path, true).await?;
-            let keys = restore::check_passphrase(&checked, passphrase, without_keys).await?;
-            backups.prepare_restore(&path, &checked, keys, back_up_first).await
-        }
-        .await;
+        let prepared = backups.check_and_prepare_restore(&path, passphrase, without_keys, back_up_first).await;
         match prepared {
-            Ok(before) => {
+            Ok((_, before)) => {
                 if uploaded {
                     let _ = tokio::fs::remove_file(&path).await;
                 }
@@ -822,7 +820,7 @@ fn restart_soon(state: &AppState) {
     responses(
         (status = 200, description = "Uploaded and checked", body = Uploaded),
         (status = 403, description = "The setup code is wrong", body = ApiError),
-        (status = 409, description = "Already set up, or another is being uploaded", body = ApiError),
+        (status = 409, description = "Already set up, or a backup is being uploaded or restored", body = ApiError),
         (status = 413, description = "Over 64 GiB", body = ApiError),
         (status = 422, description = "`backup_damaged` or `backup_newer`", body = ApiError),
         (status = 429, description = "Too many wrong codes", body = ApiError),

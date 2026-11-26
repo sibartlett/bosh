@@ -105,7 +105,37 @@ impl Backups {
         keys: KeysChoice,
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
-        let _running = self.try_lock()?;
+        let running = self.try_lock()?;
+        self.prepare_locked(running, from, checked, keys, back_up_first).await
+    }
+
+    /// Checks the backup at `from` thoroughly and opens its keys, then
+    /// prepares the restore as [`Backups::prepare_restore`] does, with no
+    /// backup running from the start: its rotation can't remove the file
+    /// between the check and the copy. Answers what it was, and the backup
+    /// made first.
+    pub async fn check_and_prepare_restore(
+        &self,
+        from: &Path,
+        passphrase: Option<Passphrase>,
+        without_keys: bool,
+        back_up_first: bool,
+    ) -> Result<(Checked, Option<PathBuf>), RestoreError> {
+        let running = self.try_lock()?;
+        let checked = file::check(from, true).await?;
+        let keys = check_passphrase(&checked, passphrase, without_keys).await?;
+        let before = self.prepare_locked(running, from, &checked, keys, back_up_first).await?;
+        Ok((checked, before))
+    }
+
+    async fn prepare_locked(
+        &self,
+        _running: tokio::sync::MutexGuard<'_, ()>,
+        from: &Path,
+        checked: &Checked,
+        keys: KeysChoice,
+        back_up_first: bool,
+    ) -> Result<Option<PathBuf>, RestoreError> {
         let data = self.data();
         let staged = stage_pending(data, from, keys).await;
         let before = match staged {

@@ -126,22 +126,24 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     let s = server().await;
     let folder = s.dir.path().join("backups");
     std::fs::create_dir_all(&folder).unwrap();
-    // One a crash left two hours ago goes; one written a minute ago (a
-    // `bosh backup` beside the server) stays.
-    let at = |secs_ago: u64| std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000 - secs_ago);
+    // One a crash left goes, its lock with it; one another run is writing
+    // (a `bosh backup` beside the server, holding its lock) stays.
     let stale = folder.join("bosh-2026-11-18-0906.backup.0123.partial");
     let fresh = folder.join("bosh-2026-11-18-1105.backup.4567.partial");
-    for (path, ago) in [(&stale, 7200), (&fresh, 60)] {
-        let file = std::fs::File::create(path).unwrap();
-        file.set_modified(at(ago)).unwrap();
-    }
+    std::fs::write(&stale, "cut short").unwrap();
+    std::fs::write(folder.join("bosh-2026-11-18-0906.backup.0123.partial.lock"), "").unwrap();
+    std::fs::write(&fresh, "being written").unwrap();
+    let held = std::fs::File::create(folder.join("bosh-2026-11-18-1105.backup.4567.partial.lock")).unwrap();
+    held.try_lock().unwrap();
     let first = s.backups.back_up(Kind::Manual).await.unwrap();
     let second = s.backups.back_up_to(Kind::Manual, &folder).await.unwrap();
     assert_eq!(first, folder.join("bosh-2026-11-18-1106.backup"));
     assert_eq!(second, folder.join("bosh-2026-11-18-1106-2.backup"));
     assert!(first.exists() && second.exists());
     assert!(!stale.exists(), "what a crash left goes");
+    assert!(!folder.join("bosh-2026-11-18-0906.backup.0123.partial.lock").exists());
     assert!(fresh.exists(), "another run's partial is never touched");
+    drop(held);
     let partials = std::fs::read_dir(&folder)
         .unwrap()
         .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".partial"))
@@ -173,6 +175,10 @@ async fn a_backup_being_written_is_private_from_the_start() {
     let (made, _) = backups::file::write_staged(source, shared.path(), "bosh-x.backup", move || {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let entry = entry.unwrap();
+            // The run's lock, beside it, holds nothing.
+            if entry.file_name().to_string_lossy().ends_with(".lock") {
+                continue;
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -188,6 +194,7 @@ async fn a_backup_being_written_is_private_from_the_start() {
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen, [("bosh-x.backup.00000000000000000000000000000009.partial".to_owned(), 0o600)]);
     assert!(made.exists());
+    assert_eq!(std::fs::read_dir(shared.path()).unwrap().count(), 1, "only the backup is left");
 }
 
 #[tokio::test]
@@ -414,13 +421,18 @@ async fn restoring_a_backup_the_rotation_would_remove_still_restores_it() {
     let s = server().await;
     let keep_one = backups::SettingsChange { keep_daily: Some(1), keep_weekly: Some(0), ..Default::default() };
     s.backups.change_settings(keep_one).await.unwrap();
+    // Undoing a restore: the state before it is restored, and the backup
+    // before this restore takes its place, so it's an ordinary backup of
+    // its day, and that day's place is gone.
     sql(&s.db, "UPDATE server_name SET name = 'Then' WHERE id = 1").await;
-    let made = s.backups.back_up(Kind::Daily).await.unwrap();
-    sql(&s.db, "UPDATE server_name SET name = 'Now' WHERE id = 1").await;
+    let made = s.backups.back_up(Kind::BeforeRestore).await.unwrap();
     s.clock.advance(Duration::from_secs(86_400));
+    sql(&s.db, "UPDATE server_name SET name = 'Now' WHERE id = 1").await;
+    s.backups.back_up(Kind::Daily).await.unwrap();
+    assert!(made.exists(), "kept as the state before the last restore");
 
-    let checked = backups::file::check(&made, true).await.unwrap();
-    s.backups.prepare_restore(&made, &checked, KeysChoice::Keep, true).await.unwrap().unwrap();
+    let (_, before) = s.backups.check_and_prepare_restore(&made, None, false, true).await.unwrap();
+    assert!(before.unwrap().exists());
     assert!(!made.exists(), "the before-restore backup's rotation took it");
     s.db.close().await;
     assert!(restore::finish_pending(s.dir.path()).unwrap());
@@ -465,4 +477,28 @@ async fn a_chosen_folder_must_be_there_and_backups_rotate_in_it() {
     drop(elsewhere);
     assert!(matches!(s.backups.back_up(Kind::Daily).await, Err(backups::BackupError::NoFolder(_))));
     assert!(!s.backups.runs(1).await.unwrap()[0].ok);
+}
+
+#[tokio::test]
+async fn the_rotation_keeps_no_damaged_backup_in_place_of_a_good_one() {
+    let s = server().await;
+    let keep_two = backups::SettingsChange { keep_daily: Some(2), keep_weekly: Some(0), ..Default::default() };
+    s.backups.change_settings(keep_two).await.unwrap();
+    let oldest = s.backups.back_up(Kind::Daily).await.unwrap();
+    s.clock.advance(Duration::from_secs(86_400));
+    let damaged = s.backups.back_up(Kind::Daily).await.unwrap();
+    // Listed (it reads) before it's damaged inside.
+    assert_eq!(s.backups.list().await.unwrap().len(), 2);
+    let mut bytes = std::fs::read(&damaged).unwrap();
+    for byte in &mut bytes[8192..12288] {
+        *byte ^= 0x5a;
+    }
+    std::fs::write(&damaged, &bytes).unwrap();
+    s.clock.advance(Duration::from_secs(86_400));
+    s.backups.back_up(Kind::Daily).await.unwrap();
+    assert!(oldest.exists(), "the good one keeps its place");
+    assert!(damaged.exists(), "the damaged one is left alone");
+    let listed = s.backups.list().await.unwrap();
+    let left = listed.iter().find(|l| damaged.ends_with(&l.name)).unwrap();
+    assert_eq!(left.kept_as, backups::KeptAs::LeftAlone);
 }

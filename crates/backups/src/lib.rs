@@ -87,6 +87,9 @@ pub enum KeptAs {
     Weekly,
     /// The last upgrade's, until the next.
     UntilNextUpgrade,
+    /// The state before the last restore, until the next: a restore of the
+    /// wrong backup can be undone.
+    UntilNextRestore,
     /// Not one Bosh rotates (a file it can't read): left alone.
     LeftAlone,
 }
@@ -240,7 +243,9 @@ struct Inner {
 }
 
 /// A file's size and time when it was read, and what it said.
-type Seen = (u64, Option<SystemTime>, Result<Info, String>);
+/// A backup's size and time when it was read, what it said, and whether
+/// it was checked (a quick check, and a schema this version opens).
+type Seen = (u64, Option<SystemTime>, Result<Info, String>, bool);
 
 fn ms(t: SystemTime) -> i64 {
     i64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(i64::MAX)
@@ -496,7 +501,7 @@ impl Backups {
             return Err(BackupError::NoFolder(folder.to_owned()));
         }
         let now = self.inner.context.clock().now();
-        file::remove_stale_partials(folder, now, PARTIAL_IDLE);
+        file::remove_stale_partials(folder);
         let uploads = (self.inner.uploads)().await.map_err(BackupError::Uploads)?;
         let name = names::name(now, kind);
         let source = file::Source {
@@ -583,12 +588,17 @@ impl Backups {
     pub async fn list(&self) -> Result<Vec<Listed>, BackupError> {
         let folder = self.folder().await?;
         let settings = self.settings().await?;
-        let mut listed = self.read_folder(&folder).await;
+        let mut listed = self.read_folder(&folder, false).await;
         plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, None);
         Ok(listed)
     }
 
-    async fn read_folder(&self, folder: &Path) -> Vec<Listed> {
+    /// The backups in `folder`, each with what it says of itself, and when
+    /// `checked`, a backup that fails a quick check (or a schema this
+    /// version opens) as unreadable: the rotation keeps no damaged backup
+    /// in place of a good one. What's learned is kept until the file
+    /// changes.
+    async fn read_folder(&self, folder: &Path, checked: bool) -> Vec<Listed> {
         let Ok(mut entries) = tokio::fs::read_dir(folder).await else { return Vec::new() };
         let mut listed = Vec::new();
         let mut names_seen = HashSet::new();
@@ -605,14 +615,23 @@ impl Backups {
             let (size, modified) = (meta.len(), meta.modified().ok());
             let known = {
                 let seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
-                seen.get(&name).filter(|(s, m, _)| *s == size && *m == modified).map(|(_, _, info)| info.clone())
+                seen.get(&name)
+                    .filter(|(s, m, info, was_checked)| {
+                        *s == size && *m == modified && (*was_checked || !checked || info.is_err())
+                    })
+                    .map(|(_, _, info, _)| info.clone())
             };
             let info = match known {
                 Some(info) => info,
                 None => {
-                    let info = file::read(&entry.path()).await.map_err(|err| err.to_string());
+                    let info = if checked {
+                        file::check(&entry.path(), false).await.map(|c| c.info)
+                    } else {
+                        file::read(&entry.path()).await
+                    }
+                    .map_err(|err| err.to_string());
                     let mut seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
-                    seen.insert(name.clone(), (size, modified, info.clone()));
+                    seen.insert(name.clone(), (size, modified, info.clone(), checked));
                     info
                 }
             };
@@ -623,12 +642,11 @@ impl Backups {
         listed
     }
 
-    /// Removes the backups the rotation doesn't keep.
     /// Removes the backups the rotation doesn't keep, `made` (the one just
     /// made) never among them.
     async fn rotate(&self, folder: &Path, made: &str) -> Result<(), BackupError> {
         let settings = self.settings().await?;
-        let mut listed = self.read_folder(folder).await;
+        let mut listed = self.read_folder(folder, true).await;
         let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
         for name in gone {
             let path = folder.join(&name);
@@ -675,10 +693,11 @@ pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
 }
 
 /// Marks each backup with why it's kept, and answers those that aren't:
-/// the newest daily, asked-for or before-restore backup of each of the
-/// newest `keep_daily` days, then the newest of each week for
-/// `keep_weekly` weeks; the newest before-upgrade one. Files that can't be
-/// read are left alone. `newest`, the backup just made, counts as the
+/// the newest daily or asked-for backup of each of the newest `keep_daily`
+/// days, then the newest of each week for `keep_weekly` weeks; the newest
+/// before-upgrade one, and the newest before-restore one, each in a place
+/// of its own (an older before-restore one counts as the day's backup).
+/// Files that can't be read are left alone. `newest`, the backup just made, counts as the
 /// newest whatever the others' times say, so it's always kept.
 pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
     let is_newest = |l: &Listed| newest == Some(l.name.as_str());
@@ -689,6 +708,7 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
     let mut days = Vec::new();
     let mut weeks = Vec::new();
     let mut upgrade = false;
+    let mut restore = false;
     for entry in listed.iter_mut() {
         let made = entry.made();
         let kind = match &entry.info {
@@ -709,6 +729,10 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
             Some(Kind::BeforeUpgrade) => {
                 gone.push(entry.name.clone());
                 continue;
+            }
+            Some(Kind::BeforeRestore) if !restore => {
+                restore = true;
+                KeptAs::UntilNextRestore
             }
             // A copy that doesn't say what it is: left alone.
             None => KeptAs::LeftAlone,
@@ -733,10 +757,6 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
     }
     gone
 }
-
-/// How long a partial backup goes unwritten before it's taken for one a
-/// stopped run left.
-const PARTIAL_IDLE: Duration = Duration::from_secs(60 * 60);
 
 /// When nothing waits to be done: how long the daily check waits between.
 pub const DAILY_CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -807,8 +827,24 @@ mod tests {
             listed("bosh-x.backup", Kind::Daily, at),
             listed("bosh-x-before-restore.backup", Kind::BeforeRestore, at),
         ];
-        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x-before-restore.backup"));
-        assert_eq!(gone, ["bosh-x.backup"]);
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        assert!(gone.is_empty(), "the before-restore one has a place of its own");
+        all.push(listed("bosh-y.backup", Kind::Daily, at));
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        assert_eq!(gone, ["bosh-y.backup"], "the one just made is the day's, whatever the names say");
+    }
+
+    #[test]
+    fn the_state_before_a_restore_outlasts_that_days_backups() {
+        let at = 20_000 * DAY_MS + 10 * HOUR;
+        let mut all = vec![
+            listed("bosh-daily.backup", Kind::Daily, at + HOUR),
+            listed("bosh-restore2.backup", Kind::BeforeRestore, at),
+            listed("bosh-restore1.backup", Kind::BeforeRestore, at - DAY_MS),
+        ];
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-daily.backup"));
+        assert_eq!(gone, ["bosh-restore1.backup"], "an older one is an ordinary backup of its day");
+        assert_eq!(all.iter().find(|l| l.name == "bosh-restore2.backup").unwrap().kept_as, KeptAs::UntilNextRestore);
     }
 
     #[test]

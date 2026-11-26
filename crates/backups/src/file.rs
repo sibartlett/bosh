@@ -171,9 +171,11 @@ pub async fn write(source: Source<'_>, dir: &Path, name: &str) -> Result<(PathBu
 ///
 /// The partial file is this run's alone (`name.<run>.partial`), so a
 /// `bosh backup` beside the server never touches the server's, and it's
-/// made private before anything is copied into it. It's removed when the
-/// backup fails or is dropped part-way; the final name is taken without
-/// replacing a backup already there.
+/// made private before anything is copied into it. Beside it, this run
+/// holds a lock on `….partial.lock` while it works: a partial whose lock
+/// no one holds was left by a run that stopped, and the next backup
+/// removes it. It's removed when the backup fails or is dropped part-way;
+/// the final name is taken without replacing a backup already there.
 pub async fn write_staged(
     source: Source<'_>,
     dir: &Path,
@@ -181,81 +183,106 @@ pub async fn write_staged(
     checking: impl FnOnce() + Send,
 ) -> Result<(PathBuf, Info), FileError> {
     let partial = dir.join(format!("{name}.{}{}", source.run.simple(), names::PARTIAL));
-    let mut guard = PartialGuard(Some(partial.clone()));
+    let failed = |err| FileError::Write(partial.clone(), err);
+    let lock = lock_path(&partial);
+    let held = crate::fs::private_file(&lock).map_err(failed)?;
+    let mut guard = PartialGuard { partial: Some(partial.clone()), lock: lock.clone(), _held: held };
+    guard._held.try_lock().map_err(|err| failed(io::Error::other(err.to_string())))?;
     // Empty and private: `VACUUM INTO` takes an empty file, and the copy
     // is never readable by others, even in a shared folder.
-    crate::fs::private_file(&partial).map_err(|err| FileError::Write(partial.clone(), err))?;
+    crate::fs::private_file(&partial).map_err(failed)?;
     let info = write_partial(&source, &partial, checking).await?;
-    let keep = |err| FileError::Write(partial.clone(), err);
     let (from, dir, name) = (partial.clone(), dir.to_owned(), name.to_owned());
     let to = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
         std::fs::File::open(&from)?.sync_all()?;
         make_private(&from)?;
         let to = take_name(&from, &dir, &name)?;
-        sync_dir(&to)?;
+        // The backup is whole under its name: the folder not saved yet
+        // only puts that at risk in a power cut.
+        if let Err(err) = sync_dir(&to) {
+            tracing::warn!("the backups folder couldn't be saved after a backup: {err}");
+        }
         Ok(to)
     })
     .await
     .map_err(io::Error::other)
     .and_then(|r| r)
-    .map_err(keep)?;
-    guard.0 = None;
+    .map_err(failed)?;
+    guard.partial = None;
     Ok((to, info))
 }
 
-/// Removes the partial file unless the backup got its name.
-struct PartialGuard(Option<PathBuf>);
+/// The lock a run holds beside its partial file.
+fn lock_path(partial: &Path) -> PathBuf {
+    let mut lock = partial.as_os_str().to_owned();
+    lock.push(".lock");
+    PathBuf::from(lock)
+}
+
+/// Removes the partial file unless the backup got its name, and the lock
+/// beside it.
+struct PartialGuard {
+    partial: Option<PathBuf>,
+    lock: PathBuf,
+    _held: std::fs::File,
+}
 
 impl Drop for PartialGuard {
     fn drop(&mut self) {
-        if let Some(partial) = self.0.take() {
+        if let Some(partial) = self.partial.take() {
             let _ = std::fs::remove_file(partial);
         }
+        let _ = std::fs::remove_file(&self.lock);
     }
 }
 
 /// Gives `from` the name `dir/name`, or `name-2`… when that's taken, never
-/// replacing a file already there: by a hard link where the file system
-/// has them, which fails rather than replace.
+/// replacing a file already there: the name is claimed with an empty file
+/// made only if there's none (atomic, shares included), then the backup is
+/// renamed over its own claim.
 fn take_name(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
     for _ in 0..100 {
         let to = names::unique(dir, name);
-        match std::fs::hard_link(from, &to) {
-            Ok(()) => {
-                std::fs::remove_file(from)?;
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
+            Ok(claim) => {
+                drop(claim);
+                if let Err(err) = std::fs::rename(from, &to) {
+                    let _ = std::fs::remove_file(&to);
+                    return Err(err);
+                }
                 return Ok(to);
             }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-            // No hard links here (some shares): a rename, checked first.
-            Err(_) if to.exists() => {}
-            Err(_) => {
-                std::fs::rename(from, &to)?;
-                return Ok(to);
-            }
+            Err(err) => return Err(err),
         }
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free name for the backup"))
 }
 
-/// Removes partial backups in `dir` left by a run that stopped part-way
-/// (a crash, or a stop that couldn't wait), once nothing has written to
-/// them for `idle`: a `bosh backup` running beside the server keeps
-/// writing to its own.
-pub fn remove_stale_partials(dir: &Path, now: std::time::SystemTime, idle: Duration) {
+/// Removes partial backups in `dir` left by a run that stopped part-way (a
+/// crash, or a stop that couldn't wait): those whose lock no one holds. A
+/// `bosh backup` running beside the server holds its own.
+pub fn remove_stale_partials(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("bosh-") || !name.ends_with(names::PARTIAL) {
+        if !name.starts_with("bosh-") || !name.ends_with(names::PARTIAL) || !entry.path().is_file() {
             continue;
         }
-        let Ok(meta) = entry.metadata() else { continue };
-        let stale = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).is_some_and(|age| age >= idle);
-        if meta.is_file() && stale {
-            match std::fs::remove_file(entry.path()) {
-                Ok(()) => tracing::info!(partial = %entry.path().display(), "a backup left unfinished was removed"),
-                Err(err) => tracing::warn!("can't remove the unfinished backup {}: {err}", entry.path().display()),
-            }
+        let partial = entry.path();
+        let lock = lock_path(&partial);
+        let held = match std::fs::File::open(&lock) {
+            Ok(file) => file.try_lock().is_err(),
+            Err(_) => false,
+        };
+        if held {
+            continue;
         }
+        match std::fs::remove_file(&partial) {
+            Ok(()) => tracing::info!(partial = %partial.display(), "a backup left unfinished was removed"),
+            Err(err) => tracing::warn!("can't remove the unfinished backup {}: {err}", partial.display()),
+        }
+        let _ = std::fs::remove_file(&lock);
     }
 }
 
@@ -671,7 +698,7 @@ mod tests {
         let partial = dir.path().join("bosh-a.backup.1.partial");
         std::fs::write(&partial, "new").unwrap();
         let to = take_name(&partial, dir.path(), "bosh-a.backup").unwrap();
-        assert_eq!(to, dir.path().join("bosh-a-2.backup"));
+        assert_eq!(to, dir.path().join("bosh-a-2.backup"), "never over the one there");
         assert_eq!(std::fs::read_to_string(dir.path().join("bosh-a.backup")).unwrap(), "there first");
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
         assert!(!partial.exists());
