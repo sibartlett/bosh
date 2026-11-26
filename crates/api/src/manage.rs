@@ -479,6 +479,9 @@ pub(crate) async fn match_work(
     for library in libraries {
         publish(&state, library.id);
     }
+    // Its rating may have changed with the match, and with it who may see
+    // it, now playing too.
+    crate::profile_limits::end_what_isnt_seen(&state).await;
     // Its new pictures and people's photos.
     if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
         tracing::warn!("fetching pictures can't be queued: {err}");
@@ -579,8 +582,6 @@ pub(crate) async fn get_fields(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    // A rating changed changes who may see the work, now playing too.
-    crate::profile_limits::end_what_isnt_seen(&state).await;
     match provider_of(&state, work).await {
         Ok(provider) => Json(work_fields(fields, provider)).into_response(),
         Err(err) => internal(&err),
@@ -643,6 +644,8 @@ pub(crate) async fn change_fields(
         Err(err) => return internal(&err),
     };
     state.search.refresh();
+    // A rating changed changes who may see the work, now playing too.
+    crate::profile_limits::end_what_isnt_seen(&state).await;
     match provider_of(&state, work).await {
         Ok(provider) => Json(work_fields(fields, provider)).into_response(),
         Err(err) => internal(&err),

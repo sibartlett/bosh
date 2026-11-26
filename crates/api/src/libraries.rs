@@ -796,7 +796,9 @@ pub(crate) struct ScanStatus {
     listed: bool,
     /// The scans running: the files found, those new or changed to read
     /// and read, and those in their copies, ready to play (all found, once
-    /// done).
+    /// done). For a profile whose limits hide works, only the files of
+    /// works it sees, found and grouped alike: none to read, and
+    /// `seconds_left` none, so nothing hints at what's hidden.
     found: u64,
     to_read: u64,
     read: u64,
@@ -863,7 +865,22 @@ pub(crate) async fn scan_status(
     let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
     // Read apart: a scan may have begun between the two.
     let queued = queued || !running.is_empty();
-    Json(ScanStatus { queued, ..status_of(&running, now, counts) }).into_response()
+    let status = ScanStatus { queued, ..status_of(&running, now, counts) };
+    // A scan counts every file it finds, whatever work it turns out to be;
+    // a profile whose limits hide works is told only of the files of
+    // those it sees, so the counts hint at nothing hidden.
+    let status = if effective.access.rules().is_empty() || !status.scanning { status } else { seen_only(status) };
+    Json(status).into_response()
+}
+
+/// `status` as a profile whose limits hide works reads it: of the files
+/// found and ready, those of the works it sees, which are all ready
+/// (they're in copies); none to read, and no time left, which would come
+/// from the rest. Whether the scans have listed everything says nothing of
+/// what's hidden, and stays, so a client stops asking as it would.
+fn seen_only(status: ScanStatus) -> ScanStatus {
+    let files = u64::try_from(status.files).unwrap_or(0);
+    ScanStatus { found: files, to_read: 0, read: 0, grouped: files, seconds_left: None, ..status }
 }
 
 /// The status `running` scans make at `now`, with the library's `counts`.
@@ -1395,6 +1412,16 @@ mod tests {
         assert_eq!(status_of(&[one, quicker], 30_000, counts).seconds_left, Some(60));
         let unlisted = scan::ScanProgress { listed: false, ..progress(0, 0, None) };
         assert_eq!(status_of(&[unlisted], 30_000, counts).seconds_left, None, "still listing");
+    }
+
+    #[test]
+    fn a_profile_whose_limits_hide_works_is_told_only_of_the_files_it_sees() {
+        let counts = catalog::LibraryCounts { files: 120, identified: 100, fetched: 90 };
+        let status = seen_only(status_of(&[progress(400, 100, Some(10_000))], 30_000, counts));
+        assert!(status.scanning && status.listed);
+        assert_eq!((status.found, status.to_read, status.read, status.grouped), (120, 0, 0, 120));
+        assert_eq!(status.seconds_left, None);
+        assert_eq!((status.files, status.identified, status.fetched), (120, 100, 90));
     }
 
     #[test]

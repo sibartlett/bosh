@@ -16,6 +16,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     db: db::Db,
     clock: Arc<ManualClock>,
+    catalog: Catalog,
     search: Search,
     next: u128,
 }
@@ -37,7 +38,14 @@ async fn fixture() -> Fixture {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    Fixture { _dir: dir, db, clock, search: Search::new(catalog, jobs::CpuPool::new(1)), next: 1 }
+    Fixture {
+        _dir: dir,
+        db,
+        clock,
+        catalog: catalog.clone(),
+        search: Search::new(catalog, jobs::CpuPool::new(1)),
+        next: 1,
+    }
 }
 
 impl Fixture {
@@ -378,4 +386,23 @@ async fn results_stop_at_the_limit() {
         f.movie(&format!("Saw {n}"), None, 2004 + n).await;
     }
     assert_eq!(f.search.works("saw", PROFILE, &catalog::Access::everything(), 3).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_profiles_slips_follow_ages_the_servers_country_changes() {
+    let mut f = fixture().await;
+    f.catalog.set_defaults(None, Some("GB")).await.unwrap();
+    let matrix = f.movie("The Matrix", None, 1999).await;
+    // Rated without a country: the server's, so 8 in GB, 10 in the US.
+    f.sql("UPDATE works SET content_rating = 'PG', min_age = 8 WHERE id = ?1", matrix).await;
+    let nine = catalog::Access::new(None, vec![catalog::Rule { age: Some(9), ..catalog::Rule::default() }]);
+    let found = |f: &Fixture| {
+        let (search, nine) = (f.search.clone(), nine.clone());
+        async move { search.works("matirx", PROFILE, &nine, 40).await.unwrap().len() }
+    };
+    f.search.build().await.unwrap();
+    assert_eq!(found(&f).await, 1);
+    f.catalog.set_defaults(None, Some("US")).await.unwrap();
+    assert!(f.search.build().await.unwrap(), "the ages changed: built again");
+    assert_eq!(found(&f).await, 0);
 }

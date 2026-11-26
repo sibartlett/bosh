@@ -143,6 +143,9 @@ pub(crate) async fn change_server(
             return invalid(field, why);
         }
     }
+    // The country as it was, to tell whether it changed: read apart, an
+    // unreadable one counts as changed.
+    let old_country = state.catalog.defaults().await.ok().map(|d| d.country);
     // The name and the language and country are saved together, or none
     // of them; what the language and country move is followed up at once,
     // below.
@@ -165,6 +168,11 @@ pub(crate) async fn change_server(
     }
     // The words people read follow the server's language too.
     crate::language::forget_server_language(&state);
+    // Ratings given without a country read the server's: who may see
+    // those works, now playing too, may have changed.
+    if change.country.as_deref().is_some_and(|c| old_country.as_deref() != Some(c)) {
+        crate::profile_limits::end_what_isnt_seen(&state).await;
+    }
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
         if !libraries.is_empty() {

@@ -288,6 +288,9 @@ impl Api {
     /// Plays works through `playback`: without it, playing answers
     /// `unavailable`.
     pub fn with_playback(self, playback: playback::Playback) -> Self {
+        // Each session starting reads its profile's limits again, whichever
+        // API it starts through (accounts.md#limits).
+        playback.set_limits(Arc::new(profile_limits::LimitsNow(self.state.seer.clone())));
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
         self
@@ -347,6 +350,14 @@ impl Api {
     /// else, so there's never a second one to fall out of step.
     pub fn server_language(&self) -> i18n::ServerLanguage {
         self.state.server_language.clone()
+    }
+
+    /// Ends the sessions playing what their profile's limits no longer let
+    /// through: for changes to works' ratings made outside the API (a
+    /// match, a refresh, a scan), as the API does for its own
+    /// (accounts.md#limits).
+    pub async fn end_what_isnt_seen(&self) {
+        profile_limits::end_what_isnt_seen(&self.state).await;
     }
 
     /// What each profile may see and play, for the server's other parts

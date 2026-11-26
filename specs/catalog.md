@@ -708,7 +708,12 @@ From Pley's search, which finds what people mean through slips.
 - **How**: an FTS5 index for words as typed, and an index of every word of
   every name and its pieces for slips, kept in memory, rebuilt from the
   catalog's changes ([Changes](#changes)) at most every 30 seconds, never
-  written to the database or backups. It's built in the background after
+  written to the database or backups. The index knows each name's work,
+  its libraries, age and labels, so a profile's slips come only from the
+  works it sees: a word only a hidden work has never stands for what was
+  typed, nor takes a place among the closest words from one it sees. Which
+  works each limits see is worked out once for each index, for the last 8
+  limits searched with. It's built in the background after
   start, so start never waits for it; until it's ready, search finds words
   as typed only, through FTS5. At the [target library
   size](overview.md#quality-targets), it stays within the memory target, and

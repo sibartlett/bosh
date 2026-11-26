@@ -523,3 +523,100 @@ async fn who_reads_and_sets_limits_and_labels() {
     let (_, kids) = s.get("kid", &page).await;
     assert!(kids.get("labels").is_none() && !kids.to_string().contains("Pixar"), "{kids}");
 }
+
+#[tokio::test]
+async fn a_work_merged_past_fifty_labels_keeps_them_and_can_lose_them() {
+    let s = server().await;
+    // As a merge leaves them: more than a work may be given.
+    let mut tx = s.db.write().await.unwrap();
+    for n in 0..55 {
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', ?2, ?3)")
+            .bind(s.heat)
+            .bind(format!("L{n}"))
+            .bind(n)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let labels = format!("/api/v1/works/{}/labels", s.heat);
+    let some = |range: std::ops::Range<i32>| range.map(|n| format!("l{n}")).collect::<Vec<_>>();
+    // Taking some off is fine, though still past 50.
+    let fewer = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": some(1..55) }))).await;
+    assert_eq!(fewer.status(), StatusCode::OK);
+    assert_eq!(json(fewer).await["items"].as_array().unwrap().len(), 54);
+    // Adding one isn't, until it's within 50.
+    let mut more = some(1..55);
+    more.push("New".into());
+    let more = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": more }))).await;
+    assert_eq!(more.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let mut within = some(1..50);
+    within.push("New".into());
+    let within = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": within }))).await;
+    assert_eq!(within.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ratings_say_what_they_mean_and_a_limit_on_one_gone_says_so() {
+    let s = server().await;
+    let (status, systems) = s.get("kid", "/api/v1/limits/ratings").await;
+    assert_eq!(status, StatusCode::OK);
+    let gb = systems["items"].as_array().unwrap().iter().find(|c| c["country"] == "GB").unwrap();
+    assert_eq!(gb["ratings"][0], json!({ "rating": "U", "age": 0, "meaning": "Suitable for all" }));
+    assert_eq!(gb["ratings"][2], json!({ "rating": "12A", "age": 12, "meaning": "Suitable for 12 and over" }));
+    // A limit set to a rating since taken out of the table.
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "rating", "country": "GB", "rating": "12A" } })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s.get("sam", &limits).await.1["rating_unknown"], json!(false));
+    let gone = json!({ "age": { "how": "rating", "country": "GB", "rating": "13B" } }).to_string();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profile_limits SET limits = ?2 WHERE profile_id = ?1")
+        .bind(KID.profile)
+        .bind(gone)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, read) = s.get("sam", &limits).await;
+    assert_eq!(read["rating_unknown"], json!(true), "{read}");
+    assert_eq!(read["limits"]["age"]["rating"], "13B", "kept as set");
+}
+
+#[tokio::test]
+async fn a_rating_edited_ends_what_it_now_keeps_out() {
+    let s = server().await;
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 12 } })).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, played) = s.play("kid").await;
+    assert_eq!(status, StatusCode::OK, "{played}");
+    let report = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+    let playing = Some(json!({ "position_ms": 5_000, "state": "playing" }));
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    // Reading the fields changes nothing.
+    let fields = format!("/api/v1/works/{}/fields", s.toy_story);
+    assert_eq!(s.get("owner", &fields).await.0, StatusCode::OK);
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    // Rated R now: above the kid's 12.
+    let edit = s.send("owner", Method::PATCH, &fields, Some(json!({ "set": { "content_rating": "R" } }))).await;
+    assert_eq!(edit.status(), StatusCode::OK);
+    assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn the_api_ends_what_a_match_or_refresh_rated_out_of_reach() {
+    let s = server().await;
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 12 } })).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, played) = s.play("kid").await;
+    assert_eq!(status, StatusCode::OK, "{played}");
+    let report = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+    let playing = Some(json!({ "position_ms": 5_000, "state": "playing" }));
+    // As a refresh writes it, outside the API.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET min_age = 17 WHERE id = ?1").bind(s.toy_story).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+    s.api.end_what_isnt_seen().await;
+    assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
+}

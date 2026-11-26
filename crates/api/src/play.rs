@@ -823,7 +823,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
             }
             response
         }
-        StreamAnswer::File { source, path, size, content_type } => {
+        StreamAnswer::File { source, path, size, content_type, cut } => {
             let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
                 None | Some(Ranged::Whole) => None,
                 Some(Ranged::Part(part)) => Some(part),
@@ -844,7 +844,8 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
                 Body::empty()
             } else {
                 match source.read(&path, read).await {
-                    Ok(bytes) => Body::from_stream(bytes.map_err(io::Error::other)),
+                    // Stopped short once the profile's limits end the session.
+                    Ok(bytes) => Body::from_stream(cut.guard(bytes.map_err(io::Error::other))),
                     Err(SourceError::NotFound) => return ApiError::not_found().into_response(),
                     Err(err) => {
                         tracing::warn!("a stream's file can't be read: {err}");

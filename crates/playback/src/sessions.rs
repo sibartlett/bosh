@@ -97,6 +97,68 @@ pub struct Playback {
     inner: Arc<Inner>,
 }
 
+/// What a profile's limits let it reach now, read again as each session
+/// starts: the limits a play request carries were read before it, and may
+/// have changed since (accounts.md#limits). The API gives it from the
+/// limits part as it's given playback (`Api::with_playback`); without it, a
+/// request's limits are all there is.
+pub trait LimitsNow: Send + Sync + 'static {
+    /// `profile`'s access now; an error when it can't be read, which ends
+    /// the session rather than let it play past its limits.
+    fn access<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>>;
+}
+
+/// Whether a file being sent was cut off: its session ended because the
+/// profile's limits no longer let it through (accounts.md#limits). Other
+/// ends leave a response already being sent to run on.
+#[derive(Clone)]
+pub struct Cut(watch::Receiver<bool>);
+
+impl Cut {
+    /// One never cut off.
+    pub fn never() -> Self {
+        Self(watch::channel(false).1)
+    }
+
+    /// `body`, ending in an error once its session is cut off, so a
+    /// response being sent stops short rather than run to its end.
+    pub fn guard<S>(self, body: S) -> BoxStream<'static, Result<Bytes, io::Error>>
+    where
+        S: futures_util::Stream<Item = Result<Bytes, io::Error>> + Send + 'static,
+    {
+        use futures_util::StreamExt;
+        let body = body.boxed();
+        Box::pin(futures_util::stream::unfold((body, Some(self.0)), |(mut body, cut)| async move {
+            let Some(mut cut) = cut else {
+                return body.next().await.map(|item| (item, (body, None)));
+            };
+            // `Ok`: the body's next; `Err`: the watch ended, cut off or not.
+            let next = tokio::select! {
+                biased;
+                ended = cut.wait_for(|cut| *cut) => Err(ended.is_ok()),
+                item = body.next() => Ok(item),
+            };
+            let ended = match next {
+                Ok(item) => return item.map(|item| (item, (body, Some(cut)))),
+                Err(ended) => ended,
+            };
+            if ended {
+                let rest: BoxStream<'static, Result<Bytes, io::Error>> = Box::pin(futures_util::stream::empty());
+                return Some((Err(cut_off()), (rest, None)));
+            }
+            // The session is forgotten without being cut off: it runs on.
+            body.next().await.map(|item| (item, (body, None)))
+        }))
+    }
+}
+
+fn cut_off() -> io::Error {
+    io::Error::other("the session was ended: the profile's limits no longer let it through")
+}
+
 struct Inner {
     context: Context,
     db: db::Db,
@@ -112,6 +174,8 @@ struct Inner {
     /// One write of progress at a time, each taken as it is then, so a
     /// later position is never overwritten by an earlier one.
     writing: tokio::sync::Mutex<()>,
+    /// Profiles' limits now, read again as each session starts.
+    limits: std::sync::OnceLock<Arc<dyn LimitsNow>>,
 }
 
 #[derive(Default)]
@@ -165,6 +229,8 @@ struct Session {
     subtitles_asked: Option<Option<i64>>,
     /// The copy's parts, in order: one for a copy of one file.
     parts: Vec<SessionPart>,
+    /// Set once the profile's limits end it: its files being sent stop.
+    cut: watch::Sender<bool>,
 }
 
 /// A part of the copy a session plays.
@@ -618,7 +684,7 @@ impl Unplayable {
 /// What a stream's address answers.
 pub enum StreamAnswer {
     /// The file, from its source: the caller reads the range asked for.
-    File { source: Arc<dyn Source>, path: SourcePath, size: u64, content_type: &'static str },
+    File { source: Arc<dyn Source>, path: SourcePath, size: u64, content_type: &'static str, cut: Cut },
     /// A playlist or segment from the transcoder.
     Hls { content_type: String, length: Option<u64>, body: BoxStream<'static, Result<Bytes, io::Error>> },
     /// Text subtitles as WebVTT, from the transcoder: all of them, or
@@ -711,7 +777,16 @@ impl Playback {
                 changing: tokio::sync::Mutex::new(()),
                 state: Mutex::new(state),
                 writing: tokio::sync::Mutex::new(()),
+                limits: std::sync::OnceLock::new(),
             }),
+        }
+    }
+
+    /// Reads profiles' limits again from `limits` as each session starts,
+    /// from now on. Set once, before anything plays; a second is ignored.
+    pub fn set_limits(&self, limits: Arc<dyn LimitsNow>) {
+        if self.inner.limits.set(limits).is_err() {
+            tracing::warn!("playback's limits were set twice: the first stay");
         }
     }
 
@@ -729,8 +804,21 @@ impl Playback {
     pub async fn play(&self, who: Who, mut request: PlayRequest) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
         let profile = request.profile.clone().bounded();
-        let work =
+        let mut work =
             self.inner.catalog.work_to_play(&request.limits.access, request.work).await?.ok_or(PlayError::NotFound)?;
+        // The request's limits were read before it; read again now, the
+        // copies both reach are the ones it may play, so a change made
+        // meanwhile refuses it before the device's session is ended.
+        if let Some(now) = self.limits_now(who.profile).await? {
+            let reached = self.inner.catalog.work_to_play(&now, request.work).await?.ok_or(PlayError::NotFound)?;
+            let had = !work.copies.is_empty();
+            work.copies.retain(|c| reached.copies.iter().any(|r| r.id == c.id));
+            // A work with no copy at all answers as it would without
+            // limits.
+            if had && work.copies.is_empty() {
+                return Err(PlayError::NotFound);
+            }
+        }
         // A copy asked for that's offline, or that the profile doesn't
         // reach (or that isn't one), leaves the copy to the server, which
         // says so: Play plays what it can. One out of reach answers as one
@@ -812,6 +900,7 @@ impl Playback {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
                     });
                     let mut played = self.register(who, &request, started).await?;
+                    self.still_allowed(who, work.id, &played).await?;
                     self.asked(who, &asking).await;
                     self.subtitles_asked(who, &work, &request, &candidate).await;
                     played.audio = candidate.decision.audio;
@@ -837,6 +926,52 @@ impl Playback {
             }
         }
         Err(no_stream.unwrap_or(PlayError::Unavailable(why)))
+    }
+
+    /// Whether the session just started still plays within the profile's
+    /// limits as they are now: they may have changed since the request's
+    /// were read. A change made before this reads them is seen here; one
+    /// made after finds the session running and ends it, as limits changed
+    /// do (accounts.md#limits). So no play slips through a change. One that
+    /// no longer may is ended, and answers as a work that isn't there.
+    async fn still_allowed(&self, who: Who, work: Uuid, played: &Played) -> Result<(), PlayError> {
+        // Limits that can't be read, or a catalog that can't be, leave it to
+        // play, as for sessions already running: the check before it
+        // started refused on those.
+        let access = match self.limits_now(who.profile).await {
+            Ok(Some(access)) => access,
+            Ok(None) | Err(_) => return Ok(()),
+        };
+        // As the copy's work now: the work asked for may have been merged
+        // into another meanwhile.
+        match self.reaches(&access, work, played.copy).await {
+            Ok(false) => {
+                self.discard(who.profile, played.session).await;
+                Err(PlayError::NotFound)
+            }
+            Ok(true) => Ok(()),
+            Err(err) => {
+                tracing::warn!(session = %played.session, %work, "a session can't be checked against its limits: {err}");
+                Ok(())
+            }
+        }
+    }
+
+    /// The profile's access as its limits are now, where the limits are
+    /// read again ([`Playback::set_limits`]) and hold it to anything; an
+    /// error when they can't be read, which refuses the play.
+    async fn limits_now(&self, profile: Uuid) -> Result<Option<catalog::Access>, PlayError> {
+        let Some(limits) = self.inner.limits.get() else { return Ok(None) };
+        match limits.access(profile).await {
+            Ok(access) if access.is_everything() => Ok(None),
+            Ok(access) => Ok(Some(access)),
+            Err(err) => {
+                tracing::warn!(%profile, "a profile's limits can't be read to play: {err}");
+                Err(PlayError::Catalog(CatalogError::Db(sqlx::Error::Protocol(format!(
+                    "the profile's limits can't be read: {err}"
+                )))))
+            }
+        }
     }
 
     /// The quality a request plays at: the one asked for (kept as the
@@ -1357,6 +1492,7 @@ impl Playback {
             }),
             subtitles_asked: candidate.asked,
             parts,
+            cut: watch::channel(false).0,
         };
         Ok((session, adaptive))
     }
@@ -1706,13 +1842,13 @@ impl Playback {
     /// give, and a copy of several parts only those of its joined
     /// playlists.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
-        let (stream, subtitles, parts) = {
+        let (stream, subtitles, parts, cut) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
             }
-            (session.stream.clone(), session.subtitles, session.parts.clone())
+            (session.stream.clone(), session.subtitles, session.parts.clone(), Cut(session.cut.subscribe()))
         };
         if file == SUBTITLES_FILE {
             let Some(_) = subtitles.filter(|s| s.delivery == Delivery::Beside) else {
@@ -1726,7 +1862,7 @@ impl Playback {
         match stream {
             Stream::Files(files) => match files.into_iter().find(|f| f.name == file) {
                 Some(FilePart { source, path, size, content_type, .. }) => {
-                    Ok(StreamAnswer::File { source, path, size, content_type })
+                    Ok(StreamAnswer::File { source, path, size, content_type, cut })
                 }
                 None => Err(StreamError::NotFound),
             },
@@ -2046,55 +2182,44 @@ impl Playback {
         }
     }
 
-    /// The profiles with a session playing now.
-    pub fn live_profiles(&self) -> Vec<Uuid> {
+    /// The profiles with a session that limits changed would end, or
+    /// whose files being sent they'd stop: playing now, or ended but not
+    /// yet forgotten nor cut off ([`Playback::end_unseen`]).
+    pub fn profiles_to_check(&self) -> Vec<Uuid> {
         let state = self.state();
-        let mut profiles: Vec<Uuid> =
-            state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.profile).collect();
+        let mut profiles: Vec<Uuid> = state.sessions.values().filter(|s| !*s.cut.borrow()).map(|s| s.profile).collect();
         profiles.sort_unstable();
         profiles.dedup();
         profiles
     }
 
-    /// Ends `profile`'s sessions whose work or copy `access` no longer
-    /// reaches, writing their progress: limits changed apply to what plays
-    /// now as well (accounts.md#limits). A session whose work can't be
-    /// read (merged into another meanwhile, or the catalog busy) is left
-    /// to play. How many ended.
+    /// Ends `profile`'s sessions whose copy `access` no longer reaches, as
+    /// a copy of the work it's one of now (a work merged into another is
+    /// read as that one), writing their progress, and stops their files
+    /// being sent: limits changed apply to what plays now as well
+    /// (accounts.md#limits). Sessions ended already but not yet forgotten
+    /// have their files stopped too. A session that can't be checked (the
+    /// catalog busy) is left to play. How many ended.
     pub async fn end_unseen(&self, profile: Uuid, access: &catalog::Access) -> usize {
         if access.is_everything() {
             return 0;
         }
-        let live: Vec<(Uuid, Uuid, Uuid)> = {
+        // Those ended already too, until they're forgotten: a file of
+        // theirs may still be being sent.
+        let sessions: Vec<(Uuid, Uuid, Uuid)> = {
             let state = self.state();
             state
                 .sessions
                 .values()
-                .filter(|s| s.ended.is_none() && s.profile == profile)
+                .filter(|s| s.profile == profile && !*s.cut.borrow())
                 .map(|s| (s.id, s.work, s.copy))
                 .collect()
         };
-        let catalog = &self.inner.catalog;
-        let everything = catalog::Access::everything();
         let mut unseen = Vec::new();
-        for (id, work, copy) in live {
-            let has =
-                |found: &Option<WorkToPlay>| found.as_ref().is_some_and(|w| w.copies.iter().any(|c| c.id == copy));
-            let reached = match catalog.work_to_play(access, work).await {
-                Ok(found) => has(&found),
-                Err(err) => {
-                    tracing::warn!(session = %id, "a session can't be checked against its profile's limits: {err}");
-                    continue;
-                }
-            };
-            if reached {
-                continue;
-            }
-            // Ended only when the copy is still the work's: one whose work
-            // went (merged into another) isn't known to be out of reach.
-            match catalog.work_to_play(&everything, work).await {
-                Ok(found) if has(&found) => unseen.push(id),
-                Ok(_) => {}
+        for (id, work, copy) in sessions {
+            match self.reaches(access, work, copy).await {
+                Ok(false) => unseen.push(id),
+                Ok(true) => {}
                 Err(err) => {
                     tracing::warn!(session = %id, "a session can't be checked against its profile's limits: {err}");
                 }
@@ -2103,6 +2228,12 @@ impl Playback {
         let ended: Vec<Ended> = {
             let now = self.now();
             let mut state = self.state();
+            // Its files being sent stop too.
+            for id in &unseen {
+                if let Some(session) = state.sessions.get(id) {
+                    session.cut.send_replace(true);
+                }
+            }
             unseen.iter().filter_map(|id| end(&mut state, *id, now)).collect()
         };
         let count = ended.len();
@@ -2118,6 +2249,23 @@ impl Playback {
             futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
         });
         count
+    }
+
+    /// Whether `access` reaches `copy` of `work`, as a copy of the work
+    /// it's one of now: a session's work may have been merged into another
+    /// since. A copy gone (a scan regrouped its files) goes by `work`, if
+    /// that's still there; with both gone, it isn't known to be out of
+    /// reach.
+    async fn reaches(&self, access: &catalog::Access, work: Uuid, copy: Uuid) -> Result<bool, CatalogError> {
+        let catalog = &self.inner.catalog;
+        let Some(now) = catalog.work_of_copy(copy).await? else {
+            if catalog.work_to_play(&catalog::Access::everything(), work).await?.is_none() {
+                return Ok(true);
+            }
+            return Ok(catalog.work_to_play(access, work).await?.is_some());
+        };
+        let found = catalog.work_to_play(access, now).await?;
+        Ok(found.is_some_and(|w| w.copies.iter().any(|c| c.id == copy)))
     }
 
     /// Ends every session, writing their progress: at the server's stop.

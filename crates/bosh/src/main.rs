@@ -279,6 +279,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // country changes.
         let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
         let works_changes = (matcher.changes(), fetcher.changes(), refresher.changes());
+        // What can change works' ratings, and so who may see them, outside
+        // the API: sessions playing what that keeps out end
+        // (accounts.md#limits).
+        let ratings_changes = (matcher.changes(), refresher.changes(), scanner.changes());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -397,6 +401,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone()));
+        tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
@@ -698,6 +703,30 @@ async fn send_works_changes(
             metadata::WorksChange::Library(library) => api::Event::works_changed(Some(library)),
             metadata::WorksChange::Pictures => api::Event::works_changed(None),
         });
+    }
+}
+
+/// Ends the sessions playing what their profile's limits no longer let
+/// through, once matching, a refresh or a scan has changed works (their
+/// ratings among them). Changes that come together are checked once.
+async fn end_what_ratings_keep_out(
+    (mut matched, mut refreshed, mut scanned): (
+        tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
+        tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
+        tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
+    ),
+    api: api::Api,
+) {
+    loop {
+        tokio::select! {
+            Some(_) = matched.recv() => {}
+            Some(_) = refreshed.recv() => {}
+            // A scan's end: an NFO's rating may have changed.
+            Some(change) = scanned.recv() => if change.running { continue },
+            else => return,
+        }
+        while matched.try_recv().is_ok() || refreshed.try_recv().is_ok() || scanned.try_recv().is_ok() {}
+        api.end_what_isnt_seen().await;
     }
 }
 

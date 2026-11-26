@@ -9,6 +9,11 @@
 //! the background and again from the catalog's changes at most every
 //! [`BUILD_EVERY`]; until it's built, words are found as typed only.
 //!
+//! The index knows each name's work and what an [`Access`] reads of it, so
+//! a profile's slips come only from the names of works it sees: a word
+//! only a hidden work has never stands for what was typed, nor takes the
+//! place of one it sees (catalog.md#search).
+//!
 //! So far it finds works by their titles, sort and original titles and
 //! aliases; people, collections and Live TV come with them.
 
@@ -24,6 +29,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
+use crate::access::WorkAccess;
 use crate::{Access, Catalog, CatalogError};
 
 /// What a kind's results come to unless the request says.
@@ -45,6 +51,9 @@ const SLIPS_AT_MOST: usize = 16;
 const SPLITS_AT_MOST: usize = 4;
 /// Names alike enough that are looked up, at most.
 const ALIKE_AT_MOST: usize = 200;
+/// Accesses whose works seen are kept, for the index they were worked out
+/// on: a household has a few.
+const SEEN_KEPT: usize = 8;
 /// A year at the end of a query is one of these.
 const YEARS: std::ops::RangeInclusive<i64> = 1800..=2199;
 
@@ -72,6 +81,8 @@ struct Inner {
     catalog: Catalog,
     cpu: CpuPool,
     words: RwLock<Option<Arc<Words>>>,
+    /// The works each access sees of the index, latest used last.
+    seen: Mutex<Vec<(Access, Arc<Seen>)>>,
     building: AtomicBool,
     /// When a build last started, or last made a new index, on the clock's
     /// `elapsed`.
@@ -86,6 +97,7 @@ impl Search {
                 catalog,
                 cpu,
                 words: RwLock::new(None),
+                seen: Mutex::new(Vec::new()),
                 building: AtomicBool::new(false),
                 checked: Mutex::new(None),
             }),
@@ -143,8 +155,48 @@ impl Search {
                 .into_iter()
                 .map(|row| (row.id, row.name))
                 .collect();
+        // What an access reads of each named work: its kind, age and
+        // labels (its show's), and its libraries.
+        let mut works: HashMap<Uuid, Indexed> = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.min_age FROM works w
+               WHERE w.id IN (SELECT id FROM search_names WHERE kind = 'work')"#
+        )
+        .fetch_all(&mut *read)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let min_age = row.min_age.and_then(|a| u8::try_from(a).ok());
+            (
+                row.id,
+                Indexed { access: WorkAccess { kind: row.kind, min_age, labels: Vec::new() }, ..Indexed::default() },
+            )
+        })
+        .collect();
+        let labels = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", t.value FROM works w
+               JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
+               WHERE w.id IN (SELECT id FROM search_names WHERE kind = 'work')"#
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in labels {
+            if let Some(work) = works.get_mut(&row.id) {
+                work.access.labels.push(row.value);
+            }
+        }
+        let libraries = sqlx::query!(
+            r#"SELECT work_id AS "id!: Uuid", library_id AS "library!: Uuid" FROM library_works
+               WHERE work_id IN (SELECT id FROM search_names WHERE kind = 'work')"#
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in libraries {
+            if let Some(work) = works.get_mut(&row.id) {
+                work.libraries.push(row.library);
+            }
+        }
         drop(read);
-        let words = self.inner.cpu.run(move || Words::build(seq, &names)).await?;
+        let words = self.inner.cpu.run(move || Words::build(seq, &names, works)).await?;
         let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
         // A build that read the catalog earlier never replaces a later
         // one's.
@@ -214,9 +266,10 @@ impl Search {
         let Some(index) = self.words().filter(|_| !words.is_empty() && !words.iter().any(|w| has_cjk(w))) else {
             return Ok(Vec::new());
         };
+        let seen = self.seen(&index, access).await?;
         let asked = words.concat();
         let ours: Vec<char> = asked.chars().collect();
-        let alike = self.inner.cpu.run(move || index.alike(&asked)).await?;
+        let alike = self.inner.cpu.run(move || index.alike(&asked, &seen)).await?;
         let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
         // The index may be older than the names: each work is kept only if
         // a name it has now is alike enough, so a name gone finds nothing.
@@ -259,17 +312,25 @@ impl Search {
             found.truncate(limit);
             return Ok(found);
         };
-        // Slips, when a word is one nothing has or the words as typed find
-        // nothing; what they find comes after, the closest first.
-        let unknown = words.iter().any(|w| !index.has_prefix(w));
-        if unknown || found.is_empty() {
-            let (asked, index_) = (words.to_vec(), index.clone());
-            let slips = self.inner.cpu.run(move || index_.slips(&asked)).await?;
+        // Slips, when a word is one nothing it sees has or the words as
+        // typed find nothing; what they find comes after, the closest
+        // first.
+        // On the processor pool: for a profile that sees little, whether a
+        // word is one it has may look through many.
+        let seen = self.seen(&index, access).await?;
+        let (asked, nothing_found) = (words.to_vec(), found.is_empty());
+        let slips = self
+            .inner
+            .cpu
+            .run(move || {
+                let unknown = asked.iter().any(|w| !index.has_prefix(w, &seen));
+                if unknown || nothing_found { index.slips(&asked, &seen) } else { None }
+            })
+            .await?;
+        if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
-            if let Some(slips) = slips {
-                let names = catalog.names_matching(&slips, year, profile, access).await?;
-                found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
-            }
+            let names = catalog.names_matching(&slips, year, profile, access).await?;
+            found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
         Ok(found)
@@ -277,6 +338,37 @@ impl Search {
 
     fn words(&self) -> Option<Arc<Words>> {
         self.inner.words.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The works of `index` that `access` sees: worked out once for each
+    /// access and index, the last [`SEEN_KEPT`] kept.
+    async fn seen(&self, index: &Arc<Words>, access: &Access) -> Result<Arc<Seen>, CatalogError> {
+        if access.is_everything() {
+            return Ok(Arc::new(Seen::all()));
+        }
+        {
+            let mut kept = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(at) = kept.iter().position(|(a, s)| a == access && s.seq == index.seq) {
+                let found = kept.remove(at);
+                let seen = found.1.clone();
+                kept.push(found);
+                return Ok(seen);
+            }
+        }
+        let (index_, access_) = (index.clone(), access.clone());
+        let seen = Arc::new(self.inner.cpu.run(move || index_.seen_by(&access_)).await?);
+        // Kept for the newest index only: one worked out on an index since
+        // replaced is used this once.
+        let mut kept = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.words().is_some_and(|newest| newest.seq > index.seq) {
+            return Ok(seen);
+        }
+        kept.retain(|(a, s)| s.seq >= index.seq && !(a == access && s.seq == index.seq));
+        if kept.len() >= SEEN_KEPT {
+            kept.remove(0);
+        }
+        kept.push((access.clone(), seen.clone()));
+        Ok(seen)
     }
 
     fn checked(&self) -> Option<Duration> {
@@ -717,23 +809,58 @@ fn slips_for(len: usize) -> u32 {
     if len >= 8 { 2 } else { 1 }
 }
 
-/// The index of slips: every word of every name, and every name's letters.
-/// Kept in memory, never written to the database.
+/// Which of an index's works an access sees, by their place.
+struct Seen {
+    /// `None`: all of them.
+    works: Option<Vec<bool>>,
+    /// The index's change counter it was worked out at.
+    seq: i64,
+}
+
+impl Seen {
+    fn all() -> Self {
+        Self { works: None, seq: 0 }
+    }
+
+    fn has(&self, work: u32) -> bool {
+        self.works
+            .as_ref()
+            .is_none_or(|seen| usize::try_from(work).ok().and_then(|w| seen.get(w)).copied() == Some(true))
+    }
+}
+
+/// A named work, as an access reads it.
+#[derive(Default)]
+struct Indexed {
+    access: WorkAccess,
+    libraries: Vec<Uuid>,
+}
+
+/// The index of slips: every word of every name, and every name's letters,
+/// each with the works that have it. Kept in memory, never written to the
+/// database.
 struct Words {
     /// The catalog's change counter it was built at.
     seq: i64,
     /// Every word, in order, for whether one starts with what's typed.
     sorted: Vec<Box<str>>,
+    /// The works whose names have each word of `sorted`, by their place
+    /// in `works`.
+    holders: Vec<Box<[u32]>>,
     /// Every word of 4 letters or more that isn't a number, by its first
-    /// letter.
-    by_first: HashMap<char, Vec<Box<str>>>,
-    /// Each name's letters, without spaces, with its work.
-    names: Vec<(Uuid, Box<[char]>)>,
+    /// letter, as its place in `sorted`.
+    by_first: HashMap<char, Vec<u32>>,
+    /// Each name's letters, without spaces, with its work's place.
+    names: Vec<(u32, Box<[char]>)>,
+    /// The works, by place.
+    works: Vec<(Uuid, Indexed)>,
 }
 
 impl Words {
-    fn build(seq: i64, names: &[(Uuid, String)]) -> Self {
-        let mut all: HashSet<Box<str>> = HashSet::new();
+    fn build(seq: i64, names: &[(Uuid, String)], mut indexed: HashMap<Uuid, Indexed>) -> Self {
+        let mut works: Vec<(Uuid, Indexed)> = Vec::new();
+        let mut places: HashMap<Uuid, u32> = HashMap::new();
+        let mut all: HashMap<Box<str>, Vec<u32>> = HashMap::new();
         let mut letters = Vec::with_capacity(names.len());
         for (work, name) in names {
             // Chinese and Japanese have no slips: their words are left out.
@@ -741,38 +868,64 @@ impl Words {
             if words.is_empty() {
                 continue;
             }
-            letters.push((*work, words.concat().chars().collect::<Box<[char]>>()));
-            all.extend(words.into_iter().map(String::into_boxed_str));
+            let place = *places.entry(*work).or_insert_with(|| {
+                works.push((*work, indexed.remove(work).unwrap_or_default()));
+                u32::try_from(works.len() - 1).unwrap_or(u32::MAX)
+            });
+            letters.push((place, words.concat().chars().collect::<Box<[char]>>()));
+            for word in words {
+                let holders = all.entry(word.into_boxed_str()).or_default();
+                if holders.last() != Some(&place) {
+                    holders.push(place);
+                }
+            }
         }
-        let mut by_first: HashMap<char, Vec<Box<str>>> = HashMap::new();
-        for word in &all {
+        let mut sorted: Vec<(Box<str>, Vec<u32>)> = all.into_iter().collect();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut by_first: HashMap<char, Vec<u32>> = HashMap::new();
+        for (at, (word, _)) in sorted.iter().enumerate() {
             if word.chars().count() >= 4
                 && !word.chars().all(|c| c.is_ascii_digit())
                 && let Some(first) = word.chars().next()
             {
-                by_first.entry(first).or_default().push(word.clone());
+                by_first.entry(first).or_default().push(u32::try_from(at).unwrap_or(u32::MAX));
             }
         }
-        let mut sorted: Vec<Box<str>> = all.into_iter().collect();
-        sorted.sort();
-        Self { seq, sorted, by_first, names: letters }
+        let (sorted, holders) = sorted.into_iter().map(|(word, works)| (word, works.into_boxed_slice())).unzip();
+        Self { seq, sorted, holders, by_first, names: letters, works }
     }
 
-    /// Whether a word starts with `typed`.
-    fn has_prefix(&self, typed: &str) -> bool {
-        let at = self.sorted.partition_point(|w| &**w < typed);
-        self.sorted.get(at).is_some_and(|w| w.starts_with(typed))
+    /// The works `access` sees: in a library it sees, and let through by
+    /// its rules, as the catalog's queries check them.
+    fn seen_by(&self, access: &Access) -> Seen {
+        let seen = self
+            .works
+            .iter()
+            .map(|(_, work)| work.libraries.iter().any(|l| access.sees_library(*l)) && access.allows(&work.access))
+            .collect();
+        Seen { works: Some(seen), seq: self.seq }
     }
 
-    fn has(&self, word: &str) -> bool {
-        self.sorted.binary_search_by(|w| (**w).cmp(word)).is_ok()
+    /// Whether a work `seen` has the word at `at` of `sorted`.
+    fn seen_at(&self, at: usize, seen: &Seen) -> bool {
+        self.holders.get(at).is_some_and(|works| works.iter().any(|w| seen.has(*w)))
     }
 
-    /// An FTS5 query for `query` with its slips: each word nothing has
-    /// standing for the closest words that exist, words written together
-    /// read apart and words written apart read together. None if a word
-    /// stands for nothing.
-    fn slips(&self, query: &[String]) -> Option<String> {
+    /// Whether a word of a work `seen` starts with `typed`.
+    fn has_prefix(&self, typed: &str, seen: &Seen) -> bool {
+        let from = self.sorted.partition_point(|w| &**w < typed);
+        (from..self.sorted.len()).take_while(|at| self.sorted[*at].starts_with(typed)).any(|at| self.seen_at(at, seen))
+    }
+
+    fn has(&self, word: &str, seen: &Seen) -> bool {
+        self.sorted.binary_search_by(|w| (**w).cmp(word)).is_ok_and(|at| self.seen_at(at, seen))
+    }
+
+    /// An FTS5 query for `query` with its slips: each word nothing `seen`
+    /// has standing for the closest words that exist, words written
+    /// together read apart and words written apart read together. None if
+    /// a word stands for nothing.
+    fn slips(&self, query: &[String], seen: &Seen) -> Option<String> {
         let mut groups: Vec<String> = Vec::new();
         let mut n = 0;
         while let Some(word) = query.get(n) {
@@ -780,10 +933,12 @@ impl Words {
             // Written apart: this word and the next, together.
             if let Some(next) = query.get(n + 1) {
                 let together = format!("{word}{next}");
-                let found = if n + 2 == query.len() { self.has_prefix(&together) } else { self.has(&together) };
+                let found =
+                    if n + 2 == query.len() { self.has_prefix(&together, seen) } else { self.has(&together, seen) };
                 if found {
                     let star = if n + 2 == query.len() { "*" } else { "" };
-                    let apart = [self.alternatives(word, false), self.alternatives(next, n + 2 == query.len())];
+                    let apart =
+                        [self.alternatives(word, false, seen), self.alternatives(next, n + 2 == query.len(), seen)];
                     let apart = match apart {
                         [Some(a), Some(b)] => format!(" OR ({a} AND {b})"),
                         _ => String::new(),
@@ -793,7 +948,7 @@ impl Words {
                     continue;
                 }
             }
-            groups.push(format!("({})", self.alternatives(word, last)?));
+            groups.push(format!("({})", self.alternatives(word, last, seen)?));
             n += 1;
         }
         Some(groups.join(" AND "))
@@ -802,13 +957,13 @@ impl Words {
     /// What one word of a query may be found as, as an FTS5 query: itself
     /// if a word starts with it; else the closest words, and the words it
     /// may be written together from.
-    fn alternatives(&self, word: &str, last: bool) -> Option<String> {
-        if self.has_prefix(word) {
+    fn alternatives(&self, word: &str, last: bool, seen: &Seen) -> Option<String> {
+        if self.has_prefix(word, seen) {
             return Some(format!("\"{word}\"*"));
         }
         let mut found: Vec<String> =
-            self.splits(word).into_iter().map(|parts| format!("\"{}\"", parts.join(" "))).collect();
-        found.extend(self.closest(word, last));
+            self.splits(word, seen).into_iter().map(|parts| format!("\"{}\"", parts.join(" "))).collect();
+        found.extend(self.closest(word, last, seen));
         (!found.is_empty()).then(|| found.join(" OR "))
     }
 
@@ -816,7 +971,7 @@ impl Words {
     /// 4 letters, two from 8, never the first letter; numbers and shorter
     /// words only as typed. The last word of a query may be the start of
     /// a word.
-    fn closest(&self, word: &str, last: bool) -> Vec<String> {
+    fn closest(&self, word: &str, last: bool, seen: &Seen) -> Vec<String> {
         let len = word.chars().count();
         if len < 4 || word.chars().all(|c| c.is_ascii_digit()) {
             return Vec::new();
@@ -826,7 +981,11 @@ impl Words {
         };
         let most = slips_for(len);
         let mut near: Vec<(u32, String)> = Vec::new();
-        for candidate in candidates {
+        for at in candidates {
+            let at = usize::try_from(*at).unwrap_or(usize::MAX);
+            let Some(candidate) = self.sorted.get(at).filter(|_| self.seen_at(at, seen)) else {
+                continue;
+            };
             let their = candidate.chars().count();
             if their.abs_diff(len) <= usize::try_from(most).unwrap_or(0) {
                 let d = distance(word, candidate);
@@ -849,22 +1008,22 @@ impl Words {
     }
 
     /// Ways `word` reads as two or three words that exist, fewest first.
-    fn splits(&self, word: &str) -> Vec<Vec<String>> {
+    fn splits(&self, word: &str, seen: &Seen) -> Vec<Vec<String>> {
         let chars: Vec<char> = word.chars().collect();
         let mut found = Vec::new();
         for i in 1..chars.len() {
             let first: String = chars[..i].iter().collect();
-            if !self.has(&first) {
+            if !self.has(&first, seen) {
                 continue;
             }
             let rest: String = chars[i..].iter().collect();
-            if self.has(&rest) {
+            if self.has(&rest, seen) {
                 found.push(vec![first.clone(), rest.clone()]);
             }
             for j in i + 1..chars.len() {
                 let second: String = chars[i..j].iter().collect();
                 let third: String = chars[j..].iter().collect();
-                if self.has(&second) && self.has(&third) {
+                if self.has(&second, seen) && self.has(&third, seen) {
                     found.push(vec![first.clone(), second, third]);
                 }
             }
@@ -874,17 +1033,23 @@ impl Words {
         found
     }
 
-    /// Works with a name alike enough to `letters` (most of their letters
-    /// in the same order), the most alike first.
-    fn alike(&self, letters: &str) -> Vec<(Uuid, usize)> {
+    /// Works `seen` with a name alike enough to `letters` (most of their
+    /// letters in the same order), the most alike first.
+    fn alike(&self, letters: &str, seen: &Seen) -> Vec<(Uuid, usize)> {
         let ours: Vec<char> = letters.chars().collect();
         if ours.len() < 4 {
             return Vec::new();
         }
         let mut found: Vec<(Reverse<usize>, Uuid)> = Vec::new();
         for (work, theirs) in &self.names {
+            if !seen.has(*work) {
+                continue;
+            }
+            let Some((id, _)) = usize::try_from(*work).ok().and_then(|w| self.works.get(w)) else {
+                continue;
+            };
             if let Some(share) = alike_share(&ours, theirs) {
-                found.push((Reverse(share), *work));
+                found.push((Reverse(share), *id));
             }
         }
         found.sort();
@@ -1014,34 +1179,53 @@ mod tests {
         assert_eq!(slips_for(8), 2);
     }
 
+    /// A library every work is in.
+    const LIBRARY: Uuid = Uuid::from_u128(100);
+
     fn index(names: &[&str]) -> Words {
-        let names: Vec<(Uuid, String)> =
-            names.iter().enumerate().map(|(n, name)| (Uuid::from_u128(n as u128 + 1), (*name).to_owned())).collect();
-        Words::build(1, &names)
+        index_of(&names.iter().map(|name| (*name, None)).collect::<Vec<_>>())
+    }
+
+    /// An index of works named so, each in [`LIBRARY`], with its age.
+    fn index_of(works: &[(&str, Option<u8>)]) -> Words {
+        let names: Vec<(Uuid, String)> = works
+            .iter()
+            .enumerate()
+            .map(|(n, (name, _))| (Uuid::from_u128(n as u128 + 1), (*name).to_owned()))
+            .collect();
+        let indexed = works
+            .iter()
+            .enumerate()
+            .map(|(n, (_, age))| {
+                let access = WorkAccess { kind: "movie".into(), min_age: *age, labels: Vec::new() };
+                (Uuid::from_u128(n as u128 + 1), Indexed { access, libraries: vec![LIBRARY] })
+            })
+            .collect();
+        Words::build(1, &names, indexed)
     }
 
     #[test]
     fn a_word_nothing_has_stands_for_the_closest_that_exist() {
         let index = index(&["The Matrix", "John Wick", "Heat", "Mother"]);
-        assert_eq!(index.slips(&words("matirx")).as_deref(), Some("(\"matrix\")"));
+        assert_eq!(index.slips(&words("matirx"), &Seen::all()).as_deref(), Some("(\"matrix\")"));
         // Never the first letter.
-        assert_eq!(index.slips(&words("natrix")), None);
+        assert_eq!(index.slips(&words("natrix"), &Seen::all()), None);
         // Words under 4 letters and numbers only as typed.
-        assert_eq!(index.slips(&words("hwat")).as_deref(), Some("(\"heat\")"));
-        assert_eq!(index.slips(&words("het")), None);
+        assert_eq!(index.slips(&words("hwat"), &Seen::all()).as_deref(), Some("(\"heat\")"));
+        assert_eq!(index.slips(&words("het"), &Seen::all()), None);
         // Words that exist stay as typed, a start of one included.
-        assert_eq!(index.slips(&words("matirx jo")).as_deref(), Some("(\"matrix\") AND (\"jo\"*)"));
+        assert_eq!(index.slips(&words("matirx jo"), &Seen::all()).as_deref(), Some("(\"matrix\") AND (\"jo\"*)"));
         // The last word may be the start of one, typed with a slip.
-        assert_eq!(index.slips(&words("jhon wi")).as_deref(), Some("(\"john\") AND (\"wi\"*)"));
+        assert_eq!(index.slips(&words("jhon wi"), &Seen::all()).as_deref(), Some("(\"john\") AND (\"wi\"*)"));
     }
 
     #[test]
     fn words_written_together_or_apart_are_read_the_other_way() {
         let index = index(&["Spider-Man", "Rent a Boat", "Spiderwick", "Batman Begins"]);
-        assert_eq!(index.slips(&words("spiderman")).as_deref(), Some("(\"spider man\")"));
-        assert_eq!(index.slips(&words("rentaboat")).as_deref(), Some("(\"rent a boat\")"));
+        assert_eq!(index.slips(&words("spiderman"), &Seen::all()).as_deref(), Some("(\"spider man\")"));
+        assert_eq!(index.slips(&words("rentaboat"), &Seen::all()).as_deref(), Some("(\"rent a boat\")"));
         assert_eq!(
-            index.slips(&words("bat man begins")).as_deref(),
+            index.slips(&words("bat man begins"), &Seen::all()).as_deref(),
             Some("(\"batman\" OR (\"bat\"* AND \"man\"*)) AND (\"begins\"*)")
         );
     }
@@ -1049,10 +1233,31 @@ mod tests {
     #[test]
     fn names_alike_enough_are_found_when_nothing_else_is() {
         let index = index(&["Spider-Man", "Heat", "Alien"]);
-        let found = index.alike("sppjderman");
+        let found = index.alike("sppjderman", &Seen::all());
         assert_eq!(found.first().map(|(work, _)| *work), Some(Uuid::from_u128(1)));
-        assert!(index.alike("zzzzzzzz").is_empty());
-        assert!(index.alike("spi").is_empty(), "too short to tell");
+        assert!(index.alike("zzzzzzzz", &Seen::all()).is_empty());
+        assert!(index.alike("spi", &Seen::all()).is_empty(), "too short to tell");
+    }
+
+    #[test]
+    fn a_profiles_slips_come_from_what_it_sees() {
+        // "Matrix" is rated 18: past the profile's 12.
+        let index = index_of(&[("The Matrix", Some(18)), ("Matron", Some(12)), ("Heat", Some(18))]);
+        let rule = crate::Rule { age: Some(12), ..crate::Rule::default() };
+        let twelve = index.seen_by(&Access::new(None, vec![rule]));
+        assert_eq!(index.slips(&words("matirx"), &Seen::all()).as_deref(), Some("(\"matrix\")"));
+        assert_eq!(index.slips(&words("matirx"), &twelve), None, "only a hidden work has it");
+        // A word only a hidden work starts with isn't one it has.
+        assert!(index.has_prefix("matr", &Seen::all()));
+        assert!(index.has_prefix("matr", &twelve), "Matron");
+        assert!(!index.has_prefix("matri", &twelve));
+        assert_eq!(index.slips(&words("hwat"), &twelve), None);
+        assert!(index.alike("thematrix", &twelve).is_empty());
+        assert!(!index.alike("thematrix", &Seen::all()).is_empty());
+        // Nor what's in a library it doesn't see.
+        let elsewhere = index.seen_by(&Access::new(Some(vec![Uuid::from_u128(7)]), Vec::new()));
+        assert_eq!(index.slips(&words("matirx"), &elsewhere), None);
+        assert!(!index.has_prefix("heat", &elsewhere));
     }
 
     #[test]

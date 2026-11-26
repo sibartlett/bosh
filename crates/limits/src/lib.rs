@@ -228,6 +228,13 @@ impl AgeLimit {
         }
     }
 
+    /// Whether it's a rating its system no longer has (the table changed
+    /// since it was set): it holds to works for all ages until it's
+    /// chosen again.
+    pub fn is_unknown_rating(&self) -> bool {
+        matches!(self, Self::Rating { country, rating } if limit_age(country, rating).is_none())
+    }
+
     /// When a birthday's limit next goes up, and to what: the first of the
     /// birth month. `None` for other limits, and once it has ended.
     pub fn next_birthday(&self, now: Month) -> Option<(Month, Option<u8>)> {

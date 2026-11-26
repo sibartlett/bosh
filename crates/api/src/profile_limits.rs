@@ -44,6 +44,19 @@ pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
     }
 }
 
+/// Profiles' limits now, as playback reads them again while each session
+/// starts: limits changed while a play was starting apply to it too.
+pub(crate) struct LimitsNow(pub(crate) limits::Seer);
+
+impl playback::LimitsNow for LimitsNow {
+    fn access<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        Box::pin(async move { self.0.effective(profile, false).await.map(|e| e.access).map_err(|err| err.to_string()) })
+    }
+}
+
 /// `not_found` unless `viewer` sees `work`: a work it may not see answers
 /// as one that doesn't exist.
 pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Result<Effective, Box<Response>> {
@@ -117,6 +130,10 @@ pub(crate) struct ProfileLimitsInfo {
     role: String,
     /// Its own limits, as set.
     limits: Limits,
+    /// Its age limit is a rating Bosh no longer knows (the ratings changed
+    /// since it was set): it holds to works for all ages until it's
+    /// chosen again, which the editor asks for.
+    rating_unknown: bool,
     /// Its account's main profile's limits, which its own stay within,
     /// when they cap it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,6 +146,8 @@ pub(crate) struct MainLimits {
     profile: Uuid,
     name: String,
     limits: Limits,
+    /// As the profile's own `rating_unknown`.
+    rating_unknown: bool,
 }
 
 /// The limits as `viewer` may read them: a main profile is told only of
@@ -145,11 +164,22 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     }
     let within = match asking.ceiling() {
         Some((id, name)) => {
-            Some(MainLimits { profile: id, name, limits: state.seer.limits().of(id).await.map_err(read)? })
+            let limits = state.seer.limits().of(id).await.map_err(read)?;
+            Some(MainLimits { profile: id, name, rating_unknown: rating_unknown(&limits), limits })
         }
         None => None,
     };
-    Ok(ProfileLimitsInfo { profile: asking.target.id, role: asking.target.role.name().to_owned(), limits, within })
+    Ok(ProfileLimitsInfo {
+        profile: asking.target.id,
+        role: asking.target.role.name().to_owned(),
+        rating_unknown: rating_unknown(&limits),
+        limits,
+        within,
+    })
+}
+
+fn rating_unknown(limits: &Limits) -> bool {
+    limits.age.as_ref().is_some_and(limits::AgeLimit::is_unknown_rating)
 }
 
 /// A profile's limits, and its main profile's that cap them.
@@ -192,7 +222,7 @@ pub(crate) async fn get_limits(
 /// main profile's for its other profiles, within the main profile's own.
 /// They apply at once: to every request of the profile's sessions and
 /// tokens, and to the sessions it plays, which end if they no longer let
-/// them through (a file response already being sent runs to its end).
+/// them through (a file response being sent stops short).
 #[utoipa::path(
     put,
     path = "/profiles/{id}/limits",
@@ -287,14 +317,14 @@ pub(crate) async fn set_limits(
 }
 
 /// Ends the sessions playing what their profile's limits no longer let
-/// through: limits and labels changed apply to sessions alive, a Jellyfin
-/// app's and a cast's included, not only to the next play. Every profile
-/// playing is checked, since a main profile's limits narrow its other
-/// profiles'. A stream's next request then finds its session ended; a
-/// file response already being sent runs to its end.
+/// through: limits, labels and ratings changed apply to sessions alive, a
+/// Jellyfin app's and a cast's included, not only to the next play. Every
+/// profile playing is checked, since a main profile's limits narrow its
+/// other profiles'. A stream's next request then finds its session ended,
+/// and a file response being sent stops short.
 pub(crate) async fn end_what_isnt_seen(state: &AppState) {
     let Some(playback) = state.playback.get() else { return };
-    for profile in playback.live_profiles() {
+    for profile in playback.profiles_to_check() {
         match state.seer.effective(profile, false).await {
             Ok(effective) => {
                 playback.end_unseen(profile, &effective.access).await;
@@ -697,6 +727,20 @@ pub(crate) struct RatingSystem {
 pub(crate) struct RatingInfo {
     rating: String,
     age: u8,
+    /// What it means, in the request's language: "Suitable for all",
+    /// "Suitable for 12 and over". Always given: optional in the schema
+    /// only so clients written before it still type-check.
+    #[schema(required = false)]
+    meaning: String,
+}
+
+/// What a rating for `age` means, in words.
+fn meaning(age: u8, language: Lang) -> String {
+    if age == 0 {
+        language.t("limits.rating.all")
+    } else {
+        language.t_with("limits.rating.from", &[("age", &age.to_string())])
+    }
 }
 
 /// Every country's ratings a limit can be picked as.
@@ -711,7 +755,7 @@ pub(crate) struct RatingInfo {
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap, language: Lang) -> Response {
     if state.auth.viewer(&headers).await.is_none() {
         return ApiError::unauthorized().into_response();
     }
@@ -721,7 +765,7 @@ pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap) -
             country: country.to_owned(),
             ratings: ratings::ratings_of(country)
                 .into_iter()
-                .map(|o| RatingInfo { rating: o.rating, age: o.age })
+                .map(|o| RatingInfo { meaning: meaning(o.age, language), rating: o.rating, age: o.age })
                 .collect(),
         })
         .collect();

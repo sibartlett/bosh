@@ -32,6 +32,15 @@ pub struct WorkChecked {
 /// `labels`, each trimmed, kept once whatever its case (the first
 /// spelling), in the order given; or why they can't be.
 pub fn clean_labels(labels: &[String]) -> Result<Vec<String>, CatalogError> {
+    let kept = clean_each(labels)?;
+    if kept.len() > LABELS_AT_MOST {
+        return Err(invalid("labels", "catalog.invalid.tooManyLabels"));
+    }
+    Ok(kept)
+}
+
+/// As [`clean_labels`], however many there are.
+fn clean_each(labels: &[String]) -> Result<Vec<String>, CatalogError> {
     let mut kept: Vec<String> = Vec::new();
     for label in labels {
         let label = label.trim();
@@ -41,9 +50,6 @@ pub fn clean_labels(labels: &[String]) -> Result<Vec<String>, CatalogError> {
         if !kept.iter().any(|k| k.eq_ignore_ascii_case(label)) {
             kept.push(label.to_owned());
         }
-    }
-    if kept.len() > LABELS_AT_MOST {
-        return Err(invalid("labels", "catalog.invalid.tooManyLabels"));
     }
     Ok(kept)
 }
@@ -74,8 +80,13 @@ impl Catalog {
     /// catalog.md#fields). `None` when there's no such work, or it's a
     /// season, an episode or an extra, which go by their top-level work's
     /// labels, as the rules read them; the labels as kept otherwise.
+    ///
+    /// A work has [`LABELS_AT_MOST`], but merging two can leave it more:
+    /// they're all kept, since one dropped could show what it hid. Such a
+    /// work's labels can still be taken off, so it isn't stuck; nothing is
+    /// added until it's back within the cap.
     pub async fn set_work_labels(&self, work: Uuid, labels: &[String]) -> Result<Option<Vec<String>>, CatalogError> {
-        let labels = clean_labels(labels)?;
+        let labels = clean_each(labels)?;
         let mut tx = self.db.write().await?;
         if sqlx::query_scalar!("SELECT 1 AS one FROM works WHERE id = ?1 AND root_id = id", work)
             .fetch_optional(&mut *tx)
@@ -90,6 +101,9 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
+        if labels.len() > LABELS_AT_MOST && !labels.iter().all(|l| had.iter().any(|h| h.eq_ignore_ascii_case(l))) {
+            return Err(invalid("labels", "catalog.invalid.tooManyLabels"));
+        }
         if had == labels {
             return Ok(Some(labels));
         }
@@ -109,6 +123,14 @@ impl Catalog {
         sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(Some(labels))
+    }
+
+    /// The work `copy` is a copy of now, if it's there: a copy's work may
+    /// have been merged into another since it was read.
+    pub async fn work_of_copy(&self, copy: Uuid) -> Result<Option<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT work_id AS "work!: Uuid" FROM copies WHERE id = ?1"#, copy)
+            .fetch_optional(self.db.read())
+            .await?)
     }
 
     /// Whether `access` sees `work`: one of its libraries, and every rule.
@@ -278,7 +300,9 @@ async fn rate_where(
 }
 
 /// Works out again the ages of works rated without a country, which read
-/// the server's: when its country changes.
+/// the server's: when its country changes. An age changed takes the
+/// catalog's next change number, so what's built from works' ages (search's
+/// index of slips) is built again.
 pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<(), CatalogError> {
     let works = sqlx::query_scalar!(
         r#"SELECT id AS "id!: Uuid" FROM works
@@ -286,8 +310,12 @@ pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::S
     )
     .fetch_all(&mut **tx)
     .await?;
+    let mut changed = 0;
     for work in works {
-        rate(tx, work).await?;
+        changed += rate_where(tx, Some(work)).await?;
+    }
+    if changed > 0 {
+        next_seq(tx).await?;
     }
     Ok(())
 }
