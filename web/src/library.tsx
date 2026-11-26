@@ -15,7 +15,7 @@ import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
-import { scanEvery, scanQuery } from "./scanStatus";
+import { scanQuery, waitingEvery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
@@ -68,10 +68,12 @@ function Library({ id, me }: { id: string; me: Me }) {
   // again at each scan's end and after `reset` (shell/events.tsx), so an
   // end missed doesn't leave it; and every few seconds while it says
   // queued with none running, as a scan's end comes a moment before its
-  // job's.
+  // job's, less often as the wait goes on (it may be behind other work).
   const askedAt = useRef(0);
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
+    // An answer asked for before the ask, and come after it, is old.
+    onMutate: () => client.cancelQueries({ queryKey: scanQuery(id).queryKey }),
     onSuccess: () => {
       askedAt.current = Date.now();
       void client.invalidateQueries({ queryKey: scanQuery(id).queryKey });
@@ -87,7 +89,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const status = useQuery({
     ...scanQuery(id),
     enabled: asked,
-    refetchInterval: (query) => (query.state.data?.queued && !query.state.data.scanning ? scanEvery : false),
+    refetchInterval: (query) => (query.state.data?.queued && !query.state.data.scanning ? waitingEvery(askedAt.current) : false),
   });
   const settled = asked && status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= askedAt.current;
   useEffect(() => {

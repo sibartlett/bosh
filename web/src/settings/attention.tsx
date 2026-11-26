@@ -489,12 +489,12 @@ function OtherWays(props: {
 /** Files with problems: the files the probe couldn't read, with the reason. */
 export function ProblemsPage() {
   const { t } = useTranslation("settings");
-  // Asked for again every few seconds while one is being tried again: it
-  // leaves the list when the probe reads it, or says it failed again.
   // How many times the list had been read at the last Try again: the few
-  // minutes count from there.
+  // minutes below count from there.
   const triedAt = useRef(0);
   const client = useQueryClient();
+  // Asked for again every few seconds while one is being tried again: it
+  // leaves the list when the probe reads it, or says it failed again.
   const list = useQuery({
     ...problemsQuery,
     // For a few minutes at most: a file the probe passes by (changed

@@ -66,9 +66,22 @@ for (const api of ["api", "jellyfin"])
   if (reaches(idOf("cast")).includes(api)) found.push(`cast depends on ${api}: the APIs call casting, not the other way`);
 for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
 
+/** A TOML line without its comment: a `#` outside quoted strings. */
+function uncommented(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote === '"' && c === "\\") i++;
+    else if (quote && c === quote) quote = null;
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+    else if (!quote && c === "#") return line.slice(0, i);
+  }
+  return line;
+}
+
 /** The lints in a Cargo.toml's tables named `prefix.<tool>`, as `tool.lint = level`. */
 function lints(path, prefix) {
-  const found = new Map();
+  const read = new Map();
   let tool = null;
   // Under `[prefix]` itself, a lint is named with its tool: `clippy.x = …`.
   let dotted = false;
@@ -76,7 +89,7 @@ function lints(path, prefix) {
   // read as one, from its `{` to the `}` that closes it.
   let open = "";
   for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
-    let line = raw.replace(/#.*/, "").trim();
+    let line = uncommented(raw).trim();
     if (open) {
       line = `${open} ${line}`;
       open = "";
@@ -104,11 +117,11 @@ function lints(path, prefix) {
     if (!/^[\w-]+\.[\w-]+$/.test(key)) continue;
     const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1] ?? "unreadable";
     const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
-    found.set(key, { level, priority });
+    read.set(key, { level, priority });
   }
   // An inline table never closed would have hidden every line after it.
-  if (open) throw new Error(`${path}: an inline table isn't closed: update scripts/check-boundaries.mjs if it's valid TOML`);
-  return found;
+  if (open) found.push(`${path}: an inline table isn't closed, which hides the lines after it: update scripts/check-boundaries.mjs if it's valid TOML`);
+  return read;
 }
 
 const workspaceLints = lints("Cargo.toml", "workspace.lints");

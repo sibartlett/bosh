@@ -330,12 +330,12 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   language ([scanning.md](scanning.md#refreshing)), they get
   `works_changed` with its `library` instead; and when pictures are
   fetched, for works in any library, everyone gets one `works_changed`
-  with no `library`. Pages showing the works refresh: their titles,
-  pictures and credits, and what's waiting for a match
-  ([scanning.md](scanning.md#progress)). `library_changed`,
-  `works_changed`, `scan_started` and `scan_finished` go to those who see
-  the library ([accounts.md](accounts.md#limits)), read again as they
-  come, so a change to limits applies at once.
+  with no `library`, which says nothing of what changed. Pages showing the
+  works refresh: their titles, pictures and credits, and what's waiting
+  for a match ([scanning.md](scanning.md#progress)). `library_changed`,
+  `scan_started`, `scan_finished` and a `works_changed` with a `library`
+  go to those who see the library ([accounts.md](accounts.md#limits)),
+  read again as they come, so a change to limits applies at once.
 - When a scan of a library's location starts, everyone who sees it gets
   `scan_started` with its `library` and `scan`, the scan's own number
   (the `seq` of its `scan_started`), and `scan_finished` with the same when

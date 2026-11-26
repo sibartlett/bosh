@@ -851,6 +851,17 @@ test("a library's works changing after their scan refreshes the pages showing th
   expect(await screen.findByRole("link", { name: "Heat, la traque, 1995" })).toBeTruthy();
 });
 
+test("pictures fetched, of no library, refresh every library's pages", async () => {
+  const stream = events();
+  let title = "Heat";
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 1, items: [work("w1", title, 1995)] } }) });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  title = "Heat (new poster)";
+  stream.send("works_changed", {});
+  expect(await screen.findByRole("link", { name: "Heat (new poster), 1995" })).toBeTruthy();
+});
+
 test("a scan that starts and ends before the ask's answer comes isn't left queued", async () => {
   const stream = events();
   signedIn({
