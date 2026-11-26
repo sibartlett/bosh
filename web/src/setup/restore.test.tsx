@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 /** A new server that takes a backup with the setup code, then restarts on it. */
-function newServer(upload: () => ReturnType<Handler>) {
+function newServer(upload: () => ReturnType<Handler>, restarts = true) {
   let restarted = false;
   let reachable = true;
   const sent = serve({
@@ -40,7 +40,7 @@ function newServer(upload: () => ReturnType<Handler>) {
       if (!b.without_keys && b.passphrase !== "right one here")
         return { status: 422, body: { code: "wrong_passphrase", message: "That passphrase doesn't open this backup's keys." } };
       reachable = false;
-      return { status: 202, body: {} };
+      return { status: 202, body: { restarts } };
     },
   });
   return {
@@ -119,6 +119,17 @@ test("without the passphrase, it says what's lost and restores without the keys"
   await userEvent.click(screen.getByRole("button", { name: "Restore without them" }));
   await waitFor(() => expect(server.sent.filter((s) => s.route === "POST /api/v1/auth/setup/restore").at(-1)?.body).toEqual({ code, upload: "u1", without_keys: true }));
   expect(await screen.findByText("Making new keys")).toBeTruthy();
+});
+
+test("a server that can't restart itself says to restart it to finish", async () => {
+  newServer(() => ({ status: 200, body: { upload: "u1", backup: facts } }), false);
+  start("/setup/restore");
+  await userEvent.type(await screen.findByLabelText("Setup code"), code);
+  await chooseAndCheck();
+  await userEvent.click(await screen.findByRole("button", { name: "I don't have the passphrase" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Restore without them" }));
+  expect(await screen.findByText(/Bosh can't restart itself here\. Restart it to finish the restore/)).toBeTruthy();
+  expect(screen.queryByText(/can't be reached while it restarts/)).toBeNull();
 });
 
 test("a backup copied in by hand waits for its keys: the code and passphrase unlock them, and it starts", async () => {

@@ -34,6 +34,7 @@ import {
   stepInSentence,
   stepLater,
   stepName,
+  setupProgressQuery,
   useProgress,
   type LaterStep,
   type Progress,
@@ -71,7 +72,10 @@ function Setup() {
 }
 
 function AfterAccount({ me }: { me: Me }) {
-  const [progress, change] = useProgress(me.account.id);
+  const [progress, change] = useProgress();
+  const loading = useQuery(setupProgressQuery);
+  if (loading.error && !loading.data) return <Trouble error={loading.error} retry={() => void loading.refetch()} />;
+  if (!progress) return <Waiting />;
   return (
     <Routes>
       <Route index element={<Resume progress={progress} account={me.account.id} />} />
@@ -114,9 +118,8 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   const say = useSay();
   const id = isLaterStep(step) ? step : null;
   const progress = props.progress ?? fresh;
-  // Opened with no record of setup in this browser (finished in another,
-  // or never this account's), or when it was already finished: the steps
-  // live in Settings. Not when it finishes here, on the way to its end.
+  // Opened when setup was already finished: the steps live in Settings.
+  // Not when it finishes here, on the way to its end.
   const [opened] = useState(() => props.progress !== null && !props.progress.finished);
   // Coming back: welcomed on the step it resumed at, once; the history
   // entry forgets it, so a reload doesn't say it again.

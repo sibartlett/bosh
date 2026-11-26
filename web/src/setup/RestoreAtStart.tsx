@@ -124,6 +124,7 @@ export function RestoreAtStart() {
           facts={uploaded.backup}
           keys={uploaded.backup.keys && !restore.variables?.without_keys}
           ready={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)}
+          byHand={restore.data?.restarts === false}
           from={1}
         />
       )}
@@ -352,7 +353,15 @@ export function WithoutKeys(props: { title: string; lede: string; go: string; bu
  * backup: steps before `from` were done already. Once it answers with its
  * accounts, sign-in says it was restored.
  */
-export function Going(props: { facts: Uploaded["backup"]; keys: boolean; ready: boolean; from: number; unlockOnly?: boolean }) {
+export function Going(props: {
+  facts: Uploaded["backup"];
+  keys: boolean;
+  ready: boolean;
+  /** The server can't restart itself: someone restarts it to finish. */
+  byHand?: boolean;
+  from: number;
+  unlockOnly?: boolean;
+}) {
   const { t } = useTranslation("setup");
   const { t: tb } = useTranslation("backups");
   const client = useQueryClient();
@@ -387,7 +396,7 @@ export function Going(props: { facts: Uploaded["backup"]; keys: boolean; ready: 
       <Title>{name ? tb("screen.title", { server: name }) : tb("screen.titleUnnamed")}</Title>
       <Lede>{t("restore.goingLede", { when: madeAt(props.facts.made) })}</Lede>
       <RestoreSteps steps={steps} at={props.ready ? steps.length - 1 : props.from} />
-      {props.ready && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{tb("screen.wait")}</p>}
+      {props.ready && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{props.byHand ? tb("screen.byHand") : tb("screen.wait")}</p>}
       {longer && (
         <Notice tone="trouble" title={tb("screen.longer")} className="mt-5">
           {tb("screen.longerMore")}

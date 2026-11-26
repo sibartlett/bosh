@@ -199,6 +199,7 @@
     "lede": "Back to {{when}}. It carries on if you close this page.",
     "ledeUnknown": "It carries on if you close this page.",
     "wait": "The server can't be reached while it restarts. This page waits for it and goes on by itself.",
+    "byHand": "Bosh can't restart itself here. Restart it to finish the restore: this page waits for it and goes on by itself.",
     "longer": "It's taking longer than usual.",
     "longerMore": "The restore carries on at the server. If it doesn't come back, its log says why.",
     "stopped": "The restore stopped part-way. Nothing was changed."

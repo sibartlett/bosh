@@ -3,14 +3,14 @@
 // "How to start" joins them in phase 1c, when there's a Plex server to
 // bring over; until then it's left out.
 //
-// How far setup got is kept in this browser, for the owner's account: the
-// server keeps no record of it yet. Leaving and coming back resumes where
-// it was; "Finish setup later" leaves it alone for the rest of the visit.
-import { useCallback, useState, type ReactNode } from "react";
+// How far setup got is kept on the server, so leaving and coming back, in
+// any browser, resumes where it was; "Finish setup later" leaves it alone
+// for the rest of the visit (this tab).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
-import type { Me } from "../api";
+import { api, call, type Me } from "../api";
 import { i18n, t } from "../i18n";
-import { isAdmin } from "../shell";
 
 export type StepId = "code" | "account" | "server" | "libraries" | "playback";
 /** The steps that can be visited in any order once the account exists. */
@@ -55,71 +55,41 @@ export type Progress = {
   at: LaterStep;
   done: LaterStep[];
   skipped: LaterStep[];
-  /** The step just skipped, said on the one after it. */
+  /** The step just skipped, said on the one after it: this page's alone, never kept. */
   lastSkipped?: LaterStep;
   finished?: boolean;
 };
 
-const key = (account: string) => `bosh-setup:${account}`;
-const laterKey = "bosh-setup-later";
+/** Setup's progress as the server keeps it, and whether it runs in Docker. */
+export type SetupView = Progress & { docker: boolean };
 
-function laterSteps_(value: unknown): LaterStep[] {
-  return Array.isArray(value) ? value.filter(isLaterStep) : [];
+function laterSteps_(value: readonly string[]): LaterStep[] {
+  return value.filter(isLaterStep);
 }
 
-/** What this page knows, where the browser refuses to keep it: setup goes on, and can't resume. */
-const memory = new Map<string, Progress>();
-/** The accounts whose last write the browser refused: what this page knows wins. */
-const unwritten = new Set<string>();
-
-/** What this browser kept of setup for `account`, if anything. */
-export function readProgress(account: string): Progress | null {
-  // Storage, which another tab may have written since; but where this page
-  // couldn't write over it, it holds an older record than this page knows.
-  if (unwritten.has(account)) return memory.get(account) ?? null;
-  let stored: string | null;
-  try {
-    stored = localStorage.getItem(key(account));
-  } catch {
-    return memory.get(account) ?? null;
-  }
-  return (stored === null ? null : parseProgress(stored)) ?? memory.get(account) ?? null;
-}
-
-function parseProgress(stored: string): Progress | null {
-  try {
-    const kept = JSON.parse(stored) as Partial<Progress> | null;
-    if (!kept || typeof kept !== "object" || !isLaterStep(kept.at)) return null;
+/** How far setup got, as the server keeps it: kept as this page changes it, never fetched again behind its back. */
+export const setupProgressQuery = {
+  queryKey: ["setup", "progress"],
+  queryFn: async (): Promise<SetupView> => {
+    const kept = await call(api.GET("/api/v1/server/setup"));
     return {
-      at: kept.at,
+      at: isLaterStep(kept.at) ? kept.at : "server",
       done: laterSteps_(kept.done),
       skipped: laterSteps_(kept.skipped),
-      lastSkipped: isLaterStep(kept.lastSkipped) ? kept.lastSkipped : undefined,
-      finished: kept.finished === true,
+      finished: kept.finished,
+      docker: kept.docker,
     };
-  } catch {
-    return null;
-  }
-}
-
-export function writeProgress(account: string, progress: Progress) {
-  memory.set(account, progress);
-  try {
-    localStorage.setItem(key(account), JSON.stringify(progress));
-    unwritten.delete(account);
-  } catch {
-    unwritten.add(account);
-    // Storage refused: setup still goes on, from what this page knows.
-  }
-}
+  },
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+};
 
 /** The accounts whose setup this page started: not come back to. */
 const started = new Set<string>();
 
-/** Setup's later steps begin, as the owner's account is made. */
+/** Setup's later steps begin, as the owner's account is made (the server starts their progress). */
 export function startSetup(account: string) {
   started.add(account);
-  writeProgress(account, fresh);
 }
 
 /** Whether this page started `account`'s setup (so it's carrying on, not coming back). */
@@ -129,14 +99,14 @@ export function startedHere(account: string): boolean {
 
 /** Forgets what this page knew of setup, as a newly loaded page would: for tests. */
 export function forgetProgress() {
-  memory.clear();
-  unwritten.clear();
   started.clear();
   laterInMemory = false;
 }
 
 /** Setup's steps after the account, from the start. */
 export const fresh: Progress = { at: "server", done: [], skipped: [] };
+
+const laterKey = "bosh-setup-later";
 
 /** "Finish setup later", where the browser refuses to keep it: for this page. */
 let laterInMemory = false;
@@ -161,18 +131,35 @@ export function finishLater(later: boolean) {
   }
 }
 
-/** This browser's progress for `account`, kept as it changes. */
-export function useProgress(account: string): [Progress | null, (change: (was: Progress) => Progress) => void] {
-  const [progress, setProgress] = useState(() => readProgress(account));
+/**
+ * Setup's progress, as the server keeps it (none while it's loading), and
+ * a change to it: shown at once, and sent to the server one change at a
+ * time, in order. A change the server doesn't keep stays on this page;
+ * the next one sends it all again.
+ */
+export function useProgress(): [Progress | null, (change: (was: Progress) => Progress) => void] {
+  const client = useQueryClient();
+  const progress = useQuery(setupProgressQuery);
+  const keep = useMutation({
+    scope: { id: "setup-progress" },
+    mutationFn: (kept: Progress) =>
+      call(
+        api.PUT("/api/v1/server/setup", {
+          body: { at: kept.at, done: kept.done, skipped: kept.skipped, finished: kept.finished === true },
+        }),
+      ),
+  });
+  const { mutate } = keep;
   const change = useCallback(
     (update: (was: Progress) => Progress) => {
-      const next = update(readProgress(account) ?? fresh);
-      writeProgress(account, next);
-      setProgress(next);
+      const was = client.getQueryData<SetupView>(setupProgressQuery.queryKey) ?? { ...fresh, docker: false };
+      const next = { ...was, ...update(was) };
+      client.setQueryData(setupProgressQuery.queryKey, next);
+      mutate(next);
     },
-    [account],
+    [client, mutate],
   );
-  return [progress, change];
+  return [progress.data ?? null, change];
 }
 
 /**
@@ -182,8 +169,23 @@ export function useProgress(account: string): [Progress | null, (change: (was: P
  */
 export function ResumeSetup({ me, children }: { me: Me; children: ReactNode }) {
   const { pathname } = useLocation();
-  const progress = readProgress(me.account.id);
-  const resume = isAdmin(me) && progress !== null && !progress.finished && !finishingLater() && !pathname.startsWith("/setup");
+  // The owner's setup: another administrator isn't sent into it.
+  const owner = me.profile.role === "owner";
+  const inSetup = pathname.startsWith("/setup");
+  // Asked again each time a page outside setup opens: it may have finished
+  // in another browser since.
+  const progress = useQuery({ ...setupProgressQuery, enabled: owner, staleTime: 0 });
+  const { refetch } = progress;
+  useEffect(() => {
+    if (owner && !inSetup) void refetch({ cancelRefetch: false });
+  }, [owner, inSetup, refetch]);
+  const kept = progress.isFetching ? undefined : progress.data;
+  const resume = owner && kept !== undefined && !kept.finished && !finishingLater() && !inSetup;
+  // Not known yet, the first time: nothing rather than a page setup may
+  // replace. Only the first time: what's shown is never taken down later.
+  const known = useRef(false);
+  if (progress.data !== undefined || progress.isError || !owner) known.current = true;
   if (resume) return <Navigate to="/setup" replace />;
+  if (!known.current && !inSetup && progress.fetchStatus !== "idle") return null;
   return children;
 }

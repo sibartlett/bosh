@@ -4,7 +4,8 @@
   "laterArea": "This area comes in a later version of Bosh. Its entry is here so Settings shows its whole shape.",
   "place": {
     "serversNamed": "The server's ({{named}})",
-    "servers": "The server's"
+    "servers": "The server's",
+    "zoneNamed": "{{zone}} ({{offset}})"
   },
   "tmdb": {
     "logo": "TMDB",
@@ -29,6 +30,10 @@
     "placeLine": "The language Bosh fetches titles and summaries in, and the country for age ratings and streaming services. Libraries left on the server's follow them. Bosh's own screens stay in English.",
     "language": "Language for titles and summaries",
     "country": "Country",
+    "zoneTitle": "Time zone",
+    "zoneLine": "The daily backup runs, and birthday limits go up, by the server's time zone.",
+    "zone": "Server time zone",
+    "zoneHost": "The computer Bosh runs on: {{zone}}",
     "lookingUp": "Looking up again in the background",
     "libraries_one": "{{shown}} library",
     "libraries_other": "{{shown}} libraries",
