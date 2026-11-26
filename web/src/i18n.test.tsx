@@ -325,6 +325,21 @@ describe("the language", () => {
     expect(i18n.language).toBe("en");
   });
 
+  it("changes a page already drawn in place, rather than starting it over", async () => {
+    serve({
+      "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+      "GET /api/v1/me": () => ({ status: 200, body: me }),
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+      "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    });
+    start();
+    const link = await screen.findByRole("link", { name: "Settings" });
+    // Something else changes it: the page stays as the profile's comes back.
+    await other();
+    expect(link.isConnected).toBe(true);
+    expect(await screen.findByRole("link", { name: "Settings" })).toBe(link);
+  });
+
   it("is English, as en-US for Intl and the server", () => {
     setLanguage("en");
     expect(i18n.language).toBe("en");

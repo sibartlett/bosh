@@ -172,10 +172,11 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
   // Their profile's language, before anything of theirs is drawn; once
-  // drawn, a change redraws the page in place rather than starting it over.
+  // drawn, a change redraws the page in place rather than starting it
+  // over. Another profile waits for its own.
   const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
-  const drawn = useRef(false);
-  if (shown && me.data) drawn.current = true;
+  const drawn = useRef<string | null>(null);
+  if (shown && me.data) drawn.current = me.data.profile.id;
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -194,7 +195,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
         <Problem error={me.error} retry={() => void me.refetch()} />
       </Outside>
     );
-  if (!me.data || !(shown || drawn.current)) return <Starting />;
+  if (!me.data || !(shown || drawn.current === me.data.profile.id)) return <Starting />;
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then). Absent from older servers: as false.
   if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
@@ -215,7 +216,7 @@ function languageOf(_me: Me): Language {
  * A page of no one signed in (sign-in, an invitation), in English
  * (main.tsx): the language of whoever was signed in goes as they sign
  * out. Setup keeps the one shown: English at first, the owner's when
- * they come back to finish it.
+ * Bosh sends them back from its pages to finish it.
  */
 function SignedOut({ children }: { children: ReactNode }) {
   return useLanguage("en") ? children : <Starting />;

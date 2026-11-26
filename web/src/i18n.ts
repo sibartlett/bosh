@@ -108,16 +108,22 @@ function fetchLater(language: Language, area: LaterArea): Promise<void> {
   return fetching;
 }
 
-/** Areas' words in a language and in English, which stands in for any it lacks. */
-function fetchIn(language: Language, areas: readonly LaterArea[]): Promise<void> {
+/** Areas' words in a language and in English, which stands in for any it lacks; each settles, come or not. */
+function fetchIn(language: Language, areas: readonly LaterArea[]): Promise<PromiseSettledResult<void>[]> {
   const languages = new Set<Language>([language, "en"]);
-  return Promise.all([...languages].flatMap((each) => areas.map((area) => fetchLater(each, area)))).then(() => undefined);
+  return Promise.allSettled([...languages].flatMap((each) => areas.map((area) => fetchLater(each, area))));
 }
 
-/** The words of later areas, in the language shown, and in the one it's changing to. */
+/**
+ * The words of later areas in the language shown, which a page waits for;
+ * and, as they come, in English (standing in) and the language it's
+ * changing to.
+ */
 export function loadWords(areas: readonly LaterArea[]): Promise<void> {
   for (const area of areas) wanted.add(area);
-  return Promise.all([fetchIn(currentLanguage(), areas), changingTo && fetchIn(changingTo, areas)]).then(() => undefined);
+  void fetchIn(currentLanguage(), areas);
+  if (changingTo) void fetchIn(changingTo, areas);
+  return Promise.all(areas.map((area) => fetchLater(currentLanguage(), area))).then(() => undefined);
 }
 
 /**
@@ -148,7 +154,7 @@ export async function setLanguage(language: Language): Promise<void> {
     for (let done = 0; done < wanted.size && mine === asked; ) {
       const areas = [...wanted];
       done = areas.length;
-      await fetchIn(language, areas).catch(() => {});
+      await fetchIn(language, areas);
     }
     if (mine !== asked) return;
     changingTo = undefined;
@@ -168,8 +174,9 @@ export function useLanguage(language: Language | undefined): boolean {
   const { i18n: shown } = useTranslation();
   const now = shown.language;
   useEffect(() => {
-    // Asked again if something else changes it meanwhile.
-    if (language && now !== language) void setLanguage(language);
+    // Asked again if something else changes it meanwhile; asked even when
+    // shown, so a change still on its way to another gives way.
+    if (language) void setLanguage(language);
   }, [language, now]);
   return !language || now === language;
 }
