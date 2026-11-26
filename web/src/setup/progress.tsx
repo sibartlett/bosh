@@ -9,7 +9,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, retry, type Me } from "../api";
 import { i18n, t } from "../i18n";
 
 export type StepId = "code" | "account" | "server" | "libraries" | "playback";
@@ -131,11 +131,6 @@ export function finishLater(later: boolean) {
   }
 }
 
-/** Tried again, twice, where the server or the network failed; not where it refused. */
-function unlessRefused(count: number, error: Error): boolean {
-  return count < 2 && !(error instanceof Failure && error.status >= 400 && error.status < 500);
-}
-
 /** The changes to setup's progress, sent one at a time, in order. */
 const progressKey = ["setup", "progress", "change"];
 
@@ -153,7 +148,7 @@ export function useProgress(): [Progress | null, (change: (was: Progress) => Pro
   const keep = useMutation({
     mutationKey: progressKey,
     scope: { id: "setup-progress" },
-    retry: unlessRefused,
+    retry: (failures: number, error: Error) => failures < 2 && retry(failures, error),
     mutationFn: (kept: Progress) =>
       call(
         api.PUT("/api/v1/server/setup", {
@@ -200,7 +195,8 @@ export function ResumeSetup({ me, starting, children }: { me: Me; starting: Reac
   const changing = useIsMutating({ mutationKey: progressKey }) > 0;
   // Asked again whenever setup is left for another page: it may have
   // finished in another browser since.
-  const progress = useQuery({ ...setupProgressQuery, enabled: owner && !changing, staleTime: 0, retry: unlessRefused });
+  // Not asked again where it fails: the pages show, rather than wait.
+  const progress = useQuery({ ...setupProgressQuery, enabled: owner && !changing, staleTime: 0, retry: false });
   const { refetch } = progress;
   useEffect(() => {
     if (owner && !inSetup && !changing) void refetch({ cancelRefetch: false });

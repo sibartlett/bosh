@@ -674,8 +674,13 @@ impl Backups {
         while !busy.is_empty() && wait <= Duration::from_millis(1600) {
             tokio::time::sleep(wait).await;
             wait *= 2;
+            // Checked without the lock (what's learned is kept), so the
+            // lock is held only to plan from that and remove.
+            let _ = self.read_folder(folder, true).await;
             let _running = self.lock().await;
             if self.inner.made.load(Ordering::SeqCst) != number {
+                // A newer backup's rotation takes over (in its own folder).
+                left_open(&busy);
                 return;
             }
             busy = match self.rotate(folder, made).await {

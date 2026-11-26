@@ -20,15 +20,20 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
 
 /// Whether the server runs in a container (Docker, Podman, Kubernetes,
-/// containerd, LXC): where its log, and so the setup code, is found, and why it sees
-/// only what's mounted. Learned once.
+/// containerd, LXC, systemd-nspawn): where its log, and so the setup code,
+/// is found, and why it sees only what's mounted. Not a toolbox or
+/// distrobox, which shares the host's folders. Learned once.
 pub(crate) fn in_container() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
     *FOUND.get_or_init(|| {
-        let marked = ["/.dockerenv", "/run/.containerenv"].iter().any(|p| std::path::Path::new(p).exists());
-        // Kubernetes gives every pod this. (Not `container`, which toolbox
-        // and distrobox set where the host's folders are all there.)
-        let told = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
+        let exists = |p: &str| std::path::Path::new(p).exists();
+        let set = |v: &str| std::env::var_os(v).is_some();
+        if exists("/run/.toolboxenv") || set("TOOLBOX_PATH") || set("DISTROBOX_ENTER_PATH") {
+            return false;
+        }
+        let marked = ["/.dockerenv", "/run/.containerenv", "/run/systemd/container"].into_iter().any(exists);
+        // Kubernetes gives every pod the first; LXC and systemd-nspawn set `container`.
+        let told = ["KUBERNETES_SERVICE_HOST", "container"].into_iter().any(set);
         let grouped = std::fs::read_to_string("/proc/1/cgroup")
             .is_ok_and(|c| ["docker", "kubepods", "containerd", "lxc"].iter().any(|k| c.contains(k)));
         marked || told || grouped

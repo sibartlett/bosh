@@ -313,8 +313,10 @@ pub fn finish_pending(data: &Path) -> io::Result<bool> {
                 tracing::warn!(
                     "a restore replaced by a newer one couldn't be removed ({err}): it's set aside to remove"
                 );
-                let _ = std::fs::remove_dir_all(&dropped);
-                std::fs::rename(&aside, &dropped)?;
+                // A folder of its own inside, so one stuck there from before never blocks this.
+                std::fs::create_dir_all(&dropped)?;
+                let free = (1..u32::MAX).map(|n| dropped.join(n.to_string())).find(|p| !p.exists());
+                std::fs::rename(&aside, free.ok_or_else(|| io::Error::other("no name left in restore.dropped"))?)?;
             }
         } else {
             std::fs::rename(&aside, &ready)?;
@@ -538,5 +540,22 @@ mod tests {
         assert!(finish_pending(data).unwrap());
         assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "next");
         assert!(!data.join(READY_BEFORE).exists());
+    }
+    #[test]
+    fn a_replaced_restore_is_never_taken_up_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        // One stuck from before, and both restores there at start.
+        std::fs::create_dir_all(data.join(DROPPED).join("1")).unwrap();
+        for (folder, what) in [(READY_BEFORE, "earlier"), (READY, "next")] {
+            std::fs::create_dir(data.join(folder)).unwrap();
+            std::fs::write(data.join(folder).join(DATABASE), what).unwrap();
+        }
+        assert!(finish_pending(data).unwrap());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "next");
+        assert!(!data.join(READY_BEFORE).exists() && !data.join(DROPPED).exists());
+        // A later start finds nothing to restore.
+        assert!(!finish_pending(data).unwrap());
+        assert_eq!(std::fs::read_to_string(data.join(DATABASE)).unwrap(), "next");
     }
 }

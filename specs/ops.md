@@ -329,7 +329,7 @@ Two places, each for its own kind of setting:
   before it put aside first (`restore.ready.before/`) and removed only
   once the new one is in place, so a rename that fails leaves the earlier
   one standing (a start that finds both keeps the newer, and the earlier
-  is removed, or moved to `restore.dropped/` to remove later, never taken
+  is removed, or moved into `restore.dropped/` to remove later, never taken
   up); from there the
   restore is certain, and the next start moves the database (dropping the
   old `-wal` and `-shm`), the uploads (into `blobs/` and `subtitles/`) and

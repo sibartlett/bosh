@@ -283,8 +283,9 @@ time left on the end's status.
   owner resumes it from any browser; another administrator isn't sent
   into it. Once finished it stays finished, whatever a page left open
   elsewhere sends. A server set up before it was kept counts as finished.
-  Whether the server runs in a container (Docker, Podman, Kubernetes, LXC)
-  comes from the server.
+  Whether the server runs in a container (Docker, Podman, Kubernetes, LXC,
+  systemd-nspawn; not a toolbox or distrobox, which shares the host's
+  folders) comes from the server.
 - Every step but the first two can be skipped ("Skip for now"), saying
   where it's found later in Settings; the last has only Finish setup,
   which keeps its defaults. Leaving and coming back resumes
