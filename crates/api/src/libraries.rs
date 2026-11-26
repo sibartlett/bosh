@@ -36,14 +36,32 @@ pub(crate) struct LibraryInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hidden: bool,
     /// How many works it has that the profile sees: those at its top
-    /// (movies, shows, artists…), as its works' `total` counts them.
-    works: i64,
+    /// (movies, shows, artists…), as its works' `total` counts them. Left
+    /// out when they couldn't be counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    works: Option<i64>,
 }
 
 impl LibraryInfo {
-    pub(crate) fn of(l: catalog::ProfileLibrary, works: &HashMap<Uuid, i64>) -> Self {
-        let works = works.get(&l.library.id).copied().unwrap_or(0);
+    pub(crate) fn of(l: catalog::ProfileLibrary, works: Option<&HashMap<Uuid, i64>>) -> Self {
+        let works = works.and_then(|w| w.get(&l.library.id).copied());
         Self { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden, works }
+    }
+}
+
+/// How many works each of `libraries` has that `access` sees; none when
+/// they can't be counted, so the list is served without them.
+pub(crate) async fn work_counts(
+    state: &AppState,
+    access: &catalog::Access,
+    libraries: &[Uuid],
+) -> Option<HashMap<Uuid, i64>> {
+    match state.catalog.library_work_counts(access, libraries).await {
+        Ok(works) => Some(works),
+        Err(err) => {
+            tracing::warn!("the libraries' works can't be counted: {err}");
+            None
+        }
     }
 }
 
@@ -200,17 +218,12 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(effective) => effective,
         Err(response) => return *response,
     };
-    let works = match state.catalog.library_work_counts(&effective.access).await {
-        Ok(works) => works,
-        Err(err) => return internal(&err),
-    };
     match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
-            let items = libraries
-                .into_iter()
-                .filter(|l| effective.access.sees_library(l.library.id))
-                .map(|l| LibraryInfo::of(l, &works))
-                .collect();
+            let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
+            let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
+            let works = work_counts(&state, &effective.access, &ids).await;
+            let items = seen.into_iter().map(|l| LibraryInfo::of(l, works.as_ref())).collect();
             Json(LibraryList { items }).into_response()
         }
         Err(err) => internal(&err),
@@ -600,19 +613,23 @@ pub(crate) struct LibraryOrderRequest {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = manager(&state, &headers).await {
-        return *response;
-    }
-    let works = match state.catalog.library_work_counts(&catalog::Access::everything()).await {
-        Ok(works) => works,
-        Err(err) => return internal(&err),
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    // Counted as the administrator's own list counts them.
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
     };
     match state.catalog.libraries().await {
         Ok(libraries) => {
+            let ids: Vec<Uuid> = libraries.iter().map(|l| l.id).collect();
+            let works = work_counts(&state, &effective.access, &ids).await;
             let items = libraries
                 .into_iter()
                 .map(|l| {
-                    let works = works.get(&l.id).copied().unwrap_or(0);
+                    let works = works.as_ref().and_then(|w| w.get(&l.id).copied());
                     LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false, works }
                 })
                 .collect();

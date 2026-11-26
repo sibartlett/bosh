@@ -10719,8 +10719,7 @@
         "required": [
           "id",
           "name",
-          "kind",
-          "works"
+          "kind"
         ],
         "properties": {
           "hidden": {
@@ -10739,9 +10738,12 @@
             "type": "string"
           },
           "works": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "How many works it has that the profile sees: those at its top\n(movies, shows, artists…), as its works' `total` counts them."
+            "description": "How many works it has that the profile sees: those at its top\n(movies, shows, artists…), as its works' `total` counts them. Left\nout when they couldn't be counted."
           }
         }
       },

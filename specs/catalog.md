@@ -237,8 +237,9 @@ people already use for Plex and Jellyfin:
   edition, and with an accent and its letter as one character, so an
   edition a Mac names with "e" and its accent apart is one with the same
   edition written "é". Keys written before accents were compared so are
-  written again at start, and the places and chosen editions kept under
-  them follow, unless another copy still has the old key.
+  written again at start: a place made in a copy whose key changed moves
+  with it, and a place whose copy has gone, or a chosen edition, moves
+  when no copy has the old key any more and it became one key alone.
 - **The same work elsewhere**: files matched to the same external id, in
   other folders, libraries, locations or source servers, are copies of one
   work. A file with no match of its own joins the work of a file with the
@@ -514,8 +515,9 @@ Kept per profile, on works, never on copies or files:
   happened after: the profile's state on the work counts its mark's
   changes, and Undo carries the count. A date Undo puts back that's
   ahead of the clock (a clock put back since the mark, by up to 24
-  hours; further is refused) is put back as now, so a play meanwhile is
-  a rewatch, never a place held by a date still to come. The
+  hours; further is refused) is put back as now, or as the latest place
+  it held if that's later, so a play meanwhile is a rewatch, never a
+  place held by a date still to come, and the places it held stay held. The
   server's own API and the Jellyfin-compatible API mark by the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.

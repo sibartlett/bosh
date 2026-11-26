@@ -1163,15 +1163,13 @@ pub(crate) async fn get_libraries(State(state): State<AppState>, headers: Header
         Ok(effective) => effective,
         Err(response) => return *response,
     };
-    let libraries = match state.catalog.profile_libraries(id).await {
-        Ok(libraries) => state.catalog.library_work_counts(&effective.access).await.map(|works| (libraries, works)),
-        Err(err) => Err(err),
-    };
-    match libraries {
-        Ok((libraries, works)) => {
+    match state.catalog.profile_libraries(id).await {
+        Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
             let own_order = seen.iter().any(|l| l.placed);
-            let items = seen.into_iter().map(|l| crate::libraries::LibraryInfo::of(l, &works)).collect();
+            let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
+            let works = crate::libraries::work_counts(&state, &effective.access, &ids).await;
+            let items = seen.into_iter().map(|l| crate::libraries::LibraryInfo::of(l, works.as_ref())).collect();
             Json(ProfileLibrariesView { items, own_order }).into_response()
         }
         Err(err) => {

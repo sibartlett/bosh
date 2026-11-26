@@ -203,11 +203,12 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     }
     tx.commit().await.unwrap();
 
-    let counts = catalog.library_work_counts(&Access::everything()).await.unwrap();
-    assert_eq!((counts.get(&movies), counts.get(&kids), counts.get(&empty)), (Some(&2), Some(&1), None));
+    let all = [movies, kids, empty];
+    let counts = catalog.library_work_counts(&Access::everything(), &all).await.unwrap();
+    assert_eq!((counts[&movies], counts[&kids], counts[&empty]), (2, 1, 0));
     let age = Rule { age: Some(12), ..Rule::default() };
-    let counts = catalog.library_work_counts(&Access::new(None, vec![age.clone()])).await.unwrap();
-    assert_eq!((counts.get(&movies), counts.get(&kids)), (Some(&1), Some(&1)), "the adults' film left out");
-    let counts = catalog.library_work_counts(&Access::new(Some(vec![kids]), vec![age])).await.unwrap();
-    assert_eq!((counts.get(&movies), counts.get(&kids)), (None, Some(&1)), "a library it doesn't see");
+    let counts = catalog.library_work_counts(&Access::new(None, vec![age.clone()]), &all).await.unwrap();
+    assert_eq!((counts[&movies], counts[&kids]), (1, 1), "the adults' film left out");
+    let counts = catalog.library_work_counts(&Access::new(Some(vec![kids]), vec![age]), &all).await.unwrap();
+    assert_eq!((counts[&movies], counts[&kids]), (0, 1), "a library it doesn't see");
 }

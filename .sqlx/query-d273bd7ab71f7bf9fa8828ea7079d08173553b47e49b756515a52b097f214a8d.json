@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT profile_id AS \"p!: Uuid\" FROM progress WHERE work_id = ?1 AND edition_key = ?2\n                   UNION SELECT profile_id FROM work_states WHERE work_id = ?1 AND edition_key = ?2",
+  "query": "SELECT profile_id AS \"p!: Uuid\" FROM progress\n           WHERE work_id = ?1 AND edition_key = ?2 AND (?3 IS NULL OR copy_id = ?3)",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false
     ]
   },
-  "hash": "e51dd4d70685c51a6b5d3432b9a33b12317d48e6a99c1dc4c1cd2bff7d8f0abc"
+  "hash": "d273bd7ab71f7bf9fa8828ea7079d08173553b47e49b756515a52b097f214a8d"
 }

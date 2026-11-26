@@ -66,12 +66,19 @@ async fn copy(db: &db::Db, id: u128, work: Uuid, edition: &str, key: &str) {
 }
 
 async fn place(db: &db::Db, profile: Uuid, work: Uuid, key: &str, position: i64, updated: i64) {
+    place_in(db, profile, work, key, None, position, updated).await;
+}
+
+/// A place made in copy `copy`, if it's known.
+async fn place_in(db: &db::Db, profile: Uuid, work: Uuid, key: &str, copy: Option<u128>, position: i64, updated: i64) {
     sqlx::query(
-        "INSERT INTO progress (profile_id, work_id, edition_key, position, updated, seq) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        "INSERT INTO progress (profile_id, work_id, edition_key, copy_id, position, updated, seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
     )
     .bind(profile)
     .bind(work)
     .bind(key)
+    .bind(copy.map(Uuid::from_u128))
     .bind(position)
     .bind(updated)
     .run(db)
@@ -137,7 +144,31 @@ async fn a_place_another_copy_still_has_the_key_of_stays() {
     copy(&db, 200, OTHER, APART, APART_KEY).await;
     copy(&db, 201, OTHER, "Cafe Cut", APART_KEY).await;
     place(&db, SAM, OTHER, APART_KEY, 1_000, 10).await;
+    // Alex's was made in the copy whose key changed: it moves with it.
+    place_in(&db, ALEX, OTHER, APART_KEY, Some(200), 2_000, 20).await;
 
     assert_eq!(catalog.key_editions().await.unwrap(), 1);
-    assert_eq!(places(&db, OTHER).await, [(SAM, APART_KEY.to_owned(), 1_000, false)], "still that copy's");
+    assert_eq!(
+        places(&db, OTHER).await,
+        [(SAM, APART_KEY.to_owned(), 1_000, false), (ALEX, edition_key(Some(APART)), 2_000, true)],
+        "each with its copy"
+    );
+}
+
+#[tokio::test]
+async fn one_key_that_becomes_two_moves_each_place_with_its_copy() {
+    let (_dir, db, catalog) = setup().await;
+    // An acute and a grave accent apart: one key before, two now.
+    let grave = "Cafe\u{300} Cut";
+    copy(&db, 300, OTHER, APART, APART_KEY).await;
+    copy(&db, 301, OTHER, grave, APART_KEY).await;
+    place_in(&db, SAM, OTHER, APART_KEY, Some(301), 1_000, 10).await;
+    // Alex's copy has gone: which edition it was isn't known, so it stays.
+    place(&db, ALEX, OTHER, APART_KEY, 2_000, 20).await;
+
+    assert_eq!(catalog.key_editions().await.unwrap(), 2);
+    assert_eq!(
+        places(&db, OTHER).await,
+        [(SAM, edition_key(Some(grave)), 1_000, true), (ALEX, APART_KEY.to_owned(), 2_000, false)]
+    );
 }
