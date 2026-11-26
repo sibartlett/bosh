@@ -147,6 +147,8 @@ async fn an_administrator_adds_reads_and_removes_a_library() {
         let folder = value["locations"][0].as_object_mut().unwrap();
         folder.remove("files");
         folder.remove("last_scanned");
+        folder.remove("scan_queued");
+        folder.remove("scanning");
     }
     assert_eq!(read, added);
     let list = json(s.send(Method::GET, "/api/v1/libraries", None).await).await;
@@ -191,6 +193,39 @@ async fn a_new_library_is_scanned_and_its_works_listed() {
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     let missing = s.send(Method::GET, &format!("/api/v1/libraries/{}/works", Uuid::from_u128(5)), None).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_scan_is_queued_until_every_folders_has_run() {
+    let s = server(Some(OWNER)).await;
+    // The scans wait, as behind other work.
+    s.jobs.pause(scan::SCAN_LOCATION).await.unwrap();
+    let locations = json!([{ "root": s.root("Movies") }, { "root": s.root("Shows") }]);
+    let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
+    let id = added["id"].as_str().unwrap().to_owned();
+    let status = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/scan"), None).await).await;
+    assert_eq!((status["queued"].as_bool(), status["scanning"].as_bool()), (Some(true), Some(false)), "{status}");
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    for folder in read["locations"].as_array().unwrap() {
+        assert_eq!((folder["scan_queued"].as_bool(), folder["scanning"].as_bool()), (Some(true), Some(false)));
+    }
+
+    // Once every folder's scan has run, none is.
+    s.jobs.resume(scan::SCAN_LOCATION).await.unwrap();
+    let mut status = Value::Null;
+    for _ in 0..500 {
+        status = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/scan"), None).await).await;
+        if status["queued"] == false && status["scanning"] == false {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!((status["queued"].as_bool(), status["scanning"].as_bool()), (Some(false), Some(false)), "{status}");
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    for folder in read["locations"].as_array().unwrap() {
+        assert_eq!((folder["scan_queued"].as_bool(), folder["scanning"].as_bool()), (Some(false), Some(false)));
+        assert!(folder["last_scanned"].is_string(), "{folder}");
+    }
 }
 
 #[tokio::test]

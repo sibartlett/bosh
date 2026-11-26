@@ -460,3 +460,35 @@ async fn queued_again_while_it_ran_survives_being_given_up_on() {
     until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
     running.stop().await;
 }
+
+#[tokio::test]
+async fn which_jobs_are_due_to_run() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().extend(["held".to_owned(), "held-again".to_owned()]);
+    let jobs = s.jobs();
+    let subjects: Vec<String> = ["later", "held", "held-again", "waiting", "never"].map(str::to_owned).into();
+    let due = async || jobs.due("test.step", &subjects).await.unwrap();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::Waiting, true).await.unwrap();
+    jobs.queue("test.step", "held", Class::Waiting, true).await.unwrap();
+    jobs.queue("test.step", "held-again", Class::Waiting, true).await.unwrap();
+    until("they ran", async || {
+        let log = s.handler.log();
+        ["done later", "start held", "start held-again"].iter().all(|line| log.contains(&(*line).to_owned()))
+            && jobs.list(5).await.unwrap().iter().any(|j| j.subject == "later" && !j.running)
+    })
+    .await;
+    // Done for now, waiting its time; and two running.
+    assert_eq!(due().await, ["held", "held-again"]);
+    running.stop().await;
+
+    // Queued, while the queue doesn't run, and another kind's.
+    let jobs = s.jobs();
+    jobs.queue("test.step", "waiting", Class::New, false).await.unwrap();
+    jobs.queue("other.step", "never", Class::New, false).await.unwrap();
+    let due = jobs.due("test.step", &subjects).await.unwrap();
+    assert!(due.contains(&"waiting".to_owned()) && !due.contains(&"never".to_owned()), "{due:?}");
+    // Its wait over.
+    s.clock.advance(Duration::from_secs(60));
+    assert!(jobs.due("test.step", &subjects).await.unwrap().contains(&"later".to_owned()));
+}

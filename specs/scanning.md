@@ -665,7 +665,12 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   fetched, with time left once the pace can be told. The event stream
   says when each location's scan starts and ends (`scan_started`,
   `scan_finished`; [api.md](api.md#events)); while one runs, a client asks
-  `GET /libraries/{id}/scan` every few seconds for the counts. The
+  `GET /libraries/{id}/scan` every few seconds for the counts. That also
+  says whether a scan of one of its locations is queued or under way, so
+  a library scanned now shows it queued until every location's scan has
+  ended, and Settings says the same of each location (`scan_queued`,
+  `scanning`), which a client reads again after `reset` rather than
+  waiting for an end it may have missed. The
   scanner keeps each running scan's progress in memory: whether it has
   listed everything, the files found, those new or changed to read and
   read, and those grouped into copies. Identified and fetched are the
