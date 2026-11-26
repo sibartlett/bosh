@@ -768,14 +768,14 @@ fn is_imdb_name(id: &str) -> bool {
         .is_some_and(|digits| (1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// A picture's path as TMDB gives it: `/` and a file name, nothing that
-/// could lead elsewhere.
 /// Where TMDB keeps the picture named `file`, small.
 fn small_picture(file: &str) -> Option<String> {
     let path = format!("/{file}");
     is_picture_path(&path).then(|| format!("{IMAGES}w185{path}"))
 }
 
+/// A picture's path as TMDB gives it: `/` and a file name, nothing that
+/// could lead elsewhere.
 fn is_picture_path(path: &str) -> bool {
     path.len() <= 100
         && path.strip_prefix('/').is_some_and(|name| {

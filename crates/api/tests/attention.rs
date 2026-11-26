@@ -43,6 +43,7 @@ struct Server {
     catalog: Catalog,
     connections: Connections,
     matcher: Arc<Matcher>,
+    blobs: metadata::Blobs,
     api: Api,
     library: Uuid,
     location: Uuid,
@@ -116,8 +117,8 @@ async fn server(viewer: Viewer) -> Server {
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let api =
         Api::new(context, db.clone(), accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed(viewer)))
-            .with_blobs(blobs);
-    Server { _dir: dir, db, catalog, connections, matcher, api, library: added.library.id, location, beast }
+            .with_blobs(blobs.clone());
+    Server { _dir: dir, db, catalog, connections, matcher, blobs, api, library: added.library.id, location, beast }
 }
 
 impl Server {
@@ -393,6 +394,16 @@ async fn a_work_made_the_owners_own_keeps_its_name_and_isnt_asked_again() {
 #[tokio::test]
 async fn a_candidates_poster_is_only_one_the_provider_names() {
     let s = server(OWNER).await;
+    // One served before is read from the blob store: the fake's addresses
+    // aren't on the public internet, so it's kept here by hand.
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0".to_vec();
+    let hash = s.blobs.put(png.clone()).await.unwrap();
+    s.catalog.keep_candidate_poster("tmdb", "poster949.jpg", &hash).await.unwrap();
+    let answer = s.send(Method::GET, "/api/v1/metadata/posters/tmdb/poster949.jpg", None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.headers()["content-type"], "image/png");
+    assert_eq!(answer.into_body().collect().await.unwrap().to_bytes().to_vec(), png);
+
     // Only a picture's name, for the provider that's connected: never an
     // address of the asker's.
     for missing in [

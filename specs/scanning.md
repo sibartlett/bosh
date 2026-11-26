@@ -493,7 +493,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   the same, one off, so many off or unknown, or looked up by its id.
 - A candidate's poster is served by Bosh by its name alone
   (`/metadata/posters/tmdb/{file}`): the provider makes the address,
-  small, it's fetched from the public internet only and kept as a blob,
+  small, it's fetched once, from the public internet only, and kept as a
+  blob (`candidate_posters`) to be served from then on,
   so a page loads no picture from elsewhere and no address an asker
   gives is fetched.
 - **Search again** and **enter an id** (TMDB, or IMDb through TMDB's find)
@@ -502,7 +503,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   matcher's next try.
 - **Choose** writes the match as the owner's (`copies.work_by_owner`), so
   no later scan or match second-guesses it, for the work and, when asked,
-  each work named alike in its folder still waiting; its details and
+  each work named alike in its folder still waiting as it was read (one
+  matched meanwhile keeps its match); its details and
   artwork are then fetched as any match's are. A work kept apart from the
   one chosen is refused, and its candidates stay.
 - **Mark as the owner's own** keeps the name from the path, likewise

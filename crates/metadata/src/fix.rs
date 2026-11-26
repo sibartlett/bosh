@@ -182,13 +182,16 @@ pub async fn rematch(
 }
 
 /// As [`rematch`], and then the works `alike` (named alike beside it in
-/// Needs a match) the same movie, once `work` is: what became of `work`,
-/// and how many of them went with it.
+/// Needs a match, each with the revision it was read at) the same movie,
+/// once `work` is: what became of `work`, and how many of them went with
+/// it. One that changed since it was read (matched meanwhile) is left as
+/// it is, and one that can't be written is told and passed by: `work` is
+/// matched already.
 pub async fn rematch_with(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
-    alike: &[Uuid],
+    alike: &[(Uuid, i64)],
     provider_name: &str,
     id: &str,
 ) -> Result<(Fixed, usize), FixError> {
@@ -197,13 +200,11 @@ pub async fn rematch_with(
         return Ok((fixed, 0));
     };
     let mut went = 0;
-    for other in alike {
-        let Some(revision) = catalog.work_revision(*other).await? else { continue };
-        if matches!(
-            catalog.write_metadata(*other, revision, found.0, &found.1, true).await?,
-            Written::Matched | Written::Merged { .. }
-        ) {
-            went += 1;
+    for &(other, revision) in alike {
+        match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
+            Ok(Written::Matched | Written::Merged { .. }) => went += 1,
+            Ok(Written::KeptApart | Written::Stale) => {}
+            Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
         }
     }
     Ok((fixed, went))

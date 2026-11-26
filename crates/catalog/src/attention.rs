@@ -275,6 +275,31 @@ impl Catalog {
         }))
     }
 
+    /// The blob a candidate's poster, `provider`'s picture named `file`,
+    /// was kept as, once served.
+    pub async fn candidate_poster(&self, provider: &str, file: &str) -> Result<Option<String>, CatalogError> {
+        Ok(sqlx::query_scalar!("SELECT blob FROM candidate_posters WHERE provider = ?1 AND file = ?2", provider, file)
+            .fetch_optional(self.db.read())
+            .await?)
+    }
+
+    /// Keeps `blob` as `provider`'s picture named `file`, a candidate's
+    /// poster fetched to be served.
+    pub async fn keep_candidate_poster(&self, provider: &str, file: &str, blob: &str) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO candidate_posters (provider, file, blob) VALUES (?1, ?2, ?3)
+             ON CONFLICT (provider, file) DO UPDATE SET blob = excluded.blob",
+            provider,
+            file,
+            blob
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Makes `work`, waiting as it was read, the owner's own
     /// (catalog.md#where-values-come-from): it keeps the name its files
     /// gave, isn't asked of providers again, and its copies are its by the

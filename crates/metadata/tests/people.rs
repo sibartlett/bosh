@@ -287,6 +287,22 @@ async fn a_match_by_hand_to_a_work_there_already_merges_into_it() {
 }
 
 #[tokio::test]
+async fn a_work_named_alike_that_changed_since_it_was_read_keeps_its_own_match() {
+    let s = setup().await;
+    let work = s.add(1, "Ronin", 1998).await;
+    let alike = s.add(2, "Heat", 1995).await;
+    let read = s.catalog.work_revision(alike).await.unwrap().unwrap();
+    // Matched meanwhile, as a scan or the matcher may.
+    s.run().await;
+    let facts = s.catalog.work_facts(&[alike]).await.unwrap();
+    let before = facts[&alike].ids.clone();
+    let (fixed, went) =
+        metadata::fix::rematch_with(&s.catalog, &s.connections, work, &[(alike, read)], "tmdb", "8195").await.unwrap();
+    assert_eq!((fixed, went), (Fixed::Matched, 0));
+    assert_eq!(s.catalog.work_facts(&[alike]).await.unwrap()[&alike].ids, before, "its own match stays");
+}
+
+#[tokio::test]
 async fn edits_stay_through_a_refresh_and_go_back_on_revert() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;

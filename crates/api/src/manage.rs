@@ -170,7 +170,7 @@ fn poster_address(provider: &str, url: &str) -> Option<String> {
 /// A picture's name as a provider gives it: letters, digits, `_`, `-` and
 /// a `.` before its extension.
 fn poster_file_ok(file: &str) -> bool {
-    (1..=100).contains(&file.len())
+    (1..=99).contains(&file.len())
         && !file.starts_with('.')
         && file.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
@@ -300,26 +300,49 @@ pub(crate) async fn candidate_poster(
     if !poster_file_ok(&file) {
         return ApiError::not_found().into_response();
     }
-    let provider = match metadata::provider(&state.connections).await {
-        Ok(Some(provider)) if provider.provider() == provider_name => provider,
-        Ok(_) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
-    let (Some(url), Some(http), Some(blobs)) = (provider.small_picture(&file), state.pictures(), state.blobs.get())
-    else {
+    let Some(blobs) = state.blobs.get() else {
         return ApiError::not_found().into_response();
     };
-    let hash = match metadata::keep_picture(http, blobs, &url).await {
-        Ok(hash) => hash,
-        Err(why) => {
-            tracing::debug!("a candidate's poster can't be fetched: {why}");
-            return ApiError::not_found().into_response();
-        }
-    };
-    let bytes = match blobs.read(&hash).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return ApiError::not_found().into_response(),
+    // Kept once served: read from the blob store, even with the provider
+    // offline.
+    let kept = match state.catalog.candidate_poster(&provider_name, &file).await {
+        Ok(kept) => kept,
         Err(err) => return internal(&err),
+    };
+    let mut bytes = None;
+    if let Some(hash) = &kept {
+        match blobs.read(hash).await {
+            Ok(found) => bytes = found.map(|b| (hash.clone(), b)),
+            Err(err) => return internal(&err),
+        }
+    }
+    let (hash, bytes) = match bytes {
+        Some(found) => found,
+        None => {
+            let provider = match metadata::provider(&state.connections).await {
+                Ok(Some(provider)) if provider.provider() == provider_name => provider,
+                Ok(_) => return ApiError::not_found().into_response(),
+                Err(err) => return internal(&err),
+            };
+            let (Some(url), Some(http)) = (provider.small_picture(&file), state.pictures()) else {
+                return ApiError::not_found().into_response();
+            };
+            let hash = match metadata::keep_picture(http, blobs, &url).await {
+                Ok(hash) => hash,
+                Err(why) => {
+                    tracing::debug!("a candidate's poster can't be fetched: {why}");
+                    return ApiError::not_found().into_response();
+                }
+            };
+            if let Err(err) = state.catalog.keep_candidate_poster(&provider_name, &file, &hash).await {
+                tracing::warn!("a candidate's poster can't be kept: {err}");
+            }
+            match blobs.read(&hash).await {
+                Ok(Some(bytes)) => (hash, bytes),
+                Ok(None) => return ApiError::not_found().into_response(),
+                Err(err) => return internal(&err),
+            }
+        }
     };
     let Some(format) = metadata::picture::Format::of(&bytes) else {
         return ApiError::not_found().into_response();
@@ -433,7 +456,7 @@ pub(crate) async fn match_work(
             Ok(Some(waiting)) => {
                 for other in waiting.alike {
                     match state.catalog.waiting_work(other).await {
-                        Ok(Some(_)) => alike.push(other),
+                        Ok(Some(other)) => alike.push((other.work.id, other.work.revision)),
                         Ok(None) => {}
                         Err(err) => return internal(&err),
                     }
