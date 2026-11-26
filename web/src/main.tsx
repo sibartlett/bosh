@@ -4,8 +4,11 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { retry } from "./api";
 import { App } from "./App";
-import "./i18n";
+import { setLanguage } from "./i18n";
 import "./styles.css";
+
+// English until someone signs in: their profile's then (App.tsx).
+setLanguage("en");
 
 const root = document.getElementById("root");
 if (root) {

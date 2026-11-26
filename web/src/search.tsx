@@ -146,7 +146,7 @@ export function SearchPage({ me }: { me: Me }) {
           <nav className="section-links search-kinds" aria-label={t("show")}>
             {[["all", t("kinds.all"), total] as const, ...kinds].map(([key, label, n]) => (
               <Link key={key} to={key === "all" ? base : `${base}&kind=${key}`} replace aria-current={key === kind ? "page" : undefined}>
-                {label} <small>{n}</small>
+                {label} <small>{count(n)}</small>
               </Link>
             ))}
           </nav>

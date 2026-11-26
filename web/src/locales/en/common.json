@@ -71,7 +71,8 @@
     "separator": ", "
   },
   "size": {
-    "bytes": "{{n}} bytes",
+    "bytes_one": "{{n}} byte",
+    "bytes_other": "{{n}} bytes",
     "kb": "{{n}} KB",
     "mb": "{{n}} MB",
     "gb": "{{n}} GB",

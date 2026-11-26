@@ -184,7 +184,7 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
               {[["all", allLabel, total] as const, ...narrowing].map(([key, label, n]) => (
                 <Link key={key} to={key === "all" ? base : `${base}/${key}`} state={state} replace aria-current={key === chosen ? "page" : undefined}>
                   {label}
-                  <small>{n}</small>
+                  <small>{count(n)}</small>
                 </Link>
               ))}
             </nav>

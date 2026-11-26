@@ -88,7 +88,7 @@ export function size(bytes: number): string {
     unit += 1;
   }
   const shown = unit === 0 ? count(n) : decimal(n, n >= 100 ? 0 : 1);
-  return t(`size.${units[unit] ?? "bytes"}`, { n: shown });
+  return unit === 0 ? t("size.bytes", { count: n, n: shown }) : t(`size.${units[unit] ?? "kb"}`, { n: shown });
 }
 
 /** A count as it's said: "4,810". */
@@ -96,9 +96,14 @@ export function count(n: number): string {
   return n.toLocaleString(locale());
 }
 
+const dates = new Map<string, Intl.DateTimeFormat>();
+
 /** A date or time as the language shown writes it. */
 export function date(time: Date | number, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale(), options).format(time);
+  const key = `${locale()} ${JSON.stringify(options)}`;
+  let format = dates.get(key);
+  if (!format) dates.set(key, (format = new Intl.DateTimeFormat(locale(), options)));
+  return format.format(time);
 }
 
 const timeOfDay = (then: Date) => date(then, { hour: "numeric", minute: "2-digit" });

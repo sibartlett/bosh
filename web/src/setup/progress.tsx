@@ -50,10 +50,6 @@ export function stepIndex(id: StepId): number {
   return steps.findIndex((step) => step.id === id);
 }
 
-export function stepOf(id: StepId) {
-  return steps[stepIndex(id)]!;
-}
-
 export type Progress = {
   /** The step last open, where coming back resumes. */
   at: LaterStep;
