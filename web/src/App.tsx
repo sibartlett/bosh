@@ -151,7 +151,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
         <Problem error={setup.error} retry={() => void setup.refetch()} />
       </Outside>
     );
-  if (setup.data?.needed) return <Navigate to="/setup" replace />;
+  if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
   // A session that ended while in use says so on the sign-in page.
   if (signedOut(me.error))
     return <Navigate to="/sign-in" replace state={endedState(me)} />;

@@ -59,8 +59,8 @@ test("every area's entry shows, in four groups, and one not built yet says so", 
   for (const group of ["Media", "People", "This server", "Upkeep"]) expect(within(nav).getByText(group)).toBeTruthy();
   expect(within(nav).getAllByRole("link")).toHaveLength(14);
   expect(within(nav).getByRole("link", { name: "Libraries" }).getAttribute("aria-current")).toBe("page");
-  await userEvent.click(within(nav).getByRole("link", { name: "Backups" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Backups" })).toBeTruthy();
+  await userEvent.click(within(nav).getByRole("link", { name: "Logs" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Logs" })).toBeTruthy();
   expect(screen.getByText(/comes in a later version/)).toBeTruthy();
 });
 

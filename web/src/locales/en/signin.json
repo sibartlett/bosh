@@ -25,5 +25,10 @@
   "password": "Password",
   "signingIn": "Signing in…",
   "forgot": "<strong>Forgot your password?</strong> Ask an administrator to reset it.",
-  "staySignedIn": "You stay signed in on this browser for 30 days after you last use it."
+  "staySignedIn": "You stay signed in on this browser for 30 days after you last use it.",
+  "restored": {
+    "title": "The server was restored from its backup of {{when}}, and everyone was signed out.",
+    "undated": "The server was restored from a backup, and everyone was signed out.",
+    "signInAgain": "Sign in again, with the password you had then."
+  }
 }

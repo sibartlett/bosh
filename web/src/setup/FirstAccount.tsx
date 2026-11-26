@@ -9,7 +9,7 @@
 // restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
@@ -36,7 +36,7 @@ export function formatCode(typed: string): string {
 }
 
 /** Why a code can't be sent, before sending it. */
-function codeProblem(code: string): string | undefined {
+export function codeProblem(code: string): string | undefined {
   const raw = code.replace(/-/g, "");
   if (raw.length !== 12) return t("setup:account.codeLength");
   if (!codeLetters.test(raw)) return t("setup:account.notACode");
@@ -44,9 +44,9 @@ function codeProblem(code: string): string | undefined {
 }
 
 /** What a refused code says: wrong, beside the field; locked, above it. */
-type Refused = { wrong: true } | { locked: string; until: number | null } | { problem: string };
+export type Refused = { wrong: true } | { locked: string; until: number | null } | { problem: string };
 
-function refusal(error: unknown): Refused | null {
+export function refusal(error: unknown): Refused | null {
   if (!(error instanceof Failure)) return error instanceof Error ? { problem: error.message } : null;
   if (error.status === 403) return { wrong: true };
   if (error.status === 429)
@@ -252,6 +252,12 @@ function CodeStep(props: {
           </Button>
         </div>
       </form>
+      <p className="mt-8 border-t border-line pt-4 text-sm text-ink-soft">
+        {t("restore.instead")}{" "}
+        <Link to="/setup/restore" className="font-semibold text-ink">
+          {t("restore.insteadLink")}
+        </Link>
+      </p>
     </Panel>
   );
 }

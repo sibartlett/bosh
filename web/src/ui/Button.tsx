@@ -1,12 +1,13 @@
 // Buttons (DESIGN.md#buttons): one main action per form or empty state,
 // the light one on art, outlined ones beside, quiet ones in rows, danger
-// after a question, and round ones holding only an icon.
+// after a question (filled for the one final confirmation in a dialog),
+// and round ones holding only an icon.
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./Spinner";
 
-export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "danger";
+export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "danger" | "danger-fill";
 
 const kinds: Record<ButtonKind, string> = {
   primary: "rounded-full bg-primary px-5 text-on-night hover:bg-primary-hover",
@@ -14,6 +15,8 @@ const kinds: Record<ButtonKind, string> = {
   secondary: "rounded-md border border-line-control px-4 text-ink hover:bg-well",
   quiet: "rounded-md px-2 text-ink-soft hover:text-ink",
   danger: "rounded-md border border-danger px-4 text-danger hover:bg-danger-soft",
+  // The one final confirmation inside a dialog that replaces or removes for good.
+  "danger-fill": "rounded-md bg-danger px-4 text-paper hover:bg-[color-mix(in_srgb,var(--color-danger)_86%,var(--color-ink))]",
 };
 
 /** A button's look, for a link that acts as one. */
