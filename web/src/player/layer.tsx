@@ -4,13 +4,14 @@
 // in one, so the video carries on from page to page. The player's code
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
+import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { matchPath, useLocation, useNavigate, useParams } from "react-router";
-import { t } from "../i18n";
+import { withWords } from "../i18n";
 import { LoadBoundary, Spinner } from "../ui";
 import { closePlayer, openPlayer, usePlaying, type Opened } from "./store";
 
-const PlayerPage = lazy(() => import("../Player").then((m) => ({ default: m.PlayerPage })));
+const PlayerPage = lazy(() => withWords(import("../Player").then((m) => ({ default: m.PlayerPage })), ["player"]));
 
 /** The player's address: opens the work it names, once someone is signed in. */
 export function PlayerRoute() {
@@ -25,6 +26,7 @@ export function PlayerRoute() {
 
 /** Where the player is drawn: whole at its address, else small in a corner. */
 export function PlayerLayer() {
+  const { t } = useTranslation(["common", "player"]);
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();

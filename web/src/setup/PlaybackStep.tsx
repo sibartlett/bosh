@@ -18,6 +18,10 @@ import { Button, cx, Icon, Notice, Problem, Skeleton, type IconName } from "../u
 import { stepInSentence } from "./progress";
 import { StepActions, type StepProps } from "./SetupPage";
 
+/** Docker's options to pass a graphics card in, as it takes them: the same in every language. */
+const PASS_DEVICE = "--device /dev/dri";
+const PASS_GPUS = "--gpus all";
+
 type View = components["schemas"]["PlaybackSettingsView"];
 type Transcoder = components["schemas"]["TranscoderView"];
 
@@ -132,7 +136,11 @@ function PlaybackForm(
       {transcoder && hardware.length === 0 && (
         <Notice tone="trouble" title={t("playback.slow")} className="mt-6">
           <p>
-            <Trans t={t} i18nKey="playback.passIn" components={{ code: <code className="font-mono" /> }} />
+            <Trans
+              t={t}
+              i18nKey="playback.passIn"
+              components={{ device: <code className="font-mono">{PASS_DEVICE}</code>, gpus: <code className="font-mono">{PASS_GPUS}</code> }}
+            />
           </p>
         </Notice>
       )}

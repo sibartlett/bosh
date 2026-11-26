@@ -4,6 +4,7 @@
 // signed in as the owner, Your server, Libraries and Playback, each
 // skippable but the last, in any order from the step list; then a moment
 // to arrive. Loaded on demand: it's seen once.
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
@@ -105,6 +106,7 @@ export type StepProps = {
 };
 
 function LaterStepPage(props: { me: Me; progress: Progress | null; change: (update: (was: Progress) => Progress) => void }) {
+  const { t } = useTranslation(["common", "setup"]);
   const { step } = useParams();
   const { change } = props;
   const navigate = useNavigate();
@@ -200,6 +202,7 @@ function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactN
 
 /** A step's buttons: the main one, and Skip for now on all but the last. */
 export function StepActions(props: { main: string; busy?: string | false; skip?: () => void; children?: ReactNode }) {
+  const { t } = useTranslation(["common", "setup"]);
   return (
     <div className="mt-8 flex flex-wrap items-center gap-4 max-wide:gap-2">
       <Button type="submit" kind="primary" busy={props.busy} className="min-h-12 px-6 text-base max-wide:w-full">
@@ -221,6 +224,7 @@ export function StepActions(props: { main: string; busy?: string | false; skip?:
 
 /** A step that can't load what it shows: Skip for now still goes on. */
 export function SkipOnly({ skip }: { skip: () => void }) {
+  const { t } = useTranslation(["common", "setup"]);
   return (
     <div className="mt-8 flex flex-wrap items-center gap-4">
       <Button kind="secondary" className="min-h-12 rounded-full px-6 text-base max-wide:w-full" onClick={skip}>
@@ -231,6 +235,7 @@ export function SkipOnly({ skip }: { skip: () => void }) {
 }
 
 function Waiting() {
+  const { t } = useTranslation(["common", "setup"]);
   return (
     <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
       <Spinner />

@@ -3,7 +3,7 @@
 // network dropped. Rather than the whole page going blank, it says so,
 // with Reload, which fetches the server's page as it is now.
 import { Component, type ReactNode } from "react";
-import { t } from "../i18n";
+import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Notice } from "./Notice";
 
@@ -22,35 +22,25 @@ export class LoadBoundary extends Component<{ what: string; children: ReactNode 
 
   render() {
     if (!this.state.failed) return this.props.children;
-    if (this.state.failed === "fault") {
-      return (
-        <Notice
-          tone="problem"
-          alert
-          title={t("ui:load.fault", { what: this.props.what })}
-          action={
-            <Button kind="secondary" icon="refresh" onClick={() => globalThis.location.reload()}>
-              {t("ui:load.reload")}
-            </Button>
-          }
-        >
-          {t("ui:load.faultHint")}
-        </Notice>
-      );
-    }
-    return (
-      <Notice
-        tone="problem"
-        alert
-        title={t("ui:load.failed", { what: this.props.what })}
-        action={
-          <Button kind="secondary" icon="refresh" onClick={() => globalThis.location.reload()}>
-            {t("ui:load.reload")}
-          </Button>
-        }
-      >
-        {t("ui:load.failedHint")}
-      </Notice>
-    );
+    return <Failed failed={this.state.failed} what={this.props.what} />;
   }
+}
+
+/** What's said when the part didn't come, or failed: a function, to redraw in a new language. */
+function Failed({ failed, what }: { failed: "load" | "fault"; what: string }) {
+  const { t } = useTranslation("ui");
+  return (
+    <Notice
+      tone="problem"
+      alert
+      title={failed === "fault" ? t("load.fault", { what }) : t("load.failed", { what })}
+      action={
+        <Button kind="secondary" icon="refresh" onClick={() => globalThis.location.reload()}>
+          {t("load.reload")}
+        </Button>
+      }
+    >
+      {failed === "fault" ? t("load.faultHint") : t("load.failedHint")}
+    </Notice>
+  );
 }

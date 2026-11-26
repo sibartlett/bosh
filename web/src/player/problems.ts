@@ -3,7 +3,7 @@
 // `call` leaves behind, read into the cards the player shows.
 import { call, Failure } from "../api";
 import { i18n, t } from "../i18n";
-import type { en } from "../locales/en";
+import type { Words } from "../locales/en";
 
 /** A play request refused: the server's code and details beside its words. */
 export class Refusal extends Failure {
@@ -82,4 +82,4 @@ export function reasonWords(reason: string): string {
   return i18n.exists(`player:reasons.${reason}`) ? t(`player:reasons.${reason as Reason}`) : reason;
 }
 
-type Reason = keyof (typeof en)["player"]["reasons"];
+type Reason = keyof Words["player"]["reasons"];

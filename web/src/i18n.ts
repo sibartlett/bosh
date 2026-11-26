@@ -4,24 +4,41 @@
 // the profile's rather than the device's, and its tag for `Intl`.
 //
 // The web client's words, with i18next (specs/web.md#languages): each
-// area's in `locales/<language>/<area>.json`, all built in. Every word
-// people read comes from here, never the code; `i18next.d.ts` makes a
-// missing key a type error, and `i18n.test.ts` and the lint rule
-// (`eslint/no-literal-words.js`) catch the rest.
+// area's in `locales/<language>/<area>.json`. Most are built in; the
+// areas seen only on pages loaded on demand come with those pages
+// (`LATER`, `withWords`). Every word people read comes from here, never
+// the code; `i18next.d.ts` makes a missing key a type error, and
+// `i18n.test.tsx` and the lint rule (`eslint/no-literal-words.js`) catch
+// the rest.
 //
 // The language is the profile's. Dates, numbers and durations go
 // through it (`locale()`), never the browser's default, and the server
 // is asked for its words in it too (`Accept-Language`, api.ts).
 import i18next from "i18next";
-import { initReactI18next } from "react-i18next";
+import { useEffect } from "react";
+import { initReactI18next, useTranslation } from "react-i18next";
 import { en } from "./locales/en";
 
 /** The languages the client has: American English until version 1 (GEN-4). */
 export const LANGUAGES = ["en"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-/** Each language's words, by area. */
+/** Each language's built-in words, by area. */
 export const CATALOGS = { en } satisfies Record<Language, typeof en>;
+
+/**
+ * The areas whose words (or most of them) come with the pages that show
+ * them: the player, Settings, setup and Account, each loaded on demand
+ * (specs/web.md#performance). What of them shows before is built in
+ * (`locales/<language>/early/`).
+ */
+export const LATER = ["player", "settings", "setup", "backups", "account", "users", "limits"] as const;
+export type LaterArea = (typeof LATER)[number];
+
+type Tree = { [key: string]: string | Tree };
+
+/** Each language's later words, a chunk each, fetched when first wanted. */
+const LATER_WORDS = import.meta.glob<Tree>("./locales/*/{player,settings,setup,backups,account,users,limits}.json", { import: "default" });
 
 /** Each language as `Intl` and `Accept-Language` name it: which English. */
 const TAGS: Record<Language, string> = { en: "en-US" };
@@ -34,7 +51,7 @@ export function supportedLanguage(tag: string | null | undefined): Language | un
 
 void i18next.use(initReactI18next).init({
   resources: Object.fromEntries(LANGUAGES.map((language) => [language, CATALOGS[language]])),
-  ns: Object.keys(en),
+  ns: [...new Set([...Object.keys(en), ...LATER])],
   defaultNS: "common",
   lng: "en",
   fallbackLng: "en",
@@ -59,14 +76,81 @@ i18next.services.formatter?.add("number", (value: number) => {
   return format.format(value);
 });
 
+// A word put into a sentence lowercased, where the language's entry says
+// so (`Show {{label, lowercase}}`): whether it changes case is the
+// language's to say, not the code's.
+i18next.services.formatter?.add("lowercase", (value: string) => value.toLocaleLowerCase(locale()));
+
+/** The later areas asked for so far: a new language fetches them too, before it shows. */
+const wanted = new Set<LaterArea>();
+/** Each language's later area fetched, or being fetched: "en/settings". */
+const fetched = new Map<string, Promise<void>>();
+
+function fetchLater(language: Language, area: LaterArea): Promise<void> {
+  const name = `${language}/${area}`;
+  let fetching = fetched.get(name);
+  if (!fetching) {
+    const load = LATER_WORDS[`./locales/${name}.json`];
+    fetching = (load ? load() : Promise.resolve({})).then(
+      (words) => void i18next.addResourceBundle(language, area, words, true, true),
+      (error: unknown) => {
+        // Asked again next time: the network may be back.
+        fetched.delete(name);
+        throw error;
+      },
+    );
+    fetched.set(name, fetching);
+  }
+  return fetching;
+}
+
+/** The words of later areas, in the language shown (and in any it changes to). */
+export function loadWords(areas: readonly LaterArea[]): Promise<void> {
+  for (const area of areas) wanted.add(area);
+  return Promise.all(areas.map((area) => fetchLater(currentLanguage(), area))).then(() => undefined);
+}
+
 /**
- * The single place the language is chosen. Once profiles carry a language
- * (phase 1b's accounts), the shell sets the profile's here as someone
- * signs in (`useProfileLanguage`, App.tsx); until then it's English.
+ * A page's code, loaded on demand, with the later areas' words it shows,
+ * in parallel: `lazy(() => withWords(import("./settings/SettingsPage"),
+ * ["settings"]))`. i18n.test.tsx checks the areas listed are all it uses.
  */
-export function setLanguage(language: Language): void {
-  if (i18next.language !== language) void i18next.changeLanguage(language);
-  if (typeof document !== "undefined") document.documentElement.lang = TAGS[language];
+export function withWords<T>(code: Promise<T>, areas: readonly LaterArea[]): Promise<T> {
+  return Promise.all([code, loadWords(areas)]).then(([loaded]) => loaded);
+}
+
+/** The latest language asked for: one asked before it, still fetching, gives way. */
+let asked = 0;
+
+/**
+ * The single place the language is chosen: English until someone signs
+ * in, their profile's then (`useLanguage`, App.tsx). Any later area's
+ * words already wanted are fetched in it first, so nothing shows half
+ * in one language; until then, the one before stays.
+ */
+export async function setLanguage(language: Language): Promise<void> {
+  const mine = ++asked;
+  if (i18next.language !== language) {
+    await Promise.all([...wanted].map((area) => fetchLater(language, area)));
+    if (mine !== asked) return;
+    await i18next.changeLanguage(language);
+  }
+  if (mine === asked && typeof document !== "undefined") document.documentElement.lang = TAGS[language];
+}
+
+/**
+ * Shows `language` (when one is given), and whether it's shown yet: a
+ * page waits for it rather than drawing in the one before. Every
+ * component that reads words redraws when it changes, with
+ * `useTranslation`'s `t`.
+ */
+export function useLanguage(language: Language | undefined): boolean {
+  // Drawn again once the language changes.
+  useTranslation();
+  useEffect(() => {
+    if (language) void setLanguage(language);
+  }, [language]);
+  return !language || i18next.language === language;
 }
 
 /** The language shown. */
@@ -80,5 +164,8 @@ export function locale(): string {
 }
 
 export const i18n = i18next;
-/** Words outside a component (one rendering uses `useTranslation`'s). */
+/**
+ * Words outside a component: a helper's, a message's. A component uses
+ * `useTranslation`'s, so it redraws when the language changes.
+ */
 export const t = i18next.t.bind(i18next);

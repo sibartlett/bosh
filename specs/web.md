@@ -791,16 +791,31 @@ For administrators, confirmed as for [Administration](#administration).
 - The catalogs are `web/src/locales/<language>/<area>.json`, a namespace
   for each area (`common`, `ui`, `shell`, `browse`, `home`, `library`,
   `search`, `person`, `work`, `player`, `remote`, `settings`, `setup`,
-  `signin`), set up in `web/src/i18n.ts`. A key says what its words are
-  for (`settings:libraries.scanNow`); plurals are i18next's `_one` and
-  `_other`, with the number put in formatted. Words around a link, a
-  name or code are one entry, shown with `Trans`, whose tags are only the
-  components the code gives it; a name from people or the server goes in
-  as a component's own text, never into the entry's string, so it's
-  always shown as text.
+  `signin`, and the rest), set up in `web/src/i18n.ts`. A key says what
+  its words are for (`settings:libraries.scanNow`); plurals are i18next's
+  `_one` and `_other`, with the number put in formatted. Words around a
+  link, a name or code are one entry, shown with `Trans`, whose tags are
+  only the components the code gives it; a name from people or the
+  server goes in as a component's own text, never into the entry's
+  string, so it's always shown as text. So does a command, an option, a
+  setting or a path (`--listen 0.0.0.0:2674`, `network_mode: host`):
+  it's the same in every language, so it's the code's, never an entry's.
+- A word changes case only where its language's entry says so
+  (`Show {{label, lowercase}}`); a sentence about one of a few things (a
+  work's field saved, a subtitle color) is an entry of its own for each.
+- The areas seen only on pages loaded on demand (`player`, `settings`,
+  `setup`, `backups`, `account`, `users`, `limits`) come with those
+  pages rather than with the first load: `withWords` fetches them beside
+  the page's code. What of them shows before (the play buttons, the
+  Settings menu, the first account's form) is in
+  `locales/<language>/early/<area>.json`, built in, in the same
+  namespace.
 - The checks: `tsc` fails on a key English lacks (`i18next.d.ts`); the
   tests fail on a key made as the page runs that English lacks, on a key
-  nothing uses, and on a plural without its pair (`i18n.test.tsx`); and
+  nothing uses, on a plural without its pair, on a command or setting in
+  an entry, on later words the first load's code asks for, and on a page
+  loaded on demand that doesn't fetch the areas it shows
+  (`i18n.test.tsx`, reading the code from disk); and
   `bun run check`'s lint (`web/eslint/no-literal-words.js`) fails on
   words in JSX, in an attribute or prop people read (labels, titles, alt
   text, placeholders, hints), and on a string that reads as a sentence
@@ -809,8 +824,11 @@ For administrators, confirmed as for [Administration](#administration).
   review catches. A deliberate exception says why
   (`eslint-disable-next-line bosh/no-literal-words -- encoders' names`).
 - The language is the profile's, set in one place (`setLanguage`, as
-  someone signs in; English until profiles carry one); dates, numbers
-  and durations go through it, never the browser's default, and every
+  someone signs in; English until profiles carry one, and again on
+  signing out). The pages behind sign-in wait for it rather than drawing
+  in the one before, and a component reads words with
+  `useTranslation`'s `t`, so it redraws when the language changes. Dates,
+  numbers and durations go through it, never the browser's default, and every
   request asks the server for it (`Accept-Language`). The event stream
   and the remote's socket can't set that header, so they have the
   browser's own.

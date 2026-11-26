@@ -2,25 +2,46 @@
 // (specs/web.md#languages): one file of words for each area, an i18next
 // namespace each. `common` holds what every area says alike (times,
 // counts, the server's reach).
-import account from "./account.json";
-import backups from "./backups.json";
+//
+// Most areas' words are built in. The areas seen only on pages loaded on
+// demand (the player, Settings, setup, Account) come with those pages
+// instead (`LATER`, i18n.ts): their files load then. What of them shows
+// before, such as the play buttons, the Settings menu or the first
+// account's form, is in `early/<area>.json`, built in, and the same area
+// still (i18n.test.tsx checks that the code shown first uses only those).
+import backups from "./early/backups.json";
+import player from "./early/player.json";
+import settings from "./early/settings.json";
+import setup from "./early/setup.json";
 import browse from "./browse.json";
 import common from "./common.json";
 import confirm from "./confirm.json";
 import home from "./home.json";
 import library from "./library.json";
-import limits from "./limits.json";
 import person from "./person.json";
-import player from "./player.json";
 import profiles from "./profiles.json";
 import remote from "./remote.json";
 import search from "./search.json";
-import settings from "./settings.json";
-import setup from "./setup.json";
 import shell from "./shell.json";
 import signin from "./signin.json";
 import ui from "./ui.json";
-import users from "./users.json";
 import work from "./work.json";
 
-export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, profiles, confirm, account, users, limits };
+/** The words built in: each area's, and the early part of those that come later. */
+export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, profiles, confirm };
+
+/** The words that come with the pages loaded on demand (only their types are read here). */
+type Later = {
+  player: typeof import("./player.json");
+  settings: typeof import("./settings.json");
+  setup: typeof import("./setup.json");
+  backups: typeof import("./backups.json");
+  account: typeof import("./account.json");
+  users: typeof import("./users.json");
+  limits: typeof import("./limits.json");
+};
+
+/** Every area's words, built in and later together: what the keys are typed by (i18next.d.ts). */
+export type Words = {
+  [N in keyof typeof en | keyof Later]: (N extends keyof typeof en ? (typeof en)[N] : unknown) & (N extends keyof Later ? Later[N] : unknown);
+};

@@ -2,6 +2,7 @@
 // its value text, what's loaded and played, the chapters' ticks and the
 // intro as fine stripes, and a preview over the pointer or the thumb: the
 // time, the chapter and, where the server has them, a picture.
+import { useTranslation } from "react-i18next";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { clock } from "../format";
 import { t } from "../i18n";
@@ -38,6 +39,7 @@ export function SeekBar(props: {
   /** Being dragged: the controls stay while it is. */
   onDragging: (dragging: boolean) => void;
 }) {
+  const { t } = useTranslation(["common", "player"]);
   const { length, markers } = props;
   const bar = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);

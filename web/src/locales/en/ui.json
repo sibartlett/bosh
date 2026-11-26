@@ -1,7 +1,7 @@
 {
   "field": {
-    "hideLabel": "Hide {{label}}",
-    "showLabel": "Show {{label}}",
+    "hideLabel": "Hide {{label, lowercase}}",
+    "showLabel": "Show {{label, lowercase}}",
     "hide": "Hide",
     "show": "Show"
   },

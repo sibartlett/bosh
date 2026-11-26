@@ -142,6 +142,16 @@
     "saveAsYouGo": "Changes save as you make them.",
     "wentBack": "{{label}} went back to the value it replaced.",
     "saved": "Saved {{label}}.",
+    "savedField": {
+      "title": "Saved title.",
+      "sort_title": "Saved sort title.",
+      "original_title": "Saved original title.",
+      "date": "Saved release date.",
+      "content_rating": "Saved rating.",
+      "genres": "Saved genres.",
+      "tagline": "Saved tagline.",
+      "summary": "Saved summary."
+    },
     "yourEditOn": "Your edit, {{day}}.",
     "yourEdit": "Your edit.",
     "replaced": "It replaced the value from {{from}}: “{{value}}”.",

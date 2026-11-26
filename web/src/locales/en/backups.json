@@ -12,15 +12,6 @@
     "doneSaid": "Backed up and checked.",
     "failedSaid": "The backup failed: {{why}}"
   },
-  "status": {
-    "lastGood": "Last good backup {{when}}.",
-    "noneYet": "No good backup yet.",
-    "checked": "Checked, and it opens on this version.",
-    "next": "Next: {{when}}.",
-    "today": "today at {{time}}",
-    "tomorrow": "tomorrow at {{time}}",
-    "onDay": "{{day}} at {{time}}"
-  },
   "failed": {
     "title_one": "A backup failed since the last good one.",
     "title_other": "{{count, number}} backups failed since the last good one.",

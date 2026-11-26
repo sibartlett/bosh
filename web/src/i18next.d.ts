@@ -2,14 +2,15 @@
 // commit 63a0e7d90), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 // Changed for Bosh: the areas' namespaces, `common` by default.
 //
-// English's keys are the only keys: one missing or misspelled fails `tsc`.
+// English's keys are the only keys, built in and loaded later alike: one
+// missing or misspelled fails `tsc`.
 import "i18next";
-import type { en } from "./locales/en";
+import type { Words } from "./locales/en";
 
 declare module "i18next" {
   interface CustomTypeOptions {
     defaultNS: "common";
-    resources: typeof en;
+    resources: Words;
     returnNull: false;
   }
 }
