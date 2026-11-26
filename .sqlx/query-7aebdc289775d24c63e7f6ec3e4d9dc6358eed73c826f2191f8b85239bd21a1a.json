@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cast_devices (id, address, protocol, device_id, name, model, added)\n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)\n         ON CONFLICT (address) DO UPDATE SET protocol = excluded.protocol, device_id = excluded.device_id,\n             name = excluded.name, model = excluded.model",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "7aebdc289775d24c63e7f6ec3e4d9dc6358eed73c826f2191f8b85239bd21a1a"
+}

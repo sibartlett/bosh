@@ -595,6 +595,19 @@ impl Accounts {
         Ok(())
     }
 
+    /// Whether `account` is the owner's: the one whose profiles may cast to
+    /// the network's devices until accounts can be marked home
+    /// (casting.md#who-may-cast).
+    pub async fn is_owners(&self, account: Uuid) -> Result<bool, AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT EXISTS (SELECT 1 FROM profiles WHERE account_id = ?1 AND role = 1) AS "owners!: bool""#,
+            account
+        )
+        .fetch_one(self.inner.db.read())
+        .await?;
+        Ok(row.owners)
+    }
+
     /// Who `profile` of `account` is.
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(

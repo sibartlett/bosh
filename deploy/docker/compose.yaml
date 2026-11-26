@@ -59,6 +59,13 @@ services:
       # it on every address (0.0.0.0:2674) only on purpose.
       - "${BOSH_PUBLISH:-127.0.0.1:2674}:2674"
 
+    # Casting to TVs (Settings → Network) needs the host's network: on
+    # Docker's own, Bosh can't look for Google Cast and AirPlay devices, and
+    # a TV can't fetch what it plays from Bosh's address there. Uncomment
+    # this and remove `ports:` above; Bosh then listens on the host's port
+    # 2674, so mind the firewall.
+    # network_mode: host
+
     volumes:
       # The data folder: database, keys, logs and backups.
       - type: bind

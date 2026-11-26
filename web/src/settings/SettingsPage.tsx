@@ -15,6 +15,7 @@ import { Announcer, AreaHead, LaterNote } from "./common";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
+import { NetworkArea } from "./NetworkArea";
 import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
 
@@ -95,6 +96,8 @@ function body(area: AreaId): ReactNode {
       return <ServerArea />;
     case "connections":
       return <ConnectionsArea />;
+    case "network":
+      return <NetworkArea />;
     default:
       return <Later area={area} />;
   }

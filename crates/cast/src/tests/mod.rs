@@ -1,0 +1,866 @@
+//! Casting against fake devices on this computer and a real catalog and
+//! playback, with a fake transcoder: finding devices, casts and their
+//! sessions, pairing, and reaching the server. Nothing goes on the network.
+
+mod cast_device;
+mod transcoder;
+
+use std::future::Future;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
+
+use catalog::{Catalog, NewLibrary, NewLocation};
+use context::{Context, ManualClock, SeededRandom};
+use playback::{Playback, Prober, SubtitlesAsked, Transcoder, Transcoders, Who};
+use reqwest::Url;
+use serde_json::json;
+use tokio::net::TcpListener;
+use uuid::Uuid;
+
+use self::cast_device::{fake_device, next, setup_api, status};
+use self::transcoder::Fake;
+use crate::airplay::connection::Channel;
+use crate::airplay::pairing::tests::FakeDevice;
+use crate::casts::Control;
+use crate::devices::{Found, Protocol};
+use crate::subtitled::Named;
+use crate::{Cast, CastError, Caster, Casting, Listening, Look, Options, Sees};
+
+const TOKEN: &str = "a-token-long-enough-to-take";
+/// The owner's profile.
+const SAM: Caster = Caster { account: Uuid::from_u128(1), profile: Uuid::from_u128(2) };
+/// Another profile of the owner's account, whose limits hide the movie.
+const KID: Caster = Caster { account: Uuid::from_u128(1), profile: Uuid::from_u128(3) };
+/// A friend's account elsewhere.
+const FRIEND: Caster = Caster { account: Uuid::from_u128(4), profile: Uuid::from_u128(5) };
+
+fn who(caster: Caster) -> targets::Who {
+    targets::Who { account: caster.account, profile: caster.profile }
+}
+
+/// The catalog's rule as a profile's limits make it: every work, but none
+/// for the profile limited.
+struct Limited(Uuid);
+
+impl Sees for Limited {
+    fn sees<'a>(&'a self, profile: Uuid, _work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(std::future::ready(profile != self.0))
+    }
+}
+
+/// The devices a look finds, counted.
+#[derive(Default)]
+struct Seen {
+    devices: Mutex<Vec<Found>>,
+    looks: AtomicUsize,
+}
+
+struct FakeLook(Arc<Seen>);
+
+impl Look for FakeLook {
+    fn look<'a>(&'a self, _: &'a [Ipv4Addr]) -> Pin<Box<dyn Future<Output = Vec<Found>> + Send + 'a>> {
+        self.0.looks.fetch_add(1, Ordering::SeqCst);
+        let devices = self.0.devices.lock().unwrap().clone();
+        Box::pin(async move { devices })
+    }
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    catalog: Catalog,
+    playback: Playback,
+    casting: Casting,
+    targets: targets::Targets,
+    seen: Arc<Seen>,
+    work: Uuid,
+}
+
+/// A movie, scanned and probed (an hour of HEVC and AAC, with English
+/// subtitles as text), playback with a fake transcoder, and casting
+/// listening as `listening` says, casting turned on.
+async fn setup_with(file: &str, listening: Listening, setup_port: u16) -> Setup {
+    setup_within(file, listening, setup_port, crate::CAST_WITHIN).await
+}
+
+/// As [`setup_with`], casts given `cast_within` to start.
+async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_within: Duration) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let path = media.path().join("Heat (1995)").join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, vec![7u8; 100_000]).unwrap();
+    let written = std::fs::File::options().write(true).open(&path).unwrap();
+    written.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(added.locations[0].id, || false).await.unwrap();
+    let fake =
+        Fake { videos: Arc::new(Mutex::new(vec![(".mp4".into(), "h264".into(), 1920, 1080)])), ..Fake::new(TOKEN) };
+    let addr = fake.clone().serve().await;
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    let transcoders = Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap());
+    let prober = Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
+    prober.probe(None, || false).await.unwrap();
+    prober.recount_durations().await.unwrap();
+    let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
+    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for (account, name) in [(SAM.account, "sam"), (FRIEND.account, "friend")] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (caster, role, main) in [(SAM, 1, 1), (KID, 3, 0), (FRIEND, 3, 1)] {
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'p', ?3, ?4, 0)")
+            .bind(caster.profile)
+            .bind(caster.account)
+            .bind(role)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let seen = Arc::new(Seen::default());
+    let options = Options {
+        listening,
+        setup_port,
+        look: Box::new(FakeLook(seen.clone())),
+        docker_bridge: false,
+        cast_within,
+        sees: Some(Box::new(Limited(KID.profile))),
+    };
+    let casting = Casting::new(context, db, catalog.clone(), playback.clone(), &[3; 32], options);
+    casting.load().await.unwrap();
+    let targets = targets::Targets::new();
+    casting.serve_targets(targets.clone());
+    casting.set_casting(true).await.unwrap();
+    Setup { _dir: dir, _media: media, clock, catalog, playback, casting, targets, seen, work }
+}
+
+/// The server as tests run it: on this computer, devices here taken as
+/// reachable.
+fn here() -> Listening {
+    Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: true }
+}
+
+/// A setup API that answers at once, for tests whose casts have little
+/// time: where none listens, Windows refuses slowly, and asking can take
+/// all of `setup::ASK_WITHIN` (a second) before the cast connects.
+async fn quick_setup_api() -> u16 {
+    setup_api(json!({"name": "Living room", "device_info": {"model_name": "Chromecast"}})).await.port()
+}
+
+async fn setup() -> Setup {
+    setup_with("Heat (1995).mkv", here(), 9).await
+}
+
+fn cast_device(address: SocketAddr, model: &str) -> Found {
+    Found {
+        id: format!("tv{}", address.port()),
+        name: "Living room".into(),
+        model: Some(model.into()),
+        address,
+        video: true,
+        protocol: Protocol::Cast,
+    }
+}
+
+impl Setup {
+    fn sees(&self, devices: Vec<Found>) {
+        *self.seen.devices.lock().unwrap() = devices;
+    }
+
+    fn cast(&self, device: &Found) -> Cast {
+        Cast {
+            device: device.key(),
+            work: self.work,
+            start_ms: None,
+            copy: None,
+            audio: None,
+            subtitles: SubtitlesAsked::Unasked,
+        }
+    }
+
+    async fn resume_point(&self) -> Option<i64> {
+        self.catalog.progress(SAM.profile, self.work, "").await.unwrap().map(|p| p.position)
+    }
+
+    /// Leaves a resume point at `position_ms`, from a session in a browser.
+    async fn watched_to(&self, position_ms: i64) {
+        let request = playback::PlayRequest {
+            work: self.work,
+            copy: None,
+            profile: crate::profiles::Model::CastBasic.profile(),
+            start_ms: None,
+            audio: None,
+            asked: None,
+            replaces: None,
+            keep_previous: false,
+            quality: None,
+            choose_quality: false,
+            address: None,
+            subtitles: SubtitlesAsked::Off,
+            choose_subtitles: false,
+            direct_only: false,
+        };
+        let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
+        let played = self.playback.play(who, request).await.unwrap();
+        for state in [playback::PlayState::Playing, playback::PlayState::Stopped] {
+            let report = playback::Report { position_ms, state, measures: Default::default() };
+            self.playback.report(SAM.profile, played.session, report).await.unwrap();
+            self.clock.advance(Duration::from_secs(2));
+        }
+        assert_eq!(self.resume_point().await, Some(position_ms));
+    }
+
+    /// Waits until no cast is starting, for well over a cast's time.
+    async fn none_starting(&self) {
+        for _ in 0..500 {
+            if self.casting.state().pending.is_empty() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("a cast is still starting");
+    }
+
+    /// Waits until the casts playing are `n`.
+    async fn casts_become(&self, n: usize) {
+        for _ in 0..200 {
+            if self.casting.sessions(SAM.account).len() == n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the casts playing never became {n}");
+    }
+}
+
+#[tokio::test]
+async fn devices_are_looked_for_while_casting_is_on_at_most_every_30_seconds_and_kept_5_minutes() {
+    let s = setup().await;
+    let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let listed = s.casting.devices().await.unwrap();
+    assert_eq!(listed.iter().map(|d| d.found.key()).collect::<Vec<_>>(), [tv.key()]);
+    assert_eq!((listed[0].paired, listed[0].added), (None, false));
+    s.casting.devices().await.unwrap();
+    assert_eq!(s.seen.looks.load(Ordering::SeqCst), 1, "a look is good for 30 seconds");
+    // It stops answering: kept for 5 minutes, then gone.
+    s.sees(Vec::new());
+    s.clock.advance(Duration::from_secs(31));
+    assert_eq!(s.casting.devices().await.unwrap().len(), 1);
+    assert_eq!(s.seen.looks.load(Ordering::SeqCst), 2);
+    s.clock.advance(Duration::from_secs(5 * 60));
+    assert!(s.casting.devices().await.unwrap().is_empty());
+
+    // Off, there's no look and no device, nor a cast.
+    s.sees(vec![tv.clone()]);
+    s.casting.set_casting(false).await.unwrap();
+    s.clock.advance(Duration::from_secs(31));
+    assert!(s.casting.devices().await.unwrap().is_empty());
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::NotFound)));
+    assert_eq!(s.seen.looks.load(Ordering::SeqCst), 3);
+    assert!(!s.casting.status().await.unwrap().casting);
+}
+
+#[tokio::test]
+async fn a_cast_plays_as_the_casters_session_and_keeps_its_place() {
+    let s = setup().await;
+    let (address, mut sent, say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let started = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    assert_eq!(started.device, tv);
+    let (_, load) = next(&mut sent, "LOAD").await;
+    let url = load["media"]["contentUrl"].as_str().unwrap();
+    assert!(url.starts_with("http://127.0.0.1:8096/api/v1/streams/") && url.ends_with("/master.m3u8"), "{url}");
+    assert_eq!(load["media"]["contentType"], "application/x-mpegurl");
+    // The basic Cast row: HEVC is converted, in MPEG-TS.
+    assert_eq!(load["media"].get("hlsSegmentFormat"), None);
+    assert_eq!(started.method, playback::Method::Transcode);
+    let playing = s.casting.sessions(SAM.account);
+    assert_eq!((playing.len(), playing[0].session, playing[0].title.as_str()), (1, started.session, "Heat"));
+    assert!(s.casting.sessions(Uuid::from_u128(99)).is_empty(), "another account's casts aren't listed");
+
+    // The device plays on to 10 minutes, then is stopped from Bosh: its
+    // place is kept.
+    say.send(status(&json!(0), "PLAYING", 600.0)).unwrap();
+    for _ in 0..100 {
+        if s.casting.sessions(SAM.account)[0].position_ms == 600_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(s.casting.sessions(SAM.account)[0].position_ms, 600_000);
+    s.casting.control(started.session, Control::Pause).await.unwrap();
+    next(&mut sent, "PAUSE").await;
+    assert!(matches!(s.casting.control(Uuid::from_u128(99), Control::Stop).await, Err(CastError::NotFound)));
+    s.casting.control(started.session, Control::Stop).await.unwrap();
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    assert_eq!(s.resume_point().await, Some(600_000));
+}
+
+#[tokio::test]
+async fn a_cast_with_subtitles_sends_them_beside_the_stream() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let cast = Cast { subtitles: SubtitlesAsked::Track(2), ..s.cast(&tv) };
+    s.casting.cast(SAM, cast).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    let track = &load["media"]["tracks"][0];
+    assert!(track["trackContentId"].as_str().unwrap().ends_with("/subtitles.vtt"), "{track}");
+    assert_eq!((track["language"].as_str(), load["activeTrackIds"].clone()), (Some("en"), json!([1])));
+}
+
+#[tokio::test]
+async fn a_device_that_refuses_its_stream_gets_the_basic_one_and_its_model_keeps_it() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    knobs.refuse.store(1, Ordering::SeqCst);
+    let started = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    let (_, first) = next(&mut sent, "LOAD").await;
+    assert_eq!(first["media"]["hlsSegmentFormat"], "fmp4", "its own row first");
+    let (_, second) = next(&mut sent, "LOAD").await;
+    assert_eq!(second["media"].get("hlsSegmentFormat"), None, "then the basic one");
+    assert!(s.casting.state().refused.contains("chromecast ultra"));
+    // The next cast gets the basic one at once.
+    let again = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    assert_ne!(again.session, started.session);
+    let (_, third) = next(&mut sent, "LOAD").await;
+    assert_eq!(third["media"].get("hlsSegmentFormat"), None);
+}
+
+#[tokio::test]
+async fn a_new_cast_to_a_device_ends_the_one_before_once_it_plays() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let first = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let second = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["currentTime"], 60.0);
+    s.casts_become(1).await;
+    assert_eq!(s.casting.sessions(SAM.account)[0].session, second.session);
+    // The first's session ended in playback: reports to it are refused.
+    let report = playback::Report { position_ms: 0, state: playback::PlayState::Playing, measures: Default::default() };
+    assert!(s.playback.report(SAM.profile, first.session, report).await.is_err());
+}
+
+#[tokio::test]
+async fn a_server_that_listens_only_on_its_own_computer_answers_cast_unreachable() {
+    let s = setup_with("Heat (1995).mkv", Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: false }, 9)
+        .await;
+    let tv = cast_device("192.0.2.20:8009".parse().unwrap(), "Chromecast");
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Unreachable)));
+    assert!(s.casting.devices().await.unwrap().is_empty(), "no look while unreachable");
+    assert_eq!(s.seen.looks.load(Ordering::SeqCst), 0);
+    assert!(!s.casting.status().await.unwrap().reachable);
+}
+
+#[tokio::test]
+async fn ten_casts_a_second_reach_one_device_at_most() {
+    let s = setup().await;
+    for _ in 0..10 {
+        s.casting.count_cast("cast:tv").unwrap();
+    }
+    assert!(matches!(s.casting.count_cast("cast:tv"), Err(CastError::TooMany(_))));
+    s.casting.count_cast("cast:other").unwrap();
+    s.clock.advance(Duration::from_secs(1));
+    s.casting.count_cast("cast:tv").unwrap();
+}
+
+/// An AirPlay device on this computer that pairs with `pin`.
+async fn airplay_device(pin: &'static str) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let device = Arc::new(tokio::sync::Mutex::new(FakeDevice::new(pin)));
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let device = device.clone();
+            tokio::spawn(async move {
+                let mut channel = Channel::over(tcp);
+                while let Ok(request) = channel.read().await {
+                    let path = request.first.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                    let body = if path == "/pair-pin-start" {
+                        Vec::new()
+                    } else {
+                        device.lock().await.answer(&path, &request.body)
+                    };
+                    if channel.reply("HTTP/1.1 200 OK", &[], &body).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+fn airplay(address: SocketAddr) -> Found {
+    Found {
+        id: "aabbccddeeff".into(),
+        name: "Den".into(),
+        model: Some("AppleTV14,1".into()),
+        address,
+        video: true,
+        protocol: Protocol::AirPlay,
+    }
+}
+
+#[tokio::test]
+async fn an_airplay_device_that_wants_a_pin_is_paired_with_five_wrong_pins_in_15_minutes_at_most() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("4821").await);
+    s.sees(vec![tv.clone()]);
+    let listed = s.casting.devices().await.unwrap();
+    assert_eq!((listed[0].paired, listed[0].pin_digits), (Some(false), Some(4)));
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::PairingNeeded)));
+
+    // A PIN shown at most every 3 seconds.
+    s.casting.ask_for_pin(&tv.key()).await.unwrap();
+    assert!(matches!(s.casting.ask_for_pin(&tv.key()).await, Err(CastError::TooMany(_))));
+    s.clock.advance(Duration::from_secs(3));
+    s.casting.ask_for_pin(&tv.key()).await.unwrap();
+
+    for _ in 0..5 {
+        assert!(matches!(s.casting.pair(&tv.key(), "1111").await, Err(CastError::WrongPin)));
+    }
+    assert!(matches!(s.casting.pair(&tv.key(), "4821").await, Err(CastError::TooMany(_))), "even the right one");
+    assert!(matches!(s.casting.pair(&tv.key(), "").await, Err(CastError::Invalid(_))));
+    s.clock.advance(Duration::from_secs(15 * 60));
+    s.casting.pair(&tv.key(), "4821").await.unwrap();
+    let pairings = s.casting.pairings().await.unwrap();
+    assert_eq!(
+        pairings.iter().map(|p| (p.device_id.as_str(), p.name.as_str())).collect::<Vec<_>>(),
+        [("aabbccddeeff", "Den")]
+    );
+    assert_eq!(s.casting.devices().await.unwrap()[0].paired, Some(true));
+    // Paired, a cast is no longer refused for a PIN (this fake plays
+    // nothing).
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Failed(_))));
+    assert!(s.casting.forget_pairing("aabbccddeeff").await.unwrap());
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::PairingNeeded)));
+}
+
+#[tokio::test]
+async fn an_airplay_device_open_to_everyone_needs_no_pin() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("3939").await);
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Failed(_))));
+    assert_eq!(s.casting.devices().await.unwrap()[0].paired, Some(true));
+    assert!(s.casting.pairings().await.unwrap().is_empty(), "nothing to keep");
+}
+
+#[tokio::test]
+async fn pin_and_pairing_are_for_airplay_devices_only() {
+    let s = setup().await;
+    let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(s.casting.ask_for_pin(&tv.key()).await, Err(CastError::NotFound)));
+    assert!(matches!(s.casting.pair(&tv.key(), "1234").await, Err(CastError::NotFound)));
+    assert!(matches!(s.casting.pair("airplay:nothere", "1234").await, Err(CastError::NotFound)));
+}
+
+#[tokio::test]
+async fn a_device_is_added_by_address_once_it_answers_as_one() {
+    let setup_port = setup_api(json!({
+        "name": "Bedroom",
+        "ssdp_udn": "9F8E0000-1111-2222-3333-444455556666",
+        "device_info": {"model_name": "Chromecast", "product_name": "sabrina", "capabilities": {"cast_connect_supported": true}},
+    }))
+    .await
+    .port();
+    let s = setup_with("Heat (1995).mkv", here(), setup_port).await;
+    let (address, _sent, _say, _) = fake_device().await;
+    let (id, found) = s.casting.add(&address.to_string()).await.unwrap();
+    assert_eq!(
+        (found.name.as_str(), found.model.as_deref(), found.protocol, found.id.as_str()),
+        ("Bedroom", Some("Chromecast"), Protocol::Cast, "9f8e0000111122223333444455556666")
+    );
+    let listed = s.casting.devices().await.unwrap();
+    assert_eq!((listed.len(), listed[0].added), (1, true));
+    assert_eq!(s.casting.added().await.unwrap(), [(id, found.clone())]);
+    // Only local addresses, and only where a device answers.
+    assert!(matches!(s.casting.add("8.8.8.8").await, Err(CastError::Invalid(_))));
+    assert!(matches!(s.casting.add("not an address").await, Err(CastError::Invalid(_))));
+    let nothing = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+    assert!(matches!(s.casting.add(&nothing.to_string()).await, Err(CastError::Invalid(_))));
+    assert!(s.casting.forget_added(id).await.unwrap());
+    assert!(s.casting.devices().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_airplay_casts_playlists_name_its_subtitles() {
+    let s = setup().await;
+    let request = playback::PlayRequest {
+        work: s.work,
+        copy: None,
+        profile: crate::profiles::Model::AirPlayOther.profile(),
+        start_ms: None,
+        audio: None,
+        asked: None,
+        replaces: None,
+        keep_previous: false,
+        quality: None,
+        choose_quality: false,
+        address: None,
+        subtitles: SubtitlesAsked::Track(2),
+        choose_subtitles: false,
+        direct_only: false,
+    };
+    let played = s.playback.play(Who { profile: SAM.profile, device: Uuid::from_u128(5) }, request).await.unwrap();
+    assert!(played.method.is_stream());
+    s.casting.state().subtitled.insert(
+        played.key.clone(),
+        crate::casts::Subbed {
+            base: "http://192.0.2.1:8096".into(),
+            entry: played.entry.clone(),
+            duration_ms: 3_600_000,
+            named: Named { name: "English".into(), language: Some("en".into()) },
+        },
+    );
+    let playlist = s.casting.subtitled(&played.key, "subtitled.m3u8").await.unwrap();
+    let media = format!(
+        "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,\
+         FORCED=NO,URI=\"http://192.0.2.1:8096/api/v1/cast/streams/{}/subtitles.m3u8\"",
+        played.key
+    );
+    assert!(playlist.contains(&media), "{playlist}");
+    assert!(playlist.contains(&format!("http://192.0.2.1:8096/api/v1/streams/{}/", played.key)), "{playlist}");
+    let subtitles = s.casting.subtitled(&played.key, "subtitles.m3u8").await.unwrap();
+    assert!(subtitles.contains(&format!("http://192.0.2.1:8096/api/v1/streams/{}/subtitles.vtt", played.key)));
+    assert_eq!(s.casting.subtitled(&played.key, "other.m3u8").await, None);
+    assert_eq!(s.casting.subtitled("another-key", "subtitled.m3u8").await, None);
+}
+
+#[tokio::test]
+async fn shows_and_other_kinds_arent_cast() {
+    let s = setup().await;
+    let (address, _sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(
+        s.casting.cast(SAM, Cast { work: Uuid::from_u128(77), ..s.cast(&tv) }).await,
+        Err(CastError::NotFound)
+    ));
+    assert!(matches!(
+        s.casting.cast(SAM, Cast { device: "cast:nothere".into(), ..s.cast(&tv) }).await,
+        Err(CastError::NotFound)
+    ));
+}
+
+#[tokio::test]
+async fn a_cast_that_doesnt_play_in_time_keeps_the_resume_point() {
+    let s = setup_within("Heat (1995).mkv", here(), quick_setup_api().await, Duration::from_millis(1500)).await;
+    s.watched_to(2_520_000).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Failed(_))));
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["currentTime"], 2520.0, "from the resume point");
+    assert_eq!(s.resume_point().await, Some(2_520_000));
+    assert!(s.casting.sessions(SAM.account).is_empty());
+}
+
+#[tokio::test]
+async fn a_cast_its_caller_gives_up_on_still_ends_what_it_started() {
+    let s = setup_within("Heat (1995).mkv", here(), quick_setup_api().await, Duration::from_millis(1500)).await;
+    s.watched_to(2_520_000).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let cast = s.cast(&tv);
+    let given_up = tokio::time::timeout(Duration::from_millis(100), s.casting.cast(SAM, cast)).await;
+    assert!(given_up.is_err());
+    next(&mut sent, "LOAD").await;
+    s.none_starting().await;
+    assert_eq!(s.resume_point().await, Some(2_520_000));
+}
+
+#[tokio::test]
+async fn a_cast_starting_as_casting_is_turned_off_gives_up() {
+    let s = setup_within("Heat (1995).mkv", here(), quick_setup_api().await, Duration::from_secs(30)).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let casting = s.casting.clone();
+    let cast = s.cast(&tv);
+    let starting = tokio::spawn(async move { casting.cast(SAM, cast).await });
+    next(&mut sent, "LOAD").await;
+    // Off and on again at once: it still gives up.
+    s.casting.set_casting(false).await.unwrap();
+    s.casting.set_casting(true).await.unwrap();
+    let answer = tokio::time::timeout(Duration::from_secs(5), starting).await.unwrap().unwrap();
+    assert!(matches!(answer, Err(CastError::Failed("casting.failed.turnedOff"))), "{answer:?}");
+    assert!(s.casting.sessions(SAM.account).is_empty());
+    // Google's player it opened is closed.
+    let (to, stop) = next(&mut sent, "STOP").await;
+    assert_eq!((to.as_str(), stop["sessionId"].as_str()), ("receiver-0", Some("s-1")));
+}
+
+#[tokio::test]
+async fn pins_tried_at_once_count_toward_the_limit_together() {
+    let s = setup().await;
+    // A device that takes the connection and never answers: every try
+    // stays under way.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tv = airplay(listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((tcp, _)) = listener.accept().await {
+            held.push(tcp);
+        }
+    });
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let mut tries: Vec<_> = (0..10)
+        .map(|_| {
+            let (casting, key) = (s.casting.clone(), tv.key());
+            tokio::spawn(async move { casting.pair(&key, "1111").await })
+        })
+        .collect();
+    let mut refused = 0;
+    for _ in 0..200 {
+        let (done, under_way): (Vec<_>, Vec<_>) = tries.into_iter().partition(|t| t.is_finished());
+        tries = under_way;
+        for answer in done {
+            assert!(matches!(answer.await.unwrap(), Err(CastError::TooMany(_))));
+            refused += 1;
+        }
+        if refused == 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!((refused, tries.len()), (5, 5), "five under way, five refused");
+    // Given up, the tries under way are taken back: none was a wrong PIN.
+    for t in &tries {
+        t.abort();
+    }
+    for t in tries {
+        let _ = t.await;
+    }
+    assert!(s.casting.state().wrong.get(&tv.key()).is_none_or(|w| w.is_empty()));
+}
+
+#[tokio::test]
+async fn an_airplay_cast_takes_no_volume() {
+    let s = setup().await;
+    let (commands, mut received) = tokio::sync::mpsc::channel(4);
+    let session = Uuid::from_u128(40);
+    s.casting.state().sessions.insert(
+        session,
+        crate::casts::Live {
+            caster: SAM,
+            device: airplay("127.0.0.1:7000".parse().unwrap()),
+            work: s.work,
+            title: "Heat".into(),
+            duration_ms: None,
+            state: crate::PlayerState::Playing,
+            position_ms: 0,
+            volume: None,
+            subtitles_left_out: false,
+            commands,
+            stop: tokio_util::sync::CancellationToken::new(),
+            shown_to: Arc::default(),
+        },
+    );
+    assert!(matches!(s.casting.control(session, Control::Volume(30)).await, Err(CastError::KeepsVolume)));
+    s.casting.control(session, Control::Pause).await.unwrap();
+    assert_eq!(received.recv().await, Some(Control::Pause));
+}
+
+#[tokio::test]
+async fn no_pin_is_tried_uncounted_while_every_count_kept_is_fresh() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("4821").await);
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    {
+        let now = s.casting.now();
+        let mut state = s.casting.state();
+        for n in 0..crate::KNOWN_AT_MOST {
+            state.wrong.insert(format!("airplay:other{n}"), [now].into());
+        }
+    }
+    assert!(matches!(s.casting.pair(&tv.key(), "4821").await, Err(CastError::TooMany(_))));
+    // Once they expire, it is.
+    s.clock.advance(Duration::from_secs(15 * 60));
+    s.casting.pair(&tv.key(), "4821").await.unwrap();
+}
+
+/// The device menu's target for `device`, as `caster` sees it.
+async fn listed(s: &Setup, caster: Caster, device: &Found) -> Option<targets::Listed> {
+    s.targets.find(&who(caster), crate::menu::target_id(&device.key()))
+}
+
+#[tokio::test]
+async fn devices_are_the_households_targets_and_go_when_casting_does() {
+    let s = setup().await;
+    let (address, _sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    // At another address: a TV with both is listed once, as Cast.
+    let den = airplay("127.0.0.2:7000".parse().unwrap());
+    s.sees(vec![tv.clone(), den.clone()]);
+    s.casting.devices().await.unwrap();
+    let mine = listed(&s, SAM, &tv).await.unwrap();
+    assert_eq!((mine.description.kind, mine.reachable), (targets::TargetKind::GoogleCast, true));
+    assert!(mine.description.can.contains(&targets::Capability::Volume));
+    let den = listed(&s, KID, &den).await.unwrap();
+    assert_eq!(den.description.kind, targets::TargetKind::Airplay);
+    assert!(!den.description.can.contains(&targets::Capability::Volume), "AirPlay keeps its volume");
+    assert!(s.targets.list(&who(FRIEND)).is_empty(), "a friend's account never sees them");
+    let id = crate::menu::target_id(&tv.key());
+    assert_eq!(s.targets.send(&who(FRIEND), id, targets::Command::Stop).await, Err(targets::TargetError::NotFound));
+    s.casting.set_casting(false).await.unwrap();
+    assert!(s.targets.list(&who(SAM)).is_empty());
+}
+
+#[tokio::test]
+async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_may_see_it() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: Some(60_000),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+    };
+    s.targets.send(&who(SAM), id, play).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["currentTime"], 60.0);
+    let playing = s.casting.sessions(SAM.account);
+    assert_eq!(playing[0].profile, SAM.profile, "it plays as the sender's profile");
+
+    let mine = listed(&s, SAM, &tv).await.unwrap().state;
+    assert_eq!((mine.work, mine.title.as_deref()), (Some(s.work), Some("Heat")));
+    // The kid's limits hide the movie: only that something plays.
+    let kids = listed(&s, KID, &tv).await.unwrap().state;
+    assert_eq!(
+        kids,
+        targets::TargetState { playing: kids.playing, ..targets::TargetState::default() },
+        "nor its volume, which it may not change"
+    );
+    assert_ne!(kids.playing, targets::Playing::Idle);
+    // And a kid can't cast it.
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Said(_))));
+
+    // The kid may pause or stop it, not move it.
+    let seek = targets::Command::Seek { position_ms: 0 };
+    assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Said(_))));
+    let mute = targets::Command::Volume { level: Some(40), muted: Some(true) };
+    assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Said(_))));
+    // A level, unmuted, is one Cast sets.
+    let level = targets::Command::Volume { level: Some(40), muted: Some(false) };
+    s.targets.send(&who(SAM), id, level).await.unwrap();
+    let (_, volume) = next(&mut sent, "SET_VOLUME").await;
+    assert_eq!(volume["volume"]["level"], 0.4);
+    // Playing, it stays listed long after the last look.
+    s.clock.advance(Duration::from_secs(6 * 60));
+    s.casting.sync_targets().await;
+    assert!(listed(&s, SAM, &tv).await.is_some());
+
+    s.targets.send(&who(SAM), id, targets::Command::Pause).await.unwrap();
+    next(&mut sent, "PAUSE").await;
+    s.targets.send(&who(KID), id, targets::Command::Stop).await.unwrap();
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    s.casting.sync_targets().await;
+    assert!(listed(&s, SAM, &tv).await.is_none(), "stopped, it goes with the look that found it");
+}
+
+#[tokio::test]
+async fn a_device_playing_and_added_by_address_too_is_listed_once() {
+    let setup_port = setup_api(json!({
+        "name": "Bedroom",
+        "ssdp_udn": "9F8E0000-1111-2222-3333-444455556666",
+        "device_info": {"model_name": "Chromecast", "product_name": "sabrina", "capabilities": {"cast_connect_supported": true}},
+    }))
+    .await
+    .port();
+    let s = setup_with("Heat (1995).mkv", here(), setup_port).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    s.targets.send(&who(SAM), id, play).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let (_, added) = s.casting.add(&address.to_string()).await.unwrap();
+    assert_ne!(added.key(), tv.key(), "found two ways");
+    s.clock.advance(Duration::from_secs(6 * 60));
+    s.casting.sync_targets().await;
+    let listed = s.targets.list(&who(SAM));
+    assert_eq!(listed.iter().map(|t| t.id).collect::<Vec<_>>(), [id], "the one it plays on, once");
+}
+
+#[tokio::test]
+async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("4821").await);
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
+    // The PIN routes know it by its target id too.
+    assert_eq!(s.casting.device_key(&id.to_string()), tv.key());
+}

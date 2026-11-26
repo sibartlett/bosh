@@ -327,6 +327,20 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         );
         // A restore, once it's ready, asks for this.
         let (restart, mut restarting) = tokio::sync::watch::channel(false);
+        // Casting to the network's devices (casting.md): off until an
+        // administrator turns it on. Devices fetch streams from the address
+        // the server listens on.
+        let casting = cast::Casting::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            playback.clone(),
+            keys.secret.bytes(),
+            cast::Options::new(cast::Listening { address: listen, loopback: false }),
+        );
+        if let Err(err) = casting.load().await {
+            tracing::error!("casting's settings can't be read, so casting is off for now: {err}");
+        }
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -339,6 +353,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_blobs(blobs)
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
+        .with_casting(casting)
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
         .with_server_language(server_language)

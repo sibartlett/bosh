@@ -162,6 +162,7 @@ dependencies = [
  "accounts",
  "axum",
  "backups",
+ "cast",
  "catalog",
  "context",
  "db",
@@ -476,6 +477,7 @@ dependencies = [
  "api",
  "axum",
  "backups",
+ "cast",
  "catalog",
  "clap",
  "context",
@@ -546,6 +548,45 @@ dependencies = [
  "io-extras",
  "io-lifetimes 3.0.1",
  "rustix",
+]
+
+[[package]]
+name = "cast"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "catalog",
+ "chacha20poly1305",
+ "context",
+ "db",
+ "futures-util",
+ "hkdf",
+ "i18n",
+ "if-addrs",
+ "integrations",
+ "num-bigint",
+ "playback",
+ "plist",
+ "rcgen",
+ "reqwest",
+ "ring",
+ "rustls",
+ "scan",
+ "serde_json",
+ "sha2",
+ "socket2",
+ "sources-local",
+ "sqlx",
+ "targets",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "transcoder-api",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -1771,6 +1812,16 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4386,6 +4437,7 @@ dependencies = [
 name = "targets"
 version = "0.0.0"
 dependencies = [
+ "i18n",
  "serde",
  "serde_json",
  "tokio",

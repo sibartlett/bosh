@@ -11,6 +11,7 @@ publish.workspace = true
 accounts.workspace = true
 axum = { workspace = true, features = ["ws"] }
 backups.workspace = true
+cast.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true

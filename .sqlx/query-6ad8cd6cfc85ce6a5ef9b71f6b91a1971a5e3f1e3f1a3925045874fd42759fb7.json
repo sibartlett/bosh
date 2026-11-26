@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT account_id AS \"account: Uuid\" FROM profiles WHERE role = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6ad8cd6cfc85ce6a5ef9b71f6b91a1971a5e3f1e3f1a3925045874fd42759fb7"
+}

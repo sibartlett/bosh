@@ -56,6 +56,21 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_PULL_POLICY` | `build` | `build` from this checkout, or `missing` for a published image |
 | `BOSH_LOG` | `info` | Log levels |
 
+## Casting
+
+Casting to Google Cast and AirPlay devices (Settings → Network) needs the
+host's network: `--network host`, or `network_mode: host` in
+`compose.yaml` in place of its `ports:`. On Docker's own network, Bosh's
+search for devices stays inside it, and a TV can't fetch what it plays
+from Bosh's address there, so Settings → Network says casting won't work.
+On the host's network Bosh listens on the host's port 2674: mind the
+firewall.
+
+A TV on another network the search doesn't cross (a VLAN) can be added by
+its address in Settings → Network. A server listening only on its own
+computer, behind a reverse proxy, can't cast: TVs fetch the stream from
+Bosh directly, not through the proxy.
+
 ## Who it runs as
 
 - Started as an ordinary user (`--user`, Compose's `user:`), Bosh runs as

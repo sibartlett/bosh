@@ -154,10 +154,16 @@ pub(crate) struct TargetInfo {
     /// be controlled until switching profile lands (phase 1b).
     reachable: bool,
     state: TargetState,
+    /// Why the last thing it was asked to play didn't play, for people: a
+    /// cast device that failed after it took the command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
 }
 
-impl From<targets::Listed> for TargetInfo {
-    fn from(listed: targets::Listed) -> Self {
+impl TargetInfo {
+    /// `listed`, its words in `language`.
+    fn new(language: Lang, mut listed: targets::Listed) -> Self {
+        let problem = listed.state.problem.take().map(|why| why.render(language.0));
         Self {
             id: listed.id,
             name: listed.description.name,
@@ -166,6 +172,7 @@ impl From<targets::Listed> for TargetInfo {
             device: listed.description.device,
             reachable: listed.reachable,
             state: listed.state,
+            problem,
         }
     }
 }
@@ -178,7 +185,7 @@ pub(crate) enum RemoteOut {
     /// the client may have missed a change.
     Targets { targets: Vec<TargetInfo> },
     /// A target that came, or whose state changed.
-    Target { target: TargetInfo },
+    Target { target: Box<TargetInfo> },
     /// A target that went.
     TargetGone { id: Uuid },
     /// This client is listed as the player `id`: its `hello` was taken.
@@ -217,6 +224,10 @@ impl RemoteOut {
             TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
             TargetError::NoAnswer => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
             TargetError::Refused => (ErrorCode::Unavailable, Text::new("remote.refused")),
+            TargetError::PairingNeeded => (ErrorCode::PairingNeeded, Text::new("remote.pairingNeeded")),
+            TargetError::Unreachable => (ErrorCode::CastUnreachable, Text::new("remote.castUnreachable")),
+            TargetError::NotPlayable => (ErrorCode::NotCastable, Text::new("remote.notCastable")),
+            TargetError::Said(why) => (ErrorCode::Unavailable, why.clone()),
             // What the player said, as it said it.
             TargetError::Failed(why) => return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone() },
         };
@@ -572,7 +583,7 @@ impl Remote {
     fn everything(&mut self) -> RemoteOut {
         let listed = self.state.targets.list(&self.who);
         self.shown = listed.iter().map(|l| l.id).collect();
-        RemoteOut::Targets { targets: listed.into_iter().map(TargetInfo::from).collect() }
+        RemoteOut::Targets { targets: listed.into_iter().map(|l| TargetInfo::new(self.language, l)).collect() }
     }
 
     /// What this client is told of a change to `id`: the target as it is
@@ -581,7 +592,7 @@ impl Remote {
         match self.state.targets.find(&self.who, id) {
             Some(listed) => {
                 self.shown.insert(id);
-                Some(RemoteOut::Target { target: listed.into() })
+                Some(RemoteOut::Target { target: Box::new(TargetInfo::new(self.language, listed)) })
             }
             None => self.shown.remove(&id).then_some(RemoteOut::TargetGone { id }),
         }
@@ -790,6 +801,25 @@ mod tests {
     use axum::http::HeaderValue;
 
     use super::*;
+
+    #[test]
+    fn a_targets_problem_is_written_beside_its_state_in_the_sockets_language() {
+        let listed = targets::Listed {
+            id: Uuid::nil(),
+            description: Description {
+                name: "Living room TV".into(),
+                kind: TargetKind::GoogleCast,
+                can: vec![Capability::Play],
+                profile: None,
+                device: None,
+            },
+            state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
+            reachable: true,
+        };
+        let info = serde_json::to_value(TargetInfo::new(Lang("en"), listed)).unwrap();
+        assert_eq!(info["problem"], "That device doesn't play this.");
+        assert!(info["state"].get("problem").is_none(), "{info}");
+    }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();

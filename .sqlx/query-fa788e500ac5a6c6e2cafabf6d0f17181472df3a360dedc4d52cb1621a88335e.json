@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM cast_airplay_pairings WHERE device_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "fa788e500ac5a6c6e2cafabf6d0f17181472df3a360dedc4d52cb1621a88335e"
+}

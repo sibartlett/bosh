@@ -1,0 +1,60 @@
+[package]
+name = "cast"
+description = "Casting: finding Google Cast and AirPlay devices, their models, AirPlay pairing, and sending and following casts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+catalog.workspace = true
+chacha20poly1305.workspace = true
+context.workspace = true
+db.workspace = true
+futures-util.workspace = true
+hkdf.workspace = true
+# This computer's network addresses: mDNS asks on each, and a server in a
+# Docker bridge network is told from one on the home network.
+if-addrs = "0.15.0"
+# AirPlay pairing's SRP-6a: its 3072-bit numbers.
+num-bigint = "0.4.8"
+playback.workspace = true
+# AirPlay's messages are binary property lists.
+plist = { version = "1.10.4", default-features = false }
+# AirPlay pairing's Ed25519, X25519, HKDF-SHA512 and ChaCha20-Poly1305
+# (already in the tree through rustls).
+ring = "0.17.14"
+rustls.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# mDNS's socket: the multicast group sent to on each network.
+socket2 = { version = "0.6.5", features = ["all"] }
+sqlx.workspace = true
+targets.workspace = true
+i18n.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# TLS to Google Cast devices, on rustls with ring.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# Cancelling a cast that a newer one replaces.
+tokio-util = "0.7.16"
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+context = { workspace = true, features = ["test-util"] }
+integrations.workspace = true
+# Certificates of a fake Cast device's own making, as real ones have.
+rcgen = { version = "0.14.10", default-features = false, features = ["ring", "crypto"] }
+reqwest.workspace = true
+scan.workspace = true
+sources-local.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "macros", "net", "rt-multi-thread", "test-util"] }
+transcoder-api.workspace = true
+
+[lints]
+workspace = true
