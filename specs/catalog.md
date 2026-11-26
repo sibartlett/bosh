@@ -311,9 +311,11 @@ lose its edits.
 - **External ids**: each work keeps every provider id it has (`tmdb`,
   `tvdb`, `imdb`, `tvmaze`, `musicbrainz`, `isbn`, `asin`, `openlibrary`,
   `podcast_guid`, `itunes`), unique per provider and kind. Two works with the same external id are the
-  same work: matching merges them, and so does a refresh that finds
-  another work holding one of the ids it brings (one still waiting for its
-  match comes to the refreshed work), unless the owner keeps them apart.
+  same work: matching merges them. A refresh that finds another work
+  holding one of the ids it brings merges only one still waiting for its
+  match, and not placed by the owner, into the refreshed work; otherwise
+  it leaves both, and the id stays the other's, for the owner to merge
+  or keep apart.
 - **Merging and splitting**: the owner can merge two works (a movie matched
   twice) and split a copy off into a work of its own. A split stays split
   through refreshes, kept by the copy's files.

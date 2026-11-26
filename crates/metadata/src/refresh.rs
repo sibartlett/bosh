@@ -175,7 +175,7 @@ impl Refresher {
     /// Writes what the provider says of `work`, of `library`, now. A work
     /// that changed while it was asked (edited, or its credits written by
     /// matching) is written at its new revision, the answer being as new,
-    /// if it's still one to refresh with the same ids.
+    /// if it's still one to refresh with the provider's id that was asked.
     async fn write(
         &self,
         library: Uuid,
@@ -187,8 +187,9 @@ impl Refresher {
         if written != Written::Stale {
             return Ok(written);
         }
+        let asked = |w: &MatchedWork| w.ids.iter().find(|(p, _)| p == provider).map(|(_, v)| v.clone());
         match self.catalog.matched_work(library, &work.kind, work.id).await? {
-            Some(now) if now.ids == work.ids => {
+            Some(now) if asked(&now).is_some() && asked(&now) == asked(work) => {
                 self.catalog.write_metadata(work.id, now.revision, provider, found, false).await
             }
             _ => Ok(Written::Stale),

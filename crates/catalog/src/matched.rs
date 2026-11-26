@@ -462,20 +462,17 @@ impl Catalog {
                 apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
                 Written::KeptApart
             }
+            // Another match, chosen by hand: the work goes there.
             Some(into) => {
                 let seq = next_seq(&mut tx).await?;
-                if rematch {
-                    // The owner's choice goes with its copies (scanning.md#identifying).
-                    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work)
-                        .execute(&mut *tx)
-                        .await?;
-                }
+                // The owner's choice goes with its copies (scanning.md#identifying).
+                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut *tx).await?;
                 merge(&mut tx, work, into, seq, now).await?;
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata, as matching does.
                 if origin_of(&mut tx, into).await? == "unidentified" {
-                    apply(&mut tx, &self.context, into, &row.kind, provider, found, rematch, seq, now).await?;
+                    apply(&mut tx, &self.context, into, &row.kind, provider, found, true, seq, now).await?;
                 }
                 Written::Merged { into }
             }
@@ -1001,8 +998,9 @@ async fn apply(
     if !replaced.is_empty() {
         details.insert("replaced".into(), Value::Object(replaced));
     }
-    // The text is in the library's language once the provider wrote it.
-    let wrote_text = !locked && (!sources.contains_key("title") || !sources.contains_key("summary"));
+    // The text is in the library's language once the provider wrote its
+    // title, which it always gives.
+    let wrote_text = !locked && !sources.contains_key("title");
     let field_sources = Value::Object(sources).to_string();
     let details = Value::Object(details).to_string();
     let language = found.language.clone().filter(|_| wrote_text).unwrap_or(current.language);
