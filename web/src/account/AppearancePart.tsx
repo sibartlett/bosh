@@ -11,7 +11,7 @@ import { workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
-import { boshLook, fontSets, holdLook, known, palettes, showLook, textSizes, type Appearance, type TextSize } from "../shell/look";
+import { boshLook, fontSets, holdLook, known, palettes, savingFor, showProfileLook, textSizes, type Appearance, type TextSize } from "../shell/look";
 import { applyTheme, useTheme, type Theme } from "../shell/theme";
 import { Icon, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
@@ -34,43 +34,42 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   // This tab's own choices while they're saved: each shows at once, the
   // latest over the earlier, and the last answer replaces them.
   const [chosen, setChosen] = useState<Appearance | null>(null);
-  const saving = useRef(0);
   const look = chosen ?? known(profile.appearance ?? boshLook);
   const film = useFilm();
   // Drawn as who's signed in, so the shell, the logo and this page redraw in it at once.
   // Not once another profile is signed in, or no one is: an answer that comes late leaves their look alone.
   const draw = (drawn: Appearance) => {
-    if (client.getQueryData<Me>(meQuery.queryKey)?.profile.id !== profile.id) return;
-    showLook(drawn);
+    const me = client.getQueryState<Me>(meQuery.queryKey);
+    if (me?.error || me?.data?.profile.id !== profile.id) return;
+    showProfileLook(profile.id, drawn);
     client.setQueryData<Me>(meQuery.queryKey, (me) => (me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me));
   };
   const save = (what: Partial<Appearance>, said: string) => {
     const next = { ...look, ...what };
     if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
     setSaved(false);
+    // Held first, so nothing draws the profile's older look over this one.
+    const release = holdLook(profile.id);
     setChosen(next);
     draw(next);
-    saving.current += 1;
-    const release = holdLook();
     // Each change is sent in turn (the profile's scope); only the last one's end redraws and says so.
     change
       .mutateAsync({ change: { appearance: what }, said })
       .then((answer) => {
-        if (saving.current > 1) return;
+        if (savingFor(profile.id) > 1) return;
         draw(known(answer.appearance));
         setSaved(true);
         say(said);
       })
       .catch(() => {
-        if (saving.current > 1) return;
+        if (savingFor(profile.id) > 1) return;
         // Refused or not sent: drawn as the server last said.
         const kept = client.getQueryData<Profile>(profileQuery(profile.id).queryKey) ?? profile;
         draw(known(kept.appearance));
       })
       .finally(() => {
-        saving.current -= 1;
         release();
-        if (saving.current === 0) setChosen(null);
+        if (savingFor(profile.id) === 0) setChosen(null);
       });
   };
   const name = (list: "palettes" | "fontSets", value: string) => t(`common:${list}.${value}` as "common:palettes.bosh");
@@ -212,12 +211,21 @@ function useFilm(): Film {
   return {
     title: hero.title,
     meta: meta || undefined,
-    summary: hero.summary ? (hero.summary.match(/^[\s\S]*?\.(?=\s|$)/)?.[0] ?? hero.summary) : undefined,
+    summary: hero.summary ? firstSentence(hero.summary) : undefined,
     backdrop: hero.backdrop?.address ?? detail.data?.backdrop?.address,
     director,
     // How far in, when the profile is part-way through: the preview says Resume only then.
     watched: hero.resume && ms ? Math.min(1, hero.resume.position_ms / ms) : undefined,
   };
+}
+
+/** A summary's first sentence: by the language's own rules where the browser has them (not "Dr." alone), else to the first full stop. */
+function firstSentence(text: string): string {
+  if (typeof Intl.Segmenter === "function") {
+    const [first] = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
+    if (first) return first.segment.trim();
+  }
+  return text.match(/^[\s\S]*?\.(?=\s|$)/)?.[0] ?? text;
 }
 
 /** A film's page in small, in the page's own theme and fonts: what Account's own page has none of. */

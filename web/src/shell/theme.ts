@@ -37,6 +37,18 @@ const watch = (changed: () => void) => {
 };
 const snapshot = () => (current ??= storedTheme());
 
+// Chosen in another tab: this one follows, as its next page load would.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && event.key !== key) return;
+    const theme = storedTheme();
+    if (theme === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+    current = theme;
+    watchers.forEach((changed) => changed());
+  });
+}
+
 /** This browser's choice, kept in step wherever it's shown. */
 export function useTheme(): Theme {
   return useSyncExternalStore(watch, snapshot);

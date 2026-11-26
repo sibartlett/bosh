@@ -189,7 +189,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
   // Their theme, fonts and text size, over the last profile's that the
   // theme script drew from this browser (shell/look.ts).
-  useProfileLook(me.data?.profile.appearance);
+  useProfileLook(me.data?.profile.id, me.data?.profile.appearance);
   const drawn = useRef<string | null>(null);
   if (shown && me.data) drawn.current = me.data.profile.id;
   // Only when nothing is known yet: a failure later leaves the page as it

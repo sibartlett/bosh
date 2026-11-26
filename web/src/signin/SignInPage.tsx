@@ -14,6 +14,7 @@ import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
+import { dropLook } from "../shell/look";
 import { Door, Panel, Title } from "./Door";
 import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 
@@ -51,6 +52,8 @@ export function SignInPage() {
   // Restored from this browser: when to, said until someone signs in.
   const [restored] = useState(restoredFrom);
   const client = useQueryClient();
+  // No one is signed in, however the session ended: the next page load starts at Bosh's own look.
+  useEffect(() => dropLook(), []);
   // What was kept came from the server as it was before: it's asked for afresh.
   useEffect(() => {
     if (restored) client.removeQueries({ predicate: (query) => !["setup", "server"].includes(String(query.queryKey[0])) });

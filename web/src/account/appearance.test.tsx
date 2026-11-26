@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { forgetLook } from "../shell/look";
+import { forgetLook, savingFor } from "../shell/look";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, events, serve, start, type Handler } from "../testing";
@@ -240,6 +240,7 @@ test("quick choices, answered late, draw the latest, whatever the earlier answer
 
 test("a choice answered after switching profile leaves the new profile's look alone", async () => {
   household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
+  const stream = events();
   // Simon's choice is answered only after the switch, with what the server answered when it was sent.
   const served = globalThis.fetch;
   const waiting: (() => void)[] = [];
@@ -256,10 +257,16 @@ test("a choice answered after switching profile leaves the new profile's look al
   await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
   await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
+  // Kids' own look, changed on another screen meanwhile, is drawn: Simon's wait holds only Simon's.
+  await waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  const slate = { theme: "slate", fonts: "clear", size: "larger" };
+  await served(new Request(new URL(`/api/v1/profiles/${KIDS}`, location.origin), { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ appearance: slate }) }));
+  stream.send("profile_changed", { profile: KIDS, appearance: slate });
+  await waitFor(() => expect(drawn()).toEqual({ palette: "slate", fonts: "clear", size: "larger" }));
   waiting.shift()!();
-  await new Promise((later) => setTimeout(later, 50));
-  expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" });
-  expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual({ theme: "plum", fonts: "clear", size: "larger" });
+  await waitFor(() => expect(savingFor(SIMON)).toBe(0));
+  expect(drawn()).toEqual({ palette: "slate", fonts: "clear", size: "larger" });
+  expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual(slate);
 });
 
 test("signing out forgets the look, so the next page load starts at Bosh's own", async () => {

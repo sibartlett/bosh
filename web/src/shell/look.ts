@@ -42,8 +42,10 @@ function stored(): Appearance {
 /** The current profile's look, and how many pages before a profile are showing. */
 let current: Appearance = stored();
 let before = 0;
-/** How many of this tab's own choices are still being saved. */
-let saving = 0;
+/** How many of this tab's own choices are still being saved, by profile. */
+const saving = new Map<string, number>();
+/** Who's signed in, and the look the server last gave them: drawn once their choices are all answered. */
+let signedIn: { profile: string; look: Appearance } | undefined;
 
 function set(name: "palette" | "fonts" | "size", value: string | null) {
   const root = document.documentElement;
@@ -73,23 +75,44 @@ export function showLook(look: Appearance) {
 }
 
 /** The signed-in profile's look, drawn before the page paints and again whenever it changes (a switch, a change elsewhere). */
-export function useProfileLook(look: Appearance | undefined) {
+export function useProfileLook(profile: string | undefined, look: Appearance | undefined) {
   const { theme, fonts, size } = look ?? {};
   useLayoutEffect(() => {
-    // While this tab's own choices are saved, it draws them itself: an
-    // earlier one's answer or event mustn't draw over a later choice.
-    if (theme !== undefined && saving === 0) showLook(known({ theme, fonts, size }));
-  }, [theme, fonts, size]);
+    if (profile === undefined || theme === undefined) return;
+    signedIn = { profile, look: known({ theme, fonts, size }) };
+    // While this tab's own choices for the profile are saved, the chooser
+    // draws them: an earlier one's answer or event mustn't draw over a later choice.
+    if (!saving.get(profile)) showLook(signedIn.look);
+  }, [profile, theme, fonts, size]);
 }
 
-/** A choice of this tab's being saved: who's signed in's look is drawn by the chooser until each is released. */
-export function holdLook(): () => void {
-  saving += 1;
+/** How many of this tab's choices for a profile are still being saved. */
+export function savingFor(profile: string): number {
+  return saving.get(profile) ?? 0;
+}
+
+/**
+ * A choice of this tab's for a profile, being saved: while any is, the
+ * profile's look is drawn by the chooser alone. The last one let go draws
+ * the look the server last gave, if the chooser didn't.
+ */
+export function holdLook(profile: string): () => void {
+  saving.set(profile, savingFor(profile) + 1);
   let held = true;
   return () => {
-    if (held) saving -= 1;
+    if (!held) return;
     held = false;
+    const left = savingFor(profile) - 1;
+    if (left > 0) saving.set(profile, left);
+    else saving.delete(profile);
+    if (left === 0 && signedIn?.profile === profile) showLook(signedIn.look);
   };
+}
+
+/** Draws who's signed in in a look of their own choosing, and keeps it as theirs. */
+export function showProfileLook(profile: string, look: Appearance) {
+  signedIn = { profile, look: known(look) };
+  showLook(signedIn.look);
 }
 
 /** Signed out: the next page load starts at Bosh's own, not the last profile's. */
@@ -118,7 +141,8 @@ export function useBeforeProfile() {
 export function forgetLook() {
   current = boshLook;
   before = 0;
-  saving = 0;
+  saving.clear();
+  signedIn = undefined;
   try {
     localStorage.removeItem(key);
   } catch {
