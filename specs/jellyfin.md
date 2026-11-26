@@ -503,8 +503,9 @@ so people get it without installing anything:
   type it expects, the now-playing picture's address and the picture,
   seek, pause, unpause, play-pause, stop, play now, volume, mute and
   unmute on the web client's player, browsing a movie library to a
-  movie whose file type Python can guess, its stream's address, and
-  another account's sessions out of reach. Its run in Home Assistant
+  movie whose file type Python can guess, its stream's address,
+  another account's sessions out of reach, and a title the profile
+  doesn't see listed playing by name alone, with no picture. Its run in Home Assistant
   itself is in [Apps tested](#apps-tested).
 - **Waiting**: shows (phase 1b2), which bring an episode's show, season
   and number to its media player, and the show's backdrop; music (phase

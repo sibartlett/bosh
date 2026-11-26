@@ -1043,18 +1043,8 @@ struct Shown {
 
 /// What the session list shows of `works`, which play: only of those
 /// `access` sees, as their items would; another's are listed by title
-/// alone, as they are when what's shown can't be read.
-async fn shown_of(jellyfin: &Jellyfin, access: &catalog::Access, works: Vec<Uuid>) -> HashMap<Uuid, Shown> {
-    match try_shown_of(jellyfin, access, works).await {
-        Ok(shown) => shown,
-        Err(err) => {
-            tracing::warn!("the sessions' pictures can't be read, so they're listed by title alone: {err}");
-            HashMap::new()
-        }
-    }
-}
-
-async fn try_shown_of(
+/// alone.
+async fn shown_of(
     jellyfin: &Jellyfin,
     access: &catalog::Access,
     works: Vec<Uuid>,
@@ -1133,7 +1123,7 @@ async fn sessions(
     let language = jellyfin.language(accept_language).await;
     // Known by its name from now, if it wasn't, to be listed to itself.
     jellyfin.app_seen(&caller.token, &Client::of(&headers));
-    let listing = Listing { controllable, device_id: q.get("DeviceId") };
+    let listing = Listing { controllable, device_id: q.get("DeviceId"), whole: false };
     Ok(Json(session_list(&jellyfin, &caller.token, &caller.limits.access, language, listing).await?))
 }
 
@@ -1144,6 +1134,10 @@ pub(crate) struct Listing<'a> {
     pub(crate) controllable: bool,
     /// Only those of this device.
     pub(crate) device_id: Option<&'a str>,
+    /// No list, rather than one with titles alone, when what's shown of
+    /// the works that play can't be read: for a feed, which is sent only
+    /// what changed.
+    pub(crate) whole: bool,
 }
 
 /// The targets `token`'s profile sees, as Jellyfin's sessions, words in
@@ -1214,7 +1208,14 @@ pub(crate) async fn session_list(
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
-    let shown = shown_of(jellyfin, access, playing).await;
+    let shown = match shown_of(jellyfin, access, playing).await {
+        Ok(shown) => shown,
+        Err(err) if listing.whole => return Err(err.into()),
+        Err(err) => {
+            tracing::warn!("the sessions' pictures can't be read, so they're listed by title alone: {err}");
+            HashMap::new()
+        }
+    };
     for item in sessions.iter_mut().filter_map(|s| s.now_playing_item.as_mut()) {
         item.show(&shown);
     }
