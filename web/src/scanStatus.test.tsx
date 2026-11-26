@@ -54,7 +54,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   expect(panel.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   status = { ...scanning, seconds_left: 300 };
-  expect(await within(panel).findByText("About 5 minutes left", {}, { timeout: 4000 })).toBeTruthy();
+  expect(await within(panel).findByText("About 5 minutes left")).toBeTruthy();
   expect(within(panel).getByText("120 of 400 files ready")).toBeTruthy();
   expect((within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value).toBe(0.3);
 
@@ -114,7 +114,7 @@ test("a scan still listing is asked for until it says whether it's a first", asy
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
   status = { ...scanning, first: true, listed: false };
-  expect(await screen.findByRole("region", { name: "First scan of Movies" }, { timeout: 4000 })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
 });
 
 test("a first scan with nothing found yet shows above Home's empty state", async () => {

@@ -26,13 +26,14 @@ export function serve(routes: Record<string, Handler>) {
   return sent;
 }
 
-/** Where the client is, as its address bar would show it. */
-export const at: { current: string; state: unknown } = { current: "", state: null };
+/** Where the client is, as its address bar would show it, and the addresses it has shown since it started. */
+export const at: { current: string; state: unknown; visited: string[] } = { current: "", state: null, visited: [] };
 
 function Where() {
   const location = useLocation();
   at.current = location.pathname + location.search;
   at.state = location.state;
+  if (at.visited.at(-1) !== at.current) at.visited.push(at.current);
   return null;
 }
 
@@ -43,6 +44,7 @@ function Where() {
 export function start(path = "/", { strict = false, state }: { strict?: boolean; state?: unknown } = {}) {
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  at.visited = [];
   render(
     <Wrap>
       <QueryClientProvider client={client}>

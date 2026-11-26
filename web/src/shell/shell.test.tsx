@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
@@ -137,11 +137,14 @@ test("a server out of reach says so, keeps the page, and says when it's back", a
 
 test("a newer server offers to reload, or not for now", async () => {
   let version = "1";
-  const signedInSent = signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version, api_versions: ["v1"] } }) });
+  signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version, api_versions: ["v1"] } }) });
   const user = userEvent.setup();
-  start();
-  const sent = signedInSent;
-  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/server")).toBe(true));
+  const { client } = start();
+  // The page's version is the first one the shell is shown: asked again before then, the
+  // second answer would be the first. The query tells the page of an answer on a timer of
+  // its own; one after it lets the page render with it.
+  await vi.waitFor(() => expect(client.getQueryData(["server"])).toMatchObject({ version: "1" }));
+  await act(() => new Promise((shown) => setTimeout(shown, 0)));
   version = "2";
   // Coming back online asks the server again.
   window.dispatchEvent(new Event("online"));

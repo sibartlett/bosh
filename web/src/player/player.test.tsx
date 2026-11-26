@@ -261,15 +261,27 @@ test("a stream that fails is asked for again of any copy, though the page named 
 });
 
 test("played again after it kept failing, any copy may play, from where it was", async () => {
-  const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
+  // A session of its own each time, as the server gives, so each stream has a video of its own.
+  let n = 0;
+  const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, session: `s${++n}` } }) });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", copy: "c1", resume: true } });
+  let failing: HTMLVideoElement | null = null;
   for (let failed = 1; ; failed += 1) {
-    const playing = (await screen.findByLabelText("Video")) as HTMLVideoElement;
     await vi.waitFor(() => expect(plays(sent)).toHaveLength(failed));
-    await vi.waitFor(() => expect(playing.src).not.toBe(""));
+    // The video of the stream that failed may not have gone yet.
+    const playing = await vi.waitFor(() => {
+      const now = video();
+      expect(now).not.toBe(failing);
+      expect(now.src).not.toBe("");
+      return now;
+    });
+    failing = playing;
     playing.dispatchEvent(new Event("error"));
-    if (await screen.findByRole("button", { name: /^Play again from/ }).then(() => true, () => false)) break;
+    // A failure either asks for the stream again or, once it keeps failing, offers to play again.
+    const offered = () => screen.queryByRole("button", { name: /^Play again from/ }) !== null;
+    await vi.waitFor(() => expect(offered() || plays(sent).length > failed).toBe(true));
+    if (offered()) break;
   }
   expect(screen.getByRole("alert").textContent).toMatch(/The stream keeps failing/);
   const before = plays(sent).length;
@@ -356,7 +368,8 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
   });
   start("/play/w1");
   const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
-  await Promise.resolve();
+  // Given its file, the stream listens for its failure too.
+  await vi.waitFor(() => expect(first.src).not.toBe(""));
   expect(first.muted).toBe(false);
   expect(screen.queryByText(/The sound was turned off/)).toBeNull();
   // The stream fails, and is asked for again replacing it.
@@ -616,7 +629,8 @@ test("the seek bar seeks by its keys, and says where it is", async () => {
   start("/play/w1");
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   const bar = screen.getByRole("slider", { name: "Seek" });
-  expect(bar.getAttribute("aria-valuetext")).toBe("2 minutes 5 seconds of 1 hour 40 minutes");
+  // The bar follows the stream once the stream has taken over, a render or two after its file is set.
+  await vi.waitFor(() => expect(bar.getAttribute("aria-valuetext")).toBe("2 minutes 5 seconds of 1 hour 40 minutes"));
   bar.focus();
   await user.keyboard("{PageUp}");
   expect(bar.getAttribute("aria-valuenow")).toBe("185");
@@ -633,6 +647,7 @@ test("a cancelled drag on the seek bar doesn't seek; one let go seeks there", as
   start("/play/w1");
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   const bar = screen.getByRole("slider", { name: "Seek" });
+  await vi.waitFor(() => expect(bar.getAttribute("aria-valuenow")).toBe("125"));
   vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
   const pointer = (type: string, clientX: number) =>
     act(() => void bar.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1 })));
@@ -1003,7 +1018,8 @@ test("a copy of several parts says which plays, until a stream of one takes over
   expect(await screen.findByText("Part 2 of 2")).toBeTruthy();
   await pickQuality(user, /^4 Mbps 720p/);
   await takeOver();
-  expect(screen.queryByText(/Part \d of/)).toBeNull();
+  // The stream taking over says so once it's the one playing, a render after the other goes.
+  await vi.waitFor(() => expect(screen.queryByText(/Part \d of/)).toBeNull());
 });
 
 test("audio picked whose stream didn't get ready is asked for again, and kept once it plays", async () => {
