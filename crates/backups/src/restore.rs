@@ -217,10 +217,12 @@ async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(),
 
 impl Backups {
     /// A restore stopped part-way: `failed` is told, then `ready` again when
-    /// a restore prepared before it is still there, as it still happens.
+    /// a restore prepared before it is still there, as it still happens
+    /// (put aside, it's still what the next start finds).
     pub(crate) fn restore_failed(&self, before: Option<RestoreStage>) {
         self.set_restore_stage(RestoreStage::Failed);
-        if before == Some(RestoreStage::Ready) && self.data().join(READY).is_dir() {
+        let data = self.data();
+        if before == Some(RestoreStage::Ready) && (data.join(READY).is_dir() || data.join(READY_BEFORE).is_dir()) {
             self.set_restore_stage(RestoreStage::Ready);
         }
     }
@@ -300,7 +302,12 @@ pub fn finish_pending(data: &Path) -> io::Result<bool> {
     let aside = data.join(READY_BEFORE);
     if aside.is_dir() {
         if ready.is_dir() {
-            std::fs::remove_dir_all(&aside)?;
+            // Left over, and nothing the start needs: never a reason not to start.
+            if let Err(err) = std::fs::remove_dir_all(&aside) {
+                tracing::warn!(
+                    "a restore replaced by a newer one couldn't be removed; the next start tries again: {err}"
+                );
+            }
         } else {
             std::fs::rename(&aside, &ready)?;
         }

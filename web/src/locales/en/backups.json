@@ -66,7 +66,6 @@
   "when": {
     "title": "When",
     "label": "Each day at",
-    "inUtc": "In UTC, until the server has a time zone of its own.",
     "inZone": "In the server's time zone ({{zone}}).",
     "also": "If the server was off then, the backup is made once it's back. Bosh also backs up before an upgrade that changes the database.",
     "manual": "Back up now makes a backup kept apart until the next one. It never takes the place of the day's backup.",

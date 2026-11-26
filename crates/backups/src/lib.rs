@@ -654,8 +654,10 @@ impl Backups {
             let newer = self.inner.newest.lock().unwrap_or_else(PoisonError::into_inner).clone();
             return Ok(newer.unwrap_or(made.path));
         }
-        self.rotate_locked(&made).await;
+        let busy = self.rotate_locked(&made).await;
         drop(running);
+        // Without the lock, so a restore isn't held up meanwhile.
+        remove_when_closed(busy).await;
         Ok(self.announce(made))
     }
 
@@ -670,7 +672,9 @@ impl Backups {
     /// a restore, whose restore holds the lock throughout.
     pub(crate) async fn back_up_locked(&self, kind: Kind) -> Result<PathBuf, BackupError> {
         let made = self.make_locked(kind).await?;
-        self.rotate_locked(&made).await;
+        // Any another's check had open are left to the next rotation: the
+        // restore holds the lock throughout.
+        let _open = self.rotate_locked(&made).await;
         Ok(self.announce(made))
     }
 
@@ -702,9 +706,14 @@ impl Backups {
         }
     }
 
-    async fn rotate_locked(&self, made: &Made) {
-        if let Err(err) = self.rotate(&made.folder, &made.file).await {
-            tracing::warn!("older backups couldn't be removed: {err}");
+    /// Rotates, answering the backups another's check had open (Windows).
+    async fn rotate_locked(&self, made: &Made) -> Vec<PathBuf> {
+        match self.rotate(&made.folder, &made.file).await {
+            Ok(busy) => busy,
+            Err(err) => {
+                tracing::warn!("older backups couldn't be removed: {err}");
+                Vec::new()
+            }
         }
     }
 
@@ -883,19 +892,22 @@ impl Backups {
     }
 
     /// Removes the backups the rotation doesn't keep, `made` (the one just
-    /// made) never among them.
-    async fn rotate(&self, folder: &Path, made: &str) -> Result<(), BackupError> {
+    /// made) never among them. Answers those another backup's check has
+    /// open, which Windows won't remove yet.
+    async fn rotate(&self, folder: &Path, made: &str) -> Result<Vec<PathBuf>, BackupError> {
         let settings = self.settings().await?;
         let mut listed = self.read_folder(folder, true).await;
         let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
+        let mut busy = Vec::new();
         for name in gone {
             let path = folder.join(&name);
-            match remove_backup(&path).await {
+            match tokio::fs::remove_file(&path).await {
                 Ok(()) => tracing::info!(backup = %path.display(), "an older backup was removed"),
+                Err(err) if open_elsewhere(&err) => busy.push(path),
                 Err(err) => tracing::warn!("can't remove the older backup {}: {err}", path.display()),
             }
         }
-        Ok(())
+        Ok(busy)
     }
 
     /// The backup named `name` in the folder, if there's one.
@@ -908,26 +920,44 @@ impl Backups {
     }
 }
 
-/// Removes a backup the rotation doesn't keep. On Windows, a backup
-/// another backup's quick check has open (that check runs without the
-/// lock) can't be removed until it's closed: it's tried again for a few
-/// seconds, then left to the next rotation.
-async fn remove_backup(path: &Path) -> io::Result<()> {
+/// Whether a file couldn't be removed because something has it open:
+/// Windows' sharing violation (a backup another backup's quick check, which
+/// runs without the lock, has open).
+fn open_elsewhere(err: &io::Error) -> bool {
     /// Windows' `ERROR_SHARING_VIOLATION`.
     const SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && err.raw_os_error() == Some(SHARING_VIOLATION)
+}
+
+/// Removes backups the rotation doesn't keep that were open elsewhere,
+/// without the lock: tried again for a few seconds, then left to the next
+/// rotation. A backup the rotation doesn't keep stays one it doesn't (but
+/// for the numbers kept being raised meanwhile), so removing it later is
+/// safe.
+async fn remove_when_closed(mut busy: Vec<PathBuf>) {
     let mut wait = Duration::from_millis(200);
-    loop {
-        match tokio::fs::remove_file(path).await {
-            Err(err)
-                if cfg!(windows)
-                    && err.raw_os_error() == Some(SHARING_VIOLATION)
-                    && wait <= Duration::from_millis(1600) =>
-            {
-                tokio::time::sleep(wait).await;
-                wait *= 2;
+    while !busy.is_empty() {
+        if wait > Duration::from_millis(1600) {
+            for path in busy {
+                tracing::warn!(
+                    "can't remove the older backup {} while it's open; the next rotation does",
+                    path.display()
+                );
             }
-            done => return done,
+            return;
         }
+        tokio::time::sleep(wait).await;
+        wait *= 2;
+        let mut still = Vec::new();
+        for path in busy {
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => tracing::info!(backup = %path.display(), "an older backup was removed"),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) if open_elsewhere(&err) => still.push(path),
+                Err(err) => tracing::warn!("can't remove the older backup {}: {err}", path.display()),
+            }
+        }
+        busy = still;
     }
 }
 

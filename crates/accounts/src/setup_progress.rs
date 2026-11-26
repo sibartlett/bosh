@@ -83,7 +83,8 @@ impl Accounts {
     }
 
     /// Keeps setup's progress. A step is done or skipped, never both: done
-    /// wins.
+    /// wins. Setup once finished stays finished, whatever a page that
+    /// didn't know says.
     pub async fn set_setup_progress(&self, progress: &SetupProgress) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let any =
@@ -105,7 +106,7 @@ impl Accounts {
         sqlx::query!(
             "INSERT INTO setup_progress (id, at, done, skipped, finished) VALUES (1, ?1, ?2, ?3, ?4)
              ON CONFLICT (id) DO UPDATE SET at = excluded.at, done = excluded.done, skipped = excluded.skipped,
-                 finished = excluded.finished",
+                 finished = setup_progress.finished OR excluded.finished",
             at,
             done,
             skipped,

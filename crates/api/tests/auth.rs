@@ -270,3 +270,18 @@ async fn setups_progress_is_kept_on_the_server() {
     assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(json(wrong).await["details"]["fields"]["done"].is_string());
 }
+
+#[tokio::test]
+async fn setup_once_finished_stays_finished() {
+    let (_dir, api, accounts) = api().await;
+    let cookie = set_up(&api, &accounts).await;
+    let finished = json!({ "at": "playback", "done": ["server"], "skipped": [], "finished": true });
+    assert_eq!(
+        send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(finished)).await.status(),
+        StatusCode::OK
+    );
+    // A page that didn't know.
+    let stale = json!({ "at": "libraries", "done": [], "skipped": ["libraries"], "finished": false });
+    let kept = json(send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(stale)).await).await;
+    assert_eq!(kept["finished"], true);
+}

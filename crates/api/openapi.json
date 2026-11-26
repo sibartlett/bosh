@@ -7190,13 +7190,13 @@
         "tags": [
           "server"
         ],
-        "summary": "Keeps how far setup's later steps got. A step both done and skipped is\ndone.",
+        "summary": "Keeps how far setup's later steps got. A step both done and skipped is\ndone; setup once finished stays finished.",
         "operationId": "set_setup_progress",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetupProgressView"
+                "$ref": "#/components/schemas/SetupProgressChange"
               }
             }
           },
@@ -13633,9 +13633,9 @@
           }
         }
       },
-      "SetupProgressView": {
+      "SetupProgressChange": {
         "type": "object",
-        "description": "How far setup's later steps got.",
+        "description": "How far setup's later steps got, as it's kept.",
         "required": [
           "at",
           "done",
@@ -13652,18 +13652,18 @@
             "items": {
               "type": "string"
             },
-            "description": "The steps done, in order."
+            "description": "The steps done."
           },
           "finished": {
             "type": "boolean",
-            "description": "Whether setup finished: it doesn't resume."
+            "description": "Whether setup finished: it doesn't resume. Once finished, it stays\nfinished."
           },
           "skipped": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The steps skipped, in order: none that's done."
+            "description": "The steps skipped: one also done is done."
           }
         },
         "additionalProperties": false
@@ -13748,24 +13748,43 @@
         }
       },
       "SetupView": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/SetupProgressView"
-          },
-          {
-            "type": "object",
-            "required": [
-              "docker"
-            ],
-            "properties": {
-              "docker": {
-                "type": "boolean",
-                "description": "Whether the server runs in a container (Docker), which sees only\nthe folders mounted into it."
-              }
-            }
-          }
+        "type": "object",
+        "description": "How far setup's later steps got, and what setup shows beside it.",
+        "required": [
+          "at",
+          "done",
+          "skipped",
+          "finished",
+          "docker"
         ],
-        "description": "What setup shows, beside its progress."
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "The step last open, where coming back resumes: `server`,\n`libraries` or `playback`."
+          },
+          "docker": {
+            "type": "boolean",
+            "description": "Whether the server runs in a container (Docker), which sees only\nthe folders mounted into it."
+          },
+          "done": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps done, in order."
+          },
+          "finished": {
+            "type": "boolean",
+            "description": "Whether setup finished: it doesn't resume."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps skipped, in order: none that's done."
+          }
+        }
       },
       "ShowMode": {
         "type": "string",

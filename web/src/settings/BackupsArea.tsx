@@ -407,7 +407,7 @@ function When({ data }: { data: BackupsPage }) {
         />
       </div>
       <p className="text-sm text-muted">
-        {data.time_zone === "UTC" ? t("when.inUtc") : t("when.inZone", { zone: data.time_zone })} {t("when.also")}
+        {t("when.inZone", { zone: data.time_zone })} {t("when.also")}
       </p>
       <p className="text-sm text-muted">{t("when.manual")}</p>
       {save.error != null && !fieldError(save.error, "daily_at") && <Problem error={asError(save.error)} />}

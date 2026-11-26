@@ -281,7 +281,10 @@ time left on the end's status.
 - How far setup got (the step last open, those done and skipped, and
   whether it finished) is kept on the server (`/server/setup`), so the
   owner resumes it from any browser; another administrator isn't sent
-  into it. A server set up before it was kept counts as finished.
+  into it. Once finished it stays finished, whatever a page left open
+  elsewhere sends. A server set up before it was kept counts as finished.
+  Whether the server runs in a container (Docker, Podman, Kubernetes, LXC)
+  comes from the server.
 - Every step but the first two can be skipped ("Skip for now"), saying
   where it's found later in Settings; the last has only Finish setup,
   which keeps its defaults. Leaving and coming back resumes

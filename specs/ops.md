@@ -219,8 +219,8 @@ Two places, each for its own kind of setting:
   backups' lock, which it holds only to remove files, so a restore or Back
   up now isn't refused while a big folder on a slow share is checked. On
   Windows, a backup another backup's check has open can't be removed: the
-  removal is tried again for a few seconds, then left to the next
-  rotation. Back up now answers with the backup it made, or, when a newer
+  removal is tried again for a few seconds once the lock is let go, then
+  left to the next rotation. Back up now answers with the backup it made, or, when a newer
   one's rotation took it meanwhile, the newer one. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork

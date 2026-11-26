@@ -199,7 +199,11 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then). Absent from older servers: as false.
   if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
-  return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
+  return (
+    <ResumeSetup me={me.data} starting={<Starting />}>
+      {children(me.data)}
+    </ResumeSetup>
+  );
 }
 
 /**

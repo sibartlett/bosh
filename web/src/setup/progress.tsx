@@ -6,7 +6,7 @@
 // How far setup got is kept on the server, so leaving and coming back, in
 // any browser, resumes where it was; "Finish setup later" leaves it alone
 // for the rest of the visit (this tab).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 import { api, call, type Me } from "../api";
@@ -131,23 +131,42 @@ export function finishLater(later: boolean) {
   }
 }
 
+/** The changes to setup's progress, sent one at a time, in order. */
+const progressKey = ["setup", "progress", "change"];
+
 /**
  * Setup's progress, as the server keeps it (none while it's loading), and
  * a change to it: shown at once, and sent to the server one change at a
- * time, in order. A change the server doesn't keep stays on this page;
- * the next one sends it all again.
+ * time, in order, tried again a few times. One the server never keeps
+ * stays on this page; the next change sends it all again. What the server
+ * kept (setup finished elsewhere stays finished) is shown once the last
+ * change is in.
  */
 export function useProgress(): [Progress | null, (change: (was: Progress) => Progress) => void] {
   const client = useQueryClient();
   const progress = useQuery(setupProgressQuery);
   const keep = useMutation({
+    mutationKey: progressKey,
     scope: { id: "setup-progress" },
+    retry: 2,
     mutationFn: (kept: Progress) =>
       call(
         api.PUT("/api/v1/server/setup", {
           body: { at: kept.at, done: kept.done, skipped: kept.skipped, finished: kept.finished === true },
         }),
       ),
+    onSuccess: (answer) => {
+      // The last change in: what the server kept, with what only this page says.
+      if (client.isMutating({ mutationKey: progressKey }) > 1) return;
+      client.setQueryData<SetupView>(setupProgressQuery.queryKey, (was) => ({
+        at: isLaterStep(answer.at) ? answer.at : "server",
+        done: laterSteps_(answer.done),
+        skipped: laterSteps_(answer.skipped),
+        finished: answer.finished,
+        docker: answer.docker,
+        lastSkipped: was?.lastSkipped,
+      }));
+    },
   });
   const { mutate } = keep;
   const change = useCallback(
@@ -167,25 +186,27 @@ export function useProgress(): [Progress | null, (change: (was: Progress) => Pro
  * to Bosh with setup unfinished resumes it, unless "Finish setup later"
  * was chosen in this visit.
  */
-export function ResumeSetup({ me, children }: { me: Me; children: ReactNode }) {
+export function ResumeSetup({ me, starting, children }: { me: Me; starting: ReactNode; children: ReactNode }) {
   const { pathname } = useLocation();
   // The owner's setup: another administrator isn't sent into it.
   const owner = me.profile.role === "owner";
   const inSetup = pathname.startsWith("/setup");
-  // Asked again each time a page outside setup opens: it may have finished
-  // in another browser since.
-  const progress = useQuery({ ...setupProgressQuery, enabled: owner, staleTime: 0 });
+  // Changes on their way: what the server says until they're in is older.
+  const changing = useIsMutating({ mutationKey: progressKey }) > 0;
+  // Asked again whenever setup is left for another page: it may have
+  // finished in another browser since.
+  const progress = useQuery({ ...setupProgressQuery, enabled: owner && !changing, staleTime: 0, retry: false });
   const { refetch } = progress;
   useEffect(() => {
-    if (owner && !inSetup) void refetch({ cancelRefetch: false });
-  }, [owner, inSetup, refetch]);
-  const kept = progress.isFetching ? undefined : progress.data;
+    if (owner && !inSetup && !changing) void refetch({ cancelRefetch: false });
+  }, [owner, inSetup, changing, refetch]);
+  const kept = progress.isFetching || changing ? undefined : progress.data;
   const resume = owner && kept !== undefined && !kept.finished && !finishingLater() && !inSetup;
-  // Not known yet, the first time: nothing rather than a page setup may
+  // Not known yet, the first time: starting, rather than a page setup may
   // replace. Only the first time: what's shown is never taken down later.
   const known = useRef(false);
   if (progress.data !== undefined || progress.isError || !owner) known.current = true;
   if (resume) return <Navigate to="/setup" replace />;
-  if (!known.current && !inSetup && progress.fetchStatus !== "idle") return null;
+  if (!known.current && !inSetup && progress.fetchStatus !== "idle") return starting;
   return children;
 }

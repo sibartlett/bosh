@@ -388,7 +388,8 @@ export function Going(props: {
         { title: tb("steps.checking"), detail: props.facts.opens === "older" ? t("restore.opensOlder") : t("restore.opensHere") },
         { title: props.keys ? tb("steps.unlocking") : t("restore.makingKeys") },
         { title: t("restore.putting") },
-        { title: t("restore.starting"), detail: tb("steps.underAMinute") },
+        // Restarted by hand: no telling how long that takes.
+        { title: t("restore.starting"), detail: props.byHand ? undefined : tb("steps.underAMinute") },
       ];
   const name = props.facts.server_name;
   return (
@@ -397,7 +398,7 @@ export function Going(props: {
       <Lede>{t("restore.goingLede", { when: madeAt(props.facts.made) })}</Lede>
       <RestoreSteps steps={steps} at={props.ready ? steps.length - 1 : props.from} />
       {props.ready && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{props.byHand ? tb("screen.byHand") : tb("screen.wait")}</p>}
-      {longer && (
+      {longer && !props.byHand && (
         <Notice tone="trouble" title={tb("screen.longer")} className="mt-5">
           {tb("screen.longerMore")}
         </Notice>

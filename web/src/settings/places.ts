@@ -117,12 +117,13 @@ export function timeZoneName(zone: string): string {
   return offset ? t("settings:place.zoneNamed", { zone: named, offset }) : named;
 }
 
-let zoneChoices: { locale: string; choices: { value: string; label: string }[] } | null = null;
+let zoneChoices: { locale: string; hour: number; choices: { value: string; label: string }[] } | null = null;
 
-/** The time zones to choose from, by IANA name, with `current` among them. */
+/** The time zones to choose from, by IANA name, with `current` among them; their offsets as of this hour. */
 export function timeZoneChoices(current: string): { value: string; label: string }[] {
-  if (zoneChoices?.locale !== locale()) {
-    zoneChoices = { locale: locale(), choices: timeZones().map((zone) => ({ value: zone, label: timeZoneName(zone) })) };
+  const hour = Math.floor(Date.now() / 3_600_000);
+  if (zoneChoices?.locale !== locale() || zoneChoices.hour !== hour) {
+    zoneChoices = { locale: locale(), hour, choices: timeZones().map((zone) => ({ value: zone, label: timeZoneName(zone) })) };
   }
   const { choices } = zoneChoices;
   return choices.some((choice) => choice.value === current) ? choices : [{ value: current, label: timeZoneName(current) }, ...choices];

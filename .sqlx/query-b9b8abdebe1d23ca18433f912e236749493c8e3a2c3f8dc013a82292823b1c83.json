@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO setup_progress (id, at, done, skipped, finished) VALUES (1, ?1, ?2, ?3, ?4)\n             ON CONFLICT (id) DO UPDATE SET at = excluded.at, done = excluded.done, skipped = excluded.skipped,\n                 finished = setup_progress.finished OR excluded.finished",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b9b8abdebe1d23ca18433f912e236749493c8e3a2c3f8dc013a82292823b1c83"
+}

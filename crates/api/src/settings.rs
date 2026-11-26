@@ -200,10 +200,16 @@ pub(crate) async fn change_server(
     if let Err(err) = tx.commit().await {
         return save_failed(&err);
     }
-    if let Some(zone) = zone {
-        let zone = zone.unwrap_or_else(Zone::host);
-        tracing::info!(zone = zone.name(), "the server's time zone changed");
-        state.context.set_zone(zone);
+    if zone.is_some() {
+        // What's saved now, not what this request sent: another change
+        // may have been saved since, and the newest saved wins.
+        match state.accounts.time_zone().await {
+            Ok(zone) => {
+                tracing::info!(zone = zone.name(), "the server's time zone changed");
+                state.context.set_zone(zone);
+            }
+            Err(err) => return accounts_failed(&err),
+        }
     }
     // The words people read follow the server's language too.
     crate::language::forget_server_language(&state);

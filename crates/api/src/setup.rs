@@ -19,11 +19,19 @@ use crate::auth::{PeerAddress, device, error};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
 
-/// Whether the server runs in a container (Docker, Podman): where its log,
-/// and so the setup code, is found. Learned once.
+/// Whether the server runs in a container (Docker, Podman, Kubernetes,
+/// LXC): where its log, and so the setup code, is found, and why it sees
+/// only what's mounted. Learned once.
 pub(crate) fn in_container() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
-    *FOUND.get_or_init(|| ["/.dockerenv", "/run/.containerenv"].iter().any(|p| std::path::Path::new(p).exists()))
+    *FOUND.get_or_init(|| {
+        let marked = ["/.dockerenv", "/run/.containerenv"].iter().any(|p| std::path::Path::new(p).exists());
+        // Kubernetes gives every pod this; systemd-nspawn, Podman and LXC set `container`.
+        let told = ["KUBERNETES_SERVICE_HOST", "container"].iter().any(|v| std::env::var_os(v).is_some());
+        let grouped = std::fs::read_to_string("/proc/1/cgroup")
+            .is_ok_and(|c| ["docker", "kubepods", "containerd", "lxc"].iter().any(|k| c.contains(k)));
+        marked || told || grouped
+    })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -66,43 +74,52 @@ pub(crate) async fn check_code(
     }
 }
 
-/// How far setup's later steps got.
-#[derive(Serialize, Deserialize, ToSchema)]
+/// How far setup's later steps got, as it's kept.
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SetupProgressView {
+pub(crate) struct SetupProgressChange {
     /// The step last open, where coming back resumes: `server`,
     /// `libraries` or `playback`.
     at: String,
-    /// The steps done, in order.
+    /// The steps done.
     done: Vec<String>,
-    /// The steps skipped, in order: none that's done.
+    /// The steps skipped: one also done is done.
     skipped: Vec<String>,
-    /// Whether setup finished: it doesn't resume.
+    /// Whether setup finished: it doesn't resume. Once finished, it stays
+    /// finished.
     finished: bool,
 }
 
-/// What setup shows, beside its progress.
+/// How far setup's later steps got, and what setup shows beside it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SetupView {
-    #[serde(flatten)]
-    progress: SetupProgressView,
+    /// The step last open, where coming back resumes: `server`,
+    /// `libraries` or `playback`.
+    at: &'static str,
+    /// The steps done, in order.
+    done: Vec<&'static str>,
+    /// The steps skipped, in order: none that's done.
+    skipped: Vec<&'static str>,
+    /// Whether setup finished: it doesn't resume.
+    finished: bool,
     /// Whether the server runs in a container (Docker), which sees only
     /// the folders mounted into it.
     docker: bool,
 }
 
-fn view(progress: &SetupProgress) -> SetupProgressView {
-    let names = |steps: &[SetupStep]| steps.iter().map(|s| s.as_str().to_owned()).collect();
-    SetupProgressView {
-        at: progress.at.as_str().to_owned(),
+fn view(progress: &SetupProgress) -> SetupView {
+    let names = |steps: &[SetupStep]| steps.iter().map(|s| s.as_str()).collect();
+    SetupView {
+        at: progress.at.as_str(),
         done: names(&progress.done),
         skipped: names(&progress.skipped),
         finished: progress.finished,
+        docker: in_container(),
     }
 }
 
 /// The progress sent, or the field that names a step setup hasn't.
-fn parse(sent: &SetupProgressView) -> Result<SetupProgress, &'static str> {
+fn parse(sent: &SetupProgressChange) -> Result<SetupProgress, &'static str> {
     let steps =
         |field, names: &[String]| names.iter().map(|n| SetupStep::parse(n)).collect::<Option<Vec<_>>>().ok_or(field);
     Ok(SetupProgress {
@@ -134,20 +151,20 @@ pub(crate) async fn get_progress(State(state): State<AppState>, headers: HeaderM
     match state.accounts.setup_progress().await {
         Ok(progress) => {
             let progress = progress.unwrap_or_else(SetupProgress::fresh);
-            Json(SetupView { progress: view(&progress), docker: in_container() }).into_response()
+            Json(view(&progress)).into_response()
         }
         Err(err) => error(err),
     }
 }
 
 /// Keeps how far setup's later steps got. A step both done and skipped is
-/// done.
+/// done; setup once finished stays finished.
 #[utoipa::path(
     put,
     path = "/server/setup",
     operation_id = "set_setup_progress",
     tag = "server",
-    request_body = SetupProgressView,
+    request_body = SetupProgressChange,
     responses(
         (status = 200, description = "Kept, as kept", body = SetupView),
         (status = 400, description = "The body isn't setup's progress", body = ApiError),
@@ -160,7 +177,7 @@ pub(crate) async fn get_progress(State(state): State<AppState>, headers: HeaderM
 pub(crate) async fn set_progress(
     State(state): State<AppState>,
     headers: HeaderMap,
-    sent: Result<Json<SetupProgressView>, JsonRejection>,
+    sent: Result<Json<SetupProgressChange>, JsonRejection>,
 ) -> Response {
     if let Err(response) = manager(&state, &headers).await {
         return *response;
@@ -178,7 +195,7 @@ pub(crate) async fn set_progress(
     match state.accounts.setup_progress().await {
         Ok(kept) => {
             let kept = kept.unwrap_or(progress);
-            Json(SetupView { progress: view(&kept), docker: in_container() }).into_response()
+            Json(view(&kept)).into_response()
         }
         Err(err) => error(err),
     }
