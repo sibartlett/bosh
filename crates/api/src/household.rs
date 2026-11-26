@@ -605,7 +605,7 @@ pub(crate) async fn set_pin(
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Another profile of the account", body = ApiError),
+        (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -691,7 +691,7 @@ pub(crate) async fn set_picture(
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Another profile of the account", body = ApiError),
+        (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),

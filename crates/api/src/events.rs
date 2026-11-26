@@ -29,7 +29,7 @@ use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use context::Context;
-use futures_util::Stream;
+use futures_util::{FutureExt, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
@@ -331,7 +331,9 @@ pub struct EventsQuery {
 /// one as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`
 /// when that's more than the server keeps (at least an hour). A comment
 /// line comes every 30 seconds. The stream ends when the server stops,
-/// after `server_stopping`.
+/// after `server_stopping`; and, with no event, within 30 seconds of its
+/// sign-in ending or changing (signed out, the profile switched or
+/// deleted, the role changed): the client asks who is signed in again.
 #[utoipa::path(
     get,
     path = "/events",
@@ -419,6 +421,14 @@ fn events(
     let reader = Reader { hub, viewer, last, pending, latest, stopping, told_stopping: false, sign_in, check };
     futures_util::stream::unfold(reader, |mut r| async move {
         loop {
+            // Checked when due even while events keep coming, so a busy
+            // stream ends as soon as an idle one.
+            if let Some(sign_in) = &r.sign_in
+                && r.check.tick().now_or_never().is_some()
+                && !sign_in.holds(&r.viewer).await
+            {
+                return None;
+            }
             if let Some(event) = r.pending.pop_front() {
                 return Some((Ok(event), r));
             }
@@ -604,8 +614,10 @@ mod tests {
         let second = hub.publish(event(Audience::Administrators));
         assert!(next(&mut stream).await.unwrap_or_default().contains(&second.to_string()));
 
-        // Made a member: the next check ends it, whatever's published.
+        // Made a member: the next check ends it, even with events waiting.
         *now.lock().unwrap_or_else(PoisonError::into_inner) = Some(viewer(false));
+        tokio::time::advance(CHECK_EVERY).await;
+        hub.publish(event(Audience::Everyone));
         assert!(next(&mut stream).await.is_none(), "it ends within a check");
     }
 

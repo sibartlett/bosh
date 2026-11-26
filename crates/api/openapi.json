@@ -2058,7 +2058,7 @@
           "events"
         ],
         "summary": "The signed-in client's events, as server-sent events.",
-        "description": "Each event's `id` is its number: a client that reconnects sends the last\none as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`\nwhen that's more than the server keeps (at least an hour). A comment\nline comes every 30 seconds. The stream ends when the server stops,\nafter `server_stopping`.",
+        "description": "Each event's `id` is its number: a client that reconnects sends the last\none as `Last-Event-ID` (or `after`) and gets what it missed, or `reset`\nwhen that's more than the server keeps (at least an hour). A comment\nline comes every 30 seconds. The stream ends when the server stops,\nafter `server_stopping`; and, with no event, within 30 seconds of its\nsign-in ending or changing (signed out, the profile switched or\ndeleted, the role changed): the client asks who is signed in again.",
         "operationId": "get_events",
         "parameters": [
           {
@@ -4797,7 +4797,7 @@
             }
           },
           "403": {
-            "description": "Another profile of the account",
+            "description": "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -4929,7 +4929,7 @@
             }
           },
           "403": {
-            "description": "Another profile of the account",
+            "description": "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {

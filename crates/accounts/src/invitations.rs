@@ -170,7 +170,8 @@ impl Accounts {
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        rows.into_iter()
+        Ok(rows
+            .into_iter()
             .map(|row| {
                 let state = match (row.used, row.withdrawn) {
                     (Some(_), _) => InvitationState::Used,
@@ -178,12 +179,16 @@ impl Accounts {
                     (None, None) if row.expires <= now => InvitationState::Expired,
                     (None, None) => InvitationState::Waiting,
                 };
-                Ok(Invitation {
+                Invitation {
                     id: row.id,
                     note: row.note,
                     role: Role::from_number(row.role),
                     home: row.home,
-                    limits: read_limits(&row.limits)?,
+                    // Listed all the same, so it can be withdrawn.
+                    limits: read_limits(&row.limits).unwrap_or_else(|err| {
+                        tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
+                        InvitationLimits::default()
+                    }),
                     made_by: row.made_by,
                     created: row.created,
                     expires: row.expires,
@@ -192,9 +197,9 @@ impl Accounts {
                     used_by: row.used_by,
                     account: row.account,
                     withdrawn: row.withdrawn,
-                })
+                }
             })
-            .collect()
+            .collect())
     }
 
     /// Withdraws a waiting invitation, for administrators: its link stops

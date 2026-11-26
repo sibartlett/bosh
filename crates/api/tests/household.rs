@@ -745,6 +745,11 @@ async fn an_administrator_reaches_the_owners_household_no_more_than_its_account(
             "{method} {uri}"
         );
     }
+    // Seeing it is any administrator's; a PIN is never one's to set.
+    assert_eq!(call(&s, Method::GET, &kids, Some(&alex), None).await.0, StatusCode::OK);
+    let (status, answer) =
+        call(&s, Method::PUT, &format!("{kids}/pin"), Some(&alex), Some(json!({ "pin": "1234" }))).await;
+    assert_eq!((status, answer["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("pin_not_yours")));
 }
 
 #[tokio::test]

@@ -272,8 +272,7 @@ impl Accounts {
     }
 
     /// How `viewer` reaches `profile`: as itself, as its account's main
-    /// profile, or as an administrator who may manage its account (which
-    /// checks administration, and the owner's rule).
+    /// profile, or as an administrator (which checks administration).
     /// Another account's profile is not there for anyone else.
     async fn reach(&self, viewer: &SessionViewer, profile: &Profile) -> Result<Reach, AccountsError> {
         if viewer.profile == profile.id {
@@ -283,8 +282,7 @@ impl Accounts {
             return Ok(Reach::Main);
         }
         if viewer.role.is_admin() {
-            let account = self.account_row(profile.account).await?;
-            self.manage(viewer, &account).await?;
+            self.administration(viewer).await?;
             return Ok(Reach::Administrator);
         }
         if viewer.account == profile.account {
@@ -297,6 +295,22 @@ impl Accounts {
     pub(crate) async fn reached(&self, viewer: &SessionViewer, id: Uuid) -> Result<(Profile, Reach), AccountsError> {
         let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
         let reach = self.reach(viewer, &profile).await?;
+        Ok((profile, reach))
+    }
+
+    /// [`Self::reached`], to change it: an administrator only where it may
+    /// manage the profile's account (accounts holding an administrator are
+    /// the owner's).
+    pub(crate) async fn reached_to_change(
+        &self,
+        viewer: &SessionViewer,
+        id: Uuid,
+    ) -> Result<(Profile, Reach), AccountsError> {
+        let (profile, reach) = self.reached(viewer, id).await?;
+        if reach == Reach::Administrator {
+            let account = self.account_row(profile.account).await?;
+            self.manage(viewer, &account).await?;
+        }
         Ok((profile, reach))
     }
 
@@ -604,7 +618,7 @@ impl Accounts {
         id: Uuid,
         change: ProfileChange,
     ) -> Result<Profile, AccountsError> {
-        self.reached(viewer, id).await?;
+        self.reached_to_change(viewer, id).await?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
         let language = change.language.map(check_language).transpose()?;
         let audio = change.audio_language.map(check_language).transpose()?;
@@ -683,10 +697,9 @@ impl Accounts {
 
     /// Deletes a profile and its data: by its account's main profile or an
     /// administrator (the owner, for an administrator's profile). The main
-    /// profile goes only with its account. Sessions on it go back to the
-    /// main profile.
+    /// profile goes only with its account. Its sessions end with it.
     pub async fn delete_profile(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
-        let (profile, reach) = self.reached(viewer, id).await?;
+        let (profile, reach) = self.reached_to_change(viewer, id).await?;
         if profile.main {
             return Err(AccountsError::Forbidden(Forbid::MainProfile));
         }
@@ -742,7 +755,7 @@ impl Accounts {
     /// Removes a profile's picture: by itself, its account's main profile
     /// or an administrator.
     pub async fn remove_picture(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
-        self.reached(viewer, id).await?;
+        self.reached_to_change(viewer, id).await?;
         let mut tx = self.inner.db.write().await?;
         sqlx::query!("DELETE FROM profile_pictures WHERE profile_id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;

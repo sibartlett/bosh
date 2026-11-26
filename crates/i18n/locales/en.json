@@ -336,7 +336,7 @@
     "notYours": "The account's main profile looks after that.",
     "theOwner": "The owner's account can't be disabled or deleted, and is always home.",
     "ownersRole": "The owner stays the owner until they hand ownership to another administrator.",
-    "yourself": "That isn't done to your own account: another administrator disables or deletes it, and you change your password in Account.",
+    "yourself": "Not for your own account. Change your password in Account.",
     "mainProfile": "The main profile goes only with its account.",
     "adminUnderMember": "A profile can't be an administrator while its account's main profile is a member.",
     "pinNotYours": "Only the profile itself or its account's main profile sets its PIN.",
