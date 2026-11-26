@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,\n                      (l.reachable = 1 AND f.probe_retry_at IS NULL AND (f.probe_error IS NULL OR f.probe_version IS NULL))\n                          AS \"retrying!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n               ORDER BY lib.position, l.position, f.path LIMIT ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,\n                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)\n                       AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq\n                            OR f.probe_retry_at > ?3 + 86400000))\n                          AS \"retrying!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n               ORDER BY lib.position, l.position, f.path LIMIT ?1",
   "describe": {
     "columns": [
       {
@@ -121,7 +121,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
       true,
@@ -137,5 +137,5 @@
       false
     ]
   },
-  "hash": "93724a9020613bf7baef33384719933b68bf4c10a206d9310af7cca1ba940f11"
+  "hash": "0914583f4b6187b134deda1bcfcad3a80f74ea71b860d0f6f6246b5dd30a54e1"
 }

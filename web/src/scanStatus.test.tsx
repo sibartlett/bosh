@@ -44,7 +44,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   const panel = await screen.findByRole("region", { name: "First scan of Movies" });
   expect(within(panel).getByText("Working out how long it will take")).toBeTruthy();
   expect(within(panel).getByText("120 files ready so far")).toBeTruthy();
@@ -68,10 +68,10 @@ test("once it ends, Home says the library is ready until it's dismissed", async 
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
   status = idle;
-  stream.send("scan_finished", { library: "l1", location: "o1" });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   // "First scan finished", naming the library to screen readers, as several may finish.
   const done = await screen.findByRole("region", { name: "First scan of Movies finished" });
   // The files, not the works: the scan's status counts only files.
@@ -85,7 +85,7 @@ test("a member sees the first scan without Details", async () => {
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: scanning }) }, member);
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   const panel = await screen.findByRole("region", { name: "First scan of Movies" });
   expect(within(panel).queryByRole("link")).toBeNull();
 });
@@ -95,7 +95,7 @@ test("a later scan isn't said on Home", async () => {
   const sent = signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, first: false } }) });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1/scan")).toBe(true));
   expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
   // Nor asked for again while it runs.
@@ -110,7 +110,7 @@ test("a scan still listing is asked for until it says whether it's a first", asy
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
   status = { ...scanning, first: true, listed: false };
@@ -125,7 +125,7 @@ test("a first scan with nothing found yet shows above Home's empty state", async
   });
   start("/");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
   expect(screen.getByText("0 files ready so far")).toBeTruthy();
 });
@@ -140,7 +140,7 @@ test("works a scan finds arrive marked as just found; those there before aren't"
   });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  stream.send("scan_started", { library: "l1", location: "o1" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   // Not yet matched, as a work the scan has just let in is.
   items = [work("w2", "Ronin", 1998, { origin: "unidentified" }), work("w1", "Heat", 1995)];
   await vi.advanceTimersByTimeAsync(5000);

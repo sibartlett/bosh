@@ -8,14 +8,14 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
 import { i18n, t as translate } from "../i18n";
-import { useScanStatus } from "../scanStatus";
+import { useScanStatus, waitingEvery } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
 import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
@@ -158,12 +158,26 @@ function LibraryCard(props: {
   const { t } = useTranslation("settings");
   const { library, detail } = props;
   const say = useSay();
-  const scanning = useScans(library.id).running > 0;
+  const scans = useScans(library.id);
+  const scanning = scans.running > 0;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
     onSuccess: () => say(t("libraries.scanningSaid", { name: library.name })),
   });
   const folders = detail?.locations ?? [];
+  // With a folder's scan queued and none running, it's asked for again:
+  // soon after the card is shown or a scan ends, as a scan's end comes a
+  // moment before its job's; then less often, as a scan waiting behind
+  // other work sends nothing until it starts.
+  const endedAt = useRef(0);
+  useEffect(() => {
+    endedAt.current = Date.now();
+  }, [scans.ended]);
+  useQuery({
+    ...libraryQuery(library.id),
+    refetchInterval: (query) =>
+      query.state.data?.locations?.some((f) => f.scan_queued && !f.scanning) ? waitingEvery(endedAt.current) : false,
+  });
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -308,13 +322,19 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
   const check = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/scan", { params: { path } })),
-    onSuccess: () => say(t("libraries.checkingSaid", { root: folder.root })),
+    onSuccess: () => {
+      say(t("libraries.checkingSaid", { root: folder.root }));
+      refresh();
+    },
   });
   // Its scan's end, or the folder read again changed, and it can be
-  // checked again (still offline, it says so again).
+  // checked again (still offline, it says so again), unless the server
+  // says its scan is still queued or running: read again after the end,
+  // or after `reset` when an end was missed.
   const ended = useLocationScansEnded(folder.id);
   const { reset } = check;
   useEffect(() => reset(), [ended, folder, reset]);
+  const checking = check.isSuccess || folder.scan_queued;
   const forget = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
     onSuccess: (answer) => {
@@ -344,7 +364,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           action={
             <div className="flex flex-wrap gap-2">
               <Button kind="secondary" icon="refresh" busy={check.isPending && t("libraries.asking")} onClick={() => check.mutate()}>
-                {check.isSuccess ? t("libraries.checking") : t("libraries.checkAgain")}
+                {checking ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
                 <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>

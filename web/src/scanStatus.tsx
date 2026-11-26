@@ -17,6 +17,16 @@ import { Button, buttonClass, Icon } from "./ui";
 /** How often a scan running is asked for again. */
 export const scanEvery = 2000;
 
+/**
+ * How often a scan queued with none running is asked for again, `since`
+ * it was asked for (milliseconds since 1970): soon at first, as a scan's
+ * end comes a moment before its job's; then less often, to every half
+ * minute, as it may be waiting behind other work.
+ */
+export function waitingEvery(since: number): number {
+  return Math.min(30_000, Math.max(scanEvery, (Date.now() - since) / 10));
+}
+
 export function scanQuery(library: string) {
   return {
     queryKey: ["scan", library],

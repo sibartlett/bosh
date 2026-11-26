@@ -9965,6 +9965,7 @@
           "server_stopping",
           "connection_health",
           "library_changed",
+          "works_changed",
           "scan_started",
           "scan_finished",
           "work_changed",

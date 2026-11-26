@@ -66,14 +66,41 @@ for (const api of ["api", "jellyfin"])
   if (reaches(idOf("cast")).includes(api)) found.push(`cast depends on ${api}: the APIs call casting, not the other way`);
 for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
 
+/** A TOML line without its comment: a `#` outside quoted strings. */
+function uncommented(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote === '"' && c === "\\") i++;
+    else if (quote && c === quote) quote = null;
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+    else if (!quote && c === "#") return line.slice(0, i);
+  }
+  return line;
+}
+
 /** The lints in a Cargo.toml's tables named `prefix.<tool>`, as `tool.lint = level`. */
 function lints(path, prefix) {
-  const found = new Map();
+  const read = new Map();
   let tool = null;
   // Under `[prefix]` itself, a lint is named with its tool: `clippy.x = …`.
   let dotted = false;
+  // An inline table may run over several lines (TOML 1.1): its lines are
+  // read as one, from its `{` to the `}` that closes it.
+  let open = "";
   for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
-    const line = raw.replace(/#.*/, "").trim();
+    let line = uncommented(raw).trim();
+    if (open) {
+      line = `${open} ${line}`;
+      open = "";
+    }
+    // Braces in quoted strings don't count.
+    const bare = line.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+    const depth = (bare.match(/\{/g) ?? []).length - (bare.match(/\}/g) ?? []).length;
+    if (depth > 0) {
+      open = line;
+      continue;
+    }
     if (line.startsWith("[")) {
       // An array of tables (`[[bin]]`) is no lints' table.
       const table = line.match(/^\[([^\[\]]+)\]$/);
@@ -82,16 +109,19 @@ function lints(path, prefix) {
       dotted = name === prefix;
       continue;
     }
-    // `lint = "level"`, or `lint = { level = "level", priority = n }`.
+    // `lint = "level"`, or `lint = { level = "level", priority = n }`
+    // (a trailing comma allowed, as TOML 1.1 does).
     const lint = line.match(/^([\w.-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
     if (!lint || !(tool || dotted)) continue;
     const key = dotted ? lint[1] : `${tool}.${lint[1]}`;
     if (!/^[\w-]+\.[\w-]+$/.test(key)) continue;
     const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1] ?? "unreadable";
     const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
-    found.set(key, { level, priority });
+    read.set(key, { level, priority });
   }
-  return found;
+  // An inline table never closed would have hidden every line after it.
+  if (open) found.push(`${path}: an inline table isn't closed, which hides the lines after it: update scripts/check-boundaries.mjs if it's valid TOML`);
+  return read;
 }
 
 const workspaceLints = lints("Cargo.toml", "workspace.lints");

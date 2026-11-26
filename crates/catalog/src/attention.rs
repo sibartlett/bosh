@@ -72,8 +72,9 @@ pub struct ProblemFile {
     pub tries: i64,
     /// When it's tried again by itself, in milliseconds since 1970.
     pub retry_at: Option<i64>,
-    /// Whether it's due to be probed again now: tried again, or a scan
-    /// asked for since, with its location online; it keeps its problem
+    /// Whether it's due to be probed again now, as the prober takes files:
+    /// tried again, a scan asked for since, its wait over, or a newer
+    /// prober's to read, with its location online; it keeps its problem
     /// until the probe has read it.
     pub retrying: bool,
 }
@@ -329,9 +330,14 @@ impl Catalog {
     }
 
     /// The files the probe couldn't read, in every library, by library and
-    /// path: rejected for good, or not readable now.
-    pub async fn problem_files(&self) -> Result<ProblemList, CatalogError> {
+    /// path: rejected for good, or not readable now. `version` is the
+    /// prober's now, if there's one: a file an older prober read is due
+    /// again by it, as [`Catalog::files_to_probe`] has it. Without one,
+    /// none is being tried.
+    pub async fn problem_files(&self, version: Option<u32>) -> Result<ProblemList, CatalogError> {
         let at_most = i64::try_from(PROBLEMS_AT_MOST).unwrap_or(i64::MAX);
+        let version = version.map(i64::from);
+        let now = now_ms(&self.context);
         let mut read = self.db.read().begin().await?;
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM files
@@ -342,12 +348,16 @@ impl Catalog {
         let items = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.library_id AS "library!: Uuid", lib.name AS library_name,
                       l.id AS "location!: Uuid", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,
-                      (l.reachable = 1 AND f.probe_retry_at IS NULL AND (f.probe_error IS NULL OR f.probe_version IS NULL))
+                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)
+                       AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq
+                            OR f.probe_retry_at > ?3 + 86400000))
                           AS "retrying!: bool"
                FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)
                ORDER BY lib.position, l.position, f.path LIMIT ?1"#,
-            at_most
+            at_most,
+            version,
+            now
         )
         .fetch_all(&mut *read)
         .await?

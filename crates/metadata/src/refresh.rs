@@ -27,7 +27,7 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError};
 use metadata_api::{MetadataProvider, Movie, ProviderError};
 use uuid::Uuid;
 
-use crate::artwork;
+use crate::{Announcer, WorksChange, artwork};
 
 /// The job that refreshes a library's matched works; its subject is the
 /// library's id.
@@ -91,19 +91,41 @@ impl Refreshed {
 pub struct Refresher {
     catalog: Catalog,
     connections: Connections,
+    announcer: Announcer,
 }
 
 impl Refresher {
     pub fn new(catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Arc::new(Self { catalog, connections })
+        Arc::new(Self { catalog, connections, announcer: Announcer::default() })
+    }
+
+    /// Each library whose works a run changed, from now on.
+    pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
+        self.announcer.listen()
     }
 
     /// Refreshes the works matched in `library` into `refreshed`, going on
     /// from `checkpoint` (a run's that stopped, [`Refreshed::checkpoint`])
     /// if it was in the same language and country. What was written stays
     /// written when a provider's failure ends the run: `refreshed` says how
-    /// far it got.
+    /// far it got, and the library's works are said to have changed if
+    /// any did, as pages showing them refresh.
     pub async fn refresh_library(
+        &self,
+        library: Uuid,
+        checkpoint: Option<&[u8]>,
+        stop: impl Fn() -> bool,
+        refreshed: &mut Refreshed,
+    ) -> Result<(), RefreshError> {
+        let before = refreshed.refreshed + refreshed.merged;
+        let result = self.refresh_in(library, checkpoint, stop, refreshed).await;
+        if refreshed.refreshed + refreshed.merged > before {
+            self.announcer.send(WorksChange::Library(library));
+        }
+        result
+    }
+
+    async fn refresh_in(
         &self,
         library: Uuid,
         checkpoint: Option<&[u8]>,

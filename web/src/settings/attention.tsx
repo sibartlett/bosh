@@ -4,7 +4,7 @@
 // its path and its best candidates, and the files it couldn't read, with
 // the reason.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 import { api, call } from "../api";
@@ -489,6 +489,10 @@ function OtherWays(props: {
 /** Files with problems: the files the probe couldn't read, with the reason. */
 export function ProblemsPage() {
   const { t } = useTranslation("settings");
+  // How many times the list had been read at the last Try again: the few
+  // minutes below count from there.
+  const triedAt = useRef(0);
+  const client = useQueryClient();
   // Asked for again every few seconds while one is being tried again: it
   // leaves the list when the probe reads it, or says it failed again.
   const list = useQuery({
@@ -496,7 +500,9 @@ export function ProblemsPage() {
     // For a few minutes at most: a file the probe passes by (changed
     // since) stays marked until a scan.
     refetchInterval: (query) =>
-      query.state.dataUpdateCount < retriesAtMost && query.state.data?.items.some((file) => file.retrying) ? retryEvery : false,
+      query.state.dataUpdateCount - triedAt.current < retriesAtMost && query.state.data?.items.some((file) => file.retrying)
+        ? retryEvery
+        : false,
   });
   const items = list.data?.items ?? [];
   const more = list.data ? list.data.total - items.length : 0;
@@ -519,7 +525,14 @@ export function ProblemsPage() {
       {items.length > 0 && (
         <ul aria-label={t("attention.problems")} className="flex max-w-[52rem] flex-col gap-2">
           {items.map((file) => (
-            <ProblemRow key={file.id} file={file} />
+            <ProblemRow
+              key={file.id}
+              file={file}
+              updatedAt={list.dataUpdatedAt}
+              onTried={() => {
+                triedAt.current = client.getQueryState(problemsQuery.queryKey)?.dataUpdateCount ?? 0;
+              }}
+            />
           ))}
         </ul>
       )}
@@ -561,19 +574,25 @@ function problemWords(file: ProblemFile): { reason: string; todo: string } {
   };
 }
 
-function ProblemRow({ file }: { file: ProblemFile }) {
+/** A file with a problem; `updatedAt` is when the list was last read, and `onTried` is told of each Try again. */
+function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt: number; onTried: () => void }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const words = problemWords(file);
+  // Tried again, it's trying until the list read since says otherwise:
+  // reading it again may fail.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
   const retry = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/problems/{file}/retry", { params: { path: { file: file.id } } })),
     onSuccess: async () => {
+      setAskedAt(Date.now());
+      onTried();
       say(t("attention.problem.tryingSaid"));
       await client.invalidateQueries({ queryKey: problemsQuery.queryKey });
     },
   });
-  const trying = file.retrying || retry.isPending;
+  const trying = file.retrying || retry.isPending || (askedAt !== null && updatedAt < askedAt);
   const later = file.retry_at ? t("attention.problem.retryAt", { when: when(file.retry_at) }) : t("attention.problem.nextScan");
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-md border border-line bg-raised p-3">

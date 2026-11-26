@@ -81,7 +81,15 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
-    match state.catalog.problem_files().await {
+    // The prober's version now, as it takes files to probe: none without
+    // a transcoder that can probe, when nothing is.
+    let version = state
+        .playback
+        .get()
+        .and_then(playback::Playback::transcoder)
+        .filter(playback::Transcoder::can_probe)
+        .map(|t| t.probe_version());
+    match state.catalog.problem_files(version).await {
         Ok(list) => Json(ProblemList {
             total: list.total,
             items: list

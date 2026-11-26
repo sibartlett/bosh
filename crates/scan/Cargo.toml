@@ -24,6 +24,11 @@ tracing.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true
 
+[features]
+# `Scanner::pretend`, a scan said to run without one, for other crates'
+# tests (as a dev-dependency feature); never in the server.
+test-util = []
+
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true

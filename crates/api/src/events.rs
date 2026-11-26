@@ -13,7 +13,9 @@
 //! The hub also keeps which scans are running, from their `scan_started`
 //! and `scan_finished`: a stream that starts afresh, or after `reset`,
 //! begins with a `scan_started` for each, so a client knows what's being
-//! scanned without asking.
+//! scanned without asking. Each scan is told by a number of its own, its
+//! `scan_started`'s, so that its location's id, shown only to
+//! administrators, goes to them alone.
 //!
 //! The hub starts here, in `api`, the one part that reads it; it moves to
 //! a crate of its own when the first other part publishes to it.
@@ -80,16 +82,22 @@ pub enum EventType {
     /// A connection's health changed: its `connection` id and `health`
     /// (administrators only).
     ConnectionHealth,
-    /// A library was added, changed or removed, or its works changed
-    /// after their scan (matched, or their pictures fetched): its
-    /// `library` id.
+    /// A library was added, changed or removed: its `library` id.
     LibraryChanged,
-    /// A scan of one of a library's locations began: its `library` and
-    /// `location` ids. A stream that starts afresh, or after `reset`,
-    /// begins with one for each scan running then.
+    /// A library's works changed after their scan (matched, or refreshed
+    /// in its language): its `library` id; or works in any library (their
+    /// pictures fetched), with no `library`.
+    WorksChanged,
+    /// A scan of one of a library's locations began: its `library` id,
+    /// `scan`, the scan's own number (the `seq` of the `scan_started` sent
+    /// as it began, the same in its `scan_finished` and in those a stream
+    /// begins with), and for administrators its `location` id. A
+    /// stream that starts afresh, or after `reset`, begins with one for
+    /// each scan running then.
     ScanStarted,
-    /// That scan ended, however it ended: its `library` and `location`
-    /// ids. What it found is in the library by then.
+    /// That scan ended, however it ended: its `library`, `scan` and, for
+    /// administrators, `location`. What it found is in the library by
+    /// then.
     ScanFinished,
     /// The profile's own data on a work changed (sent to that profile
     /// alone): its `work` id, which `fields` (`watched`, `progress`,
@@ -110,6 +118,7 @@ impl EventType {
             Self::ServerStopping => "server_stopping",
             Self::ConnectionHealth => "connection_health",
             Self::LibraryChanged => "library_changed",
+            Self::WorksChanged => "works_changed",
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
             Self::WorkChanged => "work_changed",
@@ -149,31 +158,46 @@ pub struct Event {
     kind: EventType,
     audience: Audience,
     data: Map<String, Value>,
+    /// Fields of `data` only administrators get.
+    admins_only: &'static [&'static str],
 }
 
 impl Event {
     pub fn new(kind: EventType, audience: Audience, data: Map<String, Value>) -> Self {
-        Self { kind, audience, data }
+        Self { kind, audience, data, admins_only: &[] }
     }
 
     /// A scan's start or end: `scan_started` or `scan_finished`, with its
-    /// library and location, for those that see the library, as
-    /// `library_changed` is.
+    /// library, and its location for administrators alone (locations are
+    /// theirs to see), for those that see the library, as
+    /// `library_changed` is. The hub numbers the scan.
     pub fn scan(change: scan::ScanChange) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(change.library.to_string()));
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
         let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
-        Self::new(kind, Audience::Library(change.library), data)
+        Self { admins_only: &["location"], ..Self::new(kind, Audience::Library(change.library), data) }
     }
 
-    /// A library added, changed or removed, or its works changed after
-    /// their scan (matched, their pictures fetched): `library_changed`, for
-    /// those who see the library.
+    /// A library added, changed or removed: `library_changed`, for those
+    /// who see the library.
     pub fn library_changed(library: Uuid) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(library.to_string()));
         Self::new(EventType::LibraryChanged, Audience::Library(library), data)
+    }
+
+    /// A library's works changed after their scan (matched, refreshed in
+    /// its language): `works_changed`, for those who see the library. Of
+    /// no library (`None`: pictures fetched, for works anywhere), it's
+    /// everyone's, and says nothing of what changed.
+    pub fn works_changed(library: Option<Uuid>) -> Self {
+        let Some(library) = library else {
+            return Self::new(EventType::WorksChanged, Audience::Everyone, Map::new());
+        };
+        let mut data = Map::new();
+        data.insert("library".to_owned(), Value::from(library.to_string()));
+        Self::new(EventType::WorksChanged, Audience::Library(library), data)
     }
 
     /// A change to a profile's data on a work: `work_changed`, to that
@@ -196,14 +220,40 @@ struct Kept {
     kind: EventType,
     audience: Audience,
     data: String,
+    /// Its data for those who aren't administrators, when some of it is
+    /// theirs alone.
+    others: Option<String>,
+}
+
+impl Kept {
+    fn new(seq: u64, at_ms: u128, event: &Event) -> Self {
+        let mut data = event.data.clone();
+        data.insert("seq".to_owned(), Value::from(seq));
+        let others = (!event.admins_only.is_empty()).then(|| {
+            let mut theirs = data.clone();
+            for field in event.admins_only {
+                theirs.remove(*field);
+            }
+            Value::Object(theirs).to_string()
+        });
+        Self { seq, at_ms, kind: event.kind, audience: event.audience, data: Value::Object(data).to_string(), others }
+    }
+
+    /// Its data as `viewer` gets it.
+    fn data_for(&self, viewer: &Viewer) -> String {
+        match &self.others {
+            Some(others) if !viewer.admin => others.clone(),
+            _ => self.data.clone(),
+        }
+    }
 }
 
 struct Ring {
     events: VecDeque<Arc<Kept>>,
     next: u64,
-    /// The scans running, by their location: who may see each, and its
-    /// `scan_started`'s data without `seq`.
-    scanning: HashMap<String, (Audience, Map<String, Value>)>,
+    /// The scans running, by their location: each one's `scan_started`,
+    /// with its number as `scan`.
+    scanning: HashMap<String, Event>,
 }
 
 impl Ring {
@@ -213,20 +263,7 @@ impl Ring {
         let mut running: Vec<_> = self.scanning.iter().collect();
         // In a steady order, which tests rely on.
         running.sort_by(|a, b| a.0.cmp(b.0));
-        running
-            .into_iter()
-            .map(|(_, (audience, data))| {
-                let mut data = data.clone();
-                data.insert("seq".to_owned(), Value::from(seq));
-                Arc::new(Kept {
-                    seq,
-                    at_ms: 0,
-                    kind: EventType::ScanStarted,
-                    audience: *audience,
-                    data: Value::Object(data).to_string(),
-                })
-            })
-            .collect()
+        running.into_iter().map(|(_, started)| Arc::new(Kept::new(seq, 0, started))).collect()
     }
 }
 
@@ -263,27 +300,27 @@ impl Hub {
 
     /// Publishes an event to every stream whose viewer it's for, and keeps
     /// it for those that reconnect. Returns its number.
-    pub fn publish(&self, event: Event) -> u64 {
+    pub fn publish(&self, mut event: Event) -> u64 {
         let now = unix_ms(&self.context);
         let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
         let seq = ring.next;
         ring.next += 1;
-        let scan = |data: &Map<String, Value>| {
+        let location = |data: &Map<String, Value>| {
             data.get("location").or_else(|| data.get("library")).map(Value::to_string).unwrap_or_default()
         };
         match event.kind {
+            // A scan's number is its start's.
             EventType::ScanStarted => {
-                ring.scanning.insert(scan(&event.data), (event.audience, event.data.clone()));
+                event.data.insert("scan".to_owned(), Value::from(seq));
+                ring.scanning.insert(location(&event.data), event.clone());
             }
             EventType::ScanFinished => {
-                ring.scanning.remove(&scan(&event.data));
+                let scan = ring.scanning.remove(&location(&event.data)).and_then(|s| s.data.get("scan").cloned());
+                event.data.insert("scan".to_owned(), scan.unwrap_or(Value::from(seq)));
             }
             _ => {}
         }
-        let mut data = event.data;
-        data.insert("seq".to_owned(), Value::from(seq));
-        let data = Value::Object(data).to_string();
-        ring.events.push_back(Arc::new(Kept { seq, at_ms: now, kind: event.kind, audience: event.audience, data }));
+        ring.events.push_back(Arc::new(Kept::new(seq, now, &event)));
         let kept_for = KEPT_FOR.as_millis();
         while ring.events.len() > KEPT_AT_MOST
             || ring.events.front().is_some_and(|e| now.saturating_sub(e.at_ms) > kept_for)
@@ -437,7 +474,7 @@ impl Reader {
         let access = self.access(&events).await;
         for e in events {
             if e.audience.includes(&self.viewer, access.as_ref()) {
-                self.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
+                self.pending.push_back(sse(e.seq, e.kind, e.data_for(&self.viewer)));
             }
         }
     }
@@ -502,7 +539,7 @@ fn events_within(
                         r.last = e.seq;
                         if e.audience.includes(&r.viewer, access.as_ref()) {
                             r.told_stopping |= e.kind == EventType::ServerStopping;
-                            r.pending.push_back(sse(e.seq, e.kind, e.data.clone()));
+                            r.pending.push_back(sse(e.seq, e.kind, e.data_for(&r.viewer)));
                         }
                     }
                 }
@@ -706,20 +743,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scan_is_told_by_its_number_and_its_location_only_to_administrators() {
+        let (_clock, hub) = hub();
+        let (_stop, stopping) = stopping();
+        let mut member = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone(), None));
+        let mut admin = Box::pin(events(hub.clone(), viewer(true), None, stopping, None));
+        let location = Uuid::from_u128(1).to_string();
+        let started = hub.publish(scan(1, true));
+        hub.publish(scan(1, false));
+        for (stream, sees) in [(&mut member, false), (&mut admin, true)] {
+            for kind in ["scan_started", "scan_finished"] {
+                let sent = next(stream).await.unwrap_or_default();
+                assert!(sent.contains(&format!("event: {kind}")), "{sent}");
+                assert!(sent.contains(&format!("\\\"scan\\\":{started}")), "both carry the start's number: {sent}");
+                assert!(sent.contains(&Uuid::from_u128(7).to_string()), "and the library: {sent}");
+                assert_eq!(sent.contains(&location), sees, "the location goes to administrators alone: {sent}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_stream_that_starts_afresh_begins_with_the_scans_running() {
         let (_clock, hub) = hub();
         hub.publish(scan(1, true));
-        hub.publish(scan(2, true));
+        let second = hub.publish(scan(2, true));
         hub.publish(scan(1, false));
         let latest = hub.latest();
         let (_stop, stopping) = stopping();
-        let mut fresh = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone(), None));
+        let mut fresh = Box::pin(events(hub.clone(), viewer(true), None, stopping.clone(), None));
         let sent = next(&mut fresh).await.unwrap_or_default();
         assert!(sent.contains("event: scan_started") && sent.contains(&format!("id: {latest}")), "{sent}");
         assert!(
             sent.contains(&Uuid::from_u128(2).to_string()) && sent.contains(&format!("\\\"seq\\\":{latest}")),
             "{sent}"
         );
+        assert!(sent.contains(&format!("\\\"scan\\\":{second}")), "numbered as its own start: {sent}");
+        // A member's begins with it too, without its location.
+        let mut member = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone(), None));
+        let sent = next(&mut member).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && sent.contains(&format!("\\\"scan\\\":{second}")), "{sent}");
+        assert!(!sent.contains(&Uuid::from_u128(2).to_string()), "{sent}");
         // Then what comes next, and nothing about the scan that ended.
         let after = hub.publish(scan(2, false));
         let sent = next(&mut fresh).await.unwrap_or_default();
@@ -727,16 +790,20 @@ mod tests {
 
         // A client that reconnects in time gets what it missed instead.
         hub.publish(scan(3, true));
-        let mut back = Box::pin(events(hub.clone(), viewer(false), Some(after), stopping.clone(), None));
+        let mut back = Box::pin(events(hub.clone(), viewer(true), Some(after), stopping.clone(), None));
         let sent = next(&mut back).await.unwrap_or_default();
         assert!(sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
         assert!(tokio::time::timeout(Duration::from_millis(50), back.next()).await.is_err(), "nothing more");
 
         // One that missed too much gets `reset`, then the scans running.
-        let mut reset = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping, None));
+        let mut reset = Box::pin(events(hub.clone(), viewer(true), Some(1), stopping.clone(), None));
         assert!(next(&mut reset).await.unwrap_or_default().contains("event: reset"));
         let sent = next(&mut reset).await.unwrap_or_default();
         assert!(sent.contains("event: scan_started") && sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
+        let mut member = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping, None));
+        assert!(next(&mut member).await.unwrap_or_default().contains("event: reset"));
+        let sent = next(&mut member).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && !sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
     }
 
     #[tokio::test]

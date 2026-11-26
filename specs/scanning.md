@@ -608,7 +608,9 @@ For an identified work, in the library's language and country
   a big library doesn't refresh at once.
 - **When asked**: a work, a season, a library; and when a match changes.
 - **When a library's language or country changes**: its matched works,
-  in the new one ([catalog.md](catalog.md#languages)).
+  in the new one ([catalog.md](catalog.md#languages)); a run that changed
+  any sends `works_changed`, as matching does, so pages showing them
+  refresh ([api.md](api.md#events)).
 - **New episodes** of shows airing now are looked for daily, so they
   appear in the calendar before their files exist.
 - **A show counts as fetched only once its seasons are**: a season the

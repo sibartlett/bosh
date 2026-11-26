@@ -15,6 +15,7 @@ import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { scanQuery, waitingEvery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
@@ -60,8 +61,23 @@ function Library({ id, me }: { id: string; me: Me }) {
   const { t } = useTranslation("library");
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
+  const client = useQueryClient();
+  // A scan asked for here is queued until the server, asked after the ask
+  // succeeded, says none of the library's folders' scans is queued or
+  // running: a library with several folders has a scan for each. Asked
+  // again at each scan's end and after `reset` (shell/events.tsx), so an
+  // end missed doesn't leave it; and every few seconds while it says
+  // queued with none running, as a scan's end comes a moment before its
+  // job's, less often as the wait goes on (it may be behind other work).
+  const askedAt = useRef(0);
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
+    // An answer asked for before the ask, and come after it, is old.
+    onMutate: () => client.cancelQueries({ queryKey: scanQuery(id).queryKey }),
+    onSuccess: () => {
+      askedAt.current = Date.now();
+      void client.invalidateQueries({ queryKey: scanQuery(id).queryKey });
+    },
   });
   const scanning = useScanning().has(id);
   // Each scan seen here is a round of its own: what the first page said in
@@ -69,24 +85,24 @@ function Library({ id, me }: { id: string; me: Me }) {
   // first render of a round asks for its own.
   const [round, setRound] = useState({ scanning, n: 0 });
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
-  // A scan asked for here is queued until more of the library's scans have
-  // ended than had started when it was asked (those running then end
-  // first), once the ask has succeeded. Counted as they're asked, as the
-  // scan may start, or even end, before the answer comes; counted by ends,
-  // as a scan can start and end between two renders.
-  const scans = useScans(id);
-  const { ended } = scans;
-  const now = useRef(scans);
-  now.current = scans;
-  const startedAtAsk = useRef(0);
-  const askScan = () => {
-    startedAtAsk.current = now.current.ended + now.current.running;
-    scan.mutate();
-  };
   const { reset: forgetScan, isSuccess: asked } = scan;
+  // When the library's last scan ended: the wait's backoff counts from it,
+  // or from the ask.
+  const { ended } = useScans(id);
+  const endedAt = useRef(0);
   useEffect(() => {
-    if (asked && ended > startedAtAsk.current) forgetScan();
-  }, [asked, ended, forgetScan]);
+    endedAt.current = Date.now();
+  }, [ended]);
+  const status = useQuery({
+    ...scanQuery(id),
+    enabled: asked,
+    refetchInterval: (query) =>
+      query.state.data?.queued && !query.state.data.scanning ? waitingEvery(Math.max(askedAt.current, endedAt.current)) : false,
+  });
+  const settled = asked && status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= askedAt.current;
+  useEffect(() => {
+    if (settled) forgetScan();
+  }, [settled, forgetScan]);
   const works = useInfiniteQuery({
     queryKey: ["works", id],
     queryFn: ({ pageParam }) => worksPage(id, pageParam),
@@ -97,7 +113,6 @@ function Library({ id, me }: { id: string; me: Me }) {
   // shown; the pages after it wait for the scan's end. Only while it's
   // scanned, and only one newer than what's shown: an answer that comes
   // after the end's refresh is older than it.
-  const client = useQueryClient();
   const head = useQuery({
     queryKey: ["works", id, "head", round.n],
     queryFn: () => worksPage(id, ""),
@@ -154,7 +169,7 @@ function Library({ id, me }: { id: string; me: Me }) {
         </div>
         {/* Only films are read for now. */}
         {isAdmin(me) && library?.kind === "movies" && (
-          <Button icon="refresh" onClick={askScan} busy={scan.isPending && t("askingForScan")}>
+          <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
             {t("scanNow")}
           </Button>
         )}

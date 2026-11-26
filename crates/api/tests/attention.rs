@@ -432,6 +432,14 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["path"], "/movies/Beast (2026)/Beast.2026.1080p.WEB-DL.mkv");
     assert_eq!(item["library"]["name"], "Movies");
     assert_eq!(item["retrying"], false);
+    // Whether it's being tried, as a prober of a version takes files (this
+    // server has none, so none is said here).
+    let retrying = |version| {
+        let catalog = s.catalog.clone();
+        async move { catalog.problem_files(version).await.unwrap().items[0].retrying }
+    };
+    // A newer prober reads it again by itself.
+    assert!(!retrying(Some(1)).await && retrying(Some(2)).await);
 
     let uri = format!("/api/v1/libraries/problems/{file}/retry");
     // Its folder offline, it can't be tried now.
@@ -442,10 +450,11 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     // It stays, with its reason, until the probe has read it.
     let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
     assert_eq!(item["reason"], "Invalid data found when processing input");
-    assert_eq!(item["retrying"], true);
+    assert!(retrying(Some(1)).await);
+    assert_eq!(item["retrying"], false, "with no prober, nothing is being tried");
     // Not while its folder is offline, when the probe can't take it.
     s.write("UPDATE locations SET reachable = 0").await;
-    assert_eq!(s.get("/api/v1/libraries/problems").await["items"][0]["retrying"], false);
+    assert!(!retrying(Some(1)).await);
     s.write("UPDATE locations SET reachable = 1").await;
     let probe: (Option<String>, Option<i64>) =
         sqlx::query_as("SELECT probe_error, probe_version FROM files").fetch_one(s.db.read()).await.unwrap();
@@ -469,19 +478,24 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!((item["kind"].as_str(), item["tries"].as_i64()), (Some("unreadable"), Some(2)));
     assert_eq!(item["retry_at"], "2026-11-18T11:16:40Z");
     assert!(item.get("reason").is_none());
-    assert_eq!(item["retrying"], false);
+    assert!(!retrying(Some(1)).await);
+    // Once its wait is over, it's due again.
+    s.write("UPDATE files SET probe_retry_at = 1794999000000").await;
+    assert!(retrying(Some(1)).await);
+    s.write("UPDATE files SET probe_retry_at = 1795000600000").await;
     // Tried now, it keeps its count of tries until it's read, and failing
     // again counts on from there.
     assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::ACCEPTED);
     let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
     assert_eq!(item["tries"], 2);
     assert!(item.get("retry_at").is_none(), "due now");
-    assert_eq!(item["retrying"], true);
+    assert!(retrying(Some(1)).await);
     let due = s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap();
     assert_eq!(due.len(), 1);
     s.catalog.probe_later(&due[0]).await.unwrap();
     let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
-    assert_eq!((item["tries"].as_i64(), &item["retrying"]), (Some(3), &json!(false)));
+    assert_eq!(item["tries"].as_i64(), Some(3));
+    assert!(!retrying(Some(1)).await);
 }
 
 #[tokio::test]
