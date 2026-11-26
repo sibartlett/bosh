@@ -85,6 +85,9 @@ const PAUSE_AHEAD: Duration = Duration::from_secs(90);
 /// How long after a deferred job is made its init is made ahead
 /// ([`JobManager::init_ahead`]).
 const INIT_AHEAD_AFTER: Duration = Duration::from_secs(2);
+/// How often a deferred job's inits made ahead are checked again, until its
+/// player comes ([`JobManager::refresh_ahead`]).
+const KEEP_AHEAD_EVERY: Duration = Duration::from_secs(15);
 /// The lowest video bitrate a player may ask a job for as it plays (kbps).
 pub const MIN_BITRATE_KBPS: u32 = 1_000;
 /// Segments past the one its player asked for last that a new bitrate
@@ -144,6 +147,14 @@ impl Slots {
     fn hw_free(&self) -> bool {
         let used = self.used.lock();
         used.0 < self.max && used.1 < self.max_hw
+    }
+
+    /// Whether a process starting now (with a hardware session when
+    /// `hw`) would still leave one slot, and one hardware session, for
+    /// another.
+    fn spare(&self, hw: bool) -> bool {
+        let used = self.used.lock();
+        used.0 + 1 < self.max && (!hw || used.1 + 1 < self.max_hw)
     }
 }
 
@@ -877,24 +888,35 @@ impl JobManager {
         Metrics::inc(&self.metrics.jobs_created);
 
         // A deferred fMP4 job makes its renditions' inits ahead (see
-        // `init_ahead`).
+        // `init_ahead`), and keeps them what a process would make until its
+        // player comes (see `refresh_ahead`).
         if job.request.deferred && job.fmp4() {
             let (this, job) = (self.clone(), job.clone());
             tokio::spawn(async move {
                 tokio::time::sleep(INIT_AHEAD_AFTER).await;
-                for rendition in job.renditions() {
-                    // One at a time, and not while a stream starts: the
-                    // transcoder is the streams' first.
-                    let _one = this.ahead.lock().await;
-                    let waiting = Instant::now() + SEGMENT_WAIT;
-                    while this.background.starting() && Instant::now() < waiting {
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                let mut first = true;
+                loop {
+                    for rendition in job.renditions() {
+                        // One at a time, and not while a stream starts: the
+                        // transcoder is the streams' first.
+                        let _one = this.ahead.lock().await;
+                        let waiting = Instant::now() + SEGMENT_WAIT;
+                        while this.background.starting() && Instant::now() < waiting {
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                        }
+                        // Its player came meanwhile: the transcoder is its.
+                        if job.closed.load(Relaxed) || job.came.load(Relaxed) {
+                            return;
+                        }
+                        if first || this.refresh_ahead(&job, &rendition).await {
+                            this.init_ahead(&job, &rendition).await;
+                        }
                     }
-                    // Its player came meanwhile: the transcoder is its.
+                    first = false;
+                    tokio::time::sleep(KEEP_AHEAD_EVERY).await;
                     if job.closed.load(Relaxed) || job.came.load(Relaxed) {
-                        break;
+                        return;
                     }
-                    this.init_ahead(&job, &rendition).await;
                 }
             });
         }
@@ -1086,6 +1108,50 @@ impl JobManager {
         {
             process.stop().await;
         }
+    }
+
+    /// Checks again a rendition's init made ahead ([`JobManager::init_ahead`])
+    /// before its player comes, every [`KEEP_AHEAD_EVERY`]: the load, and the
+    /// hardware sessions free, change as other streams start and stop, and
+    /// an init made ahead that is no longer what a process would make is
+    /// forgotten when the player comes, which then starts FFmpeg twice for a
+    /// seek (#50, #68). One that went stale is forgotten now, and whether
+    /// to make it ahead again returned; so is one that couldn't be made
+    /// (every slot was taken, say). Made again only while that leaves a slot
+    /// and a hardware session for another process: a stream playing must
+    /// not find its encoder taken by an init no player asked for yet.
+    async fn refresh_ahead(self: &Arc<Self>, parent: &Job, job: &Arc<Job>) -> bool {
+        let guard = job.process.lock().await;
+        if parent.came.load(SeqCst)
+            || job.asked.load(Relaxed)
+            || job.closed.load(Relaxed)
+            || guard.as_ref().is_some_and(Proc::running)
+        {
+            return false;
+        }
+        // Copied video, whose init holds no encoder: made once is enough.
+        if job.plan.encoder().is_none() {
+            return !job.has_init() && self.slots.spare(false);
+        }
+        // None: no process could start now.
+        let Some(now) = self.would_encode(job) else { return false };
+        if !self.slots.spare(now.hardware) {
+            return false;
+        }
+        if !job.has_init() {
+            return true;
+        }
+        let made = job.init_encoder.lock().clone();
+        if !job.ahead.load(Relaxed) || made.as_ref().is_none_or(|made| *made == now) {
+            return false;
+        }
+        tracing::debug!(
+            job = %job.id,
+            "the init made ahead ({made:?}) isn't what a process would make now ({now:?}): made ahead again"
+        );
+        job.forget_init();
+        job.ahead.store(false, Relaxed);
+        true
     }
 
     /// Stops the processes making `job`'s other renditions' inits ahead
@@ -3898,6 +3964,78 @@ mod tests {
         jobs.rendition_segment(&job, 1, 100).await.unwrap();
         jobs.rendition_segment(&job, 1, 101).await.unwrap();
         assert_eq!(jobs.metrics.processes_started.load(Relaxed), 3, "the segment starts it, once");
+        jobs.remove(&job.id).await;
+    }
+
+    /// An init made ahead that went stale before its player came (the load
+    /// moved the automatic preset, say) is made ahead again: a seek into
+    /// the part then on rendition `k`, its init and a segment, starts
+    /// FFmpeg once, at the segment, rather than once for the init and again
+    /// at the segment.
+    async fn stale_init_made_ahead_again(k: usize) {
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        made_ahead(&job).await;
+        let rendition = job.rendition(k).unwrap();
+        // Still what a process would make: left as it is.
+        assert!(!jobs.refresh_ahead(&job, &rendition).await, "not made again");
+        assert!(rendition.has_init());
+        // Made under another load, at another preset.
+        let now = jobs.would_encode(&rendition).unwrap();
+        *rendition.init_encoder.lock() =
+            Some(InitEncoder { preset: Some(now.preset.map_or(0, |p| (p + 1) % 6)), ..now.clone() });
+        // Not while it would take the last slot from a stream playing.
+        let held = jobs.slots.take(false).unwrap();
+        assert!(!jobs.refresh_ahead(&job, &rendition).await, "the last slot is left");
+        drop(held);
+        assert!(jobs.refresh_ahead(&job, &rendition).await, "stale: made ahead again");
+        assert!(!rendition.has_init(), "the stale one forgotten");
+        jobs.init_ahead(&job, &rendition).await;
+        made_ahead(&job).await;
+        assert_eq!(*rendition.init_encoder.lock(), Some(now), "the init of now");
+        let before = jobs.metrics.processes_started.load(Relaxed);
+        assert_eq!(before, 3, "one for each rendition's init, and the one made again");
+        // The seek.
+        jobs.rendition_init(&job, k).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), before, "the init starts nothing");
+        jobs.rendition_segment(&job, k, 100).await.unwrap();
+        jobs.rendition_segment(&job, k, 101).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), before + 1, "the segment starts it, once");
+        // Its player came: nothing is made ahead any more.
+        for other in job.renditions() {
+            assert!(!jobs.refresh_ahead(&job, &other).await);
+        }
+        jobs.remove(&job.id).await;
+    }
+
+    /// [`stale_init_made_ahead_again`] on the job's own rendition (#50).
+    /// Needs FFmpeg on the PATH (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stale_init_made_ahead_is_made_again_and_a_seek_starts_it_once() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        stale_init_made_ahead_again(0).await;
+    }
+
+    /// Without the init made ahead again, a stale one costs a seek two
+    /// starts: the one the refresh above saves. Needs FFmpeg on the PATH
+    /// (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stale_init_made_ahead_left_as_it_is_starts_a_seek_twice() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        made_ahead(&job).await;
+        let lower = job.rendition(1).unwrap();
+        let now = jobs.would_encode(&lower).unwrap();
+        *lower.init_encoder.lock() = Some(InitEncoder { preset: Some(now.preset.map_or(0, |p| (p + 1) % 6)), ..now });
+        let before = jobs.metrics.processes_started.load(Relaxed);
+        jobs.rendition_init(&job, 1).await.unwrap();
+        jobs.rendition_segment(&job, 1, 100).await.unwrap();
+        assert_eq!(jobs.metrics.processes_started.load(Relaxed), before + 2);
         jobs.remove(&job.id).await;
     }
 
