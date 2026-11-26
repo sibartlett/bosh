@@ -9,7 +9,8 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
-import { Avatar, Segmented, useHeldOpen } from "../account/parts";
+import { Segmented, useHeldOpen } from "../account/parts";
+import { Face } from "../signin/Face";
 import type { Account } from "../account/data";
 import { count, when } from "../format";
 import { aboutFields, AreaHead, asError, fieldError, useFlash } from "../settings/common";
@@ -222,11 +223,11 @@ function Row({ account, onAdd }: { account: Account; onAdd?: () => void }) {
     <li className="flex items-center gap-2 border-b border-line">
       <Link to={`/settings/users/a/${account.id}`} className="group flex min-h-16 min-w-0 flex-1 items-center gap-3.5 py-2.5 pr-2 text-ink no-underline">
         <span className={cx("flex shrink-0 items-center wide:w-34", account.disabled && "opacity-60")}>
-          {main && <Avatar id={main.id} name={main.name} picture={main.picture} size="mid" />}
+          {main && <Face id={main.id} name={main.name} picture={main.picture} className="size-11 text-[19px]" />}
           <span className="ml-2 flex items-center max-wide:hidden">
             {others.slice(0, 3).map((p) => (
               <span key={p.id} className="-ml-1.5 first:ml-0">
-                <Avatar id={p.id} name={p.name} picture={p.picture} size="small" />
+                <Face id={p.id} name={p.name} picture={p.picture} className="size-[30px] text-[13px] ring-2 ring-paper" />
               </span>
             ))}
             {others.length > 3 && (

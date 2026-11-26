@@ -60,8 +60,8 @@ function toneOf(id: string): string {
 }
 
 /** A profile's face: its picture, or its initial on its tone. */
-export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "small" | "mid" | "big" }) {
-  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : size === "small" ? "size-[30px] text-[13px] ring-2 ring-paper" : "size-11 text-[19px]";
+export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "mid" | "big" }) {
+  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : "size-11 text-[19px]";
   if (picture) return <img src={picture} alt="" className={cx("shrink-0 rounded-full object-cover", box)} />;
   return (
     <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic", toneOf(id), box)}>

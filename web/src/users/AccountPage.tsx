@@ -9,7 +9,8 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf, type Account, type Profile } from "../account/data";
-import { Avatar, useHeldOpen } from "../account/parts";
+import { useHeldOpen } from "../account/parts";
+import { Face } from "../signin/Face";
 import { andList, date, when } from "../format";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
@@ -106,7 +107,7 @@ function ProfileRow({ account, profile }: { account: Account; profile: Profile }
       to={`/settings/users/a/${account.id}/${profile.id}`}
       className="group flex min-h-16 items-center gap-3.5 rounded-md px-3 py-2.5 text-ink no-underline hover:bg-sunken"
     >
-      <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
+      <Face id={profile.id} name={profile.name} picture={profile.picture} className="size-11 text-[19px]" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <strong className="truncate text-md font-medium">{profile.name}</strong>

@@ -7,7 +7,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import type { Account } from "../account/data";
-import { Avatar, LaterBox, PhasePill } from "../account/parts";
+import { LaterBox, PhasePill } from "../account/parts";
+import { Face } from "../signin/Face";
 import { AreaHead, asError, Section, useSay } from "../settings/common";
 import { Field, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, mainOf, mayManage, nameOf, rank } from "./data";
@@ -97,7 +98,7 @@ function HomeRow({ account, manage, onSaved, onSaving }: { account: Account; man
   });
   return (
     <div className="flex items-center gap-3">
-      {main && <Avatar id={main.id} name={main.name} picture={main.picture} size="small" />}
+      {main && <Face id={main.id} name={main.name} picture={main.picture} className="size-[30px] text-[13px] ring-2 ring-paper" />}
       <Switch
         className="flex-1"
         label={owners ? t("signIn.ownerAlways", { name }) : name}
