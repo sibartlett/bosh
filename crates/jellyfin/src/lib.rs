@@ -137,8 +137,9 @@ struct Inner {
     plays: Mutex<play::Plays>,
     /// Held while a stream starts a play, so requests at once start one.
     starting: tokio::sync::Mutex<()>,
-    /// The server's language once read: the server's own API's, which
-    /// forgets it when Settings → Server changes it.
+    /// The server's language once read: the server's own API's
+    /// (`Api::server_language`), which forgets it when Settings → Server
+    /// changes it.
     server_language: i18n::ServerLanguage,
 }
 
@@ -146,8 +147,9 @@ impl Jellyfin {
     /// The API over the server's parts. Its ids are keyed with a key
     /// derived from the server's secret key, so they stay the same across
     /// restarts and differ between servers. `server_language` is the one
-    /// the server's own API is given (`Api::with_server_language`), which
-    /// forgets it when Settings → Server changes it.
+    /// the server's own API made (`Api::server_language`), which forgets it
+    /// when Settings → Server changes it: another would keep an old
+    /// language.
     #[allow(clippy::too_many_arguments, reason = "the server's parts it answers over, each required")]
     pub fn new(
         context: Context,

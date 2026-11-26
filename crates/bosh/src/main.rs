@@ -330,21 +330,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .handler(prober)
             .schedule(playback::Prober::schedule())
             .build();
-        // The Jellyfin-compatible API answers its apps' requests in front
-        // of the server's own (jellyfin.md).
-        // Both write words in the server's language, read once and again
-        // when Settings → Server changes it.
-        let server_language = i18n::ServerLanguage::default();
-        let jellyfin = jellyfin::Jellyfin::new(
-            context.clone(),
-            accounts.clone(),
-            catalog.clone(),
-            playback.clone(),
-            Some(blobs.clone()),
-            seer.clone(),
-            keys.secret.bytes(),
-            server_language.clone(),
-        );
+        let (jellyfin_catalog, jellyfin_blobs, jellyfin_seer) = (catalog.clone(), blobs.clone(), seer.clone());
         // A restore, once it's ready, asks for this.
         let (restart, mut restarting) = tokio::sync::watch::channel(false);
         // Casting to the network's devices (casting.md): off until an
@@ -378,9 +364,22 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_playback(playback.clone())
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
-        .with_backups(backups.clone(), restart.clone())
-        .with_server_language(server_language)
-        .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
+        .with_backups(backups.clone(), restart.clone());
+        // The Jellyfin-compatible API answers its apps' requests in front
+        // of the server's own (jellyfin.md). Both write words in the
+        // server's language, the API's one cache of it, read again when
+        // Settings → Server changes it.
+        let jellyfin = jellyfin::Jellyfin::new(
+            context.clone(),
+            accounts.clone(),
+            jellyfin_catalog,
+            playback.clone(),
+            Some(jellyfin_blobs),
+            jellyfin_seer,
+            keys.secret.bytes(),
+            api.server_language(),
+        );
+        let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);

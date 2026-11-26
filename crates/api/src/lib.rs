@@ -185,8 +185,9 @@ pub(crate) struct Inner {
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
     /// The server's language as the catalogs have it, once read
-    /// ([`language`]): set by [`Api::with_server_language`] to share it.
-    server_language: OnceLock<i18n::ServerLanguage>,
+    /// ([`language`]): made here alone, and shared with what else writes
+    /// words through [`Api::server_language`].
+    server_language: i18n::ServerLanguage,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -194,7 +195,7 @@ pub(crate) struct Inner {
 
 impl Inner {
     pub(crate) fn server_language(&self) -> &i18n::ServerLanguage {
-        self.server_language.get_or_init(i18n::ServerLanguage::default)
+        &self.server_language
     }
 
     /// The client candidates' posters are fetched with: the public internet
@@ -263,7 +264,7 @@ impl Api {
             backups: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            server_language: OnceLock::new(),
+            server_language: i18n::ServerLanguage::default(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -340,15 +341,12 @@ impl Api {
         &self.state.targets
     }
 
-    /// Shares `language`, the server's language once read, with what else
-    /// writes words (the Jellyfin-compatible API): when Settings → Server
-    /// changes it, both read it again.
-    pub fn with_server_language(self, language: i18n::ServerLanguage) -> Self {
-        // Set once, as the API is made, before any request reads it.
-        if self.state.server_language.set(language).is_err() {
-            tracing::error!("the server's language was read before it was shared: it isn't shared");
-        }
-        self
+    /// The server's language once read, for what else writes words (the
+    /// Jellyfin-compatible API): the API's own, so when Settings → Server
+    /// changes it, both read it again. It's made with the API and nowhere
+    /// else, so there's never a second one to fall out of step.
+    pub fn server_language(&self) -> i18n::ServerLanguage {
+        self.state.server_language.clone()
     }
 
     /// What each profile may see and play, for the server's other parts

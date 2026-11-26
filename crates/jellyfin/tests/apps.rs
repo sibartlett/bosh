@@ -134,24 +134,30 @@ async fn server_of(names: &[&str]) -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
-    let server_language = i18n::ServerLanguage::default();
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let db_kept = db.clone();
-    let jellyfin = jellyfin::Jellyfin::new(
+    let named = accounts.clone();
+    let api = Api::new(
         context.clone(),
+        db,
         accounts.clone(),
         catalog.clone(),
-        playback.clone(),
+        connections,
+        jobs,
+        Arc::new(SessionAuth::new(accounts.clone())),
+    )
+    .with_playback(playback.clone());
+    let jellyfin = jellyfin::Jellyfin::new(
+        context,
+        accounts.clone(),
+        catalog,
+        playback,
         None,
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
-        server_language.clone(),
+        api.server_language(),
     );
-    let named = accounts.clone();
-    let api = Api::new(context, db, accounts.clone(), catalog, connections, jobs, Arc::new(SessionAuth::new(accounts)))
-        .with_playback(playback)
-        .with_server_language(server_language)
-        .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
+    let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
     Server {
         _dir: dir,
         _media: media,
