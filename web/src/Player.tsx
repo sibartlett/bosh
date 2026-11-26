@@ -322,7 +322,7 @@ export function PlayerPage(props: {
       setNotice(t("player:ui.lowered", { label }));
       setLastStep(t("player:ui.downTo", { label, at: clock(position.current()), why: loweredFor(step.reason) }));
     } else {
-      const label = step.quality ? qualityLabel(step.quality, decision.quality.offered) : t("quality.original");
+      const label = qualityLabel(step.quality, decision.quality.offered);
       setLastStep(t("player:ui.upTo", { label, at: clock(position.current()) }));
     }
   };
@@ -1044,7 +1044,7 @@ export function PlayerPage(props: {
                 </p>
               </div>
               <div className="p-group">
-                {decision && (
+                {decision && modeWords(decision) && (
                   <button
                     ref={modeButton}
                     type="button"
@@ -1055,11 +1055,9 @@ export function PlayerPage(props: {
                     aria-controls="p-details"
                     onClick={() => {
                       setPanel(null);
+                      detailsFrom.current = modeButton;
                       if (details) closeDetails();
-                      else {
-                        detailsFrom.current = modeButton;
-                        setDetails(true);
-                      }
+                      else setDetails(true);
                     }}
                   >
                     <span>{modeWords(decision)}</span>

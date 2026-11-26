@@ -401,7 +401,8 @@ function lines(width?: number | null, height?: number | null): string | null {
   if (!width || !height) return resolution(width, height);
   const [long, short] = width >= height ? [width, height] : [height, width];
   const named = resolution(long, short);
-  return named === "SD" ? `${short}p` : named;
+  // A wide film is shorter than its class: its lines by its width, as a 16:9 picture's.
+  return named === "SD" ? `${Math.max(short, Math.round((long * 9) / 16))}p` : named;
 }
 
 /**
@@ -456,7 +457,8 @@ export function outWords(decision: Decision): { video: string; audio: string; co
  * and whether the audio is converted.
  */
 export function modeWords(decision: Decision): string {
-  const audioConverted = decision.output?.audio ? !decision.output.audio.copied : decision.method === "audio";
+  // An older server, which doesn't say what it sends, converts the audio of a conversion, as How it plays takes it.
+  const audioConverted = decision.output?.audio ? !decision.output.audio.copied : decision.method !== "remux";
   switch (playsAs(decision)) {
     case "direct":
       return say("player:mode.direct");
@@ -464,8 +466,11 @@ export function modeWords(decision: Decision): string {
       return say("player:mode.remux");
     case "audio":
       return say("player:mode.audio");
-    default:
+    case "transcode":
       return audioConverted ? say("player:mode.videoAudio") : say("player:mode.video");
+    default:
+      // A way of playing a newer server has, this client doesn't name.
+      return "";
   }
 }
 

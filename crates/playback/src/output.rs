@@ -55,7 +55,8 @@ impl StreamOut {
     /// says (a copy it fell back to converting, the size it came to).
     pub fn of(request: &JobRequest, created: &JobCreated) -> Self {
         let media = request.media.as_ref();
-        let video = request.video.as_ref().map(|asked| {
+        // A file without video makes none, whatever was asked.
+        let video = request.video.as_ref().filter(|_| media.is_none_or(|m| m.video().is_some())).map(|asked| {
             let source = stream(media, asked.stream_index, MediaInfo::video);
             let made = created.video.as_ref();
             let copied = made.map_or(asked.mode, |m| m.mode) == VideoMode::Copy;
@@ -97,7 +98,11 @@ impl StreamOut {
                 height,
                 kbps: made.and_then(|m| m.bitrate_kbps).or(asked.max_bitrate_kbps),
                 dynamic_range: Some(range),
-                tone_mapped: hdr && range == DynamicRange::Sdr,
+                // Made SDR with no tone mapper (tone mapping off, or none
+                // to be had) isn't tone mapped.
+                tone_mapped: hdr
+                    && range == DynamicRange::Sdr
+                    && made.is_none_or(|m| m.tonemap.is_some() || m.tonemap_quick_sync),
             }
         });
         let audio = request.audio.as_ref().map(|asked| {
@@ -296,6 +301,29 @@ mod tests {
             ..JobRequest::default()
         };
         assert!(!StreamOut::of(&converted, &JobCreated::default()).video.unwrap().tone_mapped);
+
+        // Made SDR with tone mapping off: not tone mapped.
+        let hdr = JobRequest {
+            media: Some(media(Some(DynamicRange::Hdr10))),
+            video: Some(VideoRequest { stream_index: Some(0), ..VideoRequest::default() }),
+            ..JobRequest::default()
+        };
+        let untoned = JobCreated {
+            video: Some(VideoPlan {
+                mode: VideoMode::Transcode,
+                dynamic_range_in: DynamicRange::Hdr10,
+                dynamic_range_out: Some(DynamicRange::Sdr),
+                tonemap: None,
+                ..VideoPlan::default()
+            }),
+            ..JobCreated::default()
+        };
+        assert!(!StreamOut::of(&hdr, &untoned).video.unwrap().tone_mapped);
+        // A file without video sends none, whatever was asked.
+        let mut sound = media(None);
+        sound.streams.remove(0);
+        let audio_only = JobRequest { media: Some(sound), ..request.clone() };
+        assert_eq!(StreamOut::of(&audio_only, &JobCreated::default()).video, None);
 
         let fell_back = StreamOut::of(&request, &created);
         assert!(!fell_back.video.as_ref().unwrap().tone_mapped, "SDR already");

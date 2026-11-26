@@ -410,7 +410,9 @@ test("each way of playing has its own words on the badge", async () => {
   expect(as("transcode", output(false, false))).toBe("Video converted");
   expect(as("transcode", output(false, true))).toBe("Video and audio converted");
   // An older server, which doesn't say what it sends.
-  expect(as("transcode", null)).toBe("Video converted");
+  expect(as("transcode", null)).toBe("Video and audio converted");
+  // A way of playing a newer server has: no words, and no badge.
+  expect(as("direct_stream", output(true, false))).toBe("");
   // A copy the transcoder fell back to converting.
   expect(as("remux", output(false, false))).toBe("Video converted");
 });
@@ -424,6 +426,7 @@ test("the Out column names a size by its lines, whichever way it stands", async 
   });
   expect(outWords(video(1080, 1920, 11_808) as never)?.video).toBe("H.264 · 1080p · 11.8 Mbps");
   expect(outWords(video(854, 480, 1_808) as never)?.video).toBe("H.264 · 480p · 1.8 Mbps");
+  expect(outWords(video(854, 358, 1_808) as never)?.video).toBe("H.264 · 480p · 1.8 Mbps");
   expect(outWords(video(1920, 800, 11_950) as never)?.video).toBe("H.264 · 1080p · 12 Mbps");
   expect(outWords(video(1920, 1080, 11_808) as never)?.audio).toBe("—");
 });

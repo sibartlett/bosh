@@ -571,6 +571,7 @@ function notice(text) {
 }
 function stepDown(to, reason) {
   P.autoAt = to;
+  P.remembered = false;
   P.lastStep = { at: P.time, to, reason };
   if (!P.steppedTo.has(to)) { P.steppedTo.add(to); notice(`Quality lowered to ${qLabel(to)}`); }
   buffer(400);
@@ -616,7 +617,7 @@ function open(parts) {
   root.hidden = false;
   if (same && !item.sample) { closePanels(); sync(); overlay(); focusPlayer(); return; }
   if (P.item && P.item.key !== item.key) { P.upNext = null; P.stayed = false; }
-  P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.pip = false;
+  P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.remembered = false; P.pip = false;
   build();
   mediaSession();
   const s = item.sample;
@@ -636,6 +637,8 @@ function sampleState(s) {
   if (s === 'intro') { play(it.intro ? it.intro[0] + 4 : at); return; }
   if (s === 'credits') { play(it.credits + 1); return; }
   if (s === 'details') { play(at); openDetails(); return; }
+  // Away from home, Automatic starts where this network's memory puts it.
+  if (s === 'remembered') { P.autoAt = '8m'; P.remembered = true; play(at); openDetails(); return; }
   if (s === 'tracks') { play(at); P.playing = false; openPanel('tracks'); return; }
   if (s === 'style') { play(at); P.playing = false; P.sub = 1; openPanel('tracks', 'style'); return; }
   if (s === 'quality') { play(at); P.playing = false; openPanel('settings', 'quality'); return; }
@@ -943,6 +946,7 @@ const links = [
   ['Quality menu', `#play/${film}/resume/state-quality`],
   ['Chapters', `#play/${film}/resume/state-chapters`],
   ['How it plays (details)', `#play/${film}/resume/state-details`],
+  ['Started from the network’s memory', `#play/${film}/resume/state-remembered`],
   ['Direct play details', `#play/film-6808370288/start/state-details`],
   ['Keyboard shortcuts', `#play/${film}/resume/state-help`],
   ['Small player', `#play/${film}/resume/state-mini`],
