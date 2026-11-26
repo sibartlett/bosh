@@ -279,14 +279,29 @@ impl Catalog {
         let written = match other {
             Some(_) if !rematch => {
                 // Another work took one of its ids meanwhile: matching
-                // merges them, not a refresh.
+                // merges them, not a refresh. Its credits aren't asked for
+                // again until it's refreshed: asking again would find the
+                // same.
+                sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
                 return Ok(Written::Stale);
             }
             Some(into) if kept_apart(&mut tx, work, into).await? => return Ok(Written::KeptApart),
             Some(into) => {
                 let seq = next_seq(&mut tx).await?;
+                // The owner's choice goes with its copies (scanning.md#identifying).
+                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut *tx).await?;
                 merge(&mut tx, work, into, seq, now).await?;
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
+                // A work that had the id from its name but wasn't matched
+                // yet takes the provider's metadata, as matching does.
+                let origin =
+                    sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", into).fetch_one(&mut *tx).await?;
+                if origin == "unidentified" {
+                    apply(&mut tx, &self.context, into, &row.kind, provider, found, true, seq, now).await?;
+                }
                 Written::Merged { into }
             }
             None => {
@@ -554,6 +569,74 @@ pub(crate) fn rank(source: &str) -> u8 {
     }
 }
 
+/// Writes `pictures` as `work`'s provider's, in their order. A picture it
+/// had already, by its address, keeps what was fetched of it and whether
+/// it's chosen; those the provider no longer lists go. A kind with nothing
+/// chosen then has its best chosen.
+async fn write_provider_artwork(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+    pictures: &[NewArtwork],
+) -> Result<(), CatalogError> {
+    let addresses = Value::from(pictures.iter().map(|p| p.url.clone()).collect::<Vec<_>>()).to_string();
+    sqlx::query!(
+        "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'
+             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))",
+        work,
+        addresses
+    )
+    .execute(&mut **tx)
+    .await?;
+    let mut kinds: Vec<&str> = Vec::new();
+    for (rank, picture) in pictures.iter().enumerate() {
+        let rank = i64::try_from(rank).unwrap_or(i64::MAX);
+        let kept = sqlx::query!(
+            "UPDATE artwork SET rank = ?5, language = ?4
+             WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3",
+            work,
+            picture.kind,
+            picture.url,
+            picture.language,
+            rank
+        )
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+        if kept == 0 {
+            let id = context.new_id();
+            sqlx::query!(
+                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, chosen)
+                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6, 0)",
+                id,
+                work,
+                picture.kind,
+                picture.language,
+                picture.url,
+                rank
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+        if !kinds.contains(&picture.kind.as_str()) {
+            kinds.push(&picture.kind);
+        }
+    }
+    for kind in kinds {
+        sqlx::query!(
+            "UPDATE artwork SET chosen = 1
+             WHERE id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+                         ORDER BY rank, id LIMIT 1)
+               AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1)",
+            work,
+            kind
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Writes the provider's ids and metadata on `work`, which becomes the
 /// provider's. With `replace` (another match), the provider's fields take
 /// the new values even where it has none.
@@ -593,9 +676,15 @@ async fn apply(
         Some(Value::Object(map)) => map,
         _ => Map::new(),
     };
+    // Only where the provider may write it: a value kept from an NFO or the
+    // file outranks it. A refresh with nothing for it keeps what was kept,
+    // as a field that isn't edited keeps its value.
     let mut keep_for_owner = |field: &str, value: Value, sources: &Map<String, Value>| {
+        let empty = value.is_null() || value.as_array().is_some_and(Vec::is_empty);
         if sources.get(field).and_then(Value::as_str) == Some("owner")
+            && !(empty && !replace)
             && let Some(Value::Object(entry)) = replaced.get_mut(field)
+            && rank(entry.get("source").and_then(Value::as_str).unwrap_or("provider")) >= rank("provider")
         {
             entry.insert("value".into(), value);
             entry.insert("source".into(), "provider".into());
@@ -665,6 +754,13 @@ async fn apply(
     let genres_ok = may("genres", &mut sources);
     if !genres_ok {
         keep_for_owner("genres", Value::Array(found.genres.iter().cloned().map(Value::String).collect()), &sources);
+    }
+    // A sort title the owner set keeps, as the way back, the one the title
+    // gives now (catalog.md#where-values-come-from).
+    if sources.get("sort_title").and_then(Value::as_str) == Some("owner")
+        && let Some(Value::Object(entry)) = replaced.get_mut("sort_title")
+    {
+        entry.insert("value".into(), Value::String(sort_title(&title)));
     }
     let tags = [
         ("genre", genres_ok, &found.genres),
@@ -739,24 +835,7 @@ async fn apply(
         }
     }
     if !found.artwork.is_empty() || replace {
-        sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'", work).execute(&mut **tx).await?;
-        for (rank, picture) in found.artwork.iter().enumerate() {
-            let id = context.new_id();
-            let rank = i64::try_from(rank).unwrap_or(i64::MAX);
-            sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, chosen)
-                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6,
-                         NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?2 AND a.kind = ?3 AND a.chosen = 1))",
-                id,
-                work,
-                picture.kind,
-                picture.language,
-                picture.url,
-                rank
-            )
-            .execute(&mut **tx)
-            .await?;
-        }
+        write_provider_artwork(tx, context, work, &found.artwork).await?;
     }
     if !locked && (!found.credits.is_empty() || replace) {
         write_credits(tx, context, work, provider, &current.language, &found.credits, seq, now).await?;

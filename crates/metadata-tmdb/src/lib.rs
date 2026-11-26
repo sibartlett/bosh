@@ -40,9 +40,13 @@ pub const API: &str = "https://api.themoviedb.org/3/";
 const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The secret that holds the owner's key.
 pub const API_KEY: &str = "api_key";
-/// The largest answer read from TMDB: a page of results or one movie is a
+/// The largest answer read from TMDB: a page of results or a person is a
 /// few tens of KiB.
 const ANSWER_AT_MOST: usize = 1024 * 1024;
+/// The largest movie read from TMDB, with its credits, release dates and
+/// pictures: a blockbuster's whole crew and untagged backdrops can pass a
+/// MiB.
+const MOVIE_AT_MOST: usize = 8 * 1024 * 1024;
 /// How long one call to TMDB may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -147,7 +151,7 @@ impl Integration for Tmdb {
                 key: Key::of(&key).ok_or_else(|| OpenError::new(Reason::new("tmdb.key_refused")))?,
                 refused: AtomicBool::new(false),
             });
-            match client.get(&["configuration"], &[]).await {
+            match client.get(&["configuration"], &[], ANSWER_AT_MOST).await {
                 Ok(_) => {}
                 Err(ProviderError::Refused) => return Err(OpenError::new(Reason::new("tmdb.key_refused"))),
                 Err(err) => {
@@ -220,7 +224,12 @@ struct Client {
 impl Client {
     /// GETs `path` (its segments) with `query`, and reads the answer;
     /// `None` for a 404.
-    async fn get(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Option<Vec<u8>>, ProviderError> {
+    async fn get(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, ProviderError> {
         let mut url = self.api.clone();
         {
             let mut segments =
@@ -235,7 +244,7 @@ impl Client {
                 pairs.append_pair(API_KEY, key);
             }
         }
-        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(ANSWER_AT_MOST);
+        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(at_most);
         if let Key::Bearer(value) = &self.key {
             call.headers.insert(AUTHORIZATION, value.clone());
         }
@@ -275,7 +284,17 @@ impl Client {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<Option<T>, ProviderError> {
-        match self.get(path, query).await? {
+        self.get_json_up_to(path, query, ANSWER_AT_MOST).await
+    }
+
+    /// As [`Self::get_json`], reading up to `at_most` bytes.
+    async fn get_json_up_to<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        at_most: usize,
+    ) -> Result<Option<T>, ProviderError> {
+        match self.get(path, query, at_most).await? {
             Some(body) => serde_json::from_slice(&body)
                 .map(Some)
                 .map_err(|err| ProviderError::Malformed(format!("{}: {err}", path.join("/")))),
@@ -303,7 +322,7 @@ impl MetadataProvider for Client {
                 ("append_to_response", "credits,release_dates,images"),
                 ("include_image_language", pictures.as_str()),
             ];
-            let found: Option<TmdbMovie> = self.get_json(&["movie", id], &query).await?;
+            let found: Option<TmdbMovie> = self.get_json_up_to(&["movie", id], &query, MOVIE_AT_MOST).await?;
             Ok(found.map(TmdbMovie::into_movie))
         })
     }
@@ -600,12 +619,16 @@ impl Credits {
                 photo: photo_url(member.profile_path.as_deref()),
             });
         }
+        // Directors first, then writers, producers and composers, each in
+        // TMDB's order: the cap leaves out the least of them.
+        let mut members: Vec<(&'static str, CrewMember)> =
+            self.crew.into_iter().filter_map(|m| m.job.as_deref().and_then(crew_role).map(|role| (role, m))).collect();
+        members.sort_by_key(|(role, _)| ["director", "writer", "producer", "composer"].iter().position(|r| r == role));
         let mut crew = 0_usize;
-        for member in self.crew {
+        for (role, member) in members {
             if crew >= CREW_AT_MOST {
                 break;
             }
-            let Some(role) = member.job.as_deref().and_then(crew_role) else { continue };
             let Some(name) = member.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
             let person = member.id.to_string();
             if credits.iter().any(|c| c.person == person && c.role == role) {
@@ -812,6 +835,23 @@ mod tests {
         let roles: Vec<(&str, &str, u32)> = credits.iter().map(|c| (c.person.as_str(), c.role, c.order)).collect();
         assert_eq!(roles, [("1", "cast", 0), ("2", "cast", 1), ("1", "director", 0), ("1", "writer", 0)]);
         assert_eq!(credits[0].photo.as_deref(), Some("https://image.tmdb.org/t/p/w185/a.jpg"));
+    }
+
+    #[test]
+    fn directors_are_kept_however_many_crew_come_before_them() {
+        let mut crew: Vec<CrewMember> = (0..40)
+            .map(|i| CrewMember {
+                id: 100 + i,
+                name: Some(format!("W{i}")),
+                job: Some("Characters".into()),
+                profile_path: None,
+            })
+            .collect();
+        crew.push(CrewMember { id: 7, name: Some("D".into()), job: Some("Director".into()), profile_path: None });
+        let credits = Credits { cast: Vec::new(), crew }.into_credits();
+        assert_eq!(credits.len(), CREW_AT_MOST);
+        assert_eq!((credits[0].person.as_str(), credits[0].role), ("7", "director"));
+        assert_eq!(credits.iter().filter(|c| c.role == "writer").count(), CREW_AT_MOST - 1);
     }
 
     #[test]

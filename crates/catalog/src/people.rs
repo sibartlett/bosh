@@ -217,15 +217,12 @@ impl Catalog {
     /// first, at most `limit`.
     pub async fn find_people(&self, query: &str, limit: u32) -> Result<Vec<PersonFound>, CatalogError> {
         let words: Vec<String> = crate::search::fold(query);
-        let Some(first) = words.first() else {
+        if words.is_empty() {
             return Ok(Vec::new());
-        };
+        }
+        let words = serde_json::Value::from(words).to_string();
         let limit = i64::from(limit);
-        // A name's words start after a space, a hyphen or an apostrophe;
-        // the rest of the query's words are checked below.
-        let start = format!("{first}%");
-        let within = format!("% {first}%");
-        let hyphen = format!("%-{first}%");
+        // Each word searched for starts a word of the name, both folded.
         let rows = sqlx::query!(
             r#"SELECT p.id AS "id!: Uuid", p.name, p.photo,
                       (SELECT COUNT(DISTINCT c.work_id) FROM credits c WHERE c.person_id = p.id
@@ -235,23 +232,17 @@ impl Catalog {
                        GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role
                        LIMIT 1) AS "role!: String"
                FROM people p
-               WHERE (p.name LIKE ?1 OR p.name LIKE ?2 OR p.name LIKE ?3)
+               WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) w WHERE instr(p.folded, ' ' || w.value) = 0)
                  AND EXISTS (SELECT 1 FROM credits c JOIN library_works lw ON lw.work_id = c.work_id
                              WHERE c.person_id = p.id)
-               ORDER BY "works!: i64" DESC, p.sort_name, p.id LIMIT 200"#,
-            start,
-            within,
-            hyphen
+               ORDER BY "works!: i64" DESC, p.sort_name, p.id LIMIT ?2"#,
+            words,
+            limit
         )
         .fetch_all(self.db.read())
         .await?;
         Ok(rows
             .into_iter()
-            .filter(|r| {
-                let name = crate::search::fold(&r.name);
-                words.iter().all(|w| name.iter().any(|n| n.starts_with(w.as_str())))
-            })
-            .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .map(|r| PersonFound {
                 id: r.id,
                 name: r.name,
@@ -289,11 +280,12 @@ impl Catalog {
         let owners = |field: &str| sources_of(&sources).contains(&field.to_owned());
         let seq = next_seq(&mut tx).await?;
         let name = (!owners("name")).then_some(facts.name.as_str());
+        let folded = name.map(folded);
         let biography = (!owners("biography")).then_some(facts.biography.as_deref()).flatten();
         sqlx::query!(
             "UPDATE people SET name = coalesce(?2, name), sort_name = coalesce(?2, sort_name),
                  biography = CASE WHEN ?7 THEN biography ELSE ?3 END, born = ?4, died = ?5, birthplace = ?6,
-                 refreshed = ?8, seq = ?9
+                 refreshed = ?8, seq = ?9, folded = coalesce(?10, folded)
              WHERE id = ?1",
             person,
             name,
@@ -303,7 +295,8 @@ impl Catalog {
             facts.birthplace,
             owners("biography"),
             now,
-            seq
+            seq,
+            folded
         )
         .execute(&mut *tx)
         .await?;
@@ -473,6 +466,12 @@ async fn set_photo_url(tx: &mut Transaction<'static, Sqlite>, person: Uuid, url:
     Ok(())
 }
 
+/// A name folded as search folds it, each word after a space: " zoe saldana ".
+fn folded(name: &str) -> String {
+    let words = crate::search::fold(name);
+    format!(" {} ", words.join(" "))
+}
+
 /// Writes `credits` as `work`'s provider's, in place of those it had from
 /// providers (the owner's stay), each person found by `provider`'s id for
 /// them or added.
@@ -496,14 +495,16 @@ pub(crate) async fn write_credits(
         )
         .fetch_optional(&mut **tx)
         .await?;
+        let folded = folded(&credit.name);
         let person = match found {
             Some(person) => {
                 sqlx::query!(
-                    "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3
+                    "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3, folded = ?4
                      WHERE id = ?1 AND name != ?2 AND json_extract(field_sources, '$.name') IS NOT 'owner'",
                     person,
                     credit.name,
-                    seq
+                    seq,
+                    folded
                 )
                 .execute(&mut **tx)
                 .await?;
@@ -512,11 +513,12 @@ pub(crate) async fn write_credits(
             None => {
                 let person = context.new_id();
                 sqlx::query!(
-                    "INSERT INTO people (id, name, sort_name, language, seq) VALUES (?1, ?2, ?2, ?3, ?4)",
+                    "INSERT INTO people (id, name, sort_name, language, seq, folded) VALUES (?1, ?2, ?2, ?3, ?4, ?5)",
                     person,
                     credit.name,
                     language,
-                    seq
+                    seq,
+                    folded
                 )
                 .execute(&mut **tx)
                 .await?;

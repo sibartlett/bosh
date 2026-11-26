@@ -247,6 +247,17 @@ async fn a_person_has_their_facts_and_the_works_the_profile_sees() {
 
     let missing = s.send(Some(SAM), Method::GET, &format!("/api/v1/people/{}", Uuid::from_u128(5)), None).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    // Someone in no work the profile sees isn't there for it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM credits WHERE person_id = ?1 AND work_id != ?2")
+        .bind(de_niro)
+        .bind(gone)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let hidden = s.send(Some(SAM), Method::GET, &format!("/api/v1/people/{de_niro}"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
     assert_eq!(
         s.send(None, Method::GET, &format!("/api/v1/people/{de_niro}"), None).await.status(),
         StatusCode::UNAUTHORIZED
@@ -308,6 +319,8 @@ async fn an_administrator_edits_details_and_goes_back() {
 
     let refused = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "set": { "date": "soon" } }))).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body: Value = serde_json::from_slice(&refused.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert!(body["details"]["fields"]["date"].is_string(), "said of its field: {body}");
     let refused = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "set": { "runtime": "1" } }))).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

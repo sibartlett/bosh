@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3, folded = ?4\n                     WHERE id = ?1 AND name != ?2 AND json_extract(field_sources, '$.name') IS NOT 'owner'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "9eee0886e6098435aece71a8dfedad66adc6975b252b08a7182ed0059db17c11"
+}

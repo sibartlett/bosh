@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET chosen = 1\n             WHERE id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'\n                         ORDER BY rank, id LIMIT 1)\n               AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "688962e98d1f4284f1b01e43834d1c4f3f326c04fe8df44fbe14aec5393a2916"
+}

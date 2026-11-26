@@ -3089,7 +3089,7 @@
           },
           "source": {
             "type": "string",
-            "description": "`local` (beside the file), `embedded`, `provider` or `generated`."
+            "description": "`local` (beside the file), `embedded`, `provider` or `generated`; `owner`\nfor a choice whose picture the work no longer lists."
           },
           "width": {
             "type": [

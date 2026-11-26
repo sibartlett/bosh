@@ -481,3 +481,43 @@ test("search lists the people it finds after the titles, each opening their page
   expect(at.current).toBe("/people/p3");
   expect((await screen.findByRole("link", { name: "Search" })).getAttribute("href")).toBe("/search?q=nolan");
 });
+
+test("a copy whose two parts are one file counts the file once", async () => {
+  const file = tenet.copies[0]!.files[0]!;
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [file, file] }] } }) });
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  start("/works/w1");
+  const files = await screen.findByRole("region", { name: "Copies and files Administrators" });
+  expect(within(files).getByText(/^58\.2\sGB · 1 file$/)).toBeTruthy();
+  expect(within(files).getByText("Part 2")).toBeTruthy();
+  expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+});
+
+test("a chosen picture the work no longer lists is shown as the choice, and can be given back", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1/artwork": () => ({
+      status: 200,
+      body: {
+        kinds: [
+          {
+            kind: "poster",
+            by_owner: true,
+            options: [
+              { id: "o1", source: "owner", language: "fr", width: 1000, height: 1500, chosen: true, address: "/api/v1/works/w1/artwork/options/o1" },
+              { id: "a1", source: "provider", language: "en", width: 2000, height: 3000, chosen: false, address: "/api/v1/works/w1/artwork/options/a1" },
+            ],
+          },
+        ],
+      },
+    }),
+    "PUT /api/v1/works/w1/artwork/poster": () => ({ status: 204 }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Choose artwork/ }));
+  const poster = await screen.findByRole("tabpanel", { name: "Poster" });
+  expect((within(poster).getByRole("radio", { name: "Your choice, 1000 × 1500" }) as HTMLInputElement).checked).toBe(true);
+  await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
+  await vi.waitFor(() => expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: null }));
+});

@@ -447,7 +447,8 @@ pub(crate) struct ArtworkKind {
 pub(crate) struct ArtworkOptionInfo {
     /// What a choice names.
     id: Uuid,
-    /// `local` (beside the file), `embedded`, `provider` or `generated`.
+    /// `local` (beside the file), `embedded`, `provider` or `generated`; `owner`
+    /// for a choice whose picture the work no longer lists.
     source: String,
     /// The language of its text; none without any.
     #[serde(skip_serializing_if = "Option::is_none")]

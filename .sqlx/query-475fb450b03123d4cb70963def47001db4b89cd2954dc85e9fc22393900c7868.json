@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: Uuid\", p.name, p.photo,\n                      (SELECT COUNT(DISTINCT c.work_id) FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)) AS \"works!: i64\",\n                      (SELECT c.role FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)\n                       GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role\n                       LIMIT 1) AS \"role!: String\"\n               FROM people p\n               WHERE (p.name LIKE ?1 OR p.name LIKE ?2 OR p.name LIKE ?3)\n                 AND EXISTS (SELECT 1 FROM credits c JOIN library_works lw ON lw.work_id = c.work_id\n                             WHERE c.person_id = p.id)\n               ORDER BY \"works!: i64\" DESC, p.sort_name, p.id LIMIT 200",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.name, p.photo,\n                      (SELECT COUNT(DISTINCT c.work_id) FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)) AS \"works!: i64\",\n                      (SELECT c.role FROM credits c WHERE c.person_id = p.id\n                         AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = c.work_id)\n                       GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role\n                       LIMIT 1) AS \"role!: String\"\n               FROM people p\n               WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) w WHERE instr(p.folded, ' ' || w.value) = 0)\n                 AND EXISTS (SELECT 1 FROM credits c JOIN library_works lw ON lw.work_id = c.work_id\n                             WHERE c.person_id = p.id)\n               ORDER BY \"works!: i64\" DESC, p.sort_name, p.id LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -55,7 +55,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 2
     },
     "nullable": [
       true,
@@ -65,5 +65,5 @@
       true
     ]
   },
-  "hash": "9989fc85360851dc9155af92682c728a5bcdec902b88c644a4807e7c244b60ef"
+  "hash": "475fb450b03123d4cb70963def47001db4b89cd2954dc85e9fc22393900c7868"
 }

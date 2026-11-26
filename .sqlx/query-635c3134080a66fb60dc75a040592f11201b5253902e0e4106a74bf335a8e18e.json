@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET rank = ?5, language = ?4\n             WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "635c3134080a66fb60dc75a040592f11201b5253902e0e4106a74bf335a8e18e"
+}

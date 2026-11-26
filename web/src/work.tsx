@@ -553,7 +553,9 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
         <ul className="copy-files">
           {copies.map((copy) => {
             const files = copy.files ?? [];
-            const bytes = files.reduce((n, f) => n + f.size, 0);
+            // Two parts may be ranges of one file: it's counted once.
+            const distinct = new Map(files.map((f) => [f.path, f.size]));
+            const bytes = [...distinct.values()].reduce((n, size) => n + size, 0);
             const title = [copy.edition, resolution(copy.width, copy.height) ?? "Not yet read", copy.dynamic_range ? rangeWords[copy.dynamic_range] : null]
               .filter(Boolean)
               .join(" · ");
@@ -565,16 +567,17 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                     <span className="cf-title">
                       <strong>{title}</strong>
                       <small>
-                        {size(bytes)} · {files.length === 1 ? "1 file" : `${files.length} files`}
+                        {size(bytes)} · {distinct.size === 1 ? "1 file" : `${distinct.size} files`}
                       </small>
                     </span>
                     <span className={copy.available ? "pill ok" : "pill bad"}>{copy.available ? "Online" : "Offline"}</span>
                   </summary>
                   <dl className="probe">
                     {files.map((file, i) => (
-                      <Fragment key={file.path}>
+                      // Parts, in the order it plays them: one file may be two.
+                      <Fragment key={i}>
                         <div>
-                          <dt>{files.length > 1 ? `File ${i + 1}` : "File"}</dt>
+                          <dt>{files.length > 1 ? `Part ${i + 1}` : "File"}</dt>
                           <dd className="path">
                             {file.path}
                             {!file.available && " (can't be reached)"}
@@ -625,7 +628,7 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                       </dd>
                     </div>
                     <div>
-                      <dt>{files.length > 1 ? "Total size" : "Size"}</dt>
+                      <dt>{distinct.size > 1 ? "Total size" : "Size"}</dt>
                       <dd>{size(bytes)}</dd>
                     </div>
                   </dl>
@@ -1110,6 +1113,8 @@ function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: st
 
 /** A picture's label: "TMDB · English", "The file · No text". */
 function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provider: string): string {
+  // A choice whose picture the work no longer lists.
+  if (option.source === "owner") return "Your choice";
   const from = sourceName(option.source, provider);
   const named = from.charAt(0).toUpperCase() + from.slice(1);
   return `${named} · ${option.language ? languageName(option.language) : "No text"}`;

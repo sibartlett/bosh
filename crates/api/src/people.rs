@@ -128,19 +128,36 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
+    let failed = |err: CatalogError| {
+        tracing::error!("the catalog can't be read: {err}");
+        ApiError::new(ErrorCode::Internal, "The catalog couldn't be read.").into_response()
+    };
+    // Someone with nothing the profile can see isn't there for it
+    // (catalog.md#people), and isn't asked of the provider.
+    let mut person = match detail(&state, viewer.profile, id).await {
+        Ok(Some(person)) if !person.works.is_empty() => person,
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(err) => return failed(err),
+    };
     // What the provider says of them, the first time: the page shows what's
     // known without it.
-    if let Err(err) = metadata::people::fetch_person(&state.catalog, &state.connections, id).await {
-        tracing::info!(person = %id, "a person's facts can't be fetched now: {err}");
+    match metadata::people::fetch_person(&state.catalog, &state.connections, id).await {
+        Ok(true) => match state.catalog.person(id).await {
+            Ok(Some(known)) => {
+                person.name = known.name;
+                person.biography = known.biography;
+                person.born = known.born;
+                person.died = known.died;
+                person.birthplace = known.birthplace;
+                person.photo = known.photo.map(|p| PhotoInfo::new(id, p.hash));
+            }
+            Ok(None) => return ApiError::not_found().into_response(),
+            Err(err) => return failed(err),
+        },
+        Ok(false) => {}
+        Err(err) => tracing::info!(person = %id, "a person's facts can't be fetched now: {err}"),
     }
-    match detail(&state, viewer.profile, id).await {
-        Ok(Some(person)) => Json(person).into_response(),
-        Ok(None) => ApiError::not_found().into_response(),
-        Err(err) => {
-            tracing::error!("the catalog can't be read: {err}");
-            ApiError::new(ErrorCode::Internal, "The catalog couldn't be read.").into_response()
-        }
-    }
+    Json(person).into_response()
 }
 
 async fn detail(state: &AppState, profile: Uuid, id: Uuid) -> Result<Option<PersonDetail>, CatalogError> {

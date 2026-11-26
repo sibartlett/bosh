@@ -1,4 +1,5 @@
--- The `catalog` part: people's photos, and works without credits yet.
+-- The `catalog` part: people's photos and folded names, and works without
+-- credits yet.
 
 -- People's photos, fetched as works' pictures are (catalog.md#people): one
 -- that couldn't be fetched is tried again later, waiting longer each time.
@@ -10,3 +11,8 @@ CREATE INDEX people_photos_to_fetch ON people (id) WHERE photo IS NULL AND photo
 
 -- Works matched before credits were fetched, for fetching them.
 CREATE INDEX works_without_credits ON works (id) WHERE origin = 'provider' AND credits_refreshed IS NULL;
+
+-- A person's name folded as search folds it (case, accents, punctuation),
+-- each word after a space: " zoe saldana ". Search finds a word of it by
+-- its start (catalog.md#search).
+ALTER TABLE people ADD COLUMN folded TEXT NOT NULL DEFAULT '';

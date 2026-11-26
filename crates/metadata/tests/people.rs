@@ -45,6 +45,10 @@ fn movies() -> Vec<FakeMovie> {
             rating: "R",
             ..FakeMovie::new(8195, "Ronin", "1998-09-25")
         },
+        FakeMovie {
+            cast: &[(8691, "Zoë Saldaña", "Neytiri"), (65731, "Sam Worthington", "Jake Sully")],
+            ..FakeMovie::new(19995, "Avatar", "2009-12-18")
+        },
     ]
 }
 
@@ -119,6 +123,22 @@ impl Setup {
 
     async fn run(&self) -> metadata::Matched {
         self.matcher.match_library(self.library, || false).await.unwrap()
+    }
+
+    /// Writes what TMDB says of `work` now, as a refresh does, changed by `change`.
+    async fn refresh(&self, work: Uuid, id: &str, change: impl FnOnce(&mut catalog::Metadata)) -> catalog::Written {
+        let revision = self.catalog.work_revision(work).await.unwrap().unwrap();
+        let movie =
+            metadata::provider(&self.connections).await.unwrap().unwrap().movie(id, "en-US").await.unwrap().unwrap();
+        let mut found = metadata::metadata(&movie, "US");
+        change(&mut found);
+        self.catalog.write_metadata(work, revision, "tmdb", &found, false).await.unwrap()
+    }
+
+    async fn sql(&self, statement: &'static str, work: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(statement).bind(work).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn person(&self, name: &str) -> Uuid {
@@ -325,4 +345,218 @@ async fn a_chosen_picture_stays_chosen_until_the_choice_is_cleared() {
     assert!(s.catalog.choose_artwork(work, "poster", None).await.unwrap());
     assert_eq!(chosen(s.catalog.artwork_options(work, &["poster"]).await.unwrap()), [(Some("en".into()), false)]);
     assert!(!s.catalog.choose_artwork(work, "poster", Some(Uuid::from_u128(9))).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_refresh_keeps_the_pictures_fetched_and_drops_those_gone() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    s.sql(
+        "UPDATE artwork SET blob = 'blob:' || hex(randomblob(32)), width = 780, height = 1170
+         WHERE work_id = ?1 AND source = 'provider' AND kind = 'poster'",
+        work,
+    )
+    .await;
+    s.refresh(work, "949", |found| found.artwork.retain(|a| !a.url.ends_with("heat-plain.jpg"))).await;
+    let posters: Vec<(String, bool, Option<i64>, bool)> = s
+        .catalog
+        .artwork_options(work, &["poster"])
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.url.unwrap().rsplit('/').next().unwrap().to_owned(), o.hash.is_some(), o.width, o.chosen))
+        .collect();
+    assert_eq!(
+        posters,
+        [("poster949.jpg".into(), true, Some(780), true), ("heat-fr.jpg".into(), true, Some(780), false)],
+        "what was fetched stays, chosen as it was; a picture TMDB no longer lists goes"
+    );
+}
+
+#[tokio::test]
+async fn people_are_found_by_each_word_folded_for_case_and_accents() {
+    let s = setup().await;
+    s.add(1, "Avatar", 2009).await;
+    s.add(2, "Ronin", 1998).await;
+    s.run().await;
+    let found = |query: &'static str| {
+        let catalog = s.catalog.clone();
+        async move { catalog.find_people(query, 10).await.unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>() }
+    };
+    assert_eq!(found("zoe").await, ["Zoë Saldaña"]);
+    assert_eq!(found("SALDANA").await, ["Zoë Saldaña"]);
+    assert_eq!(found("Zoë sal").await, ["Zoë Saldaña"]);
+    assert!(found("zoe worth").await.is_empty(), "every word, of one name");
+    assert!(found("aldana").await.is_empty(), "from the start of a word");
+    assert_eq!(found("sam").await, ["Sam Worthington"]);
+    assert_eq!(found("de niro").await, ["Robert De Niro"]);
+}
+
+#[tokio::test]
+async fn a_choice_whose_picture_went_is_listed_and_can_be_given_back() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let options = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    let french = options.iter().find(|o| o.language.as_deref() == Some("fr")).unwrap().id;
+    assert!(s.catalog.choose_artwork(work, "poster", Some(french)).await.unwrap());
+
+    // Another match: Heat's pictures go, the choice stays shown.
+    assert_eq!(metadata::fix::rematch(&s.catalog, &s.connections, work, "tmdb", "8195").await.unwrap(), Fixed::Matched);
+    let options = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    let listed: Vec<(&str, Option<&str>, bool, bool)> =
+        options.iter().map(|o| (o.source.as_str(), o.language.as_deref(), o.chosen, o.by_owner)).collect();
+    assert_eq!(listed, [("owner", Some("fr"), true, true), ("provider", Some("en"), false, false)]);
+
+    assert!(s.catalog.choose_artwork(work, "poster", None).await.unwrap());
+    let options = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert!(options.iter().all(|o| !o.by_owner && o.source == "provider"));
+    assert!(options[0].chosen);
+}
+
+#[tokio::test]
+async fn the_way_back_from_an_edit_keeps_a_files_value_and_one_a_refresh_lacks() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // As an NFO beside the file titled it.
+    s.sql(
+        "UPDATE works SET title = 'Heat (NFO)', field_sources = json_set(field_sources, '$.title', 'local') WHERE id = ?1",
+        work,
+    )
+    .await;
+    let edits =
+        [("title".to_owned(), Edit::Set(json!("Heat DC"))), ("genres".to_owned(), Edit::Set(json!(["Thriller"])))];
+    s.catalog.edit_work(work, &edits).await.unwrap().unwrap();
+    s.refresh(work, "949", |found| found.genres.clear()).await;
+
+    let fields = s.catalog.work_fields(work).await.unwrap().unwrap();
+    let kept = |field: &str| fields.iter().find(|f| f.field == field).unwrap().replaced.clone().unwrap();
+    assert_eq!((kept("title").value, kept("title").source), (json!("Heat (NFO)"), "local".to_owned()), "outranks TMDB");
+    assert_eq!(kept("genres").value, json!(["Crime", "Drama"]), "a refresh without genres keeps the way back");
+
+    let reverted = s.catalog.edit_work(work, &[("title".to_owned(), Edit::Revert)]).await.unwrap().unwrap();
+    let title = reverted.iter().find(|f| f.field == "title").unwrap();
+    assert_eq!((title.value.clone(), title.source.as_str()), (json!("Heat (NFO)"), "local"));
+}
+
+#[tokio::test]
+async fn a_sort_title_cleared_or_taken_back_follows_the_title() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let sort = || async {
+        sqlx::query_scalar::<_, String>("SELECT sort_title FROM works WHERE id = ?1")
+            .bind(work)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    s.catalog.edit_work(work, &[("sort_title".to_owned(), Edit::Set(json!("Zzz")))]).await.unwrap().unwrap();
+    // Cleared with a new title: it sorts by the new one.
+    let edits = [("sort_title".to_owned(), Edit::Set(json!(null))), ("title".to_owned(), Edit::Set(json!("The Heat")))];
+    let fields = s.catalog.edit_work(work, &edits).await.unwrap().unwrap();
+    assert_eq!(sort().await, "heat");
+    assert_ne!(fields.iter().find(|f| f.field == "sort_title").unwrap().source, "owner");
+    // And keeps following it.
+    s.catalog.edit_work(work, &[("title".to_owned(), Edit::Set(json!("A Heat")))]).await.unwrap().unwrap();
+    assert_eq!(sort().await, "heat");
+
+    // Set, then the title changes by a refresh: taken back, it's the title's now.
+    s.catalog.edit_work(work, &[("sort_title".to_owned(), Edit::Set(json!("Zzz")))]).await.unwrap().unwrap();
+    s.catalog.edit_work(work, &[("title".to_owned(), Edit::Revert)]).await.unwrap().unwrap();
+    s.refresh(work, "949", |found| found.title = "Heat Again".into()).await;
+    s.catalog.edit_work(work, &[("sort_title".to_owned(), Edit::Revert)]).await.unwrap().unwrap();
+    assert_eq!(sort().await, "heat again");
+}
+
+#[tokio::test]
+async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
+    let s = setup().await;
+    let work = s.add(1, "Ronin", 1998).await;
+    s.run().await;
+    // Its file's name gave it TMDB's id; it hasn't been matched yet.
+    let part = NewPart {
+        file: FileFacts {
+            path: "heat {tmdb-949}.mkv".into(),
+            size: 2,
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![2; 8]),
+        },
+        position: 0,
+    };
+    let guess =
+        Guess { kind: "movie", title: "heat".into(), year: None, ids: vec![("tmdb", "949".into())], edition: None };
+    let waiting = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+
+    assert_eq!(
+        metadata::fix::rematch(&s.catalog, &s.connections, work, "tmdb", "949").await.unwrap(),
+        Fixed::Merged { into: waiting }
+    );
+    let facts = s.catalog.work_facts(&[waiting]).await.unwrap().remove(&waiting).unwrap();
+    assert_eq!(facts.genres, ["Crime", "Drama"]);
+    let (title, origin): (String, String) = sqlx::query_as("SELECT title, origin FROM works WHERE id = ?1")
+        .bind(waiting)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!((title.as_str(), origin.as_str()), ("Heat", "provider"));
+    assert_eq!(s.catalog.credits(waiting).await.unwrap().len(), 4);
+    let by_owner: Vec<bool> =
+        sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?1 ORDER BY work_by_owner")
+            .bind(waiting)
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(by_owner, [false, true], "the copy chosen for it is the owner's choice");
+}
+
+#[tokio::test]
+async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    let ronin = s.add(2, "Ronin", 1998).await;
+    s.run().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET work_id = ?2 WHERE work_id = ?1 AND provider = 'imdb'")
+        .bind(heat)
+        .bind(ronin)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL WHERE id = ?1").bind(heat).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    s.run().await;
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked, "not asked again");
+}
+
+#[tokio::test]
+async fn an_owners_choice_of_a_picture_beside_the_file_goes_with_its_blob() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let hash = "ab".repeat(32);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO artwork (id, work_id, kind, source, blob, rank, chosen) VALUES (randomblob(16), ?1, 'poster', 'local', ?2, 0, 0)",
+    )
+    .bind(work)
+    .bind(format!("blob:{hash}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let local =
+        s.catalog.artwork_options(work, &["poster"]).await.unwrap().into_iter().find(|o| o.source == "local").unwrap();
+    assert!(s.catalog.choose_artwork(work, "poster", Some(local.id)).await.unwrap());
+
+    s.catalog.blob_missing(&hash).await.unwrap();
+    let options = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert!(options.iter().all(|o| !o.by_owner), "{options:?}");
+    assert_eq!(options.iter().filter(|o| o.chosen).map(|o| o.language.as_deref()).collect::<Vec<_>>(), [Some("en")]);
 }

@@ -89,7 +89,18 @@ impl Catalog {
         work: Uuid,
         edits: &[(String, Edit)],
     ) -> Result<Option<Vec<FieldValue>>, CatalogError> {
-        let checked = edits.iter().map(|(field, edit)| check(field, edit)).collect::<Result<Vec<_>, _>>()?;
+        // A value refused is said of its field.
+        let checked = edits
+            .iter()
+            .map(|(field, edit)| {
+                check(field, edit).map_err(|err| match (err, EDITABLE.iter().find(|f| **f == field.as_str())) {
+                    (CatalogError::Invalid { field: "value", why }, Some(named)) => {
+                        CatalogError::Invalid { field: named, why }
+                    }
+                    (err, _) => err,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let Some(fields) = fields_of(&mut tx, work).await? else {
@@ -103,8 +114,17 @@ impl Catalog {
             Some(Value::Object(map)) => map,
             _ => Map::new(),
         };
+        // A sort title cleared or taken back follows the title again,
+        // as the title is once every edit is written.
+        let mut sort_follows = false;
         for (field, edit) in checked {
             let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
+            if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {
+                sources.remove(field);
+                replaced.remove(field);
+                sort_follows = true;
+                continue;
+            }
             let value = match edit {
                 Edit::Set(value) => {
                     if current.source != "owner" {
@@ -147,6 +167,11 @@ impl Catalog {
             )
             .await?;
         }
+        if sort_follows && sources.get("sort_title").and_then(Value::as_str) != Some("owner") {
+            let title = sqlx::query_scalar!("SELECT title FROM works WHERE id = ?1", work).fetch_one(&mut *tx).await?;
+            let sort = sort_title(&title);
+            sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut *tx).await?;
+        }
         if !replaced.is_empty() {
             details.insert("replaced".into(), Value::Object(replaced));
         }
@@ -181,12 +206,26 @@ impl Catalog {
         .await?;
         let mut options: Vec<ArtworkOption> = Vec::new();
         let mut owners: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+        // The owner's choices, in case what they copied has gone since.
+        let mut chosen_by_owner: Vec<ArtworkOption> = Vec::new();
         for row in rows {
             if !kinds.contains(&row.kind.as_str()) {
                 continue;
             }
             if row.source == "owner" {
-                owners.push((row.kind, row.url, row.blob));
+                owners.push((row.kind.clone(), row.url.clone(), row.blob.clone()));
+                chosen_by_owner.push(ArtworkOption {
+                    id: row.id,
+                    hash: row.blob.as_deref().and_then(|b| b.strip_prefix("blob:")).map(str::to_owned),
+                    kind: row.kind,
+                    source: row.source,
+                    language: row.language,
+                    width: row.width,
+                    height: row.height,
+                    chosen: true,
+                    by_owner: true,
+                    url: row.url,
+                });
                 continue;
             }
             let owner = owners.iter().find(|(kind, _, _)| *kind == row.kind);
@@ -205,6 +244,15 @@ impl Catalog {
                 by_owner: same,
                 url: row.url,
             });
+        }
+        // A choice whose picture the work no longer lists (another match,
+        // or the provider dropped it) is listed itself, so it can be
+        // seen, and the choice given back.
+        for owned in chosen_by_owner {
+            if !options.iter().any(|o| o.kind == owned.kind && o.by_owner) {
+                let at = options.iter().position(|o| o.kind == owned.kind).unwrap_or(options.len());
+                options.insert(at, owned);
+            }
         }
         Ok(options)
     }
@@ -520,8 +568,8 @@ async fn write_field(
             .await?;
         }
         "sort_title" => {
-            let title = sqlx::query_scalar!("SELECT title FROM works WHERE id = ?1", work).fetch_one(&mut **tx).await?;
-            let sort = text.map_or_else(|| sort_title(&title), str::to_owned);
+            // Cleared, it follows the title: written once every edit is.
+            let Some(sort) = text else { return Ok(()) };
             sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut **tx).await?;
         }
         "original_title" => {

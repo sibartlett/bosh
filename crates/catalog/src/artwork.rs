@@ -204,6 +204,20 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
+        // An owner's choice of a picture with no address to fetch it from
+        // again (a local one) goes: the work's picture is chosen again.
+        let owned = sqlx::query_scalar!(
+            r#"DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL
+               RETURNING work_id AS "work!: Uuid""#,
+            blob
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for work in &owned {
+            crate::local::local_artwork(&mut tx, &self.context, *work).await?;
+        }
+        let mut works = works;
+        works.extend(owned);
         let local = crate::local::picture_missing(&mut tx, &self.context, hash).await?;
         // People's photos too: fetched again by the same job.
         let people = sqlx::query!(
@@ -220,7 +234,6 @@ impl Catalog {
             tx.commit().await?;
             return Ok(missing);
         }
-        let mut works = works;
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
