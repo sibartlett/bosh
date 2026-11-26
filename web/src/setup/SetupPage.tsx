@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import type { Me } from "../api";
+import { andList } from "../format";
+import { t } from "../i18n";
 import { isAdmin } from "../shell";
 import { Announcer, useSay } from "../settings/common";
 import { Door } from "../signin/Door";
@@ -25,7 +27,9 @@ import {
   laterSteps,
   startedHere,
   stepIndex,
-  stepOf,
+  stepInSentence,
+  stepLater,
+  stepName,
   useProgress,
   type LaterStep,
   type Progress,
@@ -149,7 +153,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
       lastSkipped: id,
       at: following ?? id,
     }));
-    if (said) say(`Skipped ${stepOf(id).name.toLowerCase()}.`);
+    if (said) say(t("setup:skippedStep", { step: stepInSentence(id) }));
     onward();
   };
   const skip = () => skipped(true);
@@ -158,16 +162,10 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>
-      <title>{`${stepOf(id).name} · Setup · Bosh`}</title>
+      <title>{t("setup:pageTitle", { step: stepName(id) })}</title>
       {id === "server" ? <ServerStep {...stepProps} /> : id === "libraries" ? <LibrariesStep {...stepProps} /> : <PlaybackStep {...stepProps} />}
     </Door>
   );
-}
-
-/** "a, b and c" */
-export function listed(words: string[]): string {
-  if (words.length <= 1) return words.join("");
-  return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 
 /** Shown when setup resumes, and on the step after one that was skipped. */
@@ -176,19 +174,18 @@ function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactN
     // This step, and those after it not yet done.
     const left = laterSteps
       .filter((s) => s === id || (stepIndex(s) > stepIndex(id) && !progress.done.includes(s)))
-      .map((s) => stepOf(s).name.toLowerCase());
+      .map(stepInSentence);
     return (
-      <Notice tone="good" title="Welcome back." className="mt-6">
-        Setup picks up where you left off, with {listed(left)} still to go.
+      <Notice tone="good" title={t("setup:welcomeBack")} className="mt-6">
+        {t("setup:picksUp", { steps: andList(left) })}
       </Notice>
     );
   }
   const last = progress.lastSkipped;
   if (last && stepIndex(last) === stepIndex(id) - 1) {
-    const step = stepOf(last);
     return (
-      <Notice tone="trouble" title={`Skipped ${step.name.toLowerCase()}.`} className="mt-6">
-        It's in {step.later} whenever you want it.
+      <Notice tone="trouble" title={t("setup:skippedStep", { step: stepInSentence(last) })} className="mt-6">
+        {t("setup:itsIn", { where: stepLater(last) })}
       </Notice>
     );
   }
@@ -209,7 +206,7 @@ export function StepActions(props: { main: string; busy?: string | false; skip?:
           className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
           onClick={props.skip}
         >
-          Skip for now
+          {t("setup:skipForNow")}
         </button>
       )}
     </div>
@@ -221,7 +218,7 @@ export function SkipOnly({ skip }: { skip: () => void }) {
   return (
     <div className="mt-8 flex flex-wrap items-center gap-4">
       <Button kind="secondary" className="min-h-12 rounded-full px-6 text-base max-wide:w-full" onClick={skip}>
-        Skip for now
+        {t("setup:skipForNow")}
       </Button>
     </div>
   );
@@ -231,7 +228,7 @@ function Waiting() {
   return (
     <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
       <Spinner />
-      Loading…
+      {t("setup:loading")}
     </p>
   );
 }

@@ -3,8 +3,11 @@
 // server is ready and what happens now, then Home when the owner chooses.
 // With no library yet, Add a library leads and Go to Home follows.
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import iconUrl from "../brand/icon.svg";
+import { count } from "../format";
+import { t } from "../i18n";
 import { scanned } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
@@ -13,13 +16,14 @@ import { buttonClass, Skeleton } from "../ui";
 
 /** What's read now: movie libraries, for this version; the others later. */
 function reading(found: number, others: number): string {
-  const what = others > 0 ? "movie " : "";
-  const libraries = found === 1 ? `your ${what}library` : `your ${found} ${what}libraries`;
-  const later = others > 0 ? ` ${others === 1 ? "Your other library fills" : "Your other libraries fill"} in a later version.` : "";
-  return `It's reading ${libraries} now. Films arrive on Home as they're found, and each plays as soon as it's there.${later}`;
+  const shown = { count: found, shown: count(found) };
+  return others > 0
+    ? t("setup:ready.readingLater", { reading: t("setup:ready.readingMovies", shown), later: t("setup:ready.later", { count: others }) })
+    : t("setup:ready.reading", { reading: t("setup:ready.readingAll", shown) });
 }
 
 export function Ready() {
+  const { t } = useTranslation("setup");
   const server = useQuery(serverQuery);
   const libraries = useQuery(librariesQuery);
   const name = server.data?.name || "Bosh";
@@ -29,10 +33,10 @@ export function Ready() {
   const button = "min-h-12 rounded-full px-6 text-base max-wide:w-full";
   return (
     <Door appearance arrival>
-      <title>{`Ready · ${name}`}</title>
+      <title>{t("ready.pageTitle", { name })}</title>
       <Panel className="mx-auto max-w-[36rem] text-center">
         <img className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md" src={iconUrl} width={88} height={88} alt="" />
-        <Title className="text-title">{`${name} is ready`}</Title>
+        <Title className="text-title">{t("ready.title", { name })}</Title>
         {libraries.isPending ? (
           <Skeleton className="mx-auto mt-3 h-14 w-full max-w-[34rem]" />
         ) : found > 0 ? (
@@ -42,34 +46,33 @@ export function Ready() {
             </Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/" className={buttonClass("primary", button)}>
-                Go to Home
+                {t("ready.goHome")}
               </Link>
             </div>
           </>
         ) : items.length > 0 ? (
           <>
             <Lede className="mx-auto max-w-[34rem]">
-              Bosh reads movie libraries for now, so {items.length === 1 ? "yours fills" : "yours fill"} in a later version.
-              Add a movie library, and Home fills as Bosh reads it.
+              {t("ready.notYet", { count: items.length })}
             </Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/settings/libraries/new" className={buttonClass("primary", button)}>
-                Add a library
+                {t("ready.add")}
               </Link>
               <Link to="/" className={buttonClass("secondary", button)}>
-                Go to Home
+                {t("ready.goHome")}
               </Link>
             </div>
           </>
         ) : (
           <>
-            <Lede className="mx-auto max-w-[34rem]">Add a library, a folder of films or shows, and Home fills as Bosh reads it.</Lede>
+            <Lede className="mx-auto max-w-[34rem]">{t("ready.none")}</Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/settings/libraries/new" className={buttonClass("primary", button)}>
-                Add a library
+                {t("ready.add")}
               </Link>
               <Link to="/" className={buttonClass("secondary", button)}>
-                Go to Home
+                {t("ready.goHome")}
               </Link>
             </div>
           </>

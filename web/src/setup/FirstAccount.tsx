@@ -8,9 +8,11 @@
 // sent again with the account; if it's gone wrong since (the server
 // restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Navigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
+import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
@@ -36,12 +38,10 @@ export function formatCode(typed: string): string {
 /** Why a code can't be sent, before sending it. */
 function codeProblem(code: string): string | undefined {
   const raw = code.replace(/-/g, "");
-  if (raw.length !== 12) return "Enter all 12 characters of the code.";
-  if (!codeLetters.test(raw)) return "That isn't a setup code. Codes use letters and the numbers 2 to 9.";
+  if (raw.length !== 12) return t("setup:account.codeLength");
+  if (!codeLetters.test(raw)) return t("setup:account.notACode");
   return undefined;
 }
-
-const wrongCode = "That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.";
 
 /** What a refused code says: wrong, beside the field; locked, above it. */
 type Refused = { wrong: true } | { locked: string; until: number | null } | { problem: string };
@@ -51,7 +51,7 @@ function refusal(error: unknown): Refused | null {
   if (error.status === 403) return { wrong: true };
   if (error.status === 429)
     return error.retryAfter
-      ? { locked: `Too many tries. ${tryAgainIn(error.retryAfter)}`, until: Date.now() + error.retryAfter * 1000 }
+      ? { locked: t("setup:account.tooMany", { wait: tryAgainIn(error.retryAfter) }), until: Date.now() + error.retryAfter * 1000 }
       : { locked: error.message, until: null };
   return { problem: error.message };
 }
@@ -69,6 +69,7 @@ async function checkCode(code: string): Promise<void> {
 
 export function FirstAccount() {
   const client = useQueryClient();
+  const { t } = useTranslation("setup");
   const say = useSay();
   // The link in the server's log carries the code (`/setup?code=…`); it's
   // taken out of the address bar, so it isn't left on screen or copied on.
@@ -90,7 +91,7 @@ export function FirstAccount() {
   const check = async (sent: string, link: boolean) => {
     setChecking(true);
     setRefused(null);
-    say("Checking…");
+    say(t("account.checking"));
     try {
       await checkCode(sent);
       setFromLink(link);
@@ -110,7 +111,6 @@ export function FirstAccount() {
     checked.current = true;
     void check(linked, true);
     // Once, for the code the page opened with.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked]);
 
   // Someone else finished setting up first: sign in instead.
@@ -121,7 +121,7 @@ export function FirstAccount() {
 
   return (
     <Door side={<Steps at={stage} progress={null} />} appearance steps screen={stage}>
-      <title>{stage === "code" ? "Setup code · Setup · Bosh" : "Your account · Setup · Bosh"}</title>
+      <title>{stage === "code" ? t("account.codePageTitle") : t("account.accountPageTitle")}</title>
       {stage === "code" ? (
         <CodeStep
           code={code}
@@ -160,20 +160,16 @@ export function FirstAccount() {
   );
 }
 
-/** Where the code is, one way of running Bosh at a time. */
-const ways = [
-  { id: "docker", name: "Docker" },
-  { id: "service", name: "Service" },
-  { id: "hand", name: "Started by hand" },
-] as const;
-type Way = (typeof ways)[number]["id"];
+/** Where the code is, one way of running Bosh at a time; their names are `setup:account.ways`. */
+const ways = ["docker", "service", "hand"] as const;
+type Way = (typeof ways)[number];
 const wayKey = "bosh-where";
 
 /** How the owner said Bosh runs, as setup's code step kept it. */
 export function keptWay(): Way {
   try {
     const kept = localStorage.getItem(wayKey);
-    return ways.some((w) => w.id === kept) ? (kept as Way) : "docker";
+    return ways.some((w) => w === kept) ? (kept as Way) : "docker";
   } catch {
     return "docker";
   }
@@ -187,6 +183,7 @@ function CodeStep(props: {
   onSubmit: () => void;
   onUnlocked: () => void;
 }) {
+  const { t } = useTranslation("setup");
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const field = useRef<HTMLDivElement>(null);
   const noticeId = useId();
@@ -212,8 +209,8 @@ function CodeStep(props: {
   };
   return (
     <Panel width="wide">
-      <Title>Enter the setup code</Title>
-      <Lede>Bosh prints a setup code in its log when it starts. It proves you're the one running the server.</Lede>
+      <Title>{t("account.codeTitle")}</Title>
+      <Lede>{t("account.codeLede")}</Lede>
       <div role="alert" id={noticeId} className={refused && !wrong ? "mt-6" : undefined}>
         {refused && "locked" in refused && <Notice tone="problem" title={refused.locked} live={false} />}
         {refused && "problem" in refused && <Notice tone="problem" title={refused.problem} live={false} />}
@@ -222,18 +219,18 @@ function CodeStep(props: {
       <form onSubmit={submit} noValidate aria-busy={props.checking || undefined}>
         <div ref={field}>
           <Field
-            label="Setup code"
+            label={t("account.codeLabel")}
             name="code"
             className="setup-code"
-            placeholder="XXXX-XXXX-XXXX"
+            placeholder={t("account.codePlaceholder")}
             autoComplete="off"
             autoCapitalize="characters"
             autoCorrect="off"
             spellCheck={false}
             value={props.code}
             readOnly={props.checking}
-            error={problem ?? (wrong ? wrongCode : undefined)}
-            hint="Dashes and capitals don't matter. You can paste the whole log line."
+            error={problem ?? (wrong ? t("account.wrongCode") : undefined)}
+            hint={t("account.codeHint")}
             onChange={(event) => {
               props.setCode(formatCode(event.target.value));
               setProblem(undefined);
@@ -244,11 +241,11 @@ function CodeStep(props: {
           <Button
             type="submit"
             kind="primary"
-            busy={props.checking && "Checking…"}
+            busy={props.checking && t("account.checking")}
             aria-disabled={locked || undefined}
             className="min-h-12 px-6 text-base max-wide:w-full"
           >
-            Continue
+            {t("account.continue")}
           </Button>
         </div>
       </form>
@@ -258,6 +255,7 @@ function CodeStep(props: {
 
 /** Where to find the code: one way of running at a time, the line to look for, and that a restart makes a new one. */
 function WhereToFind() {
+  const { t } = useTranslation("setup");
   const say = useSay();
   const [way, setWay] = useState<Way>(keptWay);
   const [copied, setCopied] = useState(false);
@@ -281,22 +279,22 @@ function WhereToFind() {
   return (
     <section aria-labelledby={titleId} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
       <h2 id={titleId} className="font-sans text-md font-semibold tracking-normal">
-        Where to find the code
+        {t("account.whereTitle")}
       </h2>
       <fieldset className="mt-3.5 min-w-0 border-0 p-0">
-        <legend className="mb-2 p-0 text-sm font-medium text-ink-soft">How do you run Bosh?</legend>
+        <legend className="mb-2 p-0 text-sm font-medium text-ink-soft">{t("account.howRun")}</legend>
         <div className="inline-grid max-w-full auto-cols-fr grid-flow-col gap-0.5 rounded-md bg-well p-1">
           {ways.map((w) => (
             <label
-              key={w.id}
+              key={w}
               className={cx(
                 "flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-sm px-3.5 py-1.5 text-center text-sm font-medium",
                 "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus has-[:focus-visible]:outline-offset-1",
-                way === w.id ? "border border-line-control bg-raised text-primary-strong shadow-xs" : "text-ink-soft hover:text-ink",
+                way === w ? "border border-line-control bg-raised text-primary-strong shadow-xs" : "text-ink-soft hover:text-ink",
               )}
             >
-              <input type="radio" name={name} value={w.id} checked={way === w.id} className="sr-only" onChange={() => choose(w.id)} />
-              {w.name}
+              <input type="radio" name={name} value={w} checked={way === w} className="sr-only" onChange={() => choose(w)} />
+              {t(`account.ways.${w}`)}
             </label>
           ))}
         </div>
@@ -304,7 +302,7 @@ function WhereToFind() {
       <p className="mt-3 flex flex-wrap items-center gap-2 text-base">
         {way === "docker" ? (
           <>
-            Run <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">docker logs bosh</code>
+            <Trans t={t} i18nKey="account.runDocker" components={{ code: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink" /> }} />
             {clipboard && (
               <button
                 type="button"
@@ -313,50 +311,53 @@ function WhereToFind() {
                   clipboard.writeText("docker logs bosh").then(
                     () => {
                       setCopied(true);
-                      say("Copied");
+                      say(t("account.copied"));
                     },
-                    () => say("The browser didn't let Bosh copy it. Select the command to copy it."),
+                    () => say(t("account.copyRefused")),
                   );
                 }}
               >
                 <Icon name="copy" className="size-3.5" />
-                <span>{copied ? "Copied" : "Copy"}</span>
+                <span>{copied ? t("account.copied") : t("account.copy")}</span>
               </button>
             )}
           </>
         ) : way === "service" ? (
           <>
-            In its log file, <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">logs/bosh.log</code> in the
-            server's data folder.
+            <Trans t={t} i18nKey="account.inLogFile" components={{ code: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink" /> }} />
           </>
         ) : (
-          "In the terminal you started it from."
+          t("account.inTerminal")
         )}
       </p>
-      <p className="mt-3 text-base text-ink-soft">Look for this line:</p>
+      <p className="mt-3 text-base text-ink-soft">{t("account.lookFor")}</p>
       <pre className="mt-1.5 rounded-sm bg-well px-3 py-2.5 font-mono text-sm leading-relaxed break-words whitespace-pre-wrap text-ink-soft">
+        {/* The server's log line, quoted as it prints it: its log is in English. */}
+        {/* eslint-disable bosh/no-literal-words */}
         <code>
           Bosh has no account yet: open http://localhost:2674/setup?code=… to make the first one (… the setup code is{" "}
           <mark className="rounded-xs bg-tint px-1 py-px font-semibold whitespace-nowrap text-primary-strong">XXXX-XXXX-XXXX</mark>, …)
         </code>
+        {/* eslint-enable bosh/no-literal-words */}
       </pre>
-      <p className="mt-3 text-base text-ink-soft">Open the link in that line, or type its code below.</p>
-      <p className="mt-2.5 text-sm text-muted">Restarting the server makes a new code, so use the newest line.</p>
+      <p className="mt-3 text-base text-ink-soft">{t("account.openLink")}</p>
+      <p className="mt-2.5 text-sm text-muted">{t("account.restartNewCode")}</p>
     </section>
   );
 }
 
 /** Password rules, checked as they're typed; "common" only the server can say. */
 function Rules(props: { id: string; password: string; name: string; turnedDown: string | null }) {
+  const { t } = useTranslation("setup");
   const chars = [...props.password].length;
   const length: Mark = !chars ? "" : chars > 256 ? "failed" : chars >= 8 ? "met" : "";
   const notName: Mark = !chars ? "" : props.name.trim() && props.password.trim().toLowerCase() === props.name.trim().toLowerCase() ? "failed" : "met";
   const common: Mark = props.password && props.password === props.turnedDown ? "failed" : "";
   return (
-    <ul id={props.id} aria-label="Password rules" className="mt-2 grid gap-1 text-sm text-muted">
-      <Rule mark={length}>{chars > 256 ? "At most 256 characters" : "At least 8 characters"}</Rule>
-      <Rule mark={notName}>Not your sign-in name</Rule>
-      <Rule mark={common}>{common ? "Not a common password" : "Not a common password (checked when you continue)"}</Rule>
+    <ul id={props.id} aria-label={t("account.rules.label")} className="mt-2 grid gap-1 text-sm text-muted">
+      <Rule mark={length}>{chars > 256 ? t("account.rules.atMost") : t("account.rules.atLeast")}</Rule>
+      <Rule mark={notName}>{t("account.rules.notName")}</Rule>
+      <Rule mark={common}>{common ? t("account.rules.notCommon") : t("account.rules.notCommonChecked")}</Rule>
     </ul>
   );
 }
@@ -364,6 +365,7 @@ function Rules(props: { id: string; password: string; name: string; turnedDown: 
 type Mark = "met" | "failed" | "";
 
 function Rule({ mark, children }: { mark: Mark; children: string }) {
+  const { t } = useTranslation("setup");
   return (
     <li className={cx("flex items-center gap-2", mark === "met" && "text-ink-soft", mark === "failed" && "font-medium text-danger")}>
       {mark === "met" ? (
@@ -376,7 +378,7 @@ function Rule({ mark, children }: { mark: Mark; children: string }) {
         </span>
       )}
       <span>
-        <span className="sr-only">{mark === "met" ? "Done: " : mark === "failed" ? "Not yet: " : ""}</span>
+        <span className="sr-only">{mark === "met" ? `${t("account.rules.done")} ` : mark === "failed" ? `${t("account.rules.notYet")} ` : ""}</span>
         {children}
       </span>
     </li>
@@ -390,6 +392,7 @@ function AccountStep(props: {
   onAlreadySetUp: () => void;
   onMade: (me: Me) => void;
 }) {
+  const { t } = useTranslation("setup");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [profile, setProfile] = useState("");
@@ -415,7 +418,6 @@ function AccountStep(props: {
     }, Math.max(0, waitUntil - Date.now()));
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitUntil]);
   useEffect(() => {
     if (!failure) return;
@@ -429,7 +431,6 @@ function AccountStep(props: {
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase()) setTurnedDown(password);
     requestAnimationFrame(() => focusFirst(form.current));
     // Once for each answer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failure]);
 
   const submit = (event: FormEvent) => {
@@ -438,17 +439,17 @@ function AccountStep(props: {
     const n = name.trim();
     const chars = [...password].length;
     const now = {
-      name: n ? undefined : "Choose a sign-in name.",
+      name: n ? undefined : t("account.chooseName"),
       password: !password
-        ? "Choose a password."
+        ? t("account.choosePassword")
         : chars < 8
-          ? "Use at least 8 characters."
+          ? t("account.useAtLeast")
           : chars > 256
-            ? "Use at most 256 characters."
+            ? t("account.useAtMost")
             : n && password.trim().toLowerCase() === n.toLowerCase()
-              ? "Your password can't be your sign-in name."
+              ? t("account.notYourName")
               : password === turnedDown
-                ? "That's a common password, so it's easy to guess. Choose another."
+                ? t("account.common")
                 : undefined,
     };
     setProblems(now);
@@ -456,20 +457,18 @@ function AccountStep(props: {
     make.mutate({ name: n, password, profile_name: profile.trim() || null });
   };
   const other = make.error && !(failure && (Object.keys(failure.fields).length > 0 || [403, 409, 429].includes(failure.status)));
-  const said = waiting && failure ? `Too many tries. ${tryAgainIn(failure.retryAfter!)}` : other ? make.error?.message : undefined;
+  const said = waiting && failure ? t("account.tooMany", { wait: tryAgainIn(failure.retryAfter!) }) : other ? make.error?.message : undefined;
   return (
     <Panel>
-      <Title>Create your account</Title>
-      <Lede>This is the owner's account. It manages the server and everyone you invite.</Lede>
-      {props.fromLink && (
-        <Notice tone="good" title="The setup code came with the link, so that step is done." className="mt-6" />
-      )}
+      <Title>{t("account.title")}</Title>
+      <Lede>{t("account.lede")}</Lede>
+      {props.fromLink && <Notice tone="good" title={t("account.fromLink")} className="mt-6" />}
       <div role="alert" className={said ? "mt-6" : undefined}>
         {said && <Notice tone="problem" title={said} live={false} />}
       </div>
       <form ref={form} onSubmit={submit} noValidate aria-busy={make.isPending || undefined} className="mt-8 flex flex-col gap-5">
         <Field
-          label="Sign-in name"
+          label={t("account.name")}
           name="name"
           autoComplete="username"
           autoCapitalize="none"
@@ -478,7 +477,7 @@ function AccountStep(props: {
           value={name}
           readOnly={make.isPending}
           error={problems.name}
-          hint="You'll type it to sign in. Capitals don't matter."
+          hint={t("account.nameHint")}
           onChange={(event) => {
             setName(event.target.value);
             setProblems((was) => ({ ...was, name: undefined }));
@@ -486,7 +485,7 @@ function AccountStep(props: {
         />
         <div>
           <Field
-            label="Password"
+            label={t("account.password")}
             name="password"
             type="password"
             autoComplete="new-password"
@@ -502,7 +501,7 @@ function AccountStep(props: {
           <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
         </div>
         <Field
-          label="Profile name (optional)"
+          label={t("account.profile")}
           name="profile_name"
           autoComplete="nickname"
           required={false}
@@ -510,18 +509,18 @@ function AccountStep(props: {
           placeholder={name.trim()}
           readOnly={make.isPending}
           error={problems.profile_name}
-          hint="What Home calls you. Leave it empty to use your sign-in name."
+          hint={t("account.profileHint")}
           onChange={(event) => setProfile(event.target.value)}
         />
         <div className="mt-3">
           <Button
             type="submit"
             kind="primary"
-            busy={make.isPending && "Creating your account…"}
+            busy={make.isPending && t("account.creating")}
             aria-disabled={waitUntil !== null || undefined}
             className="min-h-12 px-6 text-base max-wide:w-full"
           >
-            Create account
+            {t("account.create")}
           </Button>
         </div>
       </form>

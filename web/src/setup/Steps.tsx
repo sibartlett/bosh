@@ -3,11 +3,14 @@
 // of 5" with the step's name and a bar. Once the owner's account exists,
 // the later steps can be visited in any order, and "Finish setup later"
 // goes Home.
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { cx, Icon } from "../ui";
-import { finishLater, isLaterStep, stepIndex, steps, type Progress, type StepId } from "./progress";
+import { count } from "../format";
+import { finishLater, isLaterStep, stepIndex, stepName, stepRail, steps, type Progress, type StepId } from "./progress";
 
 export function Steps({ at, progress }: { at: StepId; progress: Progress | null }) {
+  const { t } = useTranslation("setup");
   const current = stepIndex(at);
   // The account made: the later steps open.
   const opened = current >= 2;
@@ -20,8 +23,8 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
   };
   const now = steps[current]!;
   return (
-    <nav aria-label="Setup" className="w-full">
-      <p className="mx-3 mb-1.5 text-xs font-medium text-muted max-wide:hidden">Setup</p>
+    <nav aria-label={t("rail.label")} className="w-full">
+      <p className="mx-3 mb-1.5 text-xs font-medium text-muted max-wide:hidden">{t("rail.label")}</p>
       <ol className="grid gap-1 max-wide:hidden">
         {steps.map((step, i) => {
           const marked = state(step.id, i);
@@ -38,24 +41,24 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
               {marked === "done" ? (
                 <>
                   <Icon name="check" className="size-3.5 stroke-[2.4]" />
-                  <span className="sr-only">Done: </span>
+                  <span className="sr-only">{`${t("rail.done")} `}</span>
                 </>
               ) : marked === "skipped" ? (
                 <>
                   <Icon name="skip" className="size-3.5 stroke-2" />
-                  <span className="sr-only">Skipped: </span>
+                  <span className="sr-only">{`${t("rail.skippedMark")} `}</span>
                 </>
               ) : (
-                i + 1
+                count(i + 1)
               )}
             </span>
           );
           const text = (
             <span className="grid min-w-0">
-              {step.rail ?? step.name}
+              {stepRail(step.id)}
               {marked === "skipped" && (
                 <span className="text-xs font-normal text-muted" aria-hidden="true">
-                  Skipped
+                  {t("rail.skipped")}
                 </span>
               )}
             </span>
@@ -89,7 +92,12 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
       </ol>
       <p className="flex flex-wrap items-center gap-3 text-sm font-medium text-ink-soft wide:hidden">
         <span>
-          Step {current + 1} of {steps.length}: <span className="font-semibold text-ink">{now.name}</span>
+          <Trans
+            t={t}
+            i18nKey="rail.stepOf"
+            values={{ at: count(current + 1), all: count(steps.length) }}
+            components={{ name: <span className="font-semibold text-ink">{stepName(now.id)}</span> }}
+          />
         </span>
         <span className="flex flex-1 gap-1" aria-hidden="true">
           {steps.map((step, i) => {
@@ -109,14 +117,14 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
       {opened && (
         <>
           <p className="mx-3 mt-4 text-sm text-muted [text-wrap:pretty] max-wide:mx-0 max-wide:mt-1.5 max-wide:text-xs">
-            Skip any of these and find them later in Settings.
+            {t("rail.skipAny")}
           </p>
           <Link
             to="/"
             onClick={() => finishLater(true)}
             className="mx-3 mt-3 inline-block text-sm font-medium text-ink-soft max-wide:mx-0 max-wide:mt-2"
           >
-            Finish setup later
+            {t("rail.finishLater")}
           </Link>
         </>
       )}

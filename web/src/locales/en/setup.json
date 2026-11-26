@@ -1,1 +1,187 @@
-{}
+{
+  "account": {
+    "codeLength": "Enter all 12 characters of the code.",
+    "notACode": "That isn't a setup code. Codes use letters and the numbers 2 to 9.",
+    "wrongCode": "That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.",
+    "tooMany": "Too many tries. {{wait}}",
+    "checking": "Checking…",
+    "codePageTitle": "Setup code · Setup · Bosh",
+    "accountPageTitle": "Your account · Setup · Bosh",
+    "ways": {
+      "docker": "Docker",
+      "service": "Service",
+      "hand": "Started by hand"
+    },
+    "codeTitle": "Enter the setup code",
+    "codeLede": "Bosh prints a setup code in its log when it starts. It proves you're the one running the server.",
+    "codeLabel": "Setup code",
+    "codeHint": "Dashes and capitals don't matter. You can paste the whole log line.",
+    "continue": "Continue",
+    "whereTitle": "Where to find the code",
+    "howRun": "How do you run Bosh?",
+    "runDocker": "Run <code>docker logs bosh</code>",
+    "copied": "Copied",
+    "copyRefused": "The browser didn't let Bosh copy it. Select the command to copy it.",
+    "copy": "Copy",
+    "inLogFile": "In its log file, <code>logs/bosh.log</code> in the server's data folder.",
+    "inTerminal": "In the terminal you started it from.",
+    "lookFor": "Look for this line:",
+    "openLink": "Open the link in that line, or type its code below.",
+    "restartNewCode": "Restarting the server makes a new code, so use the newest line.",
+    "rules": {
+      "label": "Password rules",
+      "atMost": "At most 256 characters",
+      "atLeast": "At least 8 characters",
+      "notName": "Not your sign-in name",
+      "notCommon": "Not a common password",
+      "notCommonChecked": "Not a common password (checked when you continue)",
+      "done": "Done:",
+      "notYet": "Not yet:"
+    },
+    "chooseName": "Choose a sign-in name.",
+    "choosePassword": "Choose a password.",
+    "useAtLeast": "Use at least 8 characters.",
+    "useAtMost": "Use at most 256 characters.",
+    "notYourName": "Your password can't be your sign-in name.",
+    "common": "That's a common password, so it's easy to guess. Choose another.",
+    "title": "Create your account",
+    "lede": "This is the owner's account. It manages the server and everyone you invite.",
+    "fromLink": "The setup code came with the link, so that step is done.",
+    "name": "Sign-in name",
+    "nameHint": "You'll type it to sign in. Capitals don't matter.",
+    "password": "Password",
+    "profile": "Profile name (optional)",
+    "profileHint": "What Home calls you. Leave it empty to use your sign-in name.",
+    "creating": "Creating your account…",
+    "create": "Create account",
+    "codePlaceholder": "XXXX-XXXX-XXXX"
+  },
+  "steps": {
+    "code": {
+      "name": "Setup code",
+      "inSentence": "setup code"
+    },
+    "account": {
+      "name": "Your account",
+      "inSentence": "your account",
+      "rail": "Account"
+    },
+    "server": {
+      "name": "Your server",
+      "inSentence": "your server",
+      "rail": "Server",
+      "later": "Settings → Server"
+    },
+    "libraries": {
+      "name": "Libraries",
+      "inSentence": "libraries",
+      "later": "Settings → Libraries"
+    },
+    "playback": {
+      "name": "Playback",
+      "inSentence": "playback",
+      "later": "Settings → Playback"
+    }
+  },
+  "rail": {
+    "label": "Setup",
+    "done": "Done:",
+    "skippedMark": "Skipped:",
+    "skipped": "Skipped",
+    "stepOf": "Step {{at}} of {{all}}: <name/>",
+    "skipAny": "Skip any of these and find them later in Settings.",
+    "finishLater": "Finish setup later"
+  },
+  "skippedStep": "Skipped {{step}}.",
+  "pageTitle": "{{step}} · Setup · Bosh",
+  "welcomeBack": "Welcome back.",
+  "picksUp": "Setup picks up where you left off, with {{steps}} still to go.",
+  "itsIn": "It's in {{where}} whenever you want it.",
+  "skipForNow": "Skip for now",
+  "loading": "Loading…",
+  "playback": {
+    "skipped": "You skipped {{steps}}. Skipped steps wait in Settings.",
+    "title": "Playback",
+    "lede": "When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.",
+    "finish": "Finish setup",
+    "finishing": "Finishing setup…",
+    "noTranscoder": "The transcoder isn't answering.",
+    "tryingAgain": "Trying again…",
+    "tryAgain": "Try again",
+    "noTranscoderMore": "Bosh starts it again by itself, and its log says why it stopped. Files a device can play as they are still play.",
+    "slow": "Converting 4K is slow without a hardware encoder.",
+    "passIn": "If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).",
+    "atOnce": "At once",
+    "conversions": "Video conversions",
+    "conversionsHardware": "4 with a hardware encoder. Each one plays to one device.",
+    "conversionsCores": "1 for every 4 cores without a hardware encoder. Each one plays to one device.",
+    "streams": "All streams",
+    "streamsHint": "Twice the conversions, since playing a file as it is, or converting only its sound, costs little.",
+    "fewer": "All streams can't be fewer than the video conversions.",
+    "found": {
+      "title": "What Bosh found",
+      "transcoder": "Transcoder",
+      "running": "Running, version {{version}}",
+      "encoder": "Video encoder",
+      "noEncoder": "None found, so the processor converts",
+      "processor": "Processor",
+      "cores_one": "{{shown}} core",
+      "cores_other": "{{shown}} cores"
+    }
+  },
+  "ready": {
+    "reading": "{{reading}} Films arrive on Home as they're found, and each plays as soon as it's there.",
+    "readingLater": "{{reading}} Films arrive on Home as they're found, and each plays as soon as it's there. {{later}}",
+    "readingAll_one": "It's reading your library now.",
+    "readingAll_other": "It's reading your {{shown}} libraries now.",
+    "readingMovies_one": "It's reading your movie library now.",
+    "readingMovies_other": "It's reading your {{shown}} movie libraries now.",
+    "later_one": "Your other library fills in a later version.",
+    "later_other": "Your other libraries fill in a later version.",
+    "pageTitle": "Ready · {{name}}",
+    "title": "{{name}} is ready",
+    "goHome": "Go to Home",
+    "add": "Add a library",
+    "notYet_one": "Bosh reads movie libraries for now, so yours fills in a later version. Add a movie library, and Home fills as Bosh reads it.",
+    "notYet_other": "Bosh reads movie libraries for now, so yours fill in a later version. Add a movie library, and Home fills as Bosh reads it.",
+    "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it."
+  },
+  "libraries": {
+    "titleSome": "Your libraries",
+    "titleNone": "Add a library",
+    "ledeSome": "Bosh starts reading these as soon as they're added. You can add more now, or later in Settings.",
+    "ledeNone": "A library is a kind of media and the folders it's in. Start with one: you can add more now, or later in Settings.",
+    "added": "Libraries added",
+    "emptyHome": "Home stays empty until you add a library in Settings.",
+    "continue": "Continue",
+    "another": "Add another library",
+    "docker": {
+      "title": "Bosh runs in Docker, so it sees only the folders you mount into its container.",
+      "mount": "If your media isn't listed, stop the container, add your media folder as a volume, then start it again and choose <code>/media</code> here. For example:",
+      "example": "-v /path/to/media:/media:ro",
+      "compose": "In Docker Compose, the same goes under <code>volumes:</code>."
+    }
+  },
+  "server": {
+    "title": "Your server",
+    "lede": "Name it, and choose the language and country Bosh uses for titles, summaries, age ratings and streaming services.",
+    "fanart": "Artwork also comes from fanart.tv.",
+    "suggested": "{{name}}'s server",
+    "name": "Name",
+    "nameMissing": "Name your server, or skip this step to name it later.",
+    "nameHint": "People see it when they sign in, and in their apps.",
+    "language": "Language for titles and summaries",
+    "country": "Country",
+    "fromBrowser": "Found from this browser's settings.",
+    "key": {
+      "title": "Details for movies and shows",
+      "why": "This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.",
+      "get": "Get a key at themoviedb.org",
+      "newTab": "(opens in a new tab)",
+      "label": "TMDB API key (optional)",
+      "hint": "Without one, shows match by name from TVmaze, and movies wait in Needs a match until you add a key in Settings → Connections."
+    },
+    "continue": "Continue",
+    "saving": "Saving…"
+  }
+}

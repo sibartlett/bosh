@@ -6,20 +6,23 @@
 // holds the same later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { andList, count } from "../format";
 import type { components } from "../schema";
 import { aboutFields, asError, fieldError } from "../settings/common";
 import { LimitStepper, limitShown } from "../settings/limits";
 import { playbackQuery } from "../settings/PlaybackArea";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, cx, Icon, Notice, Problem, Skeleton, type IconName } from "../ui";
-import { stepOf } from "./progress";
-import { listed, StepActions, type StepProps } from "./SetupPage";
+import { stepInSentence } from "./progress";
+import { StepActions, type StepProps } from "./SetupPage";
 
 type View = components["schemas"]["PlaybackSettingsView"];
 type Transcoder = components["schemas"]["TranscoderView"];
 
-/** Hardware encoders by FFmpeg's suffix, as people know them. */
+/** Hardware encoders by FFmpeg's suffix, as people know them: their makers' names, the same in every language. */
+/* eslint-disable bosh/no-literal-words -- encoders' names */
 const encoders: [RegExp, string][] = [
   [/_qsv$/, "Intel Quick Sync"],
   [/_nvenc$/, "NVIDIA NVENC"],
@@ -29,6 +32,7 @@ const encoders: [RegExp, string][] = [
   [/_v4l2m2m$/, "V4L2"],
   [/_mf$/, "Media Foundation"],
 ];
+/* eslint-enable bosh/no-literal-words */
 
 /** The hardware encoders found, by name, each once ("Intel Quick Sync"). */
 export function encoderNames(hardware: string[]): string[] {
@@ -37,15 +41,14 @@ export function encoderNames(hardware: string[]): string[] {
 }
 
 export function PlaybackStep(props: StepProps) {
+  const { t } = useTranslation("setup");
   const settings = useQuery(playbackQuery);
-  const skipped = props.progress.skipped.filter((s) => s !== "playback").map((s) => stepOf(s).name.toLowerCase());
+  const skipped = props.progress.skipped.filter((s) => s !== "playback").map(stepInSentence);
+  const skippedLine = skipped.length > 0 ? t("playback.skipped", { steps: andList(skipped) }) : undefined;
   return (
     <Panel>
-      <Title>Playback</Title>
-      <Lede>
-        When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how
-        much Bosh will take on at once.
-      </Lede>
+      <Title>{t("playback.title")}</Title>
+      <Lede>{t("playback.lede")}</Lede>
       {props.notice}
       {settings.error && (
         <>
@@ -58,10 +61,8 @@ export function PlaybackStep(props: StepProps) {
                 props.leave();
               }}
             >
-              {skipped.length > 0 && (
-                <p className="mt-6 text-sm text-muted">You skipped {listed(skipped)}. Skipped steps wait in Settings.</p>
-              )}
-              <StepActions main="Finish setup" />
+              {skippedLine && <p className="mt-6 text-sm text-muted">{skippedLine}</p>}
+              <StepActions main={t("playback.finish")} />
             </form>
           )}
         </>
@@ -73,9 +74,7 @@ export function PlaybackStep(props: StepProps) {
           view={settings.data}
           retrying={settings.isFetching}
           retry={() => void settings.refetch()}
-          skippedLine={
-            skipped.length > 0 ? `You skipped ${listed(skipped)}. Skipped steps wait in Settings.` : undefined
-          }
+          skippedLine={skippedLine}
         />
       )}
     </Panel>
@@ -86,6 +85,7 @@ function PlaybackForm(
   props: StepProps & { view: View; retrying: boolean; retry: () => void; skippedLine?: string },
 ) {
   const client = useQueryClient();
+  const { t } = useTranslation("setup");
   const { view } = props;
   const transcoder = view.transcoder ?? null;
   const [conversions, setConversions] = useState(() => limitShown(view.video_conversions));
@@ -118,22 +118,21 @@ function PlaybackForm(
         <Notice
           tone="problem"
           alert
-          title="The transcoder isn't answering."
+          title={t("playback.noTranscoder")}
           className="mt-6"
           action={
-            <Button kind="secondary" busy={props.retrying && "Trying again…"} onClick={props.retry}>
-              Try again
+            <Button kind="secondary" busy={props.retrying && t("playback.tryingAgain")} onClick={props.retry}>
+              {t("playback.tryAgain")}
             </Button>
           }
         >
-          Bosh starts it again by itself, and its log says why it stopped. Files a device can play as they are still play.
+          {t("playback.noTranscoderMore")}
         </Notice>
       )}
       {transcoder && hardware.length === 0 && (
-        <Notice tone="trouble" title="Converting 4K is slow without a hardware encoder." className="mt-6">
+        <Notice tone="trouble" title={t("playback.slow")} className="mt-6">
           <p>
-            If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with{" "}
-            <code className="font-mono">--device /dev/dri</code> (Intel and AMD) or <code className="font-mono">--gpus all</code> (NVIDIA).
+            <Trans t={t} i18nKey="playback.passIn" components={{ code: <code className="font-mono" /> }} />
           </p>
         </Notice>
       )}
@@ -141,15 +140,13 @@ function PlaybackForm(
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
           <fieldset className="mt-8 min-w-0 border-0 p-0">
-            <legend className="p-0 font-sans text-md font-semibold">At once</legend>
+            <legend className="p-0 font-sans text-md font-semibold">{t("playback.atOnce")}</legend>
             <div className="mt-4 flex flex-col gap-4">
               <LimitStepper
-                label="Video conversions"
+                label={t("playback.conversions")}
                 limit={view.video_conversions}
                 value={conversions}
-                hint={() =>
-                  `${hardware.length > 0 ? "4 with a hardware encoder." : "1 for every 4 cores without a hardware encoder."} Each one plays to one device.`
-                }
+                hint={() => (hardware.length > 0 ? t("playback.conversionsHardware") : t("playback.conversionsCores"))}
                 error={fieldError(save.error, "video_conversions")}
                 onChange={(n) => {
                   setConversions(n);
@@ -157,11 +154,11 @@ function PlaybackForm(
                 }}
               />
               <LimitStepper
-                label="All streams"
+                label={t("playback.streams")}
                 limit={view.streams}
                 value={streams}
-                hint={() => "Twice the conversions, since playing a file as it is, or converting only its sound, costs little."}
-                error={fewer ? "All streams can't be fewer than the video conversions." : fieldError(save.error, "streams")}
+                hint={() => t("playback.streamsHint")}
+                error={fewer ? t("playback.fewer") : fieldError(save.error, "streams")}
                 onChange={(n) => {
                   setStreams(n);
                   setFewer(false);
@@ -172,27 +169,28 @@ function PlaybackForm(
         )}
         {save.error && !aboutFields(save.error) && <Problem className="mt-6" error={asError(save.error)} />}
         {props.skippedLine && <p className="mt-6 text-sm text-muted">{props.skippedLine}</p>}
-        <StepActions main="Finish setup" busy={save.isPending && "Finishing setup…"} />
+        <StepActions main={t("playback.finish")} busy={save.isPending && t("playback.finishing")} />
       </form>
     </>
   );
 }
 
 function Found({ transcoder, hardware }: { transcoder: Transcoder; hardware: string[] }) {
+  const { t } = useTranslation("setup");
   const rows: [string, IconName, string, boolean][] = [
-    ["Transcoder", "check", `Running, version ${transcoder.version}`, true],
+    [t("playback.found.transcoder"), "check", t("playback.found.running", { version: transcoder.version }), true],
     [
-      "Video encoder",
+      t("playback.found.encoder"),
       hardware.length > 0 ? "check" : "minus",
-      hardware.length > 0 ? listed(hardware) : "None found, so the processor converts",
+      hardware.length > 0 ? andList(hardware) : t("playback.found.noEncoder"),
       hardware.length > 0,
     ],
-    ["Processor", "processor", `${transcoder.cores} ${transcoder.cores === 1 ? "core" : "cores"}`, false],
+    [t("playback.found.processor"), "processor", t("playback.found.cores", { count: transcoder.cores, shown: count(transcoder.cores) }), false],
   ];
   return (
     <section aria-labelledby="found-title" className="mt-8 rounded-lg bg-sunken p-6 max-wide:px-4 max-wide:py-5">
       <h2 id="found-title" className="font-sans text-md font-semibold tracking-normal">
-        What Bosh found
+        {t("playback.found.title")}
       </h2>
       <dl className="mt-3">
         {rows.map(([term, icon, value, yes], i) => (

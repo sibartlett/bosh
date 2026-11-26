@@ -9,19 +9,36 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 import type { Me } from "../api";
+import { i18n, t } from "../i18n";
 import { isAdmin } from "../shell";
 
 export type StepId = "code" | "account" | "server" | "libraries" | "playback";
 /** The steps that can be visited in any order once the account exists. */
 export type LaterStep = Exclude<StepId, "code" | "account">;
 
-export const steps: { id: StepId; name: string; rail?: string; later?: string }[] = [
-  { id: "code", name: "Setup code" },
-  { id: "account", name: "Your account", rail: "Account" },
-  { id: "server", name: "Your server", rail: "Server", later: "Settings → Server" },
-  { id: "libraries", name: "Libraries", later: "Settings → Libraries" },
-  { id: "playback", name: "Playback", later: "Settings → Playback" },
-];
+/** The steps in order; their words are `setup:steps.<id>`. */
+export const steps: { id: StepId }[] = [{ id: "code" }, { id: "account" }, { id: "server" }, { id: "libraries" }, { id: "playback" }];
+
+/** A step's name, as a heading: "Your server". */
+export function stepName(id: StepId): string {
+  return t(`setup:steps.${id}.name`);
+}
+
+/** A step's name in the rail beside the steps, shorter where it can be: "Server". */
+export function stepRail(id: StepId): string {
+  const key = `setup:steps.${id}.rail` as const;
+  return i18n.exists(key) ? t(key as `setup:steps.${"account" | "server"}.rail`) : stepName(id);
+}
+
+/** A step's name within a sentence: "your server". */
+export function stepInSentence(id: StepId): string {
+  return t(`setup:steps.${id}.inSentence`);
+}
+
+/** Where a later step waits in Settings: "Settings → Server". */
+export function stepLater(id: LaterStep): string {
+  return t(`setup:steps.${id}.later`);
+}
 
 export const laterSteps: LaterStep[] = ["server", "libraries", "playback"];
 
