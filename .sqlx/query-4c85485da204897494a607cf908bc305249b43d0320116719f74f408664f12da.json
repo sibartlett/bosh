@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision,\n                      COALESCE(held.language, this.language) AS \"language!: String\",\n                      COALESCE(w.rating_country, held.country, this.country) AS \"country!: String\"\n               FROM works w\n               JOIN libraries this ON this.id = ?1\n               LEFT JOIN libraries held ON held.id = (\n                   SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id\n                   WHERE o.work_id = w.id AND l.language = w.language\n                   ORDER BY l.id != ?1, l.id LIMIT 1)\n               WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'\n                 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?2 IS NULL OR w.id > ?2)\n               ORDER BY w.id LIMIT ?3",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision,\n                      COALESCE(held.language, this.language) AS \"language!: String\",\n                      COALESCE(held.country, this.country) AS \"country!: String\"\n               FROM works w\n               JOIN libraries this ON this.id = ?1\n               LEFT JOIN libraries held ON held.id = (\n                   SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id\n                   WHERE o.work_id = w.id AND l.language = w.language\n                   ORDER BY l.country IS NOT w.rating_country, l.id != ?1, l.id LIMIT 1)\n               WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'\n                 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?2 IS NULL OR w.id > ?2)\n               ORDER BY w.id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       false
     ]
   },
-  "hash": "4de968af6ad6c2b806cccf9782130a1b8761d5f9939ad472266effe2907d248c"
+  "hash": "4c85485da204897494a607cf908bc305249b43d0320116719f74f408664f12da"
 }

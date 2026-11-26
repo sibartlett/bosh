@@ -118,7 +118,12 @@ impl Refresher {
         }
         let Some(provider) = crate::provider(&self.connections).await? else {
             refreshed.no_provider = true;
-            refreshed.provider_closed = crate::provider_saved(&self.connections).await?;
+            // Unknown, it's taken as none: a wait, not a failure, which
+            // adding one wakes.
+            refreshed.provider_closed = crate::provider_saved(&self.connections).await.unwrap_or_else(|err| {
+                tracing::warn!("the saved connections can't be read: {err}");
+                false
+            });
             return Ok(());
         };
         let provider = provider.as_ref();
