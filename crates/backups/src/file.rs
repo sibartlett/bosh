@@ -699,7 +699,7 @@ pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<
     if rows.is_empty() {
         return Ok(0);
     }
-    let mut conn = open_write(path).await?;
+    let mut conn = open_write(path, SqliteJournalMode::Delete).await?;
     let result: Result<(), sqlx::Error> = async {
         let mut tx = conn.begin().await?;
         sqlx::query(ENDED_SESSIONS).execute(&mut *tx).await?;
