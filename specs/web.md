@@ -829,8 +829,17 @@ count and History all leave them out, and nothing says they were left out.
 The server's own numbers (the processor, memory, the transcoder's load,
 free space and the dashboard's charts) are the whole machine's, never
 split by account or person, as `/metrics`'s are
-([ops.md](ops.md#metrics)). Tasks never names who caused a job ("someone
-opened it"), only who paused a kind.
+([ops.md](ops.md#metrics)). So they include sessions the viewer can't
+see, and the difference between them and the cards can show that others
+are playing, and how many, never who or what; that's accepted, as it is
+for `/metrics`. Tasks never names who caused a job ("someone opened it"),
+only who paused a kind; a job caused by a hidden account's playback (its
+previews, its season's markers) is counted in its kind with no subject,
+and its id answers as not there to Run now and Cancel. Visibility is
+decided as each answer or event is made: when a role changes, live cards
+that are now hidden end for that viewer, and History is filtered by the
+roles as they are now. A filter naming a hidden profile or device answers
+as an unknown one does.
 
 - **Now playing**: one card per session, newest first:
   - the title's picture, its name and episode, the place and length, and
@@ -926,8 +935,14 @@ opened it"), only who paused a kind.
   the TV's sizes, two cards to a row, reached by the remote, Stop's
   messages chosen from the ready ones without typing.
 
-The routes, all `admin` (confirmed administrators; a tool token with
-`activity` reads them, never stops or changes anything):
+The routes, all `admin` (confirmed administrators). A tool token with
+`activity` reads them, as its maker's profile may see them, with no
+addresses, and free space and Tasks' subjects with no paths (a disk is
+named by what it holds). Stopping a session takes a confirmed web-client
+session or a `manage` token (as Tautulli stops one through the
+Plex-compatible API, [plex.md](plex.md)), each seeing only what its
+profile may; pausing, Run now and Cancel in the queue take only a
+confirmed web-client session:
 
 - `GET /api/v1/activity/sessions`: the sessions the caller may see, each
   with its id; the profile (id, name, picture); the device (name, kind:
@@ -943,8 +958,10 @@ The routes, all `admin` (confirmed administrators; a tool token with
   changed, ended) with the session, filtered by the same rule, and
   `activity_server` every 10 seconds with the server's numbers now.
 - `POST /api/v1/activity/sessions/{id}/stop` with an optional `message`
-  (200 characters at most): `204`, or `not_found` for a session the
-  caller can't see.
+  (200 characters at most, plain text: never HTML or Markdown, with control
+  and direction-override characters taken out; Jellyfin apps get it as a
+  message's text only): `204`, or `not_found` for a session the caller
+  can't see.
 - `GET /api/v1/activity/server`: now and the last hour, a sample every 10
   seconds ([ops.md](ops.md#metrics)).
 - `GET /api/v1/activity/dashboard?range=24h|7d|30d`: each chart's series,
