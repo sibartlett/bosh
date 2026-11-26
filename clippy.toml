@@ -18,4 +18,6 @@ disallowed-methods = [
     { path = "getrandom::u64", reason = "take random numbers from context::Random" },
     { path = "uuid::Uuid::now_v7", reason = "make ids with context::Context::new_id", allow-invalid = true },
     { path = "uuid::Uuid::new_v4", reason = "make ids with context::Context::new_id", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "take the time from context::Clock", allow-invalid = true },
+    { path = "jiff::ZonedDateTime::now", reason = "take the time from context::Clock", allow-invalid = true },
 ]

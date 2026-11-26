@@ -70,7 +70,7 @@
   },
   "server": {
     "title": "Your server",
-    "lede": "Name it, and choose the language and country Bosh uses for titles, summaries, age ratings and streaming services.",
+    "lede": "Name it, then choose the language and country for titles, summaries, age ratings and streaming services, and its time zone.",
     "fanart": "Artwork also comes from fanart.tv.",
     "suggested": "{{name}}'s server",
     "name": "Name",
@@ -78,6 +78,10 @@
     "nameHint": "People see it when they sign in, and in their apps.",
     "language": "Language for titles and summaries",
     "country": "Country",
+    "zone": "Time zone",
+    "zoneHint": "The daily backup and birthday limits follow it.",
+    "zoneFromHost": "From the computer Bosh runs on. The daily backup and birthday limits follow it.",
+    "zoneFromBrowser": "From this browser: the computer Bosh runs on says {{host}}. The daily backup and birthday limits follow it.",
     "fromBrowser": "Found from this browser's settings.",
     "key": {
       "title": "Details for movies and shows",

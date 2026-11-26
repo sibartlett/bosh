@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Choose, fieldError, aboutFields, asError } from "../settings/common";
-import { countryChoices, browserPlace, languageChoices } from "../settings/places";
+import { countryChoices, browserPlace, browserTimeZone, languageChoices, timeZoneChoices } from "../settings/places";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery, integrationsQuery, refusedBecause, TmdbCredit, tmdbOf, useSaveTmdbKey } from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
@@ -59,7 +59,7 @@ export function ServerStep(props: StepProps) {
 
 function ServerForm(
   props: StepProps & {
-    saved: { name?: string | null; language: string; country: string };
+    saved: { name?: string | null; language: string; country: string; time_zone: string; time_zone_set: boolean };
     tmdb: ReturnType<typeof tmdbOf>;
   },
 ) {
@@ -74,6 +74,18 @@ function ServerForm(
   const name = typed ?? t("server.suggested", { name: props.me.profile.name });
   const [language, setLanguage] = useState(guess.language);
   const [country, setCountry] = useState(guess.country);
+  // The server's time zone, the host's until one is set: confirmed here.
+  // A host that says UTC (Docker without `TZ`) most likely knows no
+  // better, so the browser's zone is suggested instead, as the language
+  // and country are.
+  const [browserZone] = useState(() => {
+    const own = browserTimeZone();
+    return !props.saved.time_zone_set && props.saved.time_zone === "UTC" && own && own !== "UTC" && !own.startsWith("Etc/") ? own : null;
+  });
+  const [zone, setZone] = useState(browserZone ?? props.saved.time_zone);
+  const zoneFromHost = !props.saved.time_zone_set && zone === props.saved.time_zone;
+  const zoneHint =
+    browserZone != null && zone === browserZone ? t("server.zoneFromBrowser", { host: props.saved.time_zone }) : zoneFromHost ? t("server.zoneFromHost") : t("server.zoneHint");
   const [fromBrowser, setFromBrowser] = useState(!confirmed);
   const [key, setKey] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
@@ -95,7 +107,7 @@ function ServerForm(
     setFailure(null);
     saveKey.reset();
     try {
-      const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country } }));
+      const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone } }));
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
     } catch (error) {
@@ -158,6 +170,16 @@ function ServerForm(
           {t("server.fromBrowser")}
         </p>
       )}
+      <div className="mt-5 [&>*]:min-w-0">
+        <Choose
+          label={t("server.zone")}
+          value={zone}
+          choices={timeZoneChoices(zone)}
+          error={fieldError(settingsFailed, "time_zone")}
+          hint={zoneHint}
+          onChange={setZone}
+        />
+      </div>
       {settingsFailed != null && !aboutFields(settingsFailed) && <Problem className="mt-5" error={asError(settingsFailed)} />}
       {asksKey && (
         <section aria-labelledby="key-title" className="mt-8 rounded-lg bg-sunken p-6 max-wide:px-4 max-wide:py-5">

@@ -16,6 +16,7 @@
   },
   "auth": {
     "wrongNameOrPassword": "The sign-in name or password is wrong.",
+    "notACode": "The body isn't a setup code.",
     "wrongSetupCode": "The setup code is wrong. It's in the server's log, printed when it started.",
     "alreadySetUp": "The server is already set up. Sign in.",
     "setupLocked": "Too many wrong setup codes. Restart the server for a new one.",
@@ -148,6 +149,9 @@
     "noPlayback": "This server doesn't play anything yet.",
     "notPlaybackSettings": "The body isn't playback settings.",
     "pictureSubtitles": "Choose burn or off.",
+    "notATimeZone": "That isn't a time zone Bosh knows: choose one from the list.",
+    "notSetupProgress": "The body isn't setup's progress.",
+    "notASetupStep": "That isn't one of setup's steps.",
     "playbackNotSaved": "The playback settings couldn't be saved.",
     "unreadable": "The server's settings couldn't be read or written."
   },

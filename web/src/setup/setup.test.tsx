@@ -5,9 +5,29 @@ import { at, me, serve, start, type Handler } from "../testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
 import { forgetDoorShown } from "../signin/Door";
-import { forgetProgress, readProgress, writeProgress, type Progress } from "./progress";
+import { forgetProgress, type Progress } from "./progress";
+
+/** Setup's progress as the server keeps it: none until the account is made. */
+let kept: Progress | null = null;
+/** Whether the server says it runs in Docker. */
+let docker = false;
+/** The zone the mock server's host says it's in. */
+let hostZone = "Europe/London";
+
+/** What the server keeps of setup. */
+function readProgress(_account: string): Progress | null {
+  return kept;
+}
+
+/** Setup's progress, kept on the server. */
+function writeProgress(_account: string, progress: Progress) {
+  kept = progress;
+}
 
 beforeEach(() => {
+  kept = null;
+  docker = false;
+  hostZone = "Europe/London";
   localStorage.clear();
   sessionStorage.clear();
   forgetProgress();
@@ -40,9 +60,22 @@ const hardware = {
 function newServer(routes: Record<string, Handler> = {}) {
   let made = false;
   let libraries: { id: string; name: string; kind: string }[] = [];
-  let settings = { name: null as string | null, language: "en", country: "US" };
+  let settings = { name: null as string | null, language: "en", country: "US", time_zone: hostZone, time_zone_set: false, host_time_zone: hostZone };
   const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !made } }),
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !made, keys_needed: false, docker: !made && docker } }),
+    "POST /api/v1/auth/setup/code": (body) => {
+      if (made) return { status: 409, body: { code: "conflict", message: "The server is already set up. Sign in." } };
+      const b = body as { code: string };
+      return b.code.replace(/-/g, "").toUpperCase() === code.replace(/-/g, "") ? { status: 204 } : wrong;
+    },
+    "GET /api/v1/server/setup": () =>
+      made
+        ? { status: 200, body: { ...(kept ?? { at: "server", done: [], skipped: [] }), finished: kept ? kept.finished === true : true, docker } }
+        : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
+    "PUT /api/v1/server/setup": (body) => {
+      kept = body as Progress;
+      return { status: 200, body: { ...kept, docker } };
+    },
     "POST /api/v1/auth/setup": (body) => {
       const b = body as { code: string; name: string; password: string };
       if (made) return { status: 409, body: { code: "conflict", message: "The server is already set up. Sign in." } };
@@ -51,6 +84,7 @@ function newServer(routes: Record<string, Handler> = {}) {
       if (b.password === "password1")
         return { status: 422, body: { code: "invalid", message: "Check the password.", details: { fields: { password: "that password is one of the most common: choose another" } } } };
       made = true;
+      kept = { at: "server", done: [], skipped: [], finished: false };
       return { status: 200, body: me };
     },
     "GET /api/v1/me": () => (made ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
@@ -116,6 +150,7 @@ test("hardware encoders are named as people know them, each once", () => {
 });
 
 test("the code step says where to find the code, one way of running at a time", async () => {
+  docker = true;
   newServer();
   const user = userEvent.setup();
   start("/setup");
@@ -137,6 +172,14 @@ test("the code step says where to find the code, one way of running at a time", 
   expect(screen.queryByText("Finish setup later")).toBeNull();
 });
 
+test("outside Docker, the code step starts with the service's log", async () => {
+  newServer();
+  start("/setup");
+  const where = await screen.findByRole("region", { name: "Where to find the code" });
+  expect((within(where).getByLabelText("Service") as HTMLInputElement).checked).toBe(true);
+  expect(within(where).queryByText("docker logs bosh")).toBeNull();
+});
+
 test("the code field formats as it's typed, and a code of the wrong shape isn't sent", async () => {
   const { sent } = newServer();
   const user = userEvent.setup();
@@ -150,7 +193,7 @@ test("the code field formats as it's typed, and a code of the wrong shape isn't 
   await user.type(field, "K7QM3XRP9TW0");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText(/That isn't a setup code/)).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/auth/setup")).toHaveLength(0);
+  expect(sentTo(sent, "POST /api/v1/auth/setup/code")).toHaveLength(0);
 });
 
 test("a wrong code is said beside the field", async () => {
@@ -165,7 +208,7 @@ test("a wrong code is said beside the field", async () => {
 
 test("too many wrong codes says how long to wait, and Continue waits", async () => {
   newServer({
-    "POST /api/v1/auth/setup": () => ({
+    "POST /api/v1/auth/setup/code": () => ({
       status: 429,
       body: { code: "too_many_requests", message: "Too many attempts. Wait a while, then try again." },
       headers: { "Retry-After": "720" },
@@ -186,8 +229,8 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   await user.type(await screen.findByLabelText("Setup code"), code.toLowerCase());
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
-  // The code was checked without an account.
-  expect(sentTo(sent, "POST /api/v1/auth/setup")[0]?.body).toEqual({ code, name: "", password: "" });
+  // The code was checked on its own.
+  expect(sentTo(sent, "POST /api/v1/auth/setup/code")[0]?.body).toEqual({ code });
 
   // Rules, as they're typed.
   await user.type(screen.getByLabelText("Sign-in name"), "Sam");
@@ -196,7 +239,7 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   expect(within(rules).getAllByRole("listitem")[0]?.textContent).toBe("At least 8 characters");
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(screen.getByText("Use at least 8 characters.")).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/auth/setup")).toHaveLength(1);
+  expect(sentTo(sent, "POST /api/v1/auth/setup")).toHaveLength(0);
 
   // A common password only the server can say.
   await user.clear(screen.getByLabelText("Password"));
@@ -275,6 +318,9 @@ test("Your server: the name, and the language and country from the browser, then
   expect((screen.getByLabelText("Language for titles and summaries") as HTMLSelectElement).value).toBe("fr");
   expect((screen.getByLabelText("Country") as HTMLSelectElement).value).toBe("CA");
   expect(screen.getByText("Found from this browser's settings.")).toBeTruthy();
+  // The time zone, the computer's until it's confirmed here.
+  expect((screen.getByLabelText("Time zone") as HTMLSelectElement).value).toBe("Europe/London");
+  expect(screen.getByText(/^From the computer Bosh runs on\./)).toBeTruthy();
   // This copy has TMDB's key: nothing to ask.
   expect(screen.queryByLabelText("TMDB API key (optional)")).toBeNull();
   expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
@@ -286,9 +332,26 @@ test("Your server: the name, and the language and country from the browser, then
   await user.type(name, "Den");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
-  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB" });
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB", time_zone: null });
   // Where setup resumes follows the step shown, which may come a render after the step was done.
   await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] }));
+});
+
+test("Your server: a host that says UTC suggests the browser's time zone, which is set", async () => {
+  hostZone = "UTC";
+  const resolved = Intl.DateTimeFormat.prototype.resolvedOptions;
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+    return { ...resolved.call(this), timeZone: "Asia/Tokyo" };
+  });
+  const { sent } = midway({});
+  const user = userEvent.setup();
+  start("/setup/server");
+  const zone = (await screen.findByLabelText("Time zone")) as HTMLSelectElement;
+  expect(zone.value).toBe("Asia/Tokyo");
+  expect(screen.getByText(/^From this browser: the computer Bosh runs on says UTC\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toMatchObject({ time_zone: "Asia/Tokyo" });
 });
 
 test("a build without TMDB's key asks for the owner's, and says when TMDB refuses it", async () => {
@@ -328,7 +391,7 @@ test("a step skipped is marked, and the next step says where it's found", async 
   const steps = screen.getByRole("navigation", { name: "Setup" });
   expect(within(steps).getByRole("link", { name: /Skipped: Server/ })).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(0);
-  expect(readProgress(me.account.id)).toMatchObject({ skipped: ["server"], lastSkipped: "server" });
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ skipped: ["server"] }));
 });
 
 test("Libraries: one added with the folder picker is listed with its folder, then Continue", async () => {
@@ -354,15 +417,15 @@ test("Libraries: one added with the folder picker is listed with its folder, the
 });
 
 test("in Docker, Libraries says Bosh sees only the folders mounted into it", async () => {
-  localStorage.setItem("bosh-where", "docker");
+  docker = true;
   midway({ at: "libraries" });
   start("/setup/libraries");
   expect(await screen.findByText(/Bosh runs in Docker, so it sees only the folders you mount/)).toBeTruthy();
   expect(screen.getByText("-v /path/to/media:/media:ro")).toBeTruthy();
 });
 
-test("run as a service, Libraries says nothing of Docker", async () => {
-  localStorage.setItem("bosh-where", "service");
+test("outside Docker, Libraries says nothing of it, whatever way of running was chosen for the code", async () => {
+  localStorage.setItem("bosh-where", "docker");
   midway({ at: "libraries" });
   start("/setup/libraries");
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
@@ -510,10 +573,8 @@ test("setup on a server already set up, signed out, goes to sign in", async () =
 test("a lock with no wait (restart for a new code) ends with a new code", async () => {
   let locked = true;
   newServer({
-    "POST /api/v1/auth/setup": (body) => {
-      if (locked) return { status: 429, body: { code: "too_many_requests", message: "Too many wrong setup codes. Restart the server for a new one." } };
-      return (body as { name: string }).name ? { status: 200, body: me } : needsName;
-    },
+    "POST /api/v1/auth/setup/code": () =>
+      locked ? { status: 429, body: { code: "too_many_requests", message: "Too many wrong setup codes. Restart the server for a new one." } } : { status: 204 },
   });
   const user = userEvent.setup();
   start("/setup");
@@ -533,10 +594,7 @@ test("a lock with no wait (restart for a new code) ends with a new code", async 
 
 test("too many tries as the account is sent keeps the account's fields, and says how long to wait", async () => {
   newServer({
-    "POST /api/v1/auth/setup": (body) =>
-      (body as { name: string }).name
-        ? { status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "300" } }
-        : needsName,
+    "POST /api/v1/auth/setup": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "300" } }),
   });
   const user = userEvent.setup();
   start("/setup");
@@ -571,6 +629,7 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   // After user-event's own clipboard, which it puts in place as it's set up.
   const user = userEvent.setup();
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (text: string) => void written.push(text) } });
+  docker = true;
   newServer();
   start("/setup");
   await user.click(await screen.findByRole("button", { name: "Copy" }));
@@ -644,7 +703,7 @@ test("a shows library added says it fills later, and the end doesn't say it's be
   expect(screen.queryByText(/It's reading/)).toBeNull();
 });
 
-test("a browser with no record of setup goes Home from a step's address, and starts none", async () => {
+test("a server set up before setup's progress was kept goes Home from a step's address, and starts none", async () => {
   newServer().madeAlready();
   start("/setup/server");
   expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
@@ -717,9 +776,8 @@ test("where the browser keeps nothing, Finish setup later stays Home for the vis
   expect(at.current).toBe("/");
 });
 
-test("where the browser can't write over an older record, the steps taken since still count", async () => {
+test("where the browser's storage is full, the steps taken still count", async () => {
   writeProgress(me.account.id, { at: "server", done: [], skipped: [] });
-  forgetProgress();
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
   });
@@ -761,14 +819,14 @@ test("the first screen since the page loaded leaves focus where the browser has 
 
 // What the third review found.
 
-test("setup finished in another tab isn't brought back by this one", async () => {
+test("setup finished in another browser isn't brought back by this one", async () => {
   midway({ at: "libraries" });
   const user = userEvent.setup();
   start("/setup/libraries");
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
-  // Another tab finishes setup.
-  localStorage.setItem(`bosh-setup:${me.account.id}`, JSON.stringify({ at: "playback", done: [], skipped: ["libraries"], finished: true }));
+  // Another browser finishes setup.
+  kept = { at: "playback", done: [], skipped: ["libraries"], finished: true };
   await user.click(screen.getByRole("link", { name: "Finish setup later" }));
   sessionStorage.clear();
   expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();

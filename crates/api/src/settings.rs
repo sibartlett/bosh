@@ -1,5 +1,5 @@
 //! The server's settings, for administrators (web.md#administration): its
-//! name, language and country (Settings → Server), and how it plays
+//! name, language, country and time zone (Settings → Server), and how it plays
 //! (Settings → Playback). Each saves when it's sent; none needs a restart.
 
 use accounts::{Accounts, AccountsError};
@@ -9,6 +9,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::{Catalog, CatalogError};
+use context::Zone;
 use i18n::Text;
 use playback::settings::{STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
 use playback::{PictureSubtitles, SettingsError};
@@ -20,7 +21,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, invalid, publish};
 
-/// The server's name, language and country.
+/// The server's name, language, country and time zone.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ServerSettings {
     /// What people see signing in; none until it's named.
@@ -31,6 +32,15 @@ pub(crate) struct ServerSettings {
     /// The ISO 3166 country for age ratings and streaming services, for
     /// libraries that follow the server's.
     country: String,
+    /// The IANA time zone the server runs in (`Europe/London`): the daily
+    /// backup's time and birthdays' months are read in it. The host's
+    /// until one is set.
+    time_zone: String,
+    /// Whether `time_zone` was set, rather than the host's followed.
+    time_zone_set: bool,
+    /// The host's time zone: `TZ` (as Docker is given it), else the
+    /// system's, else `UTC`.
+    host_time_zone: String,
 }
 
 /// What changes; a field not sent stays.
@@ -43,6 +53,10 @@ pub(crate) struct ServerSettingsChange {
     language: Option<String>,
     /// Two capital letters: `US`, `GB`.
     country: Option<String>,
+    /// An IANA time zone (`Europe/London`), or null to follow the host's.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    time_zone: Option<Option<String>>,
 }
 
 /// What's looked up again in the background after a change: each
@@ -69,10 +83,19 @@ pub(crate) struct ServerSettingsSaved {
 async fn read(state: &AppState) -> Result<ServerSettings, Box<Response>> {
     let name = state.accounts.server_name().await.map_err(|err| Box::new(accounts_failed(&err)))?;
     let defaults = state.catalog.defaults().await.map_err(|err| Box::new(catalog_failed(&err)))?;
-    Ok(ServerSettings { name, language: defaults.language, country: defaults.country })
+    let set = state.accounts.time_zone_set().await.map_err(|err| Box::new(accounts_failed(&err)))?;
+    let host = Zone::host();
+    Ok(ServerSettings {
+        name,
+        language: defaults.language,
+        country: defaults.country,
+        time_zone: set.as_ref().unwrap_or(&host).name().to_owned(),
+        time_zone_set: set.is_some(),
+        host_time_zone: host.name().to_owned(),
+    })
 }
 
-/// The server's name, language and country.
+/// The server's name, language, country and time zone.
 #[utoipa::path(
     get,
     path = "/server/settings",
@@ -95,7 +118,8 @@ pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap
     }
 }
 
-/// Changes the server's name, language or country, all of them or none. A
+/// Changes the server's name, language, country or time zone, all of them
+/// or none; a new time zone applies at once. A
 /// library that follows the server's language or country takes the new
 /// one, and what's in it is looked up again in it, in the background:
 /// what's waiting for a match, and what's matched already. The answer
@@ -146,6 +170,14 @@ pub(crate) async fn change_server(
     // The country as it was, to tell whether it changed: read apart, an
     // unreadable one counts as changed.
     let old_country = state.catalog.defaults().await.ok().map(|d| d.country);
+    let zone = match &change.time_zone {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(name)) => match Zone::named(name) {
+            Some(zone) => Some(Some(zone)),
+            None => return invalid("time_zone", "settings.notATimeZone"),
+        },
+    };
     // The name and the language and country are saved together, or none
     // of them; what the language and country move is followed up at once,
     // below.
@@ -158,6 +190,11 @@ pub(crate) async fn change_server(
     {
         return accounts_failed(&err);
     }
+    if let Some(zone) = &zone
+        && let Err(err) = Accounts::set_time_zone_in(&mut tx, zone.as_ref()).await
+    {
+        return accounts_failed(&err);
+    }
     let changed = match Catalog::set_defaults_in(&mut tx, change.language.as_deref(), change.country.as_deref()).await {
         Ok(changed) => changed,
         Err(CatalogError::Invalid { field, why }) => return invalid(field, why),
@@ -165,6 +202,23 @@ pub(crate) async fn change_server(
     };
     if let Err(err) = tx.commit().await {
         return save_failed(&err);
+    }
+    if zone.is_some() {
+        // What's saved now, not what this request sent: another change may
+        // have been saved since. Read and applied one request at a time, so
+        // the last applied is the newest saved.
+        static APPLYING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _applying = APPLYING.lock().await;
+        match state.accounts.time_zone().await {
+            Ok(zone) => {
+                tracing::info!(zone = zone.name(), "the server's time zone changed");
+                state.context.set_zone(zone);
+            }
+            // Saved all the same: the next start applies it.
+            Err(err) => {
+                tracing::error!("the time zone just saved can't be read back, so it applies at the next start: {err}")
+            }
+        }
     }
     // The words people read follow the server's language too.
     crate::language::forget_server_language(&state);
@@ -396,7 +450,7 @@ pub(crate) async fn change_playback(
 }
 
 fn accounts_failed(err: &AccountsError) -> Response {
-    tracing::error!("the server's name can't be read or written: {err}");
+    tracing::error!("the server's name or time zone can't be read or written: {err}");
     ApiError::new(ErrorCode::Internal, "settings.unreadable").into_response()
 }
 

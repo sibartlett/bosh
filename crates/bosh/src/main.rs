@@ -228,6 +228,15 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let listen = listener.local_addr().unwrap_or(config.listen);
         let context = context.clone();
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
+        // The server's time zone, before anything reads a date in it.
+        match accounts.time_zone().await {
+            Ok(zone) => context.set_zone(zone),
+            Err(err) => {
+                tracing::error!("the server's time zone can't be read, so it's the host's: {err}");
+                context.set_zone(context::Zone::host());
+            }
+        }
+        tracing::info!(zone = context.zone().name(), "the server's time zone");
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
         let people_changes = catalog.people_changes();

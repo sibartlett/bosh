@@ -2,15 +2,13 @@
 // mockups/web/signin.html, screens.setup and accountScreen): the setup
 // code from the server's log, then the owner's account.
 //
-// The code is checked before the account is asked for: sent with no name,
-// the server says whether the code is wrong (403) before it looks at the
-// name (422), and a right code isn't counted against anyone. The code is
-// sent again with the account; if it's gone wrong since (the server
-// restarted), setup goes back to the code.
+// The code is checked on its own before the account is asked for, without
+// using it up. It's sent again with the account; if it's gone wrong since
+// (the server restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import { useSay } from "../settings/common";
@@ -59,15 +57,9 @@ export function refusal(error: unknown): Refused | null {
   return { problem: error.message };
 }
 
-/** Sends the code with no account, to learn whether it's right. */
+/** Asks the server whether the code is right, using nothing up. */
 async function checkCode(code: string): Promise<void> {
-  try {
-    await call(api.POST("/api/v1/auth/setup", { body: { code, name: "", password: "" } }));
-  } catch (error) {
-    // The name was looked at, so the code was right.
-    if (error instanceof Failure && error.status === 422) return;
-    throw error;
-  }
+  await call(api.POST("/api/v1/auth/setup/code", { body: { code } }));
 }
 
 export function FirstAccount() {
@@ -171,13 +163,14 @@ const ways = ["docker", "service", "hand"] as const;
 type Way = (typeof ways)[number];
 const wayKey = "bosh-where";
 
-/** How the owner said Bosh runs, as setup's code step kept it. */
-export function keptWay(): Way {
+/** How the owner said Bosh runs, as setup's code step kept it; until they say, Docker where the server runs in it. */
+function keptWay(docker: boolean): Way {
+  const guess = docker ? "docker" : "service";
   try {
     const kept = localStorage.getItem(wayKey);
-    return ways.some((w) => w === kept) ? (kept as Way) : "docker";
+    return ways.some((w) => w === kept) ? (kept as Way) : guess;
   } catch {
-    return "docker";
+    return guess;
   }
 }
 
@@ -269,7 +262,8 @@ function CodeStep(props: {
 function WhereToFind() {
   const { t } = useTranslation("setup");
   const say = useSay();
-  const [way, setWay] = useState<Way>(keptWay);
+  const docker = useQuery(setupQuery).data?.docker === true;
+  const [way, setWay] = useState<Way>(() => keptWay(docker));
   const [copied, setCopied] = useState(false);
   // Only where the browser lets a page copy (a secure address).
   const clipboard = globalThis.navigator?.clipboard;

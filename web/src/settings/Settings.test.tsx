@@ -70,10 +70,10 @@ test("every area's entry shows, in four groups, and one not built yet says so", 
 test("the server's name saves when it changes; one never set isn't wrong for passing through", async () => {
   let name: string | null = null;
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name, language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name, language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "PATCH /api/v1/server/settings": (body) => {
       name = (body as { name: string }).name;
-      return { status: 200, body: { settings: { name, language: "en", country: "US" }, refetch: [] } };
+      return { status: 200, body: { settings: { name, language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [] } };
     },
   });
   start("/settings/server");
@@ -101,10 +101,10 @@ test("the server's name saves when it changes; one never set isn't wrong for pas
 test("changing the language says what's looked up again, and only that", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "PATCH /api/v1/server/settings": () => ({
       status: 200,
-      body: { settings: { name: "Home", language: "fr", country: "US" }, refetch: [{ what: "titles", libraries: ["l1", "l2"] }] },
+      body: { settings: { name: "Home", language: "fr", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [{ what: "titles", libraries: ["l1", "l2"] }] },
     }),
   });
   start("/settings/server");
@@ -113,6 +113,30 @@ test("changing the language says what's looked up again, and only that", async (
   await userEvent.selectOptions(language, "fr");
   expect(await screen.findByText(/^Movies and Shows now follow French: works waiting for a match are looked up again/)).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ language: "fr" });
+});
+
+test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
+  let zone = { time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" };
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", ...zone } }),
+    "PATCH /api/v1/server/settings": (body) => {
+      const sentZone = (body as { time_zone: string | null }).time_zone;
+      zone = { ...zone, time_zone: sentZone ?? zone.host_time_zone, time_zone_set: sentZone !== null };
+      return { status: 200, body: { settings: { name: "Home", language: "en", country: "US", ...zone }, refetch: [] } };
+    },
+  });
+  start("/settings/server");
+  const field = (await screen.findByLabelText("Server time zone")) as HTMLSelectElement;
+  // Following the computer's, named.
+  expect(field.value).toBe("");
+  expect(within(field).getByRole("option", { name: /^The computer Bosh runs on: Europe\/London/ })).toBeTruthy();
+  await userEvent.selectOptions(field, "Asia/Tokyo");
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(1));
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ time_zone: "Asia/Tokyo" });
+  await waitFor(() => expect(field.value).toBe("Asia/Tokyo"));
+  await userEvent.selectOptions(field, "");
+  await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(2));
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[1]?.body).toEqual({ time_zone: null });
 });
 
 test("a language the browser can't name as a locale doesn't break the page", () => {
@@ -327,7 +351,7 @@ test("what a page said when it sent you on is said once, not again on Back and F
 
 test("a new library follows the server's language and country unless another is chosen", async () => {
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "fr", country: "GB" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "fr", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
     "POST /api/v1/libraries": (body) => ({ status: 201, body: { ...movies, name: (body as { name: string }).name } }),
   });
@@ -356,7 +380,7 @@ test("a new library follows the server's language and country unless another is 
 test("a library's language is set, and follows the server's again when that's chosen", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "PATCH /api/v1/libraries/l1": (body) => {
       const { language } = body as { language: string | null };
       return {
@@ -411,7 +435,7 @@ test("a library's folder is added from the server's folders", async () => {
 
 test("a folder that can't be read is left the way it came", async () => {
   signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "GET /api/v1/folders": (_, url) =>
       url.searchParams.get("path") === "/locked"
         ? { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } }
@@ -476,10 +500,10 @@ test("a country nothing follows is just said, and library names keep their case"
   let refetch: unknown[] = [];
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l3", name: "iTunes", kind: "music" }] } }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "PATCH /api/v1/server/settings": () => ({
       status: 200,
-      body: { settings: { name: "Home", language: "en", country: "GB" }, refetch },
+      body: { settings: { name: "Home", language: "en", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch },
     }),
   });
   start("/settings/server");
@@ -645,7 +669,7 @@ test("after your key and its connection are removed, a key saved makes one again
 test("going back from a top that can't be read", async () => {
   let sentTops = 0;
   signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US" } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
     "GET /api/v1/folders": (_, url) =>
       url.searchParams.get("path") === "/media"
         ? { status: 200, body: { path: "/media", parent: null, items: [], more: false } }

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT at, done, skipped, finished AS \"finished: bool\" FROM setup_progress WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "setup_progress",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "done",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "setup_progress",
+            "name": "done"
+          }
+        }
+      },
+      {
+        "name": "skipped",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "setup_progress",
+            "name": "skipped"
+          }
+        }
+      },
+      {
+        "name": "finished: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "setup_progress",
+            "name": "finished"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "331a7bc6ee70cdb8597053e809558f89d5548013991278a378d86e32cc9a2da7"
+}

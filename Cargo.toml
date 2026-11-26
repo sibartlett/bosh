@@ -35,6 +35,9 @@ sources-local = { path = "crates/sources-local" }
 targets = { path = "crates/targets" }
 transcoder-api = { path = "crates/transcoder-api" }
 getrandom = "0.4.3"
+# The server's time zone (context): IANA names, with the time zone database
+# bundled, as the Docker image has none and Windows names its own zones.
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 hkdf = "0.13.0"

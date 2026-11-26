@@ -31,6 +31,7 @@ mod profile_limits;
 mod remote;
 mod search;
 mod settings;
+mod setup;
 mod time;
 mod watched;
 mod web;
@@ -462,6 +463,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::get_playback, settings::change_playback))
         .routes(routes!(openapi))
         .routes(routes!(auth::setup_state, auth::setup))
+        .routes(routes!(setup::check_code))
+        .routes(routes!(setup::get_progress, setup::set_progress))
         .routes(routes!(gate::keys_state, gate::unlock))
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
