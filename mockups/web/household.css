@@ -389,6 +389,10 @@ body.is-restoring{overflow:hidden}
  .lim-row,.ap-langs,.sso-set .row,.adm .dialog-form .row{grid-template-columns:1fr}
  .adm .seg-track{display:grid;grid-auto-flow:row;grid-template-columns:1fr 1fr;width:100%}
  .adm .seg-track span{white-space:normal}
+ /* The account filter stays one row of three, More under it */
+ .adm .acct-filter .seg-track{display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:1fr;width:100%;overflow:visible}
+ .adm .acct-filter .seg-track span{padding:8px 6px;white-space:nowrap}
+ .acct-filter,.acct-more{flex:1 1 100%}
  .inv-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main act" "state state" "by by";row-gap:6px}
  .inv-state{display:flex;gap:8px;align-items:center}
  .bk-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"when act" "health size";row-gap:6px}
@@ -463,8 +467,8 @@ body.is-restoring{overflow:hidden}
 
 /* Round 4: the owner's calls */
 /* The account list: Home network with its house; the rarer filters in More */
-.acct-home{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.acct-home .adm-icon{width:14px;height:14px}
+.acct-home{white-space:nowrap}
+.acct-home .adm-icon{width:14px;height:14px;margin-right:4px;vertical-align:-2px}
 .acct-more{margin:0;min-width:12rem}
 /* Jumping through a long limits editor, where the panel sits above it */
 .seen-jump{display:none}
@@ -478,7 +482,7 @@ body.is-restoring{overflow:hidden}
 /* Touch: every control at least 44px */
 @media(pointer:coarse){
  .adm .btn,.adm .btn.small{min-height:44px}
- .adm .seg-track span{display:flex;align-items:center;justify-content:center;min-height:44px;padding-block:0}
+ .adm .seg-track span{display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding-block:0}
  .adm .choice label{min-height:44px;align-items:center;padding-block:4px}
  .adm .switch{min-height:44px;margin-bottom:-8px}
  .adm .area-back,.adm .back-link{min-height:44px;margin-bottom:0}

@@ -14,7 +14,8 @@ const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 const number = n => Math.round(n).toLocaleString('en-US');
 const draw = (d, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 const paths = {
-  unavailable: 'M4 13h16v6H4z M7.5 16h.01 M5.5 13 7.5 5h9l2 8 M3 3l18 18',
+  // Unavailable is trouble that isn't the viewer's: the offline icon, as in the player.
+  unavailable: 'M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18',
   match: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.2 1-1.2 1.8v.4 M12 17h.01',
   scan: 'M3 18V5h6l2 2h10v4 M3 18h8 M17 21a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M20 20l2 2',
   offline: 'M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18',
