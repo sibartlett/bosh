@@ -133,6 +133,19 @@ test("failures since the last good backup are listed with why", async () => {
   expect(screen.getByText(/The disk holding the backup folder is full\./)).toBeTruthy();
 });
 
+test("a failure's reason is worded here, with the folder and what the system said as they are", async () => {
+  const failures = [
+    { at: day(26), kind: "daily", error: "can't use the backups folder /mnt/b: No space", reason: "folder_unusable", reason_values: { folder: "/mnt/b", said: "No space left on device (os error 28)" } },
+    { at: day(25), kind: "manual", error: "the backups folder /mnt/b isn't there", reason: "no_folder", reason_values: { folder: "/mnt/b" } },
+    { at: day(24), kind: "daily", error: "a reason from a newer server", reason: "something_new", reason_values: {} },
+  ];
+  signedIn({ "GET /api/v1/server/backups": () => ({ status: 200, body: page({ last_good: day(20), failures }) }) });
+  start("/settings/backups");
+  expect(await screen.findByText(/Bosh can't use the backups folder \/mnt\/b: No space left on device \(os error 28\)/)).toBeTruthy();
+  expect(screen.getByText(/The backups folder \/mnt\/b isn't there\. Mount it, or choose another\./)).toBeTruthy();
+  expect(screen.getByText(/A reason from a newer server/), "one not known here, by the server's words").toBeTruthy();
+});
+
 test("the passphrase is set twice over, 12 characters at least; without one, backups say they leave the keys out", async () => {
   let passphrase: object | null = null;
   const sent = signedIn({

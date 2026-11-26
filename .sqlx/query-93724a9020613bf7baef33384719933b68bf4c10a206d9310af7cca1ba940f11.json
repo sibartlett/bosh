@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_tries, f.probe_retry_at,\n                      (l.reachable = 1 AND f.probe_retry_at IS NULL AND (f.probe_error IS NULL OR f.probe_version IS NULL))\n                          AS \"retrying!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n               ORDER BY lib.position, l.position, f.path LIMIT ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,\n                      (l.reachable = 1 AND f.probe_retry_at IS NULL AND (f.probe_error IS NULL OR f.probe_version IS NULL))\n                          AS \"retrying!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n               ORDER BY lib.position, l.position, f.path LIMIT ?1",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "probe_tries",
+        "name": "probe_error_code",
         "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "probe_error_code"
+          }
+        }
+      },
+      {
+        "name": "probe_tries",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "probe_retry_at",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "retrying!: bool",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -120,10 +131,11 @@
       false,
       false,
       true,
+      true,
       false,
       true,
       false
     ]
   },
-  "hash": "298afc28864d8896352842b06b98bc5a1fa2365a370ef9923bdb1651e420d718"
+  "hash": "93724a9020613bf7baef33384719933b68bf4c10a206d9310af7cca1ba940f11"
 }

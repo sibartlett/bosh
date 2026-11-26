@@ -33,7 +33,16 @@ pub(crate) struct ProblemInfo {
     /// play, or found it damaged; `unreadable`: it couldn't be opened just
     /// now (its disk or share asleep, its permissions). More may come.
     kind: String,
-    /// What FFprobe said, for a file it rejected.
+    /// Why a `rejected` file couldn't be read, as a code the client words:
+    /// `ffprobe` (FFprobe rejected it: `reason` is what it said),
+    /// `probe_too_long` (what FFprobe found is more than the catalog keeps),
+    /// `answer_unreadable` (the transcoder's answer wasn't a probe) or
+    /// `transcoder_refused` (the transcoder wouldn't read it).
+    /// More may come. None for a file rejected before codes were kept:
+    /// `reason` says what was said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cause: Option<String>,
+    /// What FFprobe said, as it said it, for a file it rejected.
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     /// How many times in a row it couldn't be opened.
@@ -83,7 +92,10 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
                     library: LibraryName::new(file.library, file.library_name),
                     path: crate::needs_match::whole_path(&file.root, &file.path),
                     kind: if file.error.is_some() { "rejected" } else { "unreadable" }.to_owned(),
-                    reason: file.error,
+                    // Only FFprobe's own words are shown as they are: the
+                    // server's own (a probe too long) go by their code.
+                    reason: file.error.filter(|_| matches!(file.error_code.as_deref(), None | Some("ffprobe"))),
+                    cause: file.error_code,
                     tries: file.tries,
                     retry_at: file.retry_at.map(rfc3339),
                     retrying: file.retrying,

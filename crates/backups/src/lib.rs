@@ -26,7 +26,7 @@ pub mod keys;
 pub mod names;
 pub mod restore;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -161,7 +161,10 @@ pub enum Change {
         file: String,
     },
     Failed {
+        /// Why, in English, for logs and tools.
         error: String,
+        /// Why, as a code the client words.
+        reason: Reason,
     },
     /// Settings or the passphrase changed.
     Settings,
@@ -185,6 +188,88 @@ pub enum BackupError {
     Db(#[from] DbError),
     #[error("the uploads to back up can't be listed: {0}")]
     Uploads(String),
+}
+
+impl BackupError {
+    /// Why it failed, as a code the client words in its language, with
+    /// what goes in the words: the `folder` or `path`, and `said`, what the
+    /// system or the database said, as it said it.
+    pub fn reason(&self) -> Reason {
+        let reason = |code: &str| Reason::new(code);
+        match self {
+            Self::Busy => reason("busy"),
+            Self::NoFolder(folder) => reason("no_folder").with("folder", folder.display()),
+            Self::Folder(folder, err) => reason("folder_unusable").with("folder", folder.display()).with("said", err),
+            Self::NoKeys => reason("no_keys"),
+            Self::Uploads(said) => reason("uploads").with("said", said),
+            // Copying the database into the backups folder failed on the
+            // folder's side (a full disk, a folder it can't write to, a
+            // name SQLite can't take): the folder's trouble, not the
+            // database's.
+            Self::Db(DbError::Copy(path, err)) | Self::File(FileError::Db(DbError::Copy(path, err)))
+                if writing_failed(err) =>
+            {
+                reason("cant_write").with("path", path.display()).with("said", err)
+            }
+            Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", innermost(err)),
+            Self::File(FileError::Damaged(said)) => reason("check_failed").with("said", said),
+            // Another run holds this backup's lock.
+            Self::File(FileError::Write(_, err)) if err.kind() == io::ErrorKind::WouldBlock => reason("busy"),
+            Self::File(FileError::Write(path, err)) => {
+                reason("cant_write").with("path", path.display()).with("said", err)
+            }
+            Self::File(FileError::Sql(path, err)) => {
+                reason("cant_write").with("path", path.display()).with("said", err)
+            }
+            // Not met making a backup: said as it is.
+            Self::Invalid(_) | Self::File(FileError::Newer { .. }) => reason("other").with("said", self),
+        }
+    }
+}
+
+/// Whether SQLite failed writing a copy rather than reading the database:
+/// the disk full, a file it can't open, make or write, or a name it can't
+/// take. A busy, locked or damaged database is the database's.
+fn writing_failed(err: &sqlx::Error) -> bool {
+    // SQLite's primary result codes: PERM, READONLY, FULL, CANTOPEN.
+    const WRITING: [i64; 4] = [3, 8, 13, 14];
+    match err {
+        sqlx::Error::Io(_) | sqlx::Error::Configuration(_) => true,
+        sqlx::Error::Database(db) => {
+            db.code().and_then(|code| code.parse::<i64>().ok()).is_some_and(|code| WRITING.contains(&(code & 0xff)))
+        }
+        _ => false,
+    }
+}
+
+/// What the system or the database itself said, under what the server
+/// wrapped it in.
+fn innermost(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut inner = err;
+    while let Some(source) = inner.source() {
+        inner = source;
+    }
+    inner.to_string()
+}
+
+/// Why a backup failed, as the client words it: a stable code (`no_folder`,
+/// `folder_unusable`, `cant_write`, `check_failed`, `database`, `uploads`,
+/// `no_keys`, `busy`, `other`), and what goes in its words by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reason {
+    pub code: String,
+    pub values: BTreeMap<String, String>,
+}
+
+impl Reason {
+    fn new(code: &str) -> Self {
+        Self { code: code.to_owned(), values: BTreeMap::new() }
+    }
+
+    fn with(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+        self.values.insert(name.to_owned(), value.to_string());
+        self
+    }
 }
 
 /// Why a change to backups can't be made; the API words it for people.
@@ -287,7 +372,11 @@ pub struct Run {
     pub kind: Kind,
     pub ok: bool,
     pub file: Option<String>,
+    /// Why it failed, in English, for logs and tools.
     pub error: Option<String>,
+    /// Why it failed, as a code the client words; `None` for one that
+    /// worked, or failed before codes were kept.
+    pub reason: Option<Reason>,
 }
 
 /// Backups. Cheap to clone.
@@ -585,15 +674,17 @@ impl Backups {
                 let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 tracing::info!(backup = %path.display(), kb = size / 1024, "Backed up and checked");
-                self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None }).await;
+                self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None, reason: None }).await;
                 let number = self.inner.made.fetch_add(1, Ordering::SeqCst) + 1;
                 Ok(Made { folder, path, file, number })
             }
             Err(err) => {
                 tracing::error!(kind = kind.as_str(), "a backup failed: {err}");
-                let error = err.to_string();
-                self.record(Run { at, kind, ok: false, file: None, error: Some(error.clone()) }).await;
-                let _ = self.inner.changes.send(Change::Failed { error });
+                let (error, reason) = (err.to_string(), err.reason());
+                let run =
+                    Run { at, kind, ok: false, file: None, error: Some(error.clone()), reason: Some(reason.clone()) };
+                self.record(run).await;
+                let _ = self.inner.changes.send(Change::Failed { error, reason });
                 Err(err)
             }
         }
@@ -643,16 +734,21 @@ impl Backups {
     async fn record(&self, run: Run) {
         let id = self.inner.context.new_id();
         let kind = run.kind.as_str();
+        let code = run.reason.as_ref().map(|r| r.code.clone());
+        let values = run.reason.as_ref().map(|r| serde_json::to_string(&r.values).unwrap_or_default());
         let result: Result<(), BackupError> = async {
             let mut tx = self.inner.db.write().await?;
             sqlx::query!(
-                "INSERT INTO backup_runs (id, at, kind, ok, file, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO backup_runs (id, at, kind, ok, file, error, error_code, error_values)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 id,
                 run.at,
                 kind,
                 run.ok,
                 run.file,
-                run.error
+                run.error,
+                code,
+                values
             )
             .execute(&mut *tx)
             .await?;
@@ -679,14 +775,21 @@ impl Backups {
     pub async fn runs(&self, limit: u32) -> Result<Vec<Run>, BackupError> {
         let limit = i64::from(limit);
         let rows = sqlx::query!(
-            r#"SELECT at, kind, ok AS "ok: bool", file, error FROM backup_runs ORDER BY at DESC LIMIT ?1"#,
+            r#"SELECT at, kind, ok AS "ok: bool", file, error, error_code, error_values
+               FROM backup_runs ORDER BY at DESC LIMIT ?1"#,
             limit
         )
         .fetch_all(self.inner.db.read())
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|r| Some(Run { at: r.at, kind: Kind::parse(&r.kind)?, ok: r.ok, file: r.file, error: r.error }))
+            .filter_map(|r| {
+                let reason = r.error_code.map(|code| Reason {
+                    code,
+                    values: r.error_values.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default(),
+                });
+                Some(Run { at: r.at, kind: Kind::parse(&r.kind)?, ok: r.ok, file: r.file, error: r.error, reason })
+            })
             .collect())
     }
 
@@ -924,6 +1027,33 @@ mod tests {
     use super::*;
 
     const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn a_failure_is_kept_as_a_code_with_what_goes_in_its_words() {
+        let folder = PathBuf::from("/mnt/b");
+        let missing = BackupError::NoFolder(folder.clone()).reason();
+        assert_eq!(
+            (missing.code.as_str(), missing.values.get("folder").map(String::as_str)),
+            ("no_folder", Some(folder.display().to_string().as_str()))
+        );
+        // The database copied into a full folder is the folder's trouble,
+        // not the database's.
+        let full = io::Error::new(io::ErrorKind::StorageFull, "No space left on device");
+        let copy = DbError::Copy(folder.join("x.partial"), sqlx::Error::Io(full));
+        let full = BackupError::File(FileError::Db(copy)).reason();
+        assert_eq!(full.code, "cant_write");
+        let partial = folder.join("x.partial").display().to_string();
+        assert_eq!(full.values.get("path"), Some(&partial));
+        assert!(full.values.contains_key("said"));
+        // One that never reached the folder (the database busy) is the
+        // database's.
+        let busy = BackupError::Db(DbError::Copy(folder.join("x.partial"), sqlx::Error::PoolTimedOut)).reason();
+        assert_eq!(busy.code, "database");
+        assert!(!busy.values["said"].contains("x.partial"), "the database's own words, not the server's");
+        let locked = io::Error::new(io::ErrorKind::WouldBlock, "another run holds this backup's lock");
+        assert_eq!(BackupError::File(FileError::Write(folder.clone(), locked)).reason(), Reason::new("busy"));
+        assert_eq!(BackupError::Busy.reason(), Reason::new("busy"));
+    }
 
     fn info(kind: Kind, made: i64) -> Info {
         Info {

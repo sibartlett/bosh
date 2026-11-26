@@ -276,6 +276,43 @@ async fn the_integrations_say_which_keys_the_build_carries() {
     // TMDB at a test's address never uses the project's key.
     assert_eq!(listed["items"][1]["built_in"], json!([]));
     assert_eq!(listed["items"][1]["roles"], json!(["metadata_provider"]));
+    // Its settings' form, in the request's words rather than the catalog's
+    // keys.
+    let key = &listed["items"][1]["settings_schema"]["properties"]["api_key"];
+    assert_eq!(key["title"], "API key");
+    assert_eq!(key["description"], "Your TMDB API key or read access token, from your account's API settings.");
+    assert_eq!(key["writeOnly"], true);
+    assert_eq!(listed["items"][0]["settings_schema"]["type"], "object");
+}
+
+/// Every title and description in each integration's settings schema is a
+/// key of the server's catalogs, however the schema was made.
+#[tokio::test]
+async fn every_settings_schemas_words_are_keys() {
+    fn check(value: &serde_json::Value, integration: &str, words: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (name, value) in map {
+                    match value {
+                        serde_json::Value::String(key) if name == "title" || name == "description" => {
+                            if !i18n::english_keys().any(|known| known == key) {
+                                words.push(format!("{integration}: {key:?}"));
+                            }
+                        }
+                        other => check(other, integration, words),
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| check(item, integration, words)),
+            _ => {}
+        }
+    }
+    let s = server(Some(OWNER)).await;
+    let mut words = Vec::new();
+    for integration in s.connections.registry().all() {
+        check(&integration.config_schema().to_value(), integration.id(), &mut words);
+    }
+    assert!(words.is_empty(), "words where a key of crates/i18n/locales/en.json goes: {words:#?}");
 }
 
 #[tokio::test]

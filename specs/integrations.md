@@ -69,8 +69,11 @@ pub trait Integration: Send + Sync + 'static {
     fn id(&self) -> &'static str;
     /// The roles its connections can take.
     fn roles(&self) -> &'static [Role];
-    /// Its settings as JSON Schema, with secrets marked. The web app draws
-    /// the connection's form from this, in the person's language.
+    /// Its settings as JSON Schema, with secrets marked. Each `title` and
+    /// `description` is a key of the server's catalogs, never words: the
+    /// API words them in the request's language as it serves the schema
+    /// (`GET /integrations`, `settings_schema`), and the web app draws the
+    /// connection's form from that.
     fn config_schema(&self) -> schemars::Schema;
     /// Checks the settings and connects, without saving: also the "Test"
     /// button. The answer says what was found ("1,240 channels, 3
@@ -205,8 +208,14 @@ pub enum Health {
 }
 ```
 
-- `Reason` is a key and values the server translates, never text from the
-  outside service shown as it is.
+- `Reason` is a stable key and values, never words and never text from
+  the outside service shown as it is. The server sends both (`reason`,
+  `reason_values`; an event carries them as `key` and `values`), and the
+  client words them in the language it shows, as it does the facts an
+  open finds (`tmdb.key` with `which`): clients decide by these keys (a
+  key refused is said beside the key's field), so they're codes, as a
+  remote control's are ([api.md](api.md#languages)). A key a client
+  doesn't know yet it shows by its error's `message`, or as offline alone.
 - The server checks health on a schedule and when calls fail, and sends a
   change on the event stream. A connection that couldn't open is tried
   again at each check, and one waiting after a "slow down" shows as

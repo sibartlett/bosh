@@ -84,7 +84,8 @@ impl Integration for Tmdb {
     }
 
     /// One secret, the owner's key; optional where the build has the
-    /// project's.
+    /// project's. Its title and description are keys of the server's
+    /// catalogs, worded in each request's language as the API serves it.
     fn config_schema(&self) -> Schema {
         let schema = serde_json::json!({
             "type": "object",
@@ -92,8 +93,8 @@ impl Integration for Tmdb {
             "properties": {
                 API_KEY: {
                     "type": "string",
-                    "title": "API key",
-                    "description": "Your TMDB API key or read access token, from your account's API settings.",
+                    "title": "connections.integrations.tmdb.apiKey",
+                    "description": "connections.integrations.tmdb.apiKeyHelp",
                     "writeOnly": true,
                 }
             },

@@ -46,8 +46,8 @@ pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
 };
 pub use probed::{
-    MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, Probed, ToProbe, Track,
-    TrackKind, probe_again_after,
+    MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, ProbeFailure, Probed,
+    ToProbe, Track, TrackKind, probe_again_after,
 };
 pub use profile_libraries::ProfileLibrary;
 pub use scanned::{

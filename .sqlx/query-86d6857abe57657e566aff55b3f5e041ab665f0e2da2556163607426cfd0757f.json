@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT at, kind, ok AS \"ok: bool\", file, error FROM backup_runs ORDER BY at DESC LIMIT ?1",
+  "query": "SELECT at, kind, ok AS \"ok: bool\", file, error, error_code, error_values\n               FROM backup_runs ORDER BY at DESC LIMIT ?1",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,28 @@
             "name": "error"
           }
         }
+      },
+      {
+        "name": "error_code",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "name": "error_values",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "error_values"
+          }
+        }
       }
     ],
     "parameters": {
@@ -67,8 +89,10 @@
       false,
       false,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "9902ee53d6b90f4de40b3e4d33b9c1be4c222ce7e4227e42f7016fe61e08369d"
+  "hash": "86d6857abe57657e566aff55b3f5e041ab665f0e2da2556163607426cfd0757f"
 }

@@ -359,7 +359,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When a backup reaches a stage, is made or fails, a restore reaches a
   stage, or backups' settings change, administrators get
   `backups_changed`, with the `stage` (`copying`, `checking`), the `file`
-  made or the `error`, the restore's stage as `restore` (`checking`,
+  made or why it failed (`reason` and `reason_values`, as the list's
+  failures have them, and `error`), the restore's stage as `restore` (`checking`,
   `unlocking`, `copying`, `backing_up`, `ready`, or `failed` when it
   stopped part-way), or none of them for settings
   ([ops.md](ops.md#backups)). The list (`GET /server/backups`) says the
@@ -477,19 +478,36 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   in i18next's format (nested keys, `{{name}}` for what goes in,
   `_one`/`_other` for counts), built into the binary; a word a language
   lacks is English's. What clients decide by is never translated: `code`,
-  reason and fact keys (`tmdb.key_refused`), `details.why`
-  (`offline`, `transcoder_down`…), enum values. What an outside program
-  said is shown as it said it (FFprobe's reason for a file it rejected, a
-  player's own reason for refusing a command). The remote control
-  socket's refusals are in the language chosen as it opened; its close
-  reasons are diagnostics, in English, and clients go by the close code.
-  While a server waits for a backup's keys it has no database open, so
-  its answers go by `Accept-Language` alone. Why a backup failed
-  (`failures[].error`, the `backups_changed` event's `error`) is kept as
-  it happened, in English, with what the system said in it. Each key
+  `details.why` (`offline`, `transcoder_down`…), enum values.
+- **Reasons are codes the client words.** Why something didn't work, and
+  what it found, is sent as a stable code with what goes in its words,
+  never as words: a connection's reason and an open's facts (`reason`
+  and `reason_values`: `tmdb.key_refused`, `rate_limited` with
+  `seconds`; [integrations.md](integrations.md#health)), why a file
+  couldn't be probed (`cause`: [scanning.md](scanning.md#errors)), why a
+  backup failed (`failures[].reason` and `reason_values`, the
+  `backups_changed` event's alike: [ops.md](ops.md#backups)). They're
+  stored as codes too, so each person reads them in their own language
+  whenever they're shown, and a client that doesn't know a code yet falls back to the
+  words beside it (an error's `message`, a failure's `error`, which keeps
+  what happened in English for logs and tools). What an outside program
+  or the system said is a value put in as it said it, never translated:
+  FFprobe's reason for a file it rejected (`reason`), what the system
+  said when a backup failed (`said`), a player's own reason for refusing
+  a command. The words the server writes itself (messages, fields' whys,
+  row titles, an integration's settings' titles and descriptions, served
+  in `settings_schema`) are written in the request's language. The
+  remote control socket's refusals are in the language chosen as it
+  opened; its close reasons are diagnostics, in English, and clients go
+  by the close code. While a server waits for a backup's keys it has no
+  database open, so its answers go by `Accept-Language` alone. Each key
   the code uses is in the English catalog, and each key in it is used: a
-  test fails otherwise, and when an error is made from words rather than
-  a key.
+  test fails otherwise, and when an error or a settings schema is made
+  from words rather than a key.
+- The server's language is read once and kept until Settings → Server
+  changes it, in one cache the API makes and gives the
+  Jellyfin-compatible API (`Api::server_language`), so both forget it at
+  once.
 - Metadata comes in the language the catalog has for the profile
   ([catalog.md](catalog.md#languages)).
 - A work's text says which language it is in (`language`, a [Language](#types)), as it can be the library's while the person's is

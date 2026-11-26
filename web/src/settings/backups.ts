@@ -13,6 +13,7 @@ export type BackupsPage = components["schemas"]["BackupsPage"];
 export type BackupEntry = components["schemas"]["BackupEntry"];
 export type BackupFacts = components["schemas"]["BackupFacts"];
 export type Uploaded = components["schemas"]["Uploaded"];
+export type BackupFailure = components["schemas"]["BackupFailure"];
 type ErrorCode = components["schemas"]["ErrorCode"];
 
 export const backupsQuery = {

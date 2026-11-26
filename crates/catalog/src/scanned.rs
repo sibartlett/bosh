@@ -345,7 +345,7 @@ impl Catalog {
             // Other content: what its probe said, or why it failed, and
             // its wait to be probed again are no longer the file's.
             sqlx::query!(
-                "UPDATE files SET probe_error = NULL, container = NULL, video_codec = NULL, width = NULL,
+                "UPDATE files SET probe_error = NULL, probe_error_code = NULL, container = NULL, video_codec = NULL, width = NULL,
                      height = NULL, dynamic_range = NULL, dovi_profile = NULL, bitrate = NULL, probe_tries = 0,
                      probe_retry_at = NULL, probe_retry_seq = NULL
                  WHERE id = ?1",

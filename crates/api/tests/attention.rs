@@ -428,6 +428,7 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["id"], file.to_string());
     assert_eq!(item["kind"], "rejected");
     assert_eq!(item["reason"], "Invalid data found when processing input");
+    assert!(item.get("cause").is_none(), "rejected before codes were kept");
     assert_eq!(item["path"], "/movies/Beast (2026)/Beast.2026.1080p.WEB-DL.mkv");
     assert_eq!(item["library"]["name"], "Movies");
     assert_eq!(item["retrying"], false);
@@ -449,6 +450,15 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     let probe: (Option<String>, Option<i64>) =
         sqlx::query_as("SELECT probe_error, probe_version FROM files").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(probe, (Some("Invalid data found when processing input".into()), None), "to be probed again");
+    s.write("UPDATE files SET probe_error = NULL, probe_version = 1").await;
+    // The server's own reason goes by its code, never as words.
+    s.write("UPDATE files SET probe_error = 'its probe is too long', probe_error_code = 'probe_too_long'").await;
+    let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
+    assert_eq!((item["kind"].as_str(), item["cause"].as_str()), (Some("rejected"), Some("probe_too_long")));
+    assert!(item.get("reason").is_none(), "{item}");
+    s.write("UPDATE files SET probe_error = 'Invalid data', probe_error_code = 'ffprobe'").await;
+    let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
+    assert_eq!((item["cause"].as_str(), item["reason"].as_str()), (Some("ffprobe"), Some("Invalid data")));
     s.write("UPDATE files SET probe_error = NULL, probe_version = 1").await;
     assert_eq!(s.get("/api/v1/libraries/problems").await["total"], 0, "read");
     assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NOT_FOUND, "no problem now");

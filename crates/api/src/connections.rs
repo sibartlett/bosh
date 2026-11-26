@@ -11,6 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use i18n::Text;
@@ -40,7 +41,7 @@ pub(crate) struct ConnectionView {
     /// The last four characters of the secrets its integration marks as
     /// shown by their ending (TMDB's key), by name, so people can tell
     /// which they set; none for a short one, and none of any other secret.
-    secret_endings: std::collections::BTreeMap<String, String>,
+    secret_endings: BTreeMap<String, String>,
     health: Option<HealthView>,
 }
 
@@ -49,18 +50,39 @@ pub(crate) struct ConnectionView {
 pub(crate) struct HealthView {
     /// `online`, `degraded` or `offline`.
     state: &'static str,
-    /// Why it isn't online, as a key the client translates.
+    /// Why it isn't online, as a key the client words (`cant_connect`,
+    /// `tmdb.key_refused`, `rate_limited`…).
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// What goes in the reason's words, by name (`rate_limited`'s
+    /// `seconds`); none when it has nothing.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reason_values: BTreeMap<String, String>,
 }
 
 impl HealthView {
     fn new(health: Health) -> Self {
-        match health {
-            Health::Online => Self { state: "online", reason: None },
-            Health::Degraded { reason } => Self { state: "degraded", reason: Some(reason.key) },
-            Health::Offline { reason, .. } => Self { state: "offline", reason: Some(reason.key) },
-        }
+        let (state, reason) = match health {
+            Health::Online => return Self { state: "online", reason: None, reason_values: BTreeMap::new() },
+            Health::Degraded { reason } => ("degraded", reason),
+            Health::Offline { reason, .. } => ("offline", reason),
+        };
+        Self { state, reason: Some(reason.key), reason_values: reason.values }
+    }
+}
+
+/// Why a connection didn't open, for an error's `details`: `reason`, a key
+/// the client words, and `reason_values`, what goes in its words, when it
+/// has any.
+fn why_not_open(err: &OpenFailed) -> serde_json::Value {
+    let (key, values) = match err {
+        OpenFailed::Open(open) => (open.reason.key.clone(), open.reason.values.clone()),
+        _ => ("cant_connect".to_owned(), BTreeMap::new()),
+    };
+    if values.is_empty() {
+        serde_json::json!({ "reason": key })
+    } else {
+        serde_json::json!({ "reason": key, "reason_values": values })
     }
 }
 
@@ -80,7 +102,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
     let shown = state.connections.registry().get(&info.integration).map(|i| i.secrets_shown_by_ending()).unwrap_or(&[]);
     let secret_endings = state.connections.store().secret_endings(info.id, shown).await.unwrap_or_else(|err| {
         tracing::warn!(connection = %info.id, "a connection's secrets can't be read: {err}");
-        std::collections::BTreeMap::new()
+        BTreeMap::new()
     });
     ConnectionView {
         secret_endings,
@@ -141,7 +163,7 @@ pub(crate) struct NewConnectionRequest {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct AddedConnection {
     connection: ConnectionView,
-    /// What opening it found, as keys the client translates
+    /// What opening it found, as keys with values that the client words
     /// (`tmdb.key` with `which`: `own` or `project`).
     #[schema(value_type = Vec<Object>)]
     facts: Vec<integrations::Fact>,
@@ -163,7 +185,7 @@ pub(crate) struct AddedConnection {
         (status = 400, description = "The body isn't a connection", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -233,10 +255,7 @@ async fn add_and_open(
     match connections.open(info.id).await {
         Ok(summary) => Ok((info, summary)),
         Err(err) => {
-            let reason = match &err {
-                OpenFailed::Open(open) => open.reason.key.clone(),
-                _ => "cant_connect".to_owned(),
-            };
+            let reason = why_not_open(&err);
             tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
             // Gone from the store first, so no open that starts after can
             // find it; closing then lets go of any still opening.
@@ -248,9 +267,7 @@ async fn add_and_open(
                 }
             }
             Err(Box::new(
-                ApiError::new(ErrorCode::Invalid, "connections.didntOpen")
-                    .with_details(serde_json::json!({ "reason": reason }))
-                    .into_response(),
+                ApiError::new(ErrorCode::Invalid, "connections.didntOpen").with_details(reason).into_response(),
             ))
         }
     }
@@ -284,7 +301,7 @@ pub(crate) struct ConnectionChangeRequest {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such connection", body = ApiError),
         (status = 409, description = "It's this computer's, which doesn't change", body = ApiError),
-        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -338,14 +355,9 @@ pub(crate) async fn change(
         Ok(Err(OpenFailed::Store(StoreError::Settings(err)))) => invalid("settings", settings_refused(&err)),
         Ok(Err(OpenFailed::Store(err))) => internal(&err),
         Ok(Err(err)) => {
-            let reason = match &err {
-                OpenFailed::Open(open) => open.reason.key.clone(),
-                _ => "cant_connect".to_owned(),
-            };
+            let reason = why_not_open(&err);
             tracing::info!(connection = %id, "a changed connection didn't open: {err}");
-            ApiError::new(ErrorCode::Invalid, "connections.changeDidntOpen")
-                .with_details(serde_json::json!({ "reason": reason }))
-                .into_response()
+            ApiError::new(ErrorCode::Invalid, "connections.changeDidntOpen").with_details(reason).into_response()
         }
         Err(err) => {
             tracing::error!("changing a connection failed: {err}");
@@ -365,6 +377,11 @@ pub(crate) struct IntegrationView {
     /// `api_key`), used when a connection has none of its own. Never their
     /// values.
     built_in: Vec<&'static str>,
+    /// Its connections' settings as JSON Schema, secrets marked
+    /// `"writeOnly": true`, with each `title` and `description` in the
+    /// request's language: what a connection's form is drawn from.
+    #[schema(value_type = Object)]
+    settings_schema: serde_json::Value,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -385,7 +402,7 @@ pub(crate) struct IntegrationList {
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn integrations(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn integrations(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
@@ -397,10 +414,33 @@ pub(crate) async fn integrations(State(state): State<AppState>, headers: HeaderM
             id: integration.id(),
             roles: integration.roles().iter().copied().map(role_name).collect(),
             built_in: integration.built_in_secrets(),
+            settings_schema: worded(integration.config_schema().to_value(), language),
         })
         .collect();
     items.sort_by_key(|i| i.id);
     Json(IntegrationList { items }).into_response()
+}
+
+/// `schema`, an integration's, with each `title` and `description` (keys of
+/// the catalogs) in `language`'s words; one that isn't a key stays as it is.
+fn worded(schema: serde_json::Value, language: Lang) -> serde_json::Value {
+    match schema {
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.into_iter()
+                .map(|(name, value)| match value {
+                    serde_json::Value::String(key) if name == "title" || name == "description" => {
+                        let words = language.t(&key);
+                        (name, serde_json::Value::String(words))
+                    }
+                    other => (name, worded(other, language)),
+                })
+                .collect(),
+        ),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(|item| worded(item, language)).collect())
+        }
+        other => other,
+    }
 }
 
 /// Removes a connection and its secrets. This computer's connection is the
@@ -504,4 +544,36 @@ fn settings_refused(err: &SettingsError) -> Text {
 fn internal(err: &StoreError) -> Response {
     tracing::error!("the connections can't be read or written: {err}");
     ApiError::new(ErrorCode::Internal, "connections.unreadable").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_comes_with_what_goes_in_its_words() {
+        let limited = Health::Degraded { reason: integrations::Reason::new("rate_limited").with("seconds", "30") };
+        let view = serde_json::to_value(HealthView::new(limited)).unwrap_or_default();
+        assert_eq!(
+            view,
+            serde_json::json!({ "state": "degraded", "reason": "rate_limited", "reason_values": { "seconds": "30" } })
+        );
+        let online = serde_json::to_value(HealthView::new(Health::Online)).unwrap_or_default();
+        assert_eq!(online, serde_json::json!({ "state": "online" }));
+    }
+
+    #[test]
+    fn a_schemas_titles_and_descriptions_are_worded() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "api_key": { "title": "connections.integrations.tmdb.apiKey", "description": "not a key" },
+                "title": { "type": "string" },
+            },
+        });
+        let worded = worded(schema, Lang("en"));
+        assert_eq!(worded["properties"]["api_key"]["title"], "API key");
+        assert_eq!(worded["properties"]["api_key"]["description"], "not a key", "words that aren't a key stay");
+        assert_eq!(worded["properties"]["title"], serde_json::json!({ "type": "string" }), "a setting called title");
+    }
 }
