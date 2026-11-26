@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { at, serve, start, type Handler } from "../testing";
+import { forgetLabelsOpened } from "../limits/Labels";
 
 const SIMON_A = "a0000000-0000-4000-8000-000000000001";
 const JORDAN_A = "a0000000-0000-4000-8000-000000000002";
@@ -75,6 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetLabelsOpened();
   cleanup();
   vi.unstubAllGlobals();
   forgetShellShown();
@@ -210,6 +212,18 @@ test("an administrator who isn't the owner can't manage an account holding an ad
   expect((screen.getByRole("button", { name: "Delete the account…" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Set a new password…" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("switch", { name: "Lives here" }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  // Nor add, delete or unlock its profiles, or list it to add one to.
+  signedIn({ ...limitsServer("p-kid").routes }, jordanMe, [...household, { ...other, profiles: [...other.profiles, profile("p-kid", "a-other", "Kid", { has_pin: true })] }]);
+  start("/settings/users/a/a-other/p-kid");
+  expect(await screen.findByRole("heading", { name: "Kid", level: 1 })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove the PIN…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Delete Kid/ })).toBeNull();
+  cleanup();
+  signedIn({}, jordanMe, [...household, other]);
+  start("/settings/users");
+  expect(await screen.findByRole("button", { name: "Add a profile to Priya's account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a profile to Lee's account" })).toBeNull();
   cleanup();
   // A member's account, they manage.
   signedIn({}, jordanMe);

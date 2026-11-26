@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { serve, start, type Handler } from "../testing";
 import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
-import { labelsLine } from "./Labels";
+import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { limitsServer, ratings } from "./testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -62,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetLabelsOpened();
   vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
@@ -215,7 +216,9 @@ test("a main profile's own limits are as far as its other profiles go: past them
   expect(screen.getAllByText("Off for Priya, so off here too.").length).toBeGreaterThan(0);
   // The main profile's wording: the administrators' tags.
   expect(screen.getByText(/tags your server's administrators put on works/)).toBeTruthy();
-  expect(puts(sent, MILA).length).toBeGreaterThan(0);
+  // What it saves stays within hers, wider values left from an administrator narrowed with it.
+  await waitFor(() => expect(puts(sent, MILA).length).toBeGreaterThan(0));
+  expect(puts(sent, MILA)[0]).toMatchObject({ libraries: [kidsMovies.id], conversion: false, streams: 1 });
 });
 
 test("a refused change says why beside its part, and goes back to what's saved", async () => {

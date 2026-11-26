@@ -8,19 +8,19 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, call } from "../api";
+import { api, call, type Me } from "../api";
 import { Avatar, Segmented, useHeldOpen } from "../account/parts";
 import type { Account } from "../account/data";
 import { count, when } from "../format";
 import { aboutFields, AreaHead, asError, fieldError, useFlash } from "../settings/common";
 import { Button, buttonClass, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { accountsQuery, mainOf, nameOf, newPassword, passes, rank, type Filter } from "./data";
+import { accountsQuery, mainOf, mayManage, nameOf, newPassword, passes, rank, type Filter } from "./data";
 import { AddProfileDialog, DisabledPill, HomeNetwork, RolePill, TwoStepPill, UsersTabs } from "./parts";
 
 /** Above this many accounts, a search field. */
 const SEARCH_FROM = 9;
 
-export function AccountsPage() {
+export function AccountsPage({ me }: { me: Me }) {
   const { t } = useTranslation("users");
   const accounts = useQuery(accountsQuery);
   const flash = useFlash();
@@ -84,7 +84,7 @@ export function AccountsPage() {
             {list.length ? (
               <ul aria-label={t("listLabel")} className="flex flex-col border-t border-line">
                 {list.map((account) => (
-                  <Row key={account.id} account={account} onAdd={() => setAdding(account)} />
+                  <Row key={account.id} account={account} onAdd={mayManage(me, account) ? () => setAdding(account) : undefined} />
                 ))}
               </ul>
             ) : (
@@ -202,7 +202,7 @@ function More(props: { value: Filter | null; choices: { value: Filter; label: st
  * profiles, Home network, and when it was last seen. Its + Profile button
  * ends it.
  */
-function Row({ account, onAdd }: { account: Account; onAdd: () => void }) {
+function Row({ account, onAdd }: { account: Account; onAdd?: () => void }) {
   const { t } = useTranslation("users");
   const main = mainOf(account);
   const others = account.profiles.filter((p) => p !== main);
@@ -257,7 +257,7 @@ function Row({ account, onAdd }: { account: Account; onAdd: () => void }) {
           </span>
         </span>
       </Link>
-      {!account.disabled && (
+      {!account.disabled && onAdd && (
         <Button kind="quiet" icon="plus" onClick={onAdd} aria-label={t("row.addProfile", { name })} className="shrink-0">
           <span aria-hidden="true">{t("kinds.profileButton")}</span>
         </Button>

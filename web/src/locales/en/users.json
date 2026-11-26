@@ -119,7 +119,8 @@
     "twoStepOff": "Off",
     "password": "Password",
     "changeNeeded": "Set by an administrator: they choose their own at their next sign-in.",
-    "setNew": "Set a new password…"
+    "setNew": "Set a new password…",
+    "own": "Change yours in Account → Sign-in."
   },
   "password": {
     "title": "A new password for {{name}}",
@@ -149,7 +150,9 @@
     "allTitle": "Sign {{name}} out everywhere?",
     "allBody": "Every browser, app and app password signed in to {{name}}'s account stops at once. Tool tokens are kept. They can sign in again.",
     "ending": "Signing out…",
-    "allEnded": "{{name}} is signed out everywhere."
+    "allEnded": "{{name}} is signed out everywhere.",
+    "thisBrowser": "This browser",
+    "own": "Sign yourself out of the rest in Account → Sessions."
   },
   "danger": {
     "title": "Disabling and deleting",
@@ -212,7 +215,12 @@
     "askConfirm": "Make an administrator",
     "making": "Making…",
     "madeAdmin": "{{name}} is an administrator. Saved.",
-    "madeMember": "{{name}} is a member again, with the limits below. Saved."
+    "madeMember": "{{name}} is a member again, with the limits below. Saved.",
+    "demoteTitle": "Make {{name}} a member?",
+    "demoteBody_one": "{{others}} can't stay an administrator while {{name}}, the account's main profile, is a member, so becomes a member too, with limits. You can undo this.",
+    "demoteBody_other": "{{others}} can't stay administrators while {{name}}, the account's main profile, is a member, so they become members too, with limits. You can undo this.",
+    "demoteConfirm_one": "Make a member",
+    "demoteConfirm_other": "Make them members"
   },
   "hand": {
     "title": "Hand ownership to {{name}}.",

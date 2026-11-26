@@ -176,3 +176,33 @@ export function noLimits(): Limits {
     unrated: false,
   };
 }
+
+/**
+ * Limits brought within a main profile's (`top`), as the server's own check
+ * has it (crates/limits `Limits::within`): what a main profile saves for its
+ * other profiles. A profile an administrator set wider keeps its wider
+ * values in storage; a main profile's next change narrows them all, since
+ * the server refuses the change otherwise.
+ */
+export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem[], now = thisMonth()): Limits {
+  const out: Limits = { ...own, live_tv: { ...own.live_tv } };
+  if (top.libraries) {
+    const kept = (own.libraries ?? []).filter((id) => top.libraries?.includes(id));
+    out.libraries = kept.length > 0 ? kept : [...top.libraries];
+  }
+  const topAge = ageOf(top.age, systems, now);
+  if (topAge !== null) {
+    const ownAge = ageOf(own.age, systems, now);
+    if (ownAge === null || ownAge > topAge) out.age = top.age ? { ...top.age } : null;
+    if (own.unrated && !top.unrated) out.unrated = false;
+  }
+  out.streams = Math.min(own.streams, top.streams);
+  out.away = own.away && top.away;
+  out.conversion = own.conversion && top.conversion;
+  if (qualityRank(own.away_quality) > qualityRank(top.away_quality)) out.away_quality = top.away_quality;
+  out.subtitles = own.subtitles && top.subtitles;
+  out.downloads = own.downloads && top.downloads;
+  out.live_tv.watch = own.live_tv.watch && top.live_tv.watch;
+  out.live_tv.record = own.live_tv.record && top.live_tv.record;
+  return out;
+}

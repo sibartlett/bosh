@@ -13,10 +13,10 @@ import { SignInHome } from "../users/SignInHome";
 export function UsersArea({ me }: { me: Me }) {
   return (
     <Routes>
-      <Route index element={<AccountsPage />} />
+      <Route index element={<AccountsPage me={me} />} />
       <Route path="invitations" element={<InvitationsPage />} />
       <Route path="invitations/new" element={<NewInvitation me={me} />} />
-      <Route path="sign-in" element={<SignInHome />} />
+      <Route path="sign-in" element={<SignInHome me={me} />} />
       <Route path="a/:account" element={<OneAccount me={me} />} />
       <Route path="a/:account/:profile" element={<OneProfile me={me} />} />
       <Route path="*" element={<Navigate to="/settings/users" replace />} />

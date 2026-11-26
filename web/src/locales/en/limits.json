@@ -44,6 +44,7 @@
     "year": "Year",
     "yearAbove": "{{year}} (above {{main}})",
     "yearMoved": "Saved, with the year moved to {{year}} to stay within {{main}}'s limits.",
+    "yearMovedFuture": "Saved, with the year moved to {{year}}, since {{month}} hasn't come yet this year.",
     "held": "{{name}} is held to age {{age}}.",
     "heldRating": "Works rated {{rating}} and under.",
     "heldAbout": "About {{rating}} in {{country}}.",

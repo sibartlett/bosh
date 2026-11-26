@@ -18,6 +18,11 @@ export type LabelChoice = { hidden: string[]; shown: string[]; show: ShowMode };
 /** Whether each scope's lists are open, as toggled this visit. */
 const opened = new Map<string, boolean>();
 
+/** Forgets which lists were opened, as a new visit would: for tests. */
+export function forgetLabelsOpened() {
+  opened.clear();
+}
+
 const quoted = (labels: readonly string[]) => labels.map((l) => `“${l}”`);
 
 /** The summary row's words: "None", or what hides and shows. Idle labels are left out. */

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { andList } from "../format";
 import { api, call, Failure, type Me } from "../api";
 import type { Account, Profile, Role } from "../account/data";
 import { Segmented, useHeldOpen } from "../account/parts";
@@ -13,7 +14,7 @@ import { LimitsEditor } from "../limits/LimitsEditor";
 import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
 import { AreaHead, AskFirst, asError, Section, useFlash, useSay } from "../settings/common";
 import { Button, Dialog, Field, Notice, Problem, Skeleton } from "../ui";
-import { accountsQuery, isOwner, mainOf, nameOf, oneAccountQuery, ownerName } from "./data";
+import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 
@@ -31,6 +32,8 @@ export function ProfilePage({ me, account: accountId, profile: profileId }: { me
     );
   }
   const profile = account.data.profiles.find((p) => p.id === profileId);
+  // Just added, and the account not fetched again yet: wait for it.
+  if (!profile && account.isFetching) return <Skeleton className="h-96 w-full" />;
   if (!profile) return <Nobody />;
   return <Page me={me} account={account.data} profile={profile} flash={flash} />;
 }
@@ -39,6 +42,7 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
   const { t } = useTranslation(["users", "common"]);
   const main = mainOf(account);
   const holder = nameOf(account);
+  const manage = mayManage(me, account);
   const head = (
     <div className="flex flex-col gap-3">
       <AreaHead
@@ -57,10 +61,10 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
   const parts = (
     <>
       <RolePart me={me} account={account} profile={profile} main={main} />
-      <PinPart profile={profile} holder={main?.name ?? holder} />
+      <PinPart profile={profile} holder={main?.name ?? holder} manage={manage} />
     </>
   );
-  const danger = profile.main ? null : <DeletePart account={account} profile={profile} />;
+  const danger = profile.main || !manage ? null : <DeletePart account={account} profile={profile} />;
   if (profile.role !== "member") {
     return (
       <div className="flex flex-col gap-section">
@@ -96,9 +100,11 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
   const say = useSay();
   const accounts = useQuery(accountsQuery);
   const owner = ownerName(accounts.data) ?? t("theOwner");
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"admin" | "member" | null>(null);
   const [saved, setSaved] = useState(false);
   const may = isOwner(me) && profile.role !== "owner";
+  // A main profile made a member takes its account's other administrators with it.
+  const others = profile.main ? account.profiles.filter((p) => p.id !== profile.id && p.role === "administrator").map((p) => p.name) : [];
   // Narrow, never widen: not an administrator over a main profile that isn't one.
   const noAdmin = !profile.main && main?.role === "member" && profile.role !== "administrator";
   const change = useMutation({
@@ -106,7 +112,7 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
     onSuccess: (_, role) => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: ["limits", profile.id] });
-      setAsking(false);
+      setAsking(null);
       setSaved(true);
       say(role === "administrator" ? t("role.madeAdmin", { name: profile.name }) : t("role.madeMember", { name: profile.name }));
     },
@@ -126,7 +132,8 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
         value={profile.role}
         onChange={(role) => {
           setSaved(false);
-          if (role === "administrator") setAsking(true);
+          if (role === "administrator") setAsking("admin");
+          else if (others.length) setAsking("member");
           else change.mutate("member");
         }}
         choices={[
@@ -137,7 +144,23 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
       <p className="text-sm text-muted">{hint}</p>
       {change.error && !asking && <Problem error={asError(change.error)} />}
       {profile.role === "administrator" && profile.main && isOwner(me) && account.id !== me.account.id && <HandOver profile={profile} />}
-      {asking && (
+      {asking === "member" && (
+        <AskFirst
+          kind="primary"
+          title={t("role.demoteTitle", { name: profile.name })}
+          confirm={t("role.demoteConfirm", { count: others.length + 1 })}
+          busy={change.isPending && t("role.making")}
+          error={change.error}
+          onConfirm={() => change.mutate("member")}
+          onCancel={() => {
+            change.reset();
+            setAsking(null);
+          }}
+        >
+          <p>{t("role.demoteBody", { name: profile.name, others: andList(others), count: others.length })}</p>
+        </AskFirst>
+      )}
+      {asking === "admin" && (
         <AskFirst
           kind="primary"
           title={t("role.askTitle", { name: profile.name })}
@@ -147,7 +170,7 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
           onConfirm={() => change.mutate("administrator")}
           onCancel={() => {
             change.reset();
-            setAsking(false);
+            setAsking(null);
           }}
         >
           <p>{t("role.askBody", { name: profile.name })}</p>
@@ -175,7 +198,14 @@ function HandOver({ profile }: { profile: Profile }) {
       navigate(`/settings/users/a/${profile.account}`, { state: { flash: t("hand.done", { name: profile.name }) } });
     },
   });
-  const held = useHeldOpen(hand.isPending, () => setOpen(false));
+  // Closed, it forgets the password and what went wrong.
+  const close = () => {
+    setOpen(false);
+    setPassword("");
+    setProblem(undefined);
+    hand.reset();
+  };
+  const held = useHeldOpen(hand.isPending, close);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!password) {
@@ -208,7 +238,7 @@ function HandOver({ profile }: { profile: Profile }) {
             />
             {hand.error && !wrong && <Problem error={asError(hand.error)} />}
             <div className="flex flex-wrap justify-end gap-3">
-              <Button kind="quiet" onClick={() => setOpen(false)} disabled={hand.isPending}>
+              <Button kind="quiet" onClick={close} disabled={hand.isPending}>
                 {t("cancel")}
               </Button>
               <Button type="submit" kind="primary" busy={hand.isPending && t("hand.handing")}>
@@ -223,7 +253,7 @@ function HandOver({ profile }: { profile: Profile }) {
 }
 
 /** A PIN is set by the profile or its main profile; an administrator only takes one off. */
-function PinPart({ profile, holder }: { profile: Profile; holder: string }) {
+function PinPart({ profile, holder, manage }: { profile: Profile; holder: string; manage: boolean }) {
   const { t } = useTranslation(["users", "common"]);
   const client = useQueryClient();
   const say = useSay();
@@ -246,7 +276,7 @@ function PinPart({ profile, holder }: { profile: Profile; holder: string }) {
       <p className="text-base text-ink-soft">
         {line} {profile.main ? "" : t("pin.whoSets", { name: profile.name, main: holder })}
       </p>
-      {profile.has_pin && (
+      {profile.has_pin && manage && (
         <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
           {t("pin.remove")}
         </Button>
@@ -279,8 +309,9 @@ function DeletePart({ account, profile }: { account: Account; profile: Profile }
   const holder = nameOf(account);
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/profiles/{id}", { params: { path: { id: profile.id } } })),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["accounts"] });
+    onSuccess: async () => {
+      // The account page opens with the profile gone, not from what was cached.
+      await client.invalidateQueries({ queryKey: ["accounts"] });
       client.removeQueries({ queryKey: ["limits", profile.id] });
       navigate(`/settings/users/a/${account.id}`, { state: { flash: t("deleteProfile.deleted", { name: profile.name }) } });
     },

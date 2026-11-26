@@ -116,6 +116,8 @@ function Check({ profile, name }: { profile: string; name: string }) {
   const [typed, setTyped] = useState("");
   const [asked, setAsked] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  // Enter picks the first work found for what's typed, once it's found.
+  const [pickFirst, setPickFirst] = useState(false);
   // Asked once typing pauses.
   useEffect(() => {
     const wait = setTimeout(() => setAsked(typed.trim()), 300);
@@ -124,6 +126,12 @@ function Check({ profile, name }: { profile: string; name: string }) {
   const found = useQuery({ ...checkQuery(profile, asked), enabled: asked.length > 0, placeholderData: keepPreviousData });
   const items = asked ? (found.data?.items ?? []) : [];
   const chosen = items.find((w) => w.id === picked) ?? null;
+  const first = asked && found.data && !found.isPlaceholderData ? (items[0]?.id ?? null) : undefined;
+  useEffect(() => {
+    if (!pickFirst || first === undefined) return;
+    setPickFirst(false);
+    if (first) setPicked(first);
+  }, [pickFirst, first]);
   return (
     <form
       role="search"
@@ -133,7 +141,7 @@ function Check({ profile, name }: { profile: string; name: string }) {
       onSubmit={(event) => {
         event.preventDefault();
         setAsked(typed.trim());
-        if (items[0]) setPicked(items[0].id);
+        setPickFirst(true);
       }}
     >
       <label id={`${id}-label`} htmlFor={id} className="text-sm font-semibold text-ink-soft">
@@ -150,6 +158,7 @@ function Check({ profile, name }: { profile: string; name: string }) {
           onChange={(event) => {
             setTyped(event.target.value);
             setPicked(null);
+            setPickFirst(false);
           }}
           className="block h-12 w-full rounded-sm border border-line-control bg-raised pr-10 pl-3 text-md text-ink"
         />

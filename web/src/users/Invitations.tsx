@@ -17,7 +17,7 @@ import { AGE_AT_MOST, countryName, labelsQuery, ratingFor, ratingsQuery, startin
 import { AreaHead, AskFirst, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
-import { accountsQuery, invitationsQuery, isOwner, nameOf, ownerName, type Invitation, type InvitationLimits } from "./data";
+import { accountsQuery, invitationsQuery, isOwner, mayManage, nameOf, ownerName, type Invitation, type InvitationLimits } from "./data";
 import { AddProfileDialog, UsersTabs } from "./parts";
 
 const back = (label: string) => ({ to: "/settings/users/invitations", label });
@@ -267,7 +267,7 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
   const expiry = (days: number) => date(Date.now() + days * 86_400_000, { month: "long", day: "numeric" });
   return (
     <form noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-6">
-      <OrAddProfile accounts={accounts.data?.filter((a) => !a.disabled) ?? []} />
+      <OrAddProfile accounts={accounts.data?.filter((a) => !a.disabled && mayManage(props.me, a)) ?? []} />
       <Field
         label={t("new.note")}
         required={false}

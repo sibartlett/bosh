@@ -13,6 +13,7 @@ import { Avatar, useHeldOpen } from "../account/parts";
 import { andList, date, when } from "../format";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, limitsQuery, ratingsQuery } from "../limits/data";
+import { librariesQuery } from "../shell/Shell";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName } from "./data";
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
@@ -80,15 +81,15 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
             </li>
           ))}
         </ul>
-        {!account.disabled && (
+        {!account.disabled && manage && (
           <Button icon="plus" kind="quiet" className="self-start" onClick={() => setAdding(true)}>
             {t("account.addProfile")}
           </Button>
         )}
       </Section>
-      <SigningIn account={account} manage={manage} />
+      <SigningIn account={account} manage={manage} own={own} />
       <HomePart account={account} manage={manage} />
-      {!account.disabled && <Sessions account={account} manage={manage} />}
+      {!account.disabled && <Sessions account={account} manage={manage} own={own} />}
       <Danger account={account} manage={manage} own={own} ownersAccount={ownersAccount} viewerOwner={isOwner(me)} />
       {adding && <AddProfileDialog account={account} onClose={() => setAdding(false)} />}
     </div>
@@ -124,11 +125,15 @@ function ShortLimits({ profile }: { profile: string }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const limits = useQuery(limitsQuery(profile));
   const ratings = useQuery(ratingsQuery);
+  const libraries = useQuery(librariesQuery);
   if (!limits.data || !ratings.data) return null;
   const own = limits.data.limits;
+  // A deleted library's id counts for nothing.
+  const known = libraries.data?.items.map((l) => l.id);
+  const count = own.libraries?.filter((l) => !known || known.includes(l)).length ?? 0;
   const age = ageOf(own.age, ratings.data.items);
   const parts = [
-    own.libraries === null ? t("short.everyLibrary") : t("short.libraries", { count: own.libraries.length }),
+    own.libraries === null ? t("short.everyLibrary") : t("short.libraries", { count }),
     age === null ? t("short.anyRating") : own.age?.how === "rating" ? t("short.upTo", { limit: own.age.rating }) : own.age?.how === "birthday" ? t("short.growing", { age }) : t("short.upTo", { limit: String(age) }),
   ];
   if (own.hidden.length) parts.push(t("short.hidden", { count: own.hidden.length }));
@@ -169,7 +174,7 @@ function DisabledNotice({ account, manage }: { account: Account; manage: boolean
   );
 }
 
-function SigningIn({ account, manage }: { account: Account; manage: boolean }) {
+function SigningIn({ account, manage, own }: { account: Account; manage: boolean; own: boolean }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const [setting, setSetting] = useState(false);
   return (
@@ -182,9 +187,14 @@ function SigningIn({ account, manage }: { account: Account; manage: boolean }) {
         <dt className="text-ink-soft">{t("signing.password")}</dt>
         <dd className="flex flex-col items-start gap-1">
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
-          <Button kind="secondary" onClick={() => setSetting(true)} disabled={!manage || Boolean(account.disabled)}>
-            {t("signing.setNew")}
-          </Button>
+          {own ? (
+            // Your own password is changed with the old one, in Account.
+            <Link to="/account/sign-in">{t("signing.own")}</Link>
+          ) : (
+            <Button kind="secondary" onClick={() => setSetting(true)} disabled={!manage || Boolean(account.disabled)}>
+              {t("signing.setNew")}
+            </Button>
+          )}
         </dd>
       </dl>
       {setting && <NewPassword account={account} onClose={() => setSetting(false)} />}
@@ -271,7 +281,7 @@ function HomePart({ account, manage }: { account: Account; manage: boolean }) {
   );
 }
 
-function Sessions({ account, manage }: { account: Account; manage: boolean }) {
+function Sessions({ account, manage, own }: { account: Account; manage: boolean; own: boolean }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
@@ -313,7 +323,9 @@ function Sessions({ account, manage }: { account: Account; manage: boolean }) {
                       {t("sessions.line", { profile: session.profile.name, address: session.address, when: when(session.last_used) })}
                     </small>
                   </span>
-                  {manage && (
+                  {session.current ? (
+                    <span className="text-sm text-muted">{t("sessions.thisBrowser")}</span>
+                  ) : manage && (
                     <Button
                       kind="quiet"
                       onClick={() => end.mutate(session.id)}
@@ -328,10 +340,17 @@ function Sessions({ account, manage }: { account: Account; manage: boolean }) {
             })}
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
-          {manage && (
-            <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
-              {t("sessions.all")}
-            </Button>
+          {own ? (
+            // Everywhere would include this browser: Account keeps it.
+            <Link to="/account/sessions" className="self-start">
+              {t("sessions.own")}
+            </Link>
+          ) : (
+            manage && (
+              <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
+                {t("sessions.all")}
+              </Button>
+            )
           )}
         </>
       )}
@@ -372,9 +391,10 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
   });
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/accounts/{id}", { params: { path: { id: account.id } } })),
-    onSuccess: () => {
+    onSuccess: async () => {
       client.removeQueries({ queryKey: oneAccountQuery(account.id).queryKey });
-      void client.invalidateQueries({ queryKey: ["accounts"] });
+      // The list opens without it, not from what was cached.
+      await client.invalidateQueries({ queryKey: ["accounts"] });
       navigate("/settings/users", { state: { flash: t("delete.deleted", { name: account.name }) } });
     },
   });

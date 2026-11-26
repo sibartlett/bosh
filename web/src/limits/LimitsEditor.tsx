@@ -5,7 +5,7 @@
 // Narrow, never widen: under a main profile with limits, the editor opens
 // saying so, and choices past them are grayed out, not hidden.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
 import { LaterBox, PhasePill, Segmented } from "../account/parts";
@@ -18,6 +18,7 @@ import {
   ageOf,
   awayQualities,
   BORN_SINCE,
+  clampTo,
   countryName,
   labelsQuery,
   limitsQuery,
@@ -117,7 +118,12 @@ function Editor(props: {
   const [draft, setDraft] = useState<Limits | null>(null);
   const [saved, setSaved] = useState<Part | null>(null);
   const [failedAt, setFailedAt] = useState<{ part: Part | null; error: unknown } | null>(null);
-  const limits = draft ?? info.limits;
+  // Saves not yet answered: the draft stands until the last is.
+  const waiting = useRef(0);
+  const top = info.within?.limits ?? null;
+  // A main profile saves within its own limits, which the server holds it to.
+  const held = (l: Limits) => (top && !props.admin ? clampTo(l, top, systems) : l);
+  const limits = held(draft ?? info.limits);
   const save = useMutation({
     // One at a time, in the order they were made.
     scope: { id: `limits-${props.profile}` },
@@ -131,17 +137,21 @@ function Editor(props: {
       say(t("saved"));
     },
     onError: (error, { part }) => {
-      // Back to what the server holds.
-      setDraft(null);
       setSaved(null);
       const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
       setFailedAt({ part: (field && partOf[field]) || (aboutFields(error) ? part : null), error });
+    },
+    onSettled: () => {
+      waiting.current -= 1;
+      // Nothing left to answer: show what the server holds, its last answer.
+      if (waiting.current === 0) setDraft(null);
     },
   });
   const change = (part: Part, next: Limits) => {
     setDraft(next);
     setSaved(null);
     setFailedAt(null);
+    waiting.current += 1;
     save.mutate({ next, part });
   };
   const errorIn = (part: Part): string | undefined => {
@@ -150,7 +160,6 @@ function Editor(props: {
     if (error instanceof Failure) return Object.values(error.fields)[0] ?? error.message;
     return asError(error).message;
   };
-  const top = info.within?.limits ?? null;
   const main = info.within?.name ?? null;
   const now = thisMonth();
   const topAge = top ? ageOf(top.age, systems, now) : null;
@@ -261,7 +270,9 @@ function LibrariesPart(props: {
     props.onChange({ ...limits, libraries: all ? null : props.libraries.filter((l) => allowed(l.id)).map((l) => l.id) });
   };
   const toggle = (id: string, on: boolean) => {
-    const now = new Set(limits.libraries ?? props.libraries.map((l) => l.id));
+    // Only libraries the server still has: a deleted one's id keeps nothing.
+    const known = props.libraries.map((l) => l.id);
+    const now = new Set((limits.libraries ?? known).filter((l) => known.includes(l)));
     if (on) now.add(id);
     else now.delete(id);
     if (![...now].some(allowed)) {
@@ -514,8 +525,12 @@ function BirthdayPick(props: {
             // A month that takes it past the main profile's: a year later keeps it within.
             let y = year;
             while (props.above(ageAt(m, y)) && y < now.year) y += 1;
-            if (m > now.month && y === now.year) y = Math.min(y, now.year - 1);
-            props.onChange({ how: "birthday", month: m, year: y }, y !== year ? t("age.yearMoved", { year: y, main: props.main }) : undefined);
+            const held = y !== year && props.main !== null;
+            // Not born yet: a month still to come this year means last year.
+            if (m > now.month && y === now.year) y = now.year - 1;
+            const words =
+              y === year ? undefined : held && y > year ? t("age.yearMoved", { year: y, main: props.main }) : t("age.yearMovedFuture", { year: y, month: months[m - 1]?.label ?? "" });
+            props.onChange({ how: "birthday", month: m, year: y }, words);
           }}
         />
         <YearSelect

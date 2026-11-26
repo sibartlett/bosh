@@ -114,8 +114,9 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
   const owner = nameOf(account);
   const add = useMutation({
     mutationFn: (value: string) => call(api.POST("/api/v1/accounts/{id}/profiles", { params: { path: { id: account.id } }, body: { name: value } })),
-    onSuccess: (profile) => {
-      void client.invalidateQueries({ queryKey: ["accounts"] });
+    onSuccess: async (profile) => {
+      // Its page opens knowing it, not from what was cached.
+      await client.invalidateQueries({ queryKey: ["accounts"] });
       navigate(`/settings/users/a/${account.id}/${profile.id}`, { state: { flash: t("addProfile.added", { name: profile.name }) } });
     },
   });
