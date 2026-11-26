@@ -4,9 +4,8 @@
 // uploading a backup file, waiting for the server to come back on the
 // restored backup, and the note the sign-in page reads to say it was
 // restored.
-import { api, call, Failure } from "../api";
+import { api, call, confirming, Failure } from "../api";
 import { date } from "../format";
-import { answers, confirmAdministration, isAsking } from "../confirm/confirmation";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
@@ -54,7 +53,7 @@ export async function callWithCode<T>(request: Promise<{ data?: T; error?: unkno
  * upload or, with the setup code, to a new server's. Not through `api`'s
  * own fetch, which keeps a copy of every request's body to send again once
  * administration is confirmed: a backup can be gigabytes, and a file can
- * simply be read again. So it asks for confirming itself, as `api` does.
+ * simply be read again.
  */
 export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uploaded> {
   const path = setupCode === undefined ? "/api/v1/server/backups/uploads" : "/api/v1/auth/setup/backups";
@@ -64,30 +63,12 @@ export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uplo
     return globalThis.fetch(new Request(`${globalThis.location?.origin ?? ""}${path}`, { method: "POST", body: file, headers, credentials: "same-origin" }));
   };
   const answered = async (): Promise<{ data?: Uploaded; error?: unknown; response: Response }> => {
-    const before = answers();
-    let response = await send();
-    if (setupCode === undefined && (await confirmationRequired(response))) {
-      // As `api` does: confirmed meanwhile, it goes again without asking;
-      // cancelled meanwhile, it isn't asked about again, unless another asking is open.
-      const now = answers();
-      const cancelled = now.cancellations !== before.cancellations && !isAsking();
-      const confirmed = now.confirmations !== before.confirmations || (!cancelled && (await confirmAdministration()));
-      if (confirmed) response = await send();
-    }
+    // A new server's upload has the setup code, and no administration to confirm.
+    const response = setupCode === undefined ? await confirming(send) : await send();
     const body: unknown = await response.json().catch(() => undefined);
     return response.ok ? { data: body as Uploaded, response } : { error: body, response };
   };
   return callWithCode(answered());
-}
-
-/** Whether the server refused because administration needs confirming. */
-async function confirmationRequired(response: Response): Promise<boolean> {
-  if (response.status !== 403) return false;
-  const body = (await response
-    .clone()
-    .json()
-    .catch(() => null)) as { code?: unknown } | null;
-  return body?.code === "confirmation_required";
 }
 
 /** How often the server is asked whether it's back, while it restarts. */
