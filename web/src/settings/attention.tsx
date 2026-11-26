@@ -57,7 +57,7 @@ export function LibraryTabs() {
     },
   ];
   return (
-    <nav aria-label={t("attention.sections")} className="flex flex-wrap gap-1 border-b border-line">
+    <nav aria-label={t("attention.sections")} className="tabs flex flex-wrap gap-1 border-b border-line">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}

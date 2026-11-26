@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
 import { closePlayer, lastPosition } from "../player/store";
+import { known, showLook } from "../shell/look";
 
 export const setupQuery = {
   queryKey: ["setup"],
@@ -92,6 +93,8 @@ export function useSwitchProfile(done?: (me: Me) => void) {
  */
 export function nowWatching(client: QueryClient, me: Me) {
   closePlayer();
+  // Drawn in the new profile's look at once, before anything of it shows.
+  if (me.profile.appearance) showLook(known(me.profile.appearance));
   client.setQueryData(meQuery.queryKey, me);
   void client.resetQueries({ predicate: (query) => !kept.has(String(query.queryKey[0])) });
 }

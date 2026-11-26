@@ -1,12 +1,13 @@
 // The doorway (DESIGN.md#the-shell, "Sign-in and setup";
 // mockups/web/signin.html): the pages before the shell. The sidebar's
 // place holds the logo, and setup's steps under it; the panel sits in the
-// rest; Appearance at the sidebar's foot on setup. On phones the sidebar
+// rest; Light or dark at the sidebar's foot on setup. On phones the sidebar
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
+import { useBeforeProfile } from "../shell/look";
 import { applyTheme, storedTheme, themes, type Theme } from "../shell/theme";
 import { cx, Icon, Logo } from "../ui";
 import "./door.css";
@@ -15,7 +16,7 @@ export function Door(props: {
   children: ReactNode;
   /** What goes under the logo: setup's steps. */
   side?: ReactNode;
-  /** Appearance at the sidebar's foot (setup; sign-in follows the system). */
+  /** Light or dark at the sidebar's foot (setup; sign-in follows the system). */
   appearance?: boolean;
   /** Sign-in's card over the whole window, on art: its address, if there's art. */
   art?: string | null;
@@ -28,6 +29,8 @@ export function Door(props: {
 }) {
   const onArt = props.art !== undefined;
   const main = useMoveFocus(props.screen);
+  // Before a profile is chosen, or as one signs in: Bosh's own look, its green logo.
+  useBeforeProfile();
   return (
     <div
       className={cx(
@@ -119,14 +122,14 @@ function useMoveFocus(screen: string | undefined) {
   return main;
 }
 
-/** Appearance: the system's, or light or dark pinned in this browser. */
+/** Light or dark: the system's, or light or dark pinned in this browser. */
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const name = useId();
   const { t } = useTranslation(["signin", "common"]);
   return (
     <fieldset className="min-w-0 border-0 p-0 wide:max-w-none max-wide:max-w-[20rem]">
-      <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">{t("appearance")}</legend>
+      <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">{t("lightOrDark")}</legend>
       <div className="door-theme flex gap-0.5 rounded-md bg-well p-1">
         {themes.map(([value, icon]) => (
           <label

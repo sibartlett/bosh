@@ -1,0 +1,299 @@
+// A profile's theme, fonts and text size (accounts.md#appearance,
+// DESIGN.md#appearance): chosen in Account → Profile → Appearance, drawn
+// before the page is, and switched with the profile.
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetLook } from "../shell/look";
+import { forgetShellShown } from "../shell/Shell";
+import { forgetDoorShown } from "../signin/Door";
+import { at, events, serve, start, type Handler } from "../testing";
+
+const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+const KIDS = "p0000000-0000-4000-8000-000000000002";
+
+type Look = { theme: string; fonts: string; size: string };
+const bosh: Look = { theme: "bosh", fonts: "bosh", size: "standard" };
+
+const account = { id: ACCOUNT, name: "simon", password_change_needed: false };
+const view = (id: string, name: string, appearance: Look, more: Record<string, unknown> = {}) => ({
+  id,
+  account: ACCOUNT,
+  name,
+  role: "member",
+  main: false,
+  has_pin: false,
+  subtitles: "foreign",
+  language: null,
+  audio_language: null,
+  subtitle_language: null,
+  picture: null,
+  appearance,
+  created: "2026-10-02T09:12:00Z",
+  ...more,
+});
+
+const heat = {
+  id: "w-heat",
+  kind: "movie",
+  title: "Heat",
+  year: 1995,
+  available: true,
+  watched: false,
+  copies: 1,
+  ids: [],
+  origin: "provider",
+  summary: "A group of high-end professional thieves start to feel the heat. Then more.",
+  backdrop: { address: "/api/v1/artwork/heat.webp", width: 1280, height: 720 },
+  resume: { position_ms: 600_000, duration_ms: 10_200_000 },
+};
+
+/**
+ * Simon (the main profile, in `simonLook`) and Kids (in `kidsLook`) on one
+ * account, signed in as `who`; a change of appearance is kept, as the
+ * server keeps it, and answered whole.
+ */
+function household(who: "simon" | "kids", looks: { simon: Look; kids: Look }, more: Record<string, Handler> = {}) {
+  let now = who;
+  const kept = { ...looks };
+  const meOf = (id: "simon" | "kids") => ({
+    account,
+    profile: id === "simon" ? { id: SIMON, name: "Simon", role: "owner", main: true, appearance: kept.simon } : { id: KIDS, name: "Kids", role: "member", main: false, appearance: kept.kids },
+    server: {},
+  });
+  const profileOf = (id: "simon" | "kids") =>
+    id === "simon" ? view(SIMON, "Simon", kept.simon, { role: "owner", main: true }) : view(KIDS, "Kids", kept.kids);
+  const change = (id: "simon" | "kids") => (body: unknown) => {
+    const asked = (body as { appearance?: Partial<Look> }).appearance;
+    if (asked && id !== now) return { status: 403, body: { code: "forbidden", message: "Only the profile itself chooses its theme, fonts and text size.", details: { reason: "appearance_not_yours" } } };
+    if (asked) kept[id] = { ...kept[id], ...asked };
+    return { status: 200, body: profileOf(id) };
+  };
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: meOf(now) }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "continue_watching", items: [heat] }] } }),
+    "GET /api/v1/works/w-heat": () => ({ status: 200, body: { ...heat, duration_ms: 10_200_000, content_rating: "R", credits: [{ role: "director", name: "Michael Mann", person: "m" }] } }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [
+        { id: SIMON, name: "Simon", role: "owner", main: true, current: now === "simon", pin_needed: false, picture: null },
+        { id: KIDS, name: "Kids", role: "member", main: false, current: now === "kids", pin_needed: false, picture: null },
+      ],
+    }),
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: profileOf("simon") }),
+    [`GET /api/v1/profiles/${KIDS}`]: () => ({ status: 200, body: profileOf("kids") }),
+    [`PATCH /api/v1/profiles/${SIMON}`]: change("simon"),
+    [`PATCH /api/v1/profiles/${KIDS}`]: change("kids"),
+    "POST /api/v1/auth/switch": (body) => {
+      now = (body as { profile: string }).profile === KIDS ? "kids" : "simon";
+      return { status: 200, body: meOf(now) };
+    },
+    ...more,
+  });
+}
+
+const root = document.documentElement;
+const drawn = () => ({ palette: root.dataset.palette, fonts: root.dataset.fonts, size: root.dataset.size });
+
+const scrolled = vi.fn();
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  scrolled.mockClear();
+  Element.prototype.scrollIntoView = scrolled;
+  forgetLook();
+  forgetDoorShown();
+  forgetShellShown();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetLook();
+  delete root.dataset.theme;
+  localStorage.clear();
+});
+
+test("Appearance shows each theme and font set in itself, beside a film page in the page's own", async () => {
+  household("simon", { simon: { theme: "tide", fonts: "bosh", size: "standard" }, kids: bosh });
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  const themes = within(section).getByRole("group", { name: "Theme" });
+  expect(within(themes).getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual(["bosh", "tide", "plum", "cocoa", "slate"]);
+  expect((within(themes).getByRole("radio", { name: "Tide: Sea blues" }) as HTMLInputElement).checked).toBe(true);
+  // Each card is a little page drawn in its own theme, light and dark.
+  const swatches = section.querySelectorAll(".look-swatch");
+  expect([...swatches].map((s) => s.getAttribute("data-palette"))).toEqual(["bosh", "tide", "plum", "cocoa", "slate"]);
+  expect(swatches[0]!.querySelectorAll(".look-half.is-light, .look-half.is-dark")).toHaveLength(2);
+  // Each font set's sample is the profile's hero film, in its own faces.
+  const fonts = within(section).getByRole("group", { name: "Fonts" });
+  expect(within(fonts).getAllByRole("radio", { name: /^(Bosh|Plain|Clear|Marquee): / })).toHaveLength(4);
+  const samples = [...section.querySelectorAll(".look-font-sample")];
+  expect(samples.map((s) => s.getAttribute("data-fonts"))).toEqual(["bosh", "plain", "clear", "marquee"]);
+  expect(await within(samples[0] as HTMLElement).findByText("1995 · 2 hr 50 min · R")).toBeTruthy();
+  expect(samples[0]!.textContent).toContain("Heat");
+  // Text size between them, and this browser's light or dark.
+  expect((within(section).getByRole("radio", { name: "Standard" }) as HTMLInputElement).checked).toBe(true);
+  expect((within(within(section).getByRole("group", { name: "Light or dark, on this browser" })).getByRole("radio", { name: "System" }) as HTMLInputElement).checked).toBe(true);
+  // The preview: the film, its director in accent, and Resume.
+  const preview = section.querySelector(".look-preview") as HTMLElement;
+  expect(preview.getAttribute("aria-hidden")).toBe("true");
+  expect(within(preview).getByText("Michael Mann")).toBeTruthy();
+  expect(within(preview).getByText("Resume")).toBeTruthy();
+  expect(drawn()).toEqual({ palette: "tide", fonts: undefined, size: undefined });
+});
+
+test("choosing saves at once, redraws the page in it, and the user menu says it", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await user.click(within(section).getByRole("radio", { name: /^Plum/ }));
+  expect(drawn().palette).toBe("plum");
+  await waitFor(() => expect(within(section).getByText("Saved")).toBeTruthy());
+  expect(screen.getByText("Plum theme. Saved for Simon.")).toBeTruthy();
+  await user.click(within(section).getByRole("radio", { name: /^Clear: / }));
+  await user.click(within(section).getByRole("radio", { name: "Larger" }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
+  expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([
+    { appearance: { theme: "plum" } },
+    { appearance: { fonts: "clear" } },
+    { appearance: { size: "larger" } },
+  ]);
+  // Kept for the next page load, which draws it before the server answers.
+  expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual({ theme: "plum", fonts: "clear", size: "larger" });
+  // The user menu names it, and opens Appearance.
+  await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
+  const row = screen.getByRole("link", { name: /Theme and fonts/ });
+  expect(row.textContent).toContain("Plum · Clear");
+  await user.click(row);
+  await waitFor(() => expect(at.current).toBe("/account/profile/appearance"));
+  const arrived = await screen.findByRole("region", { name: "Appearance" });
+  // Scrolled to, after the page's own scroll to the top.
+  await waitFor(() => expect(scrolled.mock.contexts).toContain(arrived));
+});
+
+test("a choice the server refuses draws the page as it was", async () => {
+  household("simon", { simon: bosh, kids: bosh }, {
+    [`PATCH /api/v1/profiles/${SIMON}`]: () => ({ status: 422, body: { code: "invalid", message: "That isn't one of the choices.", details: { fields: { "appearance.theme": "That isn't one of the choices." } } } }),
+  });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await user.click(within(section).getByRole("radio", { name: /^Cocoa/ }));
+  expect(await within(section).findByText("That isn't one of the choices.")).toBeTruthy();
+  expect(drawn().palette).toBeUndefined();
+  expect((within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+test("light or dark on this browser is the user menu's choice too", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const group = await screen.findByRole("group", { name: "Light or dark, on this browser" });
+  await user.click(within(group).getByRole("radio", { name: "Dark" }));
+  expect(root.dataset.theme).toBe("dark");
+  expect(localStorage.getItem("bosh-theme")).toBe("dark");
+  await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
+  expect(within(screen.getByRole("dialog", { name: "User menu" })).getByRole("radiogroup", { name: "Light or dark" })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
+});
+
+test("the server's answer wins over the look this browser kept", async () => {
+  localStorage.setItem("bosh-look", JSON.stringify({ theme: "cocoa", fonts: "marquee", size: "larger" }));
+  household("simon", { simon: { theme: "slate", fonts: "plain", size: "standard" }, kids: bosh });
+  start("/");
+  await waitFor(() => expect(drawn()).toEqual({ palette: "slate", fonts: "plain", size: undefined }));
+  expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual({ theme: "slate", fonts: "plain", size: "standard" });
+});
+
+test("names this client doesn't know draw as Bosh's own", async () => {
+  household("simon", { simon: { theme: "sunset", fonts: "gothic", size: "huge" }, kids: bosh });
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
+  expect((within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }) as HTMLInputElement).checked).toBe(true);
+  expect((within(section).getByRole("radio", { name: "Standard" }) as HTMLInputElement).checked).toBe(true);
+});
+
+test("switching profile draws the new profile's look at once, and back", async () => {
+  household("simon", { simon: { theme: "tide", fonts: "bosh", size: "standard" }, kids: { theme: "plum", fonts: "clear", size: "larger" } });
+  const user = userEvent.setup();
+  start("/");
+  await waitFor(() => expect(drawn().palette).toBe("tide"));
+  await user.click(await screen.findByRole("button", { name: "User menu for Simon" }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
+  await user.click(await screen.findByRole("button", { name: "User menu for Kids" }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Simon" }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "tide", fonts: undefined, size: undefined }));
+});
+
+test("a change on another screen redraws this one", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const stream = events();
+  start("/");
+  await screen.findByRole("button", { name: "User menu for Simon" });
+  await waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  stream.send("profile_changed", { profile: SIMON, appearance: { theme: "cocoa", fonts: "marquee", size: "standard" } });
+  await waitFor(() => expect(drawn()).toEqual({ palette: "cocoa", fonts: "marquee", size: undefined }));
+});
+
+test("the pages before a profile is chosen stay Bosh's own, and the profile's comes back after", async () => {
+  household("simon", { simon: { theme: "plum", fonts: "marquee", size: "larger" }, kids: bosh });
+  const user = userEvent.setup();
+  start("/");
+  await waitFor(() => expect(drawn().palette).toBe("plum"));
+  cleanup();
+  forgetShellShown();
+  start("/profiles");
+  expect(await screen.findByRole("heading", { name: "Who's watching?" })).toBeTruthy();
+  expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
+  expect(root.dataset.beforeProfile).toBe("");
+  await user.click(await screen.findByRole("button", { name: /Simon/ }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "marquee", size: "larger" }));
+  expect(root.dataset.beforeProfile).toBeUndefined();
+});
+
+test("Kids' Appearance is Kids' own: its main profile's page of it has none", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  start(`/account/profiles/${KIDS}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Kids" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Appearance" })).toBeNull();
+});
+
+// The theme script, which runs before anything else draws (public/theme.js).
+const script = readFileSync(fileURLToPath(import.meta.url).replace(/src\/account\/[^/]*$/, "public/theme.js"), "utf8");
+const runScript = (path: string) => {
+  history.replaceState(null, "", path);
+  for (const name of ["theme", "palette", "fonts", "size", "beforeProfile"]) delete root.dataset[name];
+  new Function(script)();
+};
+
+test("the theme script draws the last profile's look before the page does, but not before a profile is chosen", () => {
+  localStorage.setItem("bosh-theme", "dark");
+  localStorage.setItem("bosh-look", JSON.stringify({ theme: "plum", fonts: "clear", size: "larger" }));
+  runScript("/libraries/l1");
+  expect({ theme: root.dataset.theme, ...drawn() }).toEqual({ theme: "dark", palette: "plum", fonts: "clear", size: "larger" });
+  for (const before of ["/sign-in", "/setup/libraries", "/profiles", "/profiles/p1", "/invite/abc"]) {
+    runScript(before);
+    expect({ path: before, ...drawn(), before: root.dataset.beforeProfile }).toEqual({ path: before, palette: undefined, fonts: undefined, size: undefined, before: "" });
+    expect(root.dataset.theme).toBe("dark");
+  }
+  // Account's own profiles page is a profile's.
+  runScript("/account/profiles");
+  expect(drawn().palette).toBe("plum");
+  // Bosh's own, a name it doesn't know, or nothing kept: no attributes.
+  localStorage.setItem("bosh-look", JSON.stringify({ theme: "bosh", fonts: "gothic", size: "huge" }));
+  runScript("/");
+  expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
+  localStorage.setItem("bosh-look", "not json");
+  runScript("/");
+  expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
+  history.replaceState(null, "", "/");
+});
