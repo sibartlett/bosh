@@ -135,7 +135,8 @@
   }
   /* A page's title (tokens.css, --text-title), as the mockup has it:
      a work's, a person's, a library's and Search's. Titles drawn with
-     utilities (Settings, Account, signing in) say their own size. */
+     utilities (Settings, Account, signing in, empty states) say their
+     own size (titles.test.ts). */
   h1 {
     font-size: var(--text-title);
     line-height: var(--text-title--line-height);
