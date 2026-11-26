@@ -206,7 +206,7 @@ function Pairings() {
             <li key={pairing.device_id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
               <span className="flex flex-col">
                 <span className="text-md text-ink">{pairing.name}</span>
-                <span className="text-sm text-muted">{t("network.paired", { date: date(new Date(pairing.paired), { dateStyle: "short" }) })}</span>
+                <span className="text-sm text-muted">{t("network.paired", { date: date(new Date(pairing.paired), { year: "numeric", month: "numeric", day: "numeric" }) })}</span>
               </span>
               <Button kind="quiet" aria-label={t("network.forgetNamed", { name: pairing.name })} onClick={() => setForgetting(pairing)}>
                 {t("network.forget")}

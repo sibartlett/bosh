@@ -434,7 +434,8 @@ export function Details(props: {
       <section>
         <h4>{t("details.why")}</h4>
         <ul className="p-why">
-          <li>{t(`details.methods.${decision.method}`)}</li>
+          {/* A way of playing a newer server has, this client doesn't name. */}
+          {i18n.exists(`player:details.methods.${decision.method}`) && <li>{t(`details.methods.${decision.method}`)}</li>}
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>
           ))}

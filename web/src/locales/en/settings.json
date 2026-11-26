@@ -280,7 +280,7 @@
       "title": "Forget the {{files}} in {{name}}?",
       "confirm": "Forget {{files}}",
       "forgetting": "Forgetting…",
-      "more": "The files Bosh knew in <root/> leave {{name}}, with the copies they are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as new."
+      "more": "The files Bosh knew in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as new."
     },
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",
     "back": "Libraries",
@@ -330,7 +330,7 @@
       "title": "Take this folder away from {{name}}?",
       "confirm": "Take the folder away",
       "busy": "Taking it away…",
-      "more": "The files in <root/> leave {{name}}, with the copies they are. Works with no copy left go from the library."
+      "more": "The files in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library."
     }
   },
   "attention": {

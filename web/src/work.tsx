@@ -967,8 +967,7 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
             <Trans
               t={t}
               i18nKey="fix.now"
-              values={{ id: tmdb }}
-              components={{ work: <strong>{work.year != null ? t("fix.titleYear", { title: work.title, year: work.year }) : work.title}</strong> }}
+              components={{ id: <>{tmdb}</>, work: <strong>{work.year != null ? t("fix.titleYear", { title: work.title, year: work.year }) : work.title}</strong> }}
             />
           ) : (
             t("fix.none")
@@ -1188,9 +1187,9 @@ function fieldLabel(field: string): string {
   return i18n.exists(key) ? t(key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : field;
 }
 
-/** A field's value as its control shows it: genres joined by commas. */
+/** A field's value as its control shows it: genres joined by commas, which `valueOf` splits on, in every language. */
 function valueText(value: unknown): string {
-  if (Array.isArray(value)) return value.map(String).join(t("common:list.separator"));
+  if (Array.isArray(value)) return value.map(String).join(", ");
   return value == null ? "" : String(value);
 }
 

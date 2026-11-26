@@ -48,6 +48,12 @@ void i18next.use(initReactI18next).init({
   initAsync: false,
 });
 
+// A number in an entry (`{{count, number}}`) in the language shown, as
+// `Intl` names it ("en-US"), like every number `format.ts` writes.
+i18next.services.formatter?.add("number", (value: number, _language, options: Intl.NumberFormatOptions) =>
+  new Intl.NumberFormat(locale(), options).format(value),
+);
+
 /**
  * The single place the language is chosen. Once profiles carry a language
  * (phase 1b's accounts), the shell sets the profile's here as someone

@@ -112,7 +112,7 @@ export function SignInPage() {
 
   return (
     <Door art={null}>
-      <title>{t("pageTitle", { server: serverName ?? "Bosh" })}</title>
+      <title>{t("pageTitle", { server: serverName || "Bosh" })}</title>
       <Panel className="justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg">
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
         {/* Always in the page, so what fills it is heard. */}

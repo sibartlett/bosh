@@ -130,12 +130,12 @@
     "close": "Close keyboard shortcuts"
   },
   "spoken": {
-    "hours_one": "{{count}} hour",
-    "hours_other": "{{count}} hours",
-    "minutes_one": "{{count}} minute",
-    "minutes_other": "{{count}} minutes",
-    "seconds_one": "{{count}} second",
-    "seconds_other": "{{count}} seconds"
+    "hours_one": "{{count, number}} hour",
+    "hours_other": "{{count, number}} hours",
+    "minutes_one": "{{count, number}} minute",
+    "minutes_other": "{{count, number}} minutes",
+    "seconds_one": "{{count, number}} second",
+    "seconds_other": "{{count, number}} seconds"
   },
   "seek": {
     "label": "Seek",
@@ -148,7 +148,7 @@
   },
   "upNext": {
     "paused": "Up next, paused",
-    "in": "Up next, in {{left}} s",
+    "in": "Up next, in {{left, number}} s",
     "playNow": "Play now",
     "stay": "Stay"
   },
@@ -240,7 +240,7 @@
     "rightNow": "Right now",
     "loaded": "Loaded",
     "waiting": "Waiting for data",
-    "ahead": "{{seconds}} s ahead",
+    "ahead": "{{seconds, number}} s ahead",
     "dropped": "Dropped frames",
     "droppedOf": "{{dropped}} of {{total}}"
   },
@@ -252,7 +252,7 @@
     "cantChange": "That can't change now: {{why}}",
     "lowered": "Quality lowered to {{label}}.",
     "downTo": "Down to {{label}} at {{at}}, {{why}}.",
-    "volumeAt": "Volume {{level}}%",
+    "volumeAt": "Volume {{level, number}}%",
     "muted": "Muted",
     "soundOn": "Sound on",
     "speedSaid": "Speed: {{speed}}",

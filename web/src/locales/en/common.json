@@ -9,8 +9,8 @@
   "audio": {
     "mono": "Mono",
     "stereo": "Stereo",
-    "channels_one": "{{count}} channel",
-    "channels_other": "{{count}} channels",
+    "channels_one": "{{count, number}} channel",
+    "channels_other": "{{count, number}} channels",
     "track": "Track {{id}}"
   },
   "subtitles": {
@@ -28,19 +28,19 @@
   "scanLeft": {
     "unknown": "Working out the time left…",
     "underAMinute": "Less than a minute left",
-    "minutes_one": "About {{count}} minute left",
-    "minutes_other": "About {{count}} minutes left",
-    "hours_one": "About {{count}} hour left",
-    "hours_other": "About {{count}} hours left"
+    "minutes_one": "About {{count, number}} minute left",
+    "minutes_other": "About {{count, number}} minutes left",
+    "hours_one": "About {{count, number}} hour left",
+    "hours_other": "About {{count, number}} hours left"
   },
   "server": {
     "unreachable": "Can't reach the server. Check that it's running, then try again.",
     "answered": "The server answered {{status}}.",
     "withWait": "{{message}} {{wait}}",
-    "tryAgainSeconds_one": "Try again in {{count}} second.",
-    "tryAgainSeconds_other": "Try again in {{count}} seconds.",
-    "tryAgainMinutes_one": "Try again in {{count}} minute.",
-    "tryAgainMinutes_other": "Try again in {{count}} minutes."
+    "tryAgainSeconds_one": "Try again in {{count, number}} second.",
+    "tryAgainSeconds_other": "Try again in {{count, number}} seconds.",
+    "tryAgainMinutes_one": "Try again in {{count, number}} minute.",
+    "tryAgainMinutes_other": "Try again in {{count, number}} minutes."
   },
   "themes": {
     "system": "System",

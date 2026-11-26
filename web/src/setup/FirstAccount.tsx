@@ -160,6 +160,9 @@ export function FirstAccount() {
   );
 }
 
+/** The command that shows the log in Docker: shown and copied as it is, in every language. */
+const dockerLogs = "docker logs bosh";
+
 /** Where the code is, one way of running Bosh at a time; their names are `setup:account.ways`. */
 const ways = ["docker", "service", "hand"] as const;
 type Way = (typeof ways)[number];
@@ -302,13 +305,17 @@ function WhereToFind() {
       <p className="mt-3 flex flex-wrap items-center gap-2 text-base">
         {way === "docker" ? (
           <>
-            <Trans t={t} i18nKey="account.runDocker" components={{ code: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink" /> }} />
+            <Trans
+              t={t}
+              i18nKey="account.runDocker"
+              components={{ command: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{dockerLogs}</code> }}
+            />
             {clipboard && (
               <button
                 type="button"
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line-control bg-raised px-2 py-1 text-xs font-medium text-ink-soft hover:bg-well hover:text-ink"
                 onClick={() => {
-                  clipboard.writeText("docker logs bosh").then(
+                  clipboard.writeText(dockerLogs).then(
                     () => {
                       setCopied(true);
                       say(t("account.copied"));

@@ -110,6 +110,9 @@ export function LibrariesStep(props: StepProps) {
   );
 }
 
+/** A volume to mount, as Docker takes it: the same in every language. */
+const mountExample = "-v /path/to/media:/media:ro";
+
 /** Bosh in Docker sees only the folders mounted into its container. */
 function DockerNote() {
   const { t } = useTranslation("setup");
@@ -119,7 +122,7 @@ function DockerNote() {
       <p>
         <Trans t={t} i18nKey="libraries.docker.mount" components={{ code }} />
       </p>
-      <code className="self-start rounded-xs bg-raised px-2 py-1 font-mono text-sm break-all">{t("libraries.docker.example")}</code>
+      <code className="self-start rounded-xs bg-raised px-2 py-1 font-mono text-sm break-all">{mountExample}</code>
       <p>
         <Trans t={t} i18nKey="libraries.docker.compose" components={{ code }} />
       </p>

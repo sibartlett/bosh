@@ -85,16 +85,16 @@ describe("Trans", () => {
     const { container } = render(
       <p>
         <Trans
-          ns="settings"
-          i18nKey="libraries.forget.more"
-          values={{ name: '<root/><img src=x onerror="alert(1)">' }}
-          components={{ root: <code>/media</code> }}
+          ns="setup"
+          i18nKey="rail.stepOf"
+          values={{ at: '<name/><img src=x onerror="alert(1)">', all: "5" }}
+          components={{ name: <code>Server</code> }}
         />
       </p>,
     );
     expect(container.querySelectorAll("code")).toHaveLength(1);
     expect(container.querySelector("img")).toBeNull();
-    expect(container.textContent).toContain('leave <root/><img src=x onerror="alert(1)">, with the copies');
+    expect(container.textContent).toBe('Step <name/><img src=x onerror="alert(1)"> of 5: Server');
   });
 
   it("shows a component's own text as text", () => {
@@ -124,6 +124,8 @@ describe("the language", () => {
     expect(locale()).toBe("en-US");
     expect(document.documentElement.lang).toBe("en-US");
     expect(t("common:list.and", { items: "a, b", last: "c" })).toBe("a, b and c");
+    // A number in an entry is written in it too.
+    expect(t("common:scanLeft.minutes", { count: 1234 })).toBe("About 1,234 minutes left");
   });
 
   it("is one the client has, from a tag", () => {

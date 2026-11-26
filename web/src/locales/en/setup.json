@@ -19,7 +19,7 @@
     "continue": "Continue",
     "whereTitle": "Where to find the code",
     "howRun": "How do you run Bosh?",
-    "runDocker": "Run <code>docker logs bosh</code>",
+    "runDocker": "Run <command/>",
     "copied": "Copied",
     "copyRefused": "The browser didn't let Bosh copy it. Select the command to copy it.",
     "copy": "Copy",
@@ -158,7 +158,6 @@
     "docker": {
       "title": "Bosh runs in Docker, so it sees only the folders you mount into its container.",
       "mount": "If your media isn't listed, stop the container, add your media folder as a volume, then start it again and choose <code>/media</code> here. For example:",
-      "example": "-v /path/to/media:/media:ro",
       "compose": "In Docker Compose, the same goes under <code>volumes:</code>."
     }
   },

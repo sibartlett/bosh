@@ -362,8 +362,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
             <Trans
               t={t}
               i18nKey="libraries.forget.more"
-              values={{ name: library.name }}
-              components={{ root: <span className="font-mono">{folder.root}</span> }}
+              components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
             />
           </p>
         </AskFirst>
@@ -758,8 +757,7 @@ function EditLibrary({ library }: { library: Detail }) {
             <Trans
               t={t}
               i18nKey="libraries.takeAwayAsk.more"
-              values={{ name: library.name }}
-              components={{ root: <span className="font-mono">{takingAway.root}</span> }}
+              components={{ root: <span className="font-mono">{takingAway.root}</span>, name: <bdi>{library.name}</bdi> }}
             />
           </p>
         </AskFirst>

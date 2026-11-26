@@ -22,7 +22,9 @@ export const KEY = "api_key";
  */
 export function tmdbReason(reason: string): string | undefined {
   const key = `settings:tmdb.reasons.${reason}`;
-  return i18n.exists(key) ? t(key as `settings:tmdb.reasons.${"cant_connect" | "tmdb.key_refused" | "tmdb.no_key"}`) : undefined;
+  // Only a reason's own words: "tmdb" alone is the group of TMDB's.
+  const words = i18n.getResource(i18n.language, "settings", `tmdb.reasons.${reason}`) as unknown;
+  return typeof words === "string" ? t(key as `settings:tmdb.reasons.${"cant_connect" | "tmdb.key_refused" | "tmdb.no_key"}`) : undefined;
 }
 
 export const integrationsQuery = {

@@ -7,11 +7,24 @@ import type { components } from "./schema";
 export type QualityName = components["schemas"]["QualityName"];
 type Offered = components["schemas"]["OfferedQuality"];
 
-/** A quality as the table names it, for one the copy doesn't name otherwise. */
+/** The table's qualities: their bitrate and lines. */
+const table: Partial<Record<QualityName, readonly [number, string]>> = {
+  "30m": [30, "4K"],
+  "15m": [15, "4K"],
+  "20m": [20, "1080p"],
+  "12m": [12, "1080p"],
+  "8m": [8, "1080p"],
+  "4m": [4, "720p"],
+  "2m": [2, "480p"],
+};
+
+/** A quality as the table names it, for one the copy doesn't name otherwise; one a newer server names, by its id. */
 function named(id: QualityName): string {
   if (id === "original") return t("quality.original");
   if (id === "auto") return t("quality.auto");
-  const [mbps, lines] = ({ "30m": [30, "4K"], "15m": [15, "4K"], "20m": [20, "1080p"], "12m": [12, "1080p"], "8m": [8, "1080p"], "4m": [4, "720p"], "2m": [2, "480p"] } as const)[id];
+  const row = table[id];
+  if (!row) return id;
+  const [mbps, lines] = row;
   return t("quality.at", { mbps: t("quality.mbps", { mbps: count(mbps) }), lines });
 }
 
