@@ -93,6 +93,11 @@ Each profile has one role:
   deleted, its password set, its sessions ended) only by the owner; other
   administrators manage members' accounts. Nobody disables or deletes
   their own account, or the owner's.
+- **The household first**: another profile of one's own account is its
+  main profile's to look after, whatever one's role. An administrator's
+  profile that isn't its account's main one reaches its account's other
+  profiles as any other profile does (`not_yours`), never as an
+  administrator; administration is for other accounts.
 
 ## Limits
 

@@ -994,3 +994,49 @@ async fn settings_orders_the_shared_libraries_whatever_the_administrators_own_or
     assert_eq!(call(&s, Method::GET, "/api/v1/libraries/order", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(call(&s, Method::GET, "/api/v1/libraries/order", None, None).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn an_administrators_other_profile_is_its_main_profiles_to_look_after() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, alex_me) = join(&s, &sam, "alex", "administrator").await;
+    let (_, teen) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&alex), Some(json!({ "name": "Teen" }))).await;
+    let (_, kid) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&alex), Some(json!({ "name": "Kid" }))).await;
+    let role = format!("/api/v1/profiles/{}/role", id(&teen));
+    let (status, body) = call(&s, Method::PUT, &role, Some(&sam), Some(json!({ "role": "administrator" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Alex's session switches to Teen, an administrator but not the main
+    // profile.
+    let switch = json!({ "profile": id(&teen) });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&alex), Some(switch)).await.0, StatusCode::OK);
+    let kids = format!("/api/v1/profiles/{}", id(&kid));
+    let mains = format!("/api/v1/profiles/{}", id(&alex_me["profile"]));
+    for (method, uri, body) in [
+        (Method::GET, kids.clone(), None),
+        (Method::PATCH, kids.clone(), Some(json!({ "name": "Renamed" }))),
+        (Method::DELETE, kids.clone(), None),
+        (Method::DELETE, format!("{kids}/pin"), None),
+        (Method::DELETE, format!("{kids}/picture"), None),
+        (Method::GET, mains.clone(), None),
+        (Method::PATCH, mains, Some(json!({ "name": "Renamed" }))),
+    ] {
+        let (status, answer) = call(&s, method.clone(), &uri, Some(&alex), body).await;
+        assert_eq!(
+            (status, answer["details"]["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("not_yours")),
+            "{method} {uri}: {answer}"
+        );
+    }
+    // Teen is an administrator all the same, for another account's.
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    drop(jo);
+    let jos = format!("/api/v1/profiles/{}", id(&jo_me["profile"]));
+    let confirm = json!({ "password": PASSWORD });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/confirm", Some(&alex), Some(confirm)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, &jos, Some(&alex), None).await.0, StatusCode::OK);
+}

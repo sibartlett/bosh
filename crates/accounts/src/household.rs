@@ -273,21 +273,23 @@ impl Accounts {
     }
 
     /// How `viewer` reaches `profile`: as itself, as its account's main
-    /// profile, or as an administrator (which checks administration).
-    /// Another account's profile is not there for anyone else.
+    /// profile, or as an administrator (which checks administration) for
+    /// another account's. Another profile of its own account is its main
+    /// profile's, whatever `viewer`'s role; another account's profile is
+    /// not there for anyone but administrators.
     async fn reach(&self, viewer: &SessionViewer, profile: &Profile) -> Result<Reach, AccountsError> {
         if viewer.profile == profile.id {
             return Ok(Reach::Itself);
         }
-        if viewer.account == profile.account && viewer.main {
-            return Ok(Reach::Main);
+        if viewer.account == profile.account {
+            // The household first: another profile of the account is its
+            // main profile's to look after, an administrator's profile
+            // that isn't the main one included (accounts.md#roles).
+            return if viewer.main { Ok(Reach::Main) } else { Err(AccountsError::Forbidden(Forbid::NotYours)) };
         }
         if viewer.role.is_admin() {
             self.administration(viewer).await?;
             return Ok(Reach::Administrator);
-        }
-        if viewer.account == profile.account {
-            return Err(AccountsError::Forbidden(Forbid::NotYours));
         }
         Err(AccountsError::NotFound)
     }
