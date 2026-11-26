@@ -1,13 +1,17 @@
 //! The `bosh` program: the server, and its commands
 //! ([ops.md](../../../specs/ops.md#the-command-line)).
 //!
-//! So far `bosh run` takes the data folder, makes its keys, starts the logs,
-//! opens the database, prints the setup code while there's no account,
-//! then serves the API and the web client and runs the job queue (scanning,
-//! matching and probing among its jobs), the connections to what's outside and
-//! the managed transcoder until it's stopped; `bosh health` asks a running server
+//! So far `bosh run` takes the data folder, puts a prepared restore in
+//! place, takes up a backup copied in by hand, makes its keys, starts the
+//! logs, opens the database, prints the setup code while there's no
+//! account, then serves the API and the web client and runs the job queue
+//! (scanning, matching, probing and backups among its jobs), the
+//! connections to what's outside and the managed transcoder until it's
+//! stopped, or restarts after a restore; `bosh backup` makes a backup,
+//! `bosh restore` restores one, and `bosh health` asks a running server
 //! whether it's ready. The server's other parts come next.
 
+mod commands;
 mod config;
 mod data;
 mod database;
@@ -38,6 +42,29 @@ struct Cli {
 enum Command {
     /// Run the server (what `bosh` alone does)
     Run,
+    /// Make a backup, the server running or not
+    Backup {
+        /// Write it to this folder instead of the backups folder, leaving the
+        /// backups there alone
+        #[arg(long)]
+        to: Option<std::path::PathBuf>,
+    },
+    /// Restore a backup, replacing everything, with the server stopped
+    Restore {
+        /// The backup file
+        file: std::path::PathBuf,
+        /// Restore without the keys the backup holds: this server keeps
+        /// its own, or makes new ones
+        #[arg(long)]
+        without_keys: bool,
+        /// Read the backup's passphrase from this file, rather than asking
+        #[arg(long, conflicts_with = "without_keys")]
+        passphrase_file: Option<std::path::PathBuf>,
+        /// Don't back up the present database first (when it's damaged,
+        /// say)
+        #[arg(long)]
+        no_backup_first: bool,
+    },
     /// Check that the server on this computer takes requests: exits 0 if it does
     Health,
 }
@@ -62,6 +89,16 @@ enum RunError {
     Health(#[from] health::HealthError),
     #[error("can't make the client that fetches pictures: {0}")]
     Pictures(#[from] integrations::OutsideError),
+    #[error("the restore prepared couldn't be put in place: {0} (it's tried again at the next start)")]
+    Restore(#[source] io::Error),
+    #[error("bosh.db is a backup copied into place, and it can't be taken up: {0}")]
+    Adopt(#[source] backups::restore::RestoreError),
+    #[error(transparent)]
+    Backup(#[from] backups::BackupError),
+    #[error(transparent)]
+    Restoring(#[from] backups::restore::RestoreError),
+    #[error("{0}")]
+    Command(String),
 }
 
 fn listen_hint(err: &io::Error) -> &'static str {
@@ -83,11 +120,18 @@ const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_s
 const TRANSCODER_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// How long a restart waits for the database to close, before it stops
+/// the process instead.
+const RESTART_CLOSE_WAIT: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command.unwrap_or(Command::Run) {
         Command::Run => run(&cli.flags),
+        Command::Backup { to } => commands::backup(&cli.flags, to.as_deref()),
+        Command::Restore { file, without_keys, passphrase_file, no_backup_first } => {
+            commands::restore(&cli.flags, &file, without_keys, passphrase_file.as_deref(), !no_backup_first)
+        }
         Command::Health => health(&cli.flags),
     };
     match result {
@@ -113,6 +157,14 @@ fn health(flags: &Flags) -> Result<(), RunError> {
     Ok(health::check(health::address(config.listen))?)
 }
 
+/// How a run of the server ended.
+enum Ended {
+    Stopped,
+    /// A restore is ready, or a backup's keys were dealt with: it starts
+    /// again, in the same process, holding the same lock.
+    Restart,
+}
+
 fn run(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
     let filter = logging::filter(&config.log)?;
@@ -121,25 +173,48 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let folder = DataFolder::lock(&config.data_dir)?;
     logging::init(filter, config.log_format, &logging::log_file(folder.path()));
     let context = Context::system();
-    let keys = folder.keys(context.random())?;
-    let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
-    // Made before the database is open, so failing leaves nothing to close.
-    let picture_client = metadata::picture_client(context.clone())?;
+    loop {
+        match run_once(&config, &folder, &context)? {
+            Ended::Stopped => return Ok(()),
+            Ended::Restart => tracing::info!("Bosh restarting"),
+        }
+    }
+}
 
+fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<Ended, RunError> {
+    // Before the keys are read and the database opens: a restore prepared
+    // replaces both.
+    backups::restore::finish_pending(folder.path()).map_err(RunError::Restore)?;
+    backups::restore::clear_uploads(folder.path());
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)?;
     let result = runtime.block_on(async {
         // Listened for before anything slow, so a stop from then on is never
         // the system's default (ending the process at once).
         let stop = stop_signal();
         tokio::pin!(stop);
+        // A backup copied into place by hand is taken up before the keys
+        // are read: its keys may be what's missing.
+        match backups::restore::adopt(folder.path()).await.map_err(RunError::Adopt)? {
+            backups::restore::Adopted::NeedsKeys(checked) => {
+                return wait_for_keys(config, folder.path(), context, *checked, &mut stop).await;
+            }
+            backups::restore::Adopted::Done => {
+                tracing::info!("Took up the backup copied into place: everyone signs in again")
+            }
+            backups::restore::Adopted::No => {}
+        }
+        let keys = folder.keys(context.random())?;
+        let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
+        // Made before the database is open, so failing leaves nothing to close.
+        let picture_client = metadata::picture_client(context.clone())?;
         // A migration or the backup before it can take a while on a large
         // library; a stop meanwhile ends it there (each migration is a
         // transaction, and the backup a partial file until it's whole).
         let db = tokio::select! {
-            db = database::open(folder.path(), context.clock()) => db?,
+            db = database::open(folder.path(), context, keys.pair()) => db?,
             () = &mut stop => {
                 tracing::info!("Bosh stopped before it started");
-                return Ok(());
+                return Ok(Ended::Stopped);
             }
         };
         let listener = match tokio::net::TcpListener::bind(config.listen).await {
@@ -150,6 +225,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             }
         };
         let listen = listener.local_addr().unwrap_or(config.listen);
+        let context = context.clone();
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
@@ -211,7 +287,18 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         if let Err(err) = playback.load_settings().await {
             tracing::error!("the playback settings can't be read, so the defaults hold: {err}");
         }
+        let backups = backups::Backups::new(
+            context.clone(),
+            db.clone(),
+            folder.path(),
+            Some(keys.pair()),
+            database::uploads(catalog.clone()),
+        );
+        let [daily_backup, backup_now] = backups::jobs::handlers(&backups);
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
+            .handler(daily_backup)
+            .handler(backup_now)
+            .schedule(backups::jobs::schedule())
             .handler(health_check)
             .schedule(health_schedule)
             .handler(scanner.clone())
@@ -234,6 +321,8 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             Some(blobs.clone()),
             keys.secret.bytes(),
         );
+        // A restore, once it's ready, asks for this.
+        let (restart, mut restarting) = tokio::sync::watch::channel(false);
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -247,6 +336,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
         .with_scans(scanner, watcher.clone())
+        .with_backups(backups.clone(), restart.clone())
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
@@ -258,6 +348,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
+        tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {
@@ -279,7 +370,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         // Started alongside, not before (ops.md#starting-and-stopping):
         // probes find it once it's up.
         let (stop_transcoder, transcoder_stopping) = tokio::sync::watch::channel(false);
-        let mut transcoding = tokio::spawn(managed_transcoder(&config, folder.path()).run(
+        let mut transcoding = tokio::spawn(managed_transcoder(config, folder.path()).run(
             context.clone(),
             transcoders,
             transcoder_stopping,
@@ -303,8 +394,13 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             }
         });
 
+        let mut restart_after = false;
         let ended = tokio::select! {
             () = &mut stop => None,
+            _ = restarting.wait_for(|&restart| restart) => {
+                restart_after = true;
+                None
+            }
             ended = &mut serving => Some(ended),
         };
         if let Some(ended) = ended {
@@ -327,7 +423,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
             return Err(RunError::Serve(err));
         }
 
-        tracing::info!("Bosh stopping");
+        tracing::info!(restart = restart_after, "Bosh stopping");
         // No more scans are queued for changes.
         let _ = stop_watching.send(true);
         api.stop();
@@ -360,16 +456,88 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         close_connections(&connections).await;
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.
+        if restart_after {
+            // A restore swaps the database's files at the next start: not
+            // while a connection of this run still has them open.
+            if tokio::time::timeout(RESTART_CLOSE_WAIT, db.close()).await.is_err() {
+                return Err(RunError::Command(format!(
+                    "the database was still in use after {} s, so Bosh stopped instead of restarting: start it \
+                     again to finish the restore",
+                    RESTART_CLOSE_WAIT.as_secs()
+                )));
+            }
+            tracing::info!("Bosh stopped");
+            return Ok(Ended::Restart);
+        }
         if tokio::time::timeout(CLOSE_WAIT, db.close()).await.is_err() {
             tracing::warn!("the database was still in use after {} s; stopping all the same", CLOSE_WAIT.as_secs());
         }
         tracing::info!("Bosh stopped");
-        Ok(())
+        Ok(Ended::Stopped)
     });
     // Whatever is still running (requests past the stop's wait) is dropped
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Serves only the wait for a backup's keys (`api::gate`) until an
+/// administrator gives its passphrase or chooses to go on without, then
+/// starts again; a stop ends it there.
+async fn wait_for_keys(
+    config: &Config,
+    data: &std::path::Path,
+    context: &Context,
+    checked: backups::Checked,
+    stop: &mut std::pin::Pin<&mut impl Future<Output = ()>>,
+) -> Result<Ended, RunError> {
+    let listener =
+        tokio::net::TcpListener::bind(config.listen).await.map_err(|err| RunError::Listen(config.listen, err))?;
+    let listen = listener.local_addr().unwrap_or(config.listen);
+    let gate = backups::restore::Gate::new(context.random());
+    let code = gate.code();
+    let (done, mut unlocked) = tokio::sync::watch::channel(false);
+    let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, done)));
+    let mut ending = unlocked.clone();
+    let was_unlocked = unlocked.clone();
+    let serving = axum_serve(listener, router, async move {
+        let _ = ending.wait_for(|&done| done).await;
+    });
+    tracing::warn!(
+        "Bosh started from a backup copied into place, and its keys are missing. Unlock them with the backup's \
+         passphrase: POST {{\"code\": \"{code}\", \"passphrase\": \"…\"}} to {}/api/v1/auth/setup/keys (with the \
+         header X-Requested-With: web), or \
+         {{\"code\": \"{code}\", \"without_keys\": true}} to go on without them (a restart makes a new code). \
+         Or stop Bosh, put the old bosh.db back, and run `bosh restore <the backup>`, which asks for the passphrase.",
+        origin(listen)
+    );
+    tokio::pin!(serving);
+    tokio::select! {
+        // First: unlocking also ends serving, which mustn't read as a failure.
+        biased;
+        _ = unlocked.wait_for(|&done| done) => {
+            let _ = tokio::time::timeout(STOP_WAIT, &mut serving).await;
+            Ok(Ended::Restart)
+        }
+        () = &mut *stop => {
+            tracing::info!("Bosh stopped while it waited for the backup's keys");
+            Ok(Ended::Stopped)
+        }
+        served = &mut serving => match served {
+            Ok(()) if *was_unlocked.borrow() => Ok(Ended::Restart),
+            Ok(()) => Err(RunError::Serve(io::Error::other("it ended by itself"))),
+            Err(err) => Err(RunError::Serve(err)),
+        },
+    }
+}
+
+/// Serves `router` on `listener` until `until`.
+fn axum_serve(
+    listener: tokio::net::TcpListener,
+    router: axum::Router,
+    until: impl Future<Output = ()> + Send + 'static,
+) -> impl Future<Output = io::Result<()>> {
+    std::future::IntoFuture::into_future(axum::serve(listener, router).with_graceful_shutdown(until))
 }
 
 /// Stops watching locations, its watches with it; past a short wait, it's
@@ -508,6 +676,11 @@ async fn ctrl_c() {
 /// port is the one it listens on, which Docker's or a proxy's may differ
 /// from.
 fn setup_link(listen: SocketAddr, code: &str) -> String {
+    format!("{}/setup?code={code}", origin(listen))
+}
+
+/// Where the server answers, from this computer: `http://localhost:8096`.
+fn origin(listen: SocketAddr) -> String {
     let port = listen.port();
     let at = match listen {
         _ if listen.ip().is_unspecified() => format!("localhost:{port}"),
@@ -515,7 +688,7 @@ fn setup_link(listen: SocketAddr, code: &str) -> String {
         SocketAddr::V6(v6) if v6.scope_id() != 0 => format!("[{}%25{}]:{port}", v6.ip(), v6.scope_id()),
         _ => listen.to_string(),
     };
-    format!("http://{at}/setup?code={code}")
+    format!("http://{at}")
 }
 
 #[cfg(test)]

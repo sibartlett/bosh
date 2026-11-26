@@ -47,7 +47,13 @@ it plays (`/api/v1/playback/settings`), the integrations
 (`PATCH /api/v1/connections/{id}`, which answers why one that doesn't open
 didn't once it's put back, without waiting for it to open again), the
 `library_changed` event, remote control's socket for the server's own
-players (`/api/v1/remote`, [below](#remote-control)), and serving the web
+players (`/api/v1/remote`, [below](#remote-control)), backups and
+restoring for administrators (`/api/v1/server/backups`: the list, Back up
+now, `/settings`, `/passphrase`, `/{id}/check`, `/uploads` and `/restore`,
+with the `backups_changed` event; and on a new server, with the setup
+code, `/api/v1/auth/setup/backups` and `/restore`, and
+`/api/v1/auth/setup/keys` for a backup copied into place,
+[ops.md](ops.md#restoring)), and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
@@ -197,6 +203,10 @@ Every answer that isn't a success carries:
 | `precondition_failed` | 412 | `If-Match` didn't match |
 | `too_large` | 413 | The request's body is over the route's [limit](#limits) |
 | `too_many_requests` | 429 | Attempt limits or rate limits; `Retry-After` says when |
+| `backup_damaged` | 422 | The file isn't a Bosh backup, or it's damaged; `details.problem` says what was found ([ops.md](ops.md#restoring)) |
+| `backup_newer` | 422 | The backup is from a newer version; `details.version` says which |
+| `passphrase_needed` | 422 | The backup holds the server's keys: its passphrase, or `without_keys`, is needed |
+| `wrong_passphrase` | 422 | The passphrase doesn't open the backup's keys |
 | `internal` | 500 | |
 | `unavailable` | 503 | Starting, shutting down, or a part it needs is down (the transcoder) |
 | `other_profile` | 403 | Remote control: the player is on another profile of the account ([Remote control](#remote-control)) |
@@ -328,6 +338,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
+- When a backup reaches a stage, is made or fails, or backups' settings
+  change, administrators get `backups_changed`, with the `stage`
+  (`copying`, `checking`), the `file` made or the `error`, or none of them
+  for settings ([ops.md](ops.md#backups)).
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.
 - Event types are listed in the OpenAPI document, as a list that grows; a
@@ -449,7 +463,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 ## Limits
 
 - Request bodies: 1 MiB, unless a route says more (uploads: pictures 25
-  MiB, subtitles 10 MiB).
+  MiB, subtitles 10 MiB, a backup to restore from 64 GiB, one at a time).
 - Lists in requests (ids to act on): 1,000 at most.
 - Rate limits per token and address, generous for clients, tight for
   sign-in and codes ([accounts.md](accounts.md)); `429` with

@@ -35,6 +35,7 @@ const names: Record<EventName, true> = {
   scan_started: true,
   scan_finished: true,
   work_changed: true,
+  backups_changed: true,
 };
 
 /** The libraries being scanned now, by their ids. */

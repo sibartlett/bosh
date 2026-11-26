@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(at) AS \"at: i64\" FROM backup_runs WHERE ok = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "at: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5bfe1cb032ad99d572f7316712ea11236dc29b08d1645fee76c4292a19257c81"
+}

@@ -10,9 +10,11 @@
 
 mod artwork;
 mod auth;
+pub mod backups;
 mod connections;
 mod error;
 pub mod events;
+pub mod gate;
 mod layers;
 mod libraries;
 mod manage;
@@ -152,6 +154,12 @@ pub(crate) struct Inner {
     pictures: OnceLock<Option<integrations::OutsideClient>>,
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
+    /// Backups and restoring: set by [`Api::with_backups`].
+    pub(crate) backups: OnceLock<::backups::Backups>,
+    /// Asks the program to restart (after a restore is prepared).
+    pub(crate) restart: OnceLock<watch::Sender<bool>>,
+    /// Held while a backup to restore from is uploaded: one at a time.
+    pub(crate) receiving: tokio::sync::Mutex<()>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -217,6 +225,9 @@ impl Api {
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
+            backups: OnceLock::new(),
+            restart: OnceLock::new(),
+            receiving: tokio::sync::Mutex::new(()),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -249,6 +260,15 @@ impl Api {
     /// from `watcher` (scanning.md#progress).
     pub fn with_scans(self, scanner: Arc<scan::Scanner>, watcher: Arc<scan::watch::Watcher>) -> Self {
         let _ = self.state.scans.set((scanner, watcher));
+        self
+    }
+
+    /// Makes and restores backups with `backups`; a restore asks the
+    /// program to restart by sending `true` on `restart`. Without it,
+    /// backups' routes answer `unavailable`.
+    pub fn with_backups(self, backups: ::backups::Backups, restart: watch::Sender<bool>) -> Self {
+        let _ = self.state.backups.set(backups);
+        let _ = self.state.restart.set(restart);
         self
     }
 
@@ -366,6 +386,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::get_playback, settings::change_playback))
         .routes(routes!(openapi))
         .routes(routes!(auth::setup_state, auth::setup))
+        .routes(routes!(gate::keys_state, gate::unlock))
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
@@ -402,11 +423,22 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(connections::change, connections::remove))
         .routes(routes!(connections::integrations))
         .routes(routes!(play::report))
+        .routes(routes!(backups::list, backups::back_up_now))
+        .routes(routes!(backups::change))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
+        // Uploads take as long as the file does, checking a backup reads
+        // all of it, a restore checks one and backs up first, and setting
+        // the passphrase waits for a backup running.
+        .routes(routes!(backups::set_passphrase))
+        .routes(routes!(backups::restore))
+        .routes(routes!(backups::setup_restore))
+        .routes(routes!(backups::upload))
+        .routes(routes!(backups::setup_upload))
+        .routes(routes!(backups::check))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
         .routes(routes!(remote::socket))

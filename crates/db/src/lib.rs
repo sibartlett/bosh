@@ -58,6 +58,13 @@ pub enum DbError {
     Sql(#[from] sqlx::Error),
 }
 
+/// The migrations this version knows, by version: a database (or a
+/// backup) that has applied one not among them was made by a newer
+/// version.
+pub fn known_migrations() -> Vec<i64> {
+    MIGRATOR.iter().filter(|m| m.migration_type.is_up_migration()).map(|m| m.version).collect()
+}
+
 /// The database, cheap to clone.
 #[derive(Clone, Debug)]
 pub struct Db {
@@ -190,6 +197,20 @@ impl Db {
         if check != ["ok"] {
             return Err(DbError::CopyDamaged(to.to_owned(), check.join("; ")));
         }
+        Ok(())
+    }
+
+    /// Copy the database to `to` (a new file) while it's in use, without
+    /// checking the copy: for a backup, which adds to the copy and checks
+    /// it whole once it's done.
+    pub async fn snapshot_to(&self, to: &Path) -> Result<(), DbError> {
+        let fail = |err| DbError::Copy(to.to_owned(), err);
+        let Some(target) = to.to_str() else {
+            return Err(fail(sqlx::Error::Configuration("the path isn't valid Unicode".into())));
+        };
+        // From a reader: `VACUUM INTO` reads one snapshot, and holds up no
+        // write meanwhile.
+        sqlx::query("VACUUM INTO ?").bind(target).execute(&self.read).await.map_err(fail)?;
         Ok(())
     }
 

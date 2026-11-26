@@ -300,6 +300,40 @@ impl Accounts {
         Ok(setup.code.as_deref().map(|c| format!("{}-{}-{}", &c[..4], &c[4..8], &c[8..])))
     }
 
+    /// Checks the setup code, while the server still has no account, with
+    /// the same limits as setting up: for what a new server does with it
+    /// other than make the first account (restoring a backup,
+    /// ops.md#restoring).
+    pub async fn check_setup_code(&self, code: &str, device: &Device) -> Result<(), AccountsError> {
+        // Asked of the database, not only of the code's being there: a
+        // server with an account restores only from Settings.
+        if !self.setup_needed().await? {
+            return Err(AccountsError::SetupDone);
+        }
+        // The code is made when first asked for; with no account yet, a
+        // guess before then is wrong like any other.
+        if self.setup_state().code.is_none() {
+            self.setup_code().await?;
+        }
+        let now = self.elapsed();
+        let mut setup = self.setup_state();
+        let Some(expected) = setup.code.clone() else {
+            return Err(AccountsError::SetupDone);
+        };
+        if setup.wrong_in_all >= SETUP_IN_ALL {
+            return Err(AccountsError::SetupLocked);
+        }
+        if let Some(retry_after) = setup.from_an_address.wait(&device.address, now) {
+            return Err(AccountsError::TooManyAttempts { retry_after });
+        }
+        if !same(normalize_code(code).as_bytes(), expected.as_bytes()) {
+            setup.from_an_address.count(device.address, now);
+            setup.wrong_in_all += 1;
+            return Err(AccountsError::WrongCode);
+        }
+        Ok(())
+    }
+
     /// Makes the first account with the setup code; its main profile is
     /// the owner. Signs in on `device`.
     pub async fn setup(
@@ -310,29 +344,7 @@ impl Accounts {
         profile_name: Option<&str>,
         device: &Device,
     ) -> Result<SignedIn, AccountsError> {
-        // The code is made when first asked for; with no account yet, a
-        // guess before then is wrong like any other.
-        if self.setup_state().code.is_none() {
-            self.setup_code().await?;
-        }
-        {
-            let now = self.elapsed();
-            let mut setup = self.setup_state();
-            let Some(expected) = setup.code.clone() else {
-                return Err(AccountsError::SetupDone);
-            };
-            if setup.wrong_in_all >= SETUP_IN_ALL {
-                return Err(AccountsError::SetupLocked);
-            }
-            if let Some(retry_after) = setup.from_an_address.wait(&device.address, now) {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            if !same(normalize_code(code).as_bytes(), expected.as_bytes()) {
-                setup.from_an_address.count(device.address, now);
-                setup.wrong_in_all += 1;
-                return Err(AccountsError::WrongCode);
-            }
-        }
+        self.check_setup_code(code, device).await?;
         let name = check_name("name", name)?;
         let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
         check_password(password, &name)?;

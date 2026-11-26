@@ -12,7 +12,7 @@ use tracing::Instrument;
 use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT};
 
-const HEADERS: [(HeaderName, &str); 4] = [
+pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (header::X_FRAME_OPTIONS, "DENY"),
     (header::REFERRER_POLICY, "same-origin"),
@@ -29,7 +29,7 @@ pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppSta
         .layer(middleware::from_fn_with_state(state, every_answer))
 }
 
-fn is_api(path: &str) -> bool {
+pub(crate) fn is_api(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
 
@@ -69,7 +69,7 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
 /// send `X-Requested-With` without the server agreeing first, which it
 /// never does. A request with a bearer token needs no header: its cookie
 /// opens nothing ([`crate::auth::session_token`]).
-fn from_this_site(request: &Request) -> bool {
+pub(crate) fn from_this_site(request: &Request) -> bool {
     if request.method().is_safe() || crate::auth::has_bearer(request.headers()) {
         return true;
     }
@@ -112,7 +112,7 @@ async fn method_not_allowed(uri: Uri) -> Response {
 /// An API answer that isn't a success and isn't JSON came from axum itself
 /// (a body over the limit, a query or body it couldn't read): it's given
 /// the API's one shape, so clients can always decide by `code`.
-fn in_the_error_shape(response: Response) -> Response {
+pub(crate) fn in_the_error_shape(response: Response) -> Response {
     let status = response.status();
     let json =
         response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
