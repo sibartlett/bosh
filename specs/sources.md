@@ -175,9 +175,9 @@ pub struct Changes {
   waiting set, and past 256 of them, or with events lost, it becomes
   `Everything`. The scanner scans what a nudge names
   ([scanning.md](scanning.md#scanning-what-changed)), and walks the
-  location for `Everything`. Not built yet: `Nudge` is a bare wake-up
-  for now, and each one means a walk, until scanning what changed is
-  built.
+  location for `Everything`. Planned, not built yet: `Nudge` is a bare
+  wake-up for now, and each settled burst of nudges queues a walk of the
+  whole location, until scanning what changed is built.
 - **Cursor** backends answer `changes` from their own record of what
   changed (the federation change feed, a debrid service's list by time
   added).

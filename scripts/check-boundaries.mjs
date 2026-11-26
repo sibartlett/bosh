@@ -80,9 +80,9 @@ function lints(path, prefix) {
     // `lint = "level"`, or `lint = { level = "level", priority = n }`.
     const lint = line.match(/^([\w-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
     if (!tool || !lint) continue;
-    const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1];
-    const priority = lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1];
-    found.set(`${tool}.${lint[1]}`, priority ? `${level} (priority ${priority})` : level);
+    const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1] ?? "unreadable";
+    const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
+    found.set(`${tool}.${lint[1]}`, { level, priority });
   }
   return found;
 }
@@ -90,11 +90,15 @@ function lints(path, prefix) {
 const workspaceLints = lints("Cargo.toml", "workspace.lints");
 const scanLints = lints("crates/scan/Cargo.toml", "lints");
 const scanShould = new Map(workspaceLints);
-if (scanShould.get("rust.unsafe_code") === "forbid") scanShould.set("rust.unsafe_code", "deny");
+const unsafe = scanShould.get("rust.unsafe_code");
+if (unsafe?.level === "forbid") scanShould.set("rust.unsafe_code", { ...unsafe, level: "deny" });
+const shown = (lint) => (lint ? `${lint.level}${lint.priority ? ` (priority ${lint.priority})` : ""}` : "missing");
 if (!workspaceLints.size) found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
-for (const [lint, level] of scanShould)
-  if (scanLints.get(lint) !== level)
-    found.push(`scan's ${lint} is ${scanLints.get(lint) ?? "missing"}, not ${level}: keep crates/scan/Cargo.toml's lints the workspace's`);
+for (const [lint, should] of scanShould) {
+  const is = scanLints.get(lint);
+  if (is?.level !== should.level || is?.priority !== should.priority)
+    found.push(`scan's ${lint} is ${shown(is)}, not ${shown(should)}: keep crates/scan/Cargo.toml's lints the workspace's`);
+}
 for (const lint of scanLints.keys())
   if (!scanShould.has(lint)) found.push(`scan has ${lint}, which the workspace's lints don't: keep them the same`);
 

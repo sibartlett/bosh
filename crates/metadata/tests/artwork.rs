@@ -467,8 +467,10 @@ async fn peoples_photos_are_fetched_after_the_works_pictures() {
         ..Metadata::default()
     };
     s.catalog.write_metadata(unmatched.id, unmatched.revision, "tmdb", &found, false).await.unwrap();
+    let mut changes = s.fetcher.changes();
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (1, 1), "{fetched:?}");
+    assert!(changes.try_recv().is_err(), "people's photos aren't on the pages of works");
     let credits = s.catalog.credits(work).await.unwrap();
     let pacino = credits.iter().find(|c| c.name == "Al Pacino").unwrap();
     let photo = pacino.photo.as_ref().unwrap();

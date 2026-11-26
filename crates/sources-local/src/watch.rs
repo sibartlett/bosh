@@ -517,8 +517,9 @@ impl Watching {
             self.under(path).filter(|folder| !reached.contains(*folder) && !found.contains(*folder)).cloned().collect();
         self.let_go(watcher, &unreached, &here);
         // Reached, but another folder now: the one watched there went out
-        // of reach with its watch, which goes before the walk watches what's
-        // there now. One watched still, under another name, keeps it.
+        // of reach with its watch, which goes, and its count, before the
+        // walk watches and counts what's there now (if it gets there). One
+        // watched still, under another name, keeps it.
         let replaced: Vec<PathBuf> = self
             .under(path)
             .filter(|folder| reached.contains(*folder) && !found.contains(*folder))
@@ -530,6 +531,7 @@ impl Watching {
             .collect();
         for folder in &replaced {
             watcher.unwatch_folder(folder);
+            self.release(folder);
         }
     }
 
