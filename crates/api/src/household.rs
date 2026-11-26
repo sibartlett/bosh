@@ -1082,8 +1082,8 @@ pub(crate) struct ProfileLibrariesRequest {
     responses(
         (status = 204, description = "Set"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
-        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
         (status = 422, description = "Not a library, or one twice", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -1144,8 +1144,8 @@ pub(crate) struct ProfileLibrariesView {
     responses(
         (status = 200, description = "Its libraries", body = ProfileLibrariesView),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
-        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -1194,8 +1194,8 @@ pub(crate) struct HiddenLibrariesRequest {
     responses(
         (status = 204, description = "Set"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
-        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
         (status = 422, description = "Not a library", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),

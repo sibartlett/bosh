@@ -105,6 +105,17 @@ impl Accounts {
         let idle_since = now - ms(JELLYFIN_IDLE);
         let keep = JELLYFIN_TOKENS_AT_MOST - 1;
         let mut tx = self.inner.db.write().await?;
+        // Again in the write, so a password an administrator set since
+        // (which ended the account's tokens) leaves this one unmade.
+        let needed = sqlx::query_scalar!(
+            r#"SELECT password_change_needed AS "needed: bool" FROM accounts WHERE id = ?1"#,
+            account.id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if needed {
+            return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
+        }
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
         // The profile's least recently used, past the most it may hold.
@@ -143,7 +154,8 @@ impl Accounts {
             profile_name: profile.name,
             role: profile.role,
             main: true,
-            password_change_needed: account.password_change_needed,
+            // Refused above while it's needed.
+            password_change_needed: false,
         };
         Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
     }

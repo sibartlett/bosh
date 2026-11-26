@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT password_change_needed AS \"needed: bool\" FROM accounts WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "needed: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5bddba4ef7125181e5e399a79047f5523bdec1f0f672778aed3521c5811fa207"
+}

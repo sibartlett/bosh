@@ -5361,7 +5361,7 @@
             }
           },
           "403": {
-            "description": "Not the profile or its account's main profile",
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5371,7 +5371,7 @@
             }
           },
           "404": {
-            "description": "Not there, or another account's",
+            "description": "Not there, or another account's to anyone but an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -5426,7 +5426,7 @@
             }
           },
           "403": {
-            "description": "Not the profile or its account's main profile",
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5436,7 +5436,7 @@
             }
           },
           "404": {
-            "description": "Not there, or another account's",
+            "description": "Not there, or another account's to anyone but an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -5503,7 +5503,7 @@
             }
           },
           "403": {
-            "description": "Not the profile or its account's main profile",
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5513,7 +5513,7 @@
             }
           },
           "404": {
-            "description": "Not there, or another account's",
+            "description": "Not there, or another account's to anyone but an administrator",
             "content": {
               "application/json": {
                 "schema": {
