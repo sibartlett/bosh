@@ -34,6 +34,7 @@
     "changePicture": "Change the picture…",
     "removePicture": "Remove the picture",
     "pictureHint": "Square works best: a PNG, JPEG or WebP of up to 1 MB.",
+    "pictureTooBig": "That picture is over 1 MB. Choose a smaller one.",
     "pictureSaid": "Picture saved.",
     "pictureRemovedSaid": "Picture removed.",
     "pictureSending": "Saving the picture…",

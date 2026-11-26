@@ -146,7 +146,7 @@ export function ProfileEdit({ me, id }: { me: Me; id: string }) {
   const flash = useFlash();
   const back = { to: "/account/profiles", label: t("profiles.back") };
   // Not this account's, or the main profile itself (whose page is Profile): nobody here.
-  const missing = (profile.error instanceof Failure && [403, 404].includes(profile.error.status)) || (profile.data && (profile.data.main || profile.data.account !== me.account.id));
+  const missing = (profile.error instanceof Failure && [400, 403, 404].includes(profile.error.status)) || (profile.data && (profile.data.main || profile.data.account !== me.account.id));
   if (missing) {
     return (
       <div className="flex flex-col gap-section">
@@ -174,7 +174,9 @@ function EditParts({ profile }: { profile: Profile }) {
   const saveName = () => {
     const next = name.trim();
     // Against what's being saved, while it's sent; else what's saved.
+    // And not again once it's been refused, until it's changed.
     if (next === (change.isPending ? (change.variables?.change.name ?? profile.name) : profile.name)) return;
+    if (change.isError && next === change.variables?.change.name) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));

@@ -62,6 +62,7 @@ function WhoPart({ profile }: { profile: Profile }) {
   const [name, setName] = useEdited(profile.name, change.isPending ? change.variables?.change.name : undefined);
   const [saved, setSaved] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const [tooBig, setTooBig] = useState(false);
   const picture = useMutation({
     mutationFn: async (chosen: File | null) =>
       chosen
@@ -87,7 +88,9 @@ function WhoPart({ profile }: { profile: Profile }) {
   const saveName = () => {
     const next = name.trim();
     // Against what's being saved, while it's sent; else what's saved.
+    // And not again once it's been refused, until it's changed.
     if (next === (change.isPending ? (change.variables?.change.name ?? profile.name) : profile.name)) return;
+    if (change.isError && next === change.variables?.change.name) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));
@@ -142,12 +145,19 @@ function WhoPart({ profile }: { profile: Profile }) {
               onChange={(event) => {
                 const chosen = event.target.files?.[0];
                 event.target.value = "";
-                if (chosen) picture.mutate(chosen);
+                if (!chosen) return;
+                // Over the server's 1 MiB: said before it's sent.
+                if (chosen.size > 1024 * 1024) setTooBig(true);
+                else {
+                  setTooBig(false);
+                  picture.mutate(chosen);
+                }
               }}
             />
             <span className="text-sm text-muted">{t("profile.pictureHint")}</span>
           </div>
-          {picture.error && <Problem error={asError(picture.error)} />}
+          {tooBig && <Problem error={new Error(t("profile.pictureTooBig"))} />}
+          {picture.error && !tooBig && <Problem error={asError(picture.error)} />}
           {change.error && !aboutFields(change.error) && <Problem error={asError(change.error)} />}
         </div>
       </div>

@@ -70,7 +70,10 @@ export function SessionsArea() {
         <div className="flex flex-col items-start gap-4">
           <ul ref={list} className="w-full max-w-[52rem] border-t border-line">
             {all.map((session) => (
-              <Row key={session.id} session={session} busy={end.isPending && end.variables?.id === session.id} onEnd={() => end.mutate(session)} />
+              <Row key={session.id} session={session} busy={end.isPending && end.variables?.id === session.id}
+                // One at a time, so each one's answer is seen.
+                held={end.isPending}
+                onEnd={() => end.mutate(session)} />
             ))}
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
@@ -111,7 +114,7 @@ export function SessionsArea() {
   );
 }
 
-function Row({ session, busy, onEnd }: { session: Session; busy: boolean; onEnd: () => void }) {
+function Row({ session, busy, held, onEnd }: { session: Session; busy: boolean; held: boolean; onEnd: () => void }) {
   const { t } = useTranslation("account");
   const browser = browserOf(session.user_agent);
   const first = when(session.created);
@@ -136,6 +139,7 @@ function Row({ session, busy, onEnd }: { session: Session; busy: boolean; onEnd:
           data-session-end
           className="max-sm:ml-[2.375rem]"
           busy={busy && t("sessions.signingOut")}
+          disabled={held}
           aria-label={t("sessions.signOutNamed", { name: browser.name, last })}
           onClick={onEnd}
         >
