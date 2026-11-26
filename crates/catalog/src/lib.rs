@@ -10,6 +10,7 @@ mod access;
 mod artwork;
 mod attention;
 mod browse;
+mod editions;
 mod edits;
 mod labels;
 mod libraries;

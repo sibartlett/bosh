@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET edition_key = ?3 WHERE work_id = ?1 AND edition_key = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "43ca42acd225faaa1d33ac6e85a1710031b0a2bd02cfa467e216ab93c5e3c056"
+}

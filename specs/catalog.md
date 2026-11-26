@@ -232,8 +232,13 @@ people already use for Plex and Jellyfin:
   `<edition>`; Plex's `{edition-Director's Cut}`; Jellyfin's
   `Heat (1995) - Director's Cut.mkv` (the words after ` - ` when they
   aren't a resolution or source such as `1080p`, `4K`, `BluRay`). Without
-  one, the copy has no edition. Labels are compared ignoring case and
-  spaces, so "Director's Cut" and "directors cut" are one edition.
+  one, the copy has no edition. Labels are compared ignoring case,
+  spaces and punctuation, so "Director's Cut" and "directors cut" are one
+  edition, and with an accent and its letter as one character, so an
+  edition a Mac names with "e" and its accent apart is one with the same
+  edition written "é". Keys written before accents were compared so are
+  written again at start, and the places and chosen editions kept under
+  them follow, unless another copy still has the old key.
 - **The same work elsewhere**: files matched to the same external id, in
   other folders, libraries, locations or source servers, are copies of one
   work. A file with no match of its own joins the work of a file with the

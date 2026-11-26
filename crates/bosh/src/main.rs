@@ -297,6 +297,12 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = catalog.rate_all().await {
             tracing::error!("works' ages can't be read from their ratings: {err}");
         }
+        // Copies' editions compared as they are now: keys written before an
+        // accent was one character with its letter, and the places kept
+        // under them.
+        if let Err(err) = catalog.key_editions().await {
+            tracing::error!("copies' editions can't be keyed again: {err}");
+        }
         // What each profile may see and play (accounts.md#limits): the
         // Jellyfin-compatible API and casting ask it as the server's API
         // does.
