@@ -279,6 +279,9 @@ pub enum Clash {
     TooManyProfiles,
     /// The invitation was used, withdrawn, or it expired.
     InvitationGone,
+    /// The invitation's limits can't be read (kept by another version):
+    /// it makes no account without them.
+    InvitationUnreadable,
     /// Ownership goes to another account's main profile that's an
     /// administrator.
     NotAnAdministrator,

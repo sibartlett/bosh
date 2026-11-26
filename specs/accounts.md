@@ -240,7 +240,8 @@ so every rule that reads it compares ages.
 - The person opens it, chooses a sign-in name and password, and lands in
   their main profile.
 - Invitations can be listed and withdrawn. They aren't sent by email: the
-  administrator passes the link on however they like.
+  administrator passes the link on however they like. An administrator's
+  invitation is withdrawn only by the owner, who alone makes them.
 - An administrator can also make an account directly, with a password the
   person changes when they first sign in.
 - The link holds a 16-character code (`/invite/XXXX-XXXX-XXXX-XXXX`),
@@ -257,6 +258,10 @@ so every rule that reads it compares ages.
   made, so what's accepted is always within them. A rating Bosh no longer
   knows when it's accepted is kept, and holds the profile to works for all
   ages until the limit is chosen again.
+- Limits kept that can't be read (an invitation made by another version)
+  are listed as unreadable (`limits_unreadable`), never as limits that
+  look real; such an invitation can be withdrawn, and accepting it is
+  refused (`invitation_unreadable`).
 
 ## Passwords
 
@@ -408,9 +413,14 @@ The web client's sign-ins:
   page is on HTTPS. Over plain HTTP, which a server on the local network
   often is, browsers drop a `Secure` cookie.
 - A session lasts 30 days from its last use, and a year at most.
-- Each session is one device: its browser and system, its address, where
-  it was first and last used. The person sees and ends their sessions in
-  the web client; administrators see and end everyone's.
+- Each session is one device: its browser and system, its address,
+  whether that address is a local network's (`home_network`; behind a
+  proxy every session looks local until proxies can be named, phase 1d),
+  where it was first and last used. The person sees and ends their
+  sessions in the web client (from the account's main profile);
+  administrators see everyone's, as everyone's activity is theirs to see
+  ([Roles](#roles)), and end members'; an account holding an
+  administrator has its sessions ended only by the owner.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
   Its event stream and remote connection close within 30 seconds.

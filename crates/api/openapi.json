@@ -1121,7 +1121,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: used, withdrawn or expired",
+            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version",
             "content": {
               "application/json": {
                 "schema": {
@@ -1194,7 +1194,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: used, withdrawn or expired",
+            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version",
             "content": {
               "application/json": {
                 "schema": {
@@ -2747,7 +2747,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Withdraws a waiting invitation: its link stops working at once. It\nstays listed, as withdrawn. For administrators.",
+        "summary": "Withdraws a waiting invitation: its link stops working at once. It\nstays listed, as withdrawn. For administrators; an administrator's\ninvitation, the owner's alone.",
         "operationId": "withdraw_invitation",
         "parameters": [
           {
@@ -2783,7 +2783,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator, or administration needs confirming",
+            "description": "Not an administrator, an administrator's invitation and not the owner (`owner_only`), or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -10428,6 +10428,7 @@
           "role",
           "home",
           "limits",
+          "limits_unreadable",
           "created",
           "expires",
           "state"
@@ -10456,7 +10457,12 @@
             "format": "uuid"
           },
           "limits": {
-            "$ref": "#/components/schemas/InvitationLimitsView"
+            "$ref": "#/components/schemas/InvitationLimitsView",
+            "description": "Its limits; empty, and to be ignored, while `limits_unreadable`."
+          },
+          "limits_unreadable": {
+            "type": "boolean",
+            "description": "Its limits can't be read (kept by another version): it's shown so it\ncan be withdrawn, and accepting it is refused."
           },
           "made_by": {
             "type": [

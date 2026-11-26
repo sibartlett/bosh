@@ -260,6 +260,7 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     Text::new("household.tooManyProfiles").with("most", accounts::PROFILES_AT_MOST),
                 ),
                 Clash::InvitationGone => ("invitation_gone", Text::new("invitations.gone")),
+                Clash::InvitationUnreadable => ("invitation_unreadable", Text::new("invitations.unreadable")),
                 Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
                 Clash::Disabled => ("disabled", Text::new("household.disabled")),
             };

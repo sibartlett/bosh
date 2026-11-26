@@ -23,6 +23,7 @@ const OTHER: &str = "another fine password";
 
 struct Server {
     _dir: tempfile::TempDir,
+    db: db::Db,
     api: Api,
     accounts: Accounts,
     clock: Arc<ManualClock>,
@@ -49,12 +50,12 @@ async fn server() -> Server {
         context.clone(),
         db.clone(),
         accounts.clone(),
-        catalog::Catalog::new(context, db),
+        catalog::Catalog::new(context, db.clone()),
         connections,
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Server { _dir: dir, api, accounts, clock }
+    Server { _dir: dir, db, api, accounts, clock }
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.
@@ -1039,4 +1040,51 @@ async fn an_administrators_other_profile_is_its_main_profiles_to_look_after() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(call(&s, Method::GET, &jos, Some(&alex), None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_administrators_invitation_is_the_owners_to_withdraw() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, _) = join(&s, &sam, "alex", "administrator").await;
+    let (_, admin) =
+        call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(json!({ "role": "administrator" }))).await;
+    let (_, member) =
+        call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(json!({ "role": "member" }))).await;
+    let admins = format!("/api/v1/invitations/{}", id(&admin["invitation"]));
+    let members = format!("/api/v1/invitations/{}", id(&member["invitation"]));
+    let (status, body) = call(&s, Method::DELETE, &admins, Some(&alex), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("owner_only")));
+    let (status, body) = call(&s, Method::DELETE, &members, Some(&alex), None).await;
+    assert_eq!((status, body["state"].as_str()), (StatusCode::OK, Some("withdrawn")));
+    let (status, body) = call(&s, Method::DELETE, &admins, Some(&sam), None).await;
+    assert_eq!((status, body["state"].as_str()), (StatusCode::OK, Some("withdrawn")));
+}
+
+#[tokio::test]
+async fn an_invitation_whose_limits_cant_be_read_says_so() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (_, made) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(json!({ "role": "member" }))).await;
+    let (_, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
+    assert_eq!(list[0]["limits_unreadable"], false);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE invitations SET limits = '{\"from\": \"another version\"' WHERE id = ?1")
+        .bind(Uuid::parse_str(&id(&made["invitation"])).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
+    assert_eq!((status, list[0]["limits_unreadable"].as_bool()), (StatusCode::OK, Some(true)), "{list}");
+    let code = made["code"].as_str().unwrap();
+    let accept = json!({ "code": code, "name": "priya", "password": OTHER });
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(accept)).await;
+    assert_eq!(
+        (status, body["details"]["reason"].as_str()),
+        (StatusCode::CONFLICT, Some("invitation_unreadable")),
+        "accepting it is refused: {body}"
+    );
+    let withdraw = format!("/api/v1/invitations/{}", id(&made["invitation"]));
+    assert_eq!(call(&s, Method::DELETE, &withdraw, Some(&sam), None).await.0, StatusCode::OK);
 }
