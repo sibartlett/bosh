@@ -15,6 +15,7 @@
     archive: 'M3.5 4.5h17v4h-17z M5 8.5v11h14v-11 M10 12h4',
     upload: 'M12 15.5V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5',
     shield: 'M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z M9 12l2 2 4-4',
+    users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c1.9.7 3.1 2.4 3.5 5.2',
   });
 
   // The libraries limits choose from, with how many works each holds.
@@ -275,21 +276,7 @@
         ${how !== 'none' ? (T && topAge !== null && !T.unrated ? lsw('lim-unrated', 'Show unrated works', false, true, '') : A.sw('lim-unrated', 'Show unrated works', l.unrated, l.unrated ? 'Works with no rating show, as if rated for everyone.' : 'Works with no rating stay hidden, unless a label below shows them.')) : ''}
       </div>
     </section>
-    <section class="pb-section lim" aria-labelledby="lim-lbl-h">
-      <div class="pb-head"><h2 id="lim-lbl-h">Labels</h2>${savedNote('lbl')}</div>
-      <p class="area-sub">Your labels, set on works in their pages. Only administrators${p.main ? '' : ` and ${esc(possessive(mainOf(accountOf(p.account)).name))} profile`} see them here; ${name} never does.</p>
-      <div class="lbl-group"><h3 id="lbl-hide-h">${svg('close')}Never show works labeled</h3>
-        <ul class="lbl-chips" aria-labelledby="lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter(x => !T || !T.hide.includes(x))].map(x => chip(x, 'hide', T && T.hide.includes(x))).join('') || '<li class="lbl-none">None</li>'}</ul>
-        ${addLabel('hide', l, T)}</div>
-      <div class="lbl-group"><h3 id="lbl-show-h">${svg('check')}Show works labeled</h3>
-        <ul class="lbl-chips" aria-labelledby="lbl-show-h">${l.show.map(x => chip(x, 'show')).join('') || '<li class="lbl-none">None</li>'}</ul>
-        ${addLabel('show', l, T)}
-        ${l.show.length ? `<fieldset class="choice lbl-mode"><legend class="adm-sr">How works with these labels show</legend>
-          <label><input type="radio" name="lim-show-mode" value="add"${l.showOnly ? '' : ' checked'}><span>As well as everything else<small>Even above the age limit, or unrated</small></span></label>
-          <label><input type="radio" name="lim-show-mode" value="only"${l.showOnly ? ' checked' : ''}><span>Instead of everything else<small>${name} sees only works with one of these labels</small></span></label></fieldset>` : ''}
-      </div>
-      <p class="lbl-wins">${svg('alert')}<span><strong>Hidden wins.</strong> A work labeled both ways stays hidden.${T ? ` A shown label doesn't reach past ${esc(possessive(owner.name))} own limits.` : ''}</span></p>
-    </section>
+    ${labelsBlock({ scope: 'lim', key: id, l, T, owner, subj: p.name, saved: savedNote('lbl') })}
     <section class="pb-section lim" aria-labelledby="lim-play-h">
       <div class="pb-head"><h2 id="lim-play-h">Playing</h2>${savedNote('play')}</div>
       <div class="field num"><label for="lim-streams">Streams at once</label><div class="stepper"><button type="button" data-lim-streams="-1" aria-label="Fewer streams">${svg('minus')}</button><input id="lim-streams" type="number" inputmode="numeric" min="1" max="${T ? T.streams : 20}" value="${l.streams}" aria-describedby="lim-streams-hint"><button type="button" data-lim-streams="1" aria-label="More streams"${T && l.streams >= T.streams ? ' aria-disabled="true"' : ''}>${svg('plus')}</button></div><p class="hint" id="lim-streams-hint">Default 3. ${T ? `At most ${T.streams}, as ${esc(owner.name)}.` : 'Each device playing is one.'}</p></div>
@@ -312,11 +299,79 @@
     </section>`;
   }
   const lsw = (id, label, on, locked, desc) => `<div class="switch-row${locked ? ' is-locked' : ''}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && !locked ? ' checked' : ''}${locked ? ' disabled' : ''} aria-describedby="${id}-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label><p class="hint" id="${id}-desc">${locked ? 'Off for the main profile, so off here too.' : desc}</p></div>`;
-  function addLabel(kind, l, T) {
+  function addLabel(kind, l, T, scope) {
     const taken = new Set([...l.hide, ...l.show, ...(T ? T.hide : [])]);
     const left = labels.filter(x => !taken.has(x));
     if (!left.length) return '';
-    return `<div class="field lbl-add"><label class="adm-sr" for="lbl-add-${kind}">Add a label to ${kind === 'hide' ? 'hide' : 'show'}</label><div class="control"><select id="lbl-add-${kind}" data-lbl-add="${kind}"><option value="">Add a label…</option>${left.map(x => `<option>${esc(x)}</option>`).join('')}</select>${svg('down', 'chev')}</div></div>`;
+    return `<div class="field lbl-add"><label class="adm-sr" for="${scope}-lbl-add-${kind}">Add a label to ${kind === 'hide' ? 'hide' : 'show'}</label><div class="control"><select id="${scope}-lbl-add-${kind}" data-lbl-add="${kind}"><option value="">Add a label…</option>${left.map(x => `<option>${esc(x)}</option>`).join('')}</select>${svg('down', 'chev')}</div></div>`;
+  }
+
+  /* ---------- Labels: one component, for a profile's limits and an invitation ---------- */
+
+  // Collapsed while nothing is set, with a line saying so; open once labels
+  // are set, so what's applied is in view. Toggling remembers the choice.
+  const labelsOpen = {};
+  function labelsLine(l, T) {
+    const hides = [...new Set([...(T ? T.hide : []), ...l.hide])].length, shows = l.show.length;
+    if (!hides && !shows) return 'None';
+    return [hides ? `Hides ${hides} ${hides === 1 ? 'label' : 'labels'}` : '', shows ? `Shows ${shows}${l.showOnly ? ', and nothing else' : ''}` : ''].filter(Boolean).join(' · ');
+  }
+  // subj: the profile's name, or null for an invitation ("they").
+  function labelsBlock({ scope, key, l, T, owner, subj, saved = '' }) {
+    const Who = subj ? esc(subj) : 'They', who = subj ? esc(subj) : 'them';
+    const any = l.hide.length || l.show.length || (T && T.hide.length);
+    const k = `${scope}:${key}`, open = labelsOpen[k] ?? !!any;
+    return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}">
+      <div class="pb-head"><h2 id="${scope}-lbl-h">Labels</h2>${saved}</div>
+      <p class="area-sub lbl-intro">${mock.admin ? 'Labels are your own tags on works, like “Scary” or “School”, added on a work\'s page.' : 'Labels are tags your server\'s administrators put on works, like “Scary” or “School”.'} Use them to keep some works from ${who}, or to let ${who} see some past the age limit. ${Who} never ${subj ? 'sees' : 'see'} the labels${mock.admin ? '' : ': only you and the administrators do'}.</p>
+      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? 'Done' : any ? 'Change' : 'Add labels'}</button></div>
+      <div class="lbl-body" id="${scope}-lbl-body"${open ? '' : ' hidden'}>
+      <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg('close')}Hide works with these labels</h3>
+        <p class="hint">${Who} never ${subj ? 'sees' : 'see'} them, whatever their rating.</p>
+        <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter(x => !T || !T.hide.includes(x))].map(x => chip(x, 'hide', T && T.hide.includes(x))).join('') || '<li class="lbl-none">None</li>'}</ul>
+        ${addLabel('hide', l, T, scope)}</div>
+      <div class="lbl-group"><h3 id="${scope}-lbl-show-h">${svg('check')}Also show works with these labels</h3>
+        <p class="hint">Even above the age limit, or unrated.</p>
+        <ul class="lbl-chips" aria-labelledby="${scope}-lbl-show-h">${l.show.map(x => chip(x, 'show')).join('') || '<li class="lbl-none">None</li>'}</ul>
+        ${addLabel('show', l, T, scope)}
+        ${l.show.length ? `<fieldset class="choice lbl-mode"><legend class="adm-sr">How works with these labels show</legend>
+          <label><input type="radio" name="${scope}-show-mode" value="add"${l.showOnly ? '' : ' checked'}><span>As well as the rest<small>Along with everything else ${who} can see</small></span></label>
+          <label><input type="radio" name="${scope}-show-mode" value="only"${l.showOnly ? ' checked' : ''}><span>Instead of the rest<small>${Who} ${subj ? 'sees' : 'see'} only works with one of these labels</small></span></label></fieldset>` : ''}
+      </div>
+      <p class="lbl-wins">${svg('alert')}<span>If a work has labels in both lists, it stays hidden.${T ? ` And a label here can't show ${who} anything ${esc(possessive(owner.name))} own limits keep out.` : ''}</span></p>
+      </div>
+    </section>`;
+  }
+  // Where each scope's labels live, and how it redraws after a change.
+  const labelScopes = {
+    lim: { get: () => profiles[current]?.limits, redraw: (sel, msg) => redraw('lbl', sel, msg) },
+  };
+  function onLabelChange(t) {
+    const box = t.closest('[data-lbl-scope]'); if (!box) return false;
+    const sc = labelScopes[box.dataset.lblScope], l = sc?.get(); if (!l) return false;
+    const scope = box.dataset.lblScope;
+    if (t.name === `${scope}-show-mode`) { l.showOnly = t.value === 'only'; sc.redraw(`[name=${scope}-show-mode][value=${t.value}]`); return true; }
+    if (t.dataset.lblAdd && t.value) { const k = t.dataset.lblAdd, v = t.value; l[k].push(v); sc.redraw(`#${scope}-lbl-add-${k}`, `${k === 'hide' ? 'Hiding' : 'Showing'} works labeled ${v}. Saved.`); return true; }
+    return false;
+  }
+  function onLabelClick(t) {
+    const tg = t.closest('[data-lbl-toggle]');
+    if (tg) {
+      const open = tg.getAttribute('aria-expanded') !== 'true', box = tg.closest('[data-lbl-scope]');
+      labelsOpen[tg.dataset.lblToggle] = open;
+      box.querySelector('.lbl-body').hidden = !open;
+      tg.setAttribute('aria-expanded', String(open));
+      const any = box.querySelector('.lbl-line').textContent !== 'None';
+      tg.textContent = open ? 'Done' : any ? 'Change' : 'Add labels';
+      return true;
+    }
+    const rm = t.closest('[data-lbl-remove]'), box = t.closest('[data-lbl-scope]');
+    if (rm && box) {
+      const scope = box.dataset.lblScope, sc = labelScopes[scope], l = sc?.get(); if (!l) return false;
+      const k = rm.dataset.lblRemove, v = rm.dataset.lbl; l[k] = l[k].filter(x => x !== v);
+      sc.redraw(`#${scope}-lbl-add-${k}`, `Stopped ${k === 'hide' ? 'hiding' : 'showing'} works labeled ${v}. Saved.`); return true;
+    }
+    return false;
   }
   function summaryOfTop(T, name) {
     const parts = [T.libraries === 'all' ? 'every library' : T.libraries.map(libName).join(' and ')];
@@ -374,8 +429,7 @@
     if (t.id === 'lim-year') { l.age.year = Number(t.value); return redraw('age', '#lim-year'); }
     if (t.id === 'lim-age') { const T = ceilingOf(current), max = T && ageOf(T) !== null ? ageOf(T) : 21; l.age.age = Math.max(0, Math.min(max, Number(t.value) || 0)); return redraw('age', '#lim-age'); }
     if (t.id === 'lim-unrated') { l.unrated = t.checked; return redraw('age', '#lim-unrated'); }
-    if (t.name === 'lim-show-mode') { l.showOnly = t.value === 'only'; return redraw('lbl', `[name=lim-show-mode][value=${t.value}]`); }
-    if (t.dataset.lblAdd && t.value) { l[t.dataset.lblAdd].push(t.value); const v = t.value; return redraw('lbl', `#lbl-add-${t.dataset.lblAdd}`, `${t.dataset.lblAdd === 'hide' ? 'Hiding' : 'Showing'} works labeled ${v}. Saved.`); }
+    if (onLabelChange(t)) return;
     if (t.id === 'lim-streams') { const T = ceilingOf(current); l.streams = Math.max(1, Math.min(T ? T.streams : 20, Number(t.value) || 1)); return redraw('play', '#lim-streams'); }
     if (t.id === 'lim-away') { l.away = t.checked; return redraw('play', '#lim-away'); }
     if (t.id === 'lim-conversion') { l.conversion = t.checked; return redraw('play', '#lim-conversion'); }
@@ -383,11 +437,10 @@
     if (t.id === 'lim-subtitles') { l.subtitles = t.checked; return redraw('play', '#lim-subtitles'); }
     if (key) redraw(key);
   }
-  document.addEventListener('change', onChange);
+  document.addEventListener('change', e => { if (!profiles[current] || !e.target.closest('#lim-host')) { onLabelChange(e.target); return; } onChange(e); });
   document.addEventListener('click', e => {
+    if (onLabelClick(e.target)) return;
     const l = profiles[current]?.limits; if (!l) return;
-    const rm = e.target.closest('[data-lbl-remove]');
-    if (rm) { const k = rm.dataset.lblRemove, v = rm.dataset.lbl; l[k] = l[k].filter(x => x !== v); return redraw('lbl', `#lbl-add-${k}`, `Stopped ${k === 'hide' ? 'hiding' : 'showing'} works labeled ${v}. Saved.`); }
     const st = e.target.closest('[data-lim-streams]');
     if (st && st.getAttribute('aria-disabled') !== 'true') { const T = ceilingOf(current); l.streams = Math.max(1, Math.min(T ? T.streams : 20, l.streams + Number(st.dataset.limStreams))); return redraw('play', `[data-lim-streams="${st.dataset.limStreams}"]`); }
     const ag = e.target.closest('[data-lim-age]');
@@ -419,6 +472,6 @@
     accounts, profiles, accountOf, mainOf, freshId, possessive, labels, systems, ageOf, ratingFor, summary, libName, limits, defaults, more: big,
     // The editor and its panel, for a profile; `use(id)` before drawing.
     use: id => { current = id; },
-    editor, seenPanel, ceilingOf, effective, short, seenCount, allWorks,
+    editor, seenPanel, ceilingOf, effective, labelsBlock, labelsLine, labelScopes, short, seenCount, allWorks,
   };
 })();

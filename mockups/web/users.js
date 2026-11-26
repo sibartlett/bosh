@@ -12,8 +12,8 @@
     filter: 'all', query: '',
     twoStepAll: false, sso: false,
     invites: [
-      { id: 'inv-1', for: 'Sam, next door', role: 'member', libraries: ['library', 'shows'], age: { how: 'rating', country: 'United Kingdom', rating: '15' }, home: false, made: '2026-11-24T19:40', expires: '2026-12-01', state: 'waiting', by: 'Simon' },
-      { id: 'inv-2', for: 'Grandma', role: 'member', libraries: 'all', age: { how: 'none' }, home: false, made: '2026-11-20T10:05', expires: '2026-11-27', state: 'waiting', by: 'Jordan' },
+      { id: 'inv-1', for: 'Sam, next door', role: 'member', libraries: ['library', 'shows'], age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Not for kids'], show: [], showOnly: false, home: false, made: '2026-11-24T19:40', expires: '2026-12-01', state: 'waiting', by: 'Simon' },
+      { id: 'inv-2', for: 'Grandma', role: 'member', libraries: 'all', age: { how: 'none' }, hide: ['Scary'], show: ['Family Night'], showOnly: false, home: false, made: '2026-11-20T10:05', expires: '2026-11-27', state: 'waiting', by: 'Jordan' },
       { id: 'inv-3', for: 'Priya', role: 'member', libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, home: false, made: '2026-10-18T12:00', state: 'used', used: '2026-10-20T18:31', usedBy: 'priya.n', by: 'Simon' },
       { id: 'inv-4', for: 'Old flatmate', role: 'member', libraries: 'all', age: { how: 'none' }, home: false, made: '2026-10-01T09:00', expires: '2026-10-08', state: 'expired', by: 'Simon' },
     ],
@@ -46,6 +46,11 @@
       .filter(a => !q || a.sign.includes(q) || a.profiles.some(id => profiles[id].name.toLowerCase().includes(q)))
       .sort((a, b) => rank(a) - rank(b) || mainOf(a).name.localeCompare(mainOf(b).name));
   }
+  // Account or profile: said where people choose between them.
+  const kinds = () => `<div class="acct-kinds">
+      <p>${svg('key')}<span><strong>An account</strong> is a person who signs in, with their own password. <a href="#settings/users/invitations/new">Invite them</a> to make one.</span></p>
+      <p>${svg('users')}<span><strong>A profile</strong> is someone watching on an account, like a child on a parent's, with their own progress and limits. They don't sign in: add one with <span class="kbd-ish">${svg('plus')}Profile</span> on the account.</span></p>
+    </div>`;
   function accountRow(a) {
     const m = mainOf(a), others = a.profiles.slice(1).map(id => profiles[id]);
     const facts = [a.home ? `<span class="hh-fact">${svg('home')}Home</span>` : '', a.twoStep ? `<span class="hh-fact">${svg('lock')}Two-step</span>` : `<span class="hh-fact quiet">No two-step</span>`].join('');
@@ -55,7 +60,7 @@
       <span class="acct-role">${a.disabled ? '<span class="pill away">Disabled</span>' : `<span class="pill role-${m.role}">${roleName[m.role]}</span>`}</span>
       <span class="acct-facts">${a.disabled ? `<span class="hh-fact quiet">Since ${A.when(a.disabled + 'T09:00')}</span>` : facts}</span>
       <span class="acct-seen${a.seen === 'now' ? ' now' : ''}">${a.disabled ? '' : seen(a.seen)}</span>
-      ${svg('right', 'nav-go')}</a></li>`;
+      ${svg('right', 'nav-go')}</a>${a.disabled ? '<span class="acct-add"></span>' : `<button type="button" class="btn quiet small acct-add" data-add-profile="${a.id}" aria-label="Add a profile to ${esc(possessive(m.name))} account">${svg('plus')}<span aria-hidden="true">Profile</span></button>`}</li>`;
   }
   function accountsPage() {
     const count = k => accounts.filter(a => k === 'admins' ? ['owner', 'admin'].includes(mainOf(a).role) && !a.disabled : k === 'away' ? !a.home && !a.disabled : k === 'no-two-step' ? !a.twoStep && !a.disabled : k === 'disabled' ? !!a.disabled : true).length;
@@ -65,6 +70,7 @@
     if (!filters.some(([k]) => k === U.filter)) U.filter = 'all';
     const list = filtered();
     return `${A.areaHead('users', { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg('plus')}Invite someone</a>` })}${flash()}${tabs('')}
+      ${kinds()}
       <div class="acct-tools">
         ${many ? `<div class="field acct-find"><label for="acct-q" class="adm-sr">Find an account</label><div class="control">${svg('search', 'find-icon')}<input id="acct-q" type="search" placeholder="Find by name" value="${esc(U.query)}" autocomplete="off"></div></div>` : ''}
         <fieldset class="seg acct-filter"><legend class="adm-sr">Show</legend><div class="seg-track">${filters.map(([k, t]) => `<label><input type="radio" name="acct-filter" value="${k}"${U.filter === k ? ' checked' : ''}><span>${t} <small>${count(k)}</small></span></label>`).join('')}</div></fieldset>
@@ -156,10 +162,12 @@
 
   const ageText = age => age.how === 'none' ? 'No age limit' : age.how === 'age' ? `Up to age ${age.age}` : `Up to ${age.rating} (${H.systems[age.country].short})`;
   const libsText = l => l === 'all' ? 'Every library' : l.map(H.libName).join(', ');
+  const quoted = a => a.map(x => `“${x}”`).join(', ');
+  const lblText = i => [i.hide?.length ? `Hides ${quoted(i.hide)}` : '', i.show?.length ? `${i.showOnly ? 'Shows only' : 'Shows'} ${quoted(i.show)}` : ''].filter(Boolean).join(' · ');
   function invitationsPage() {
     const waiting = U.invites.filter(i => i.state === 'waiting'), done = U.invites.filter(i => i.state !== 'waiting');
     const row = i => `<li class="inv-row is-${i.state}" id="${i.id}">
-      <div class="inv-main"><strong>${esc(i.for)}</strong><small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${i.home ? ' · Home' : ''}</small></div>
+      <div class="inv-main"><strong>${esc(i.for)}</strong><small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ''}${i.home ? ' · Home' : ''}</small></div>
       <div class="inv-state">${i.state === 'waiting' ? `<span class="pill ok">Waiting</span><small>Until ${A.when(i.expires + 'T23:59')}</small>` : i.state === 'used' ? `<span class="pill">Used</span><small>By <span class="mono">${esc(i.usedBy)}</span>, ${A.when(i.used)}</small>` : i.state === 'withdrawn' ? `<span class="pill">Withdrawn</span><small>${A.when(i.withdrawn)}</small>` : `<span class="pill">Expired</span><small>${A.when(i.expires + 'T23:59')}</small>`}</div>
       <div class="inv-act">${i.state === 'waiting' ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ''}</div>
       <p class="inv-by">Made by ${esc(i.by)} ${A.when(i.made)}</p></li>`;
@@ -169,13 +177,15 @@
         ${waiting.length ? `<ul class="inv-list">${waiting.map(row).join('')}</ul>` : '<p class="empty-line">No invitation is waiting.</p>'}</section>
       ${done.length ? `<details class="inv-done"><summary><h2 class="inv-h">Used, expired and withdrawn <small>${done.length}</small></h2>${svg('down', 'chev')}</summary><ul class="inv-list">${done.map(row).join('')}</ul></details>` : ''}`;
   }
-  const draft = () => U.draft ||= { for: '', role: 'member', libraries: 'all', libs: ['library', 'kids-movies', 'shows'], ageHow: 'none', country: 'United Kingdom', rating: '15', age: 12, home: false, expires: '7' };
+  const draft = () => U.draft ||= { for: '', role: 'member', libraries: 'all', libs: ['library', 'kids-movies', 'shows'], ageHow: 'none', country: 'United Kingdom', rating: '15', age: 12, hide: [], show: [], showOnly: false, home: false, expires: '7' };
   function newInvitePage() {
     if (U.made) return madePage();
     const d = draft();
     return `${A.areaHead('users', { title: 'Invite someone', back: ['#settings/users/invitations', 'Invitations'] })}
       <form class="inv-form" id="inv-form" novalidate>
-        <p class="area-sub">They choose their own sign-in name and password, and start with what you set here. Everything can be changed once they've joined.</p>
+        <p class="area-sub">An invitation makes a new account, for a person who signs in themselves. They choose their own sign-in name and password, and start with what you set here. Everything can be changed once they've joined.</p>
+        <div class="notice inv-or">${svg('users')}<div><p><strong>Someone who'll watch on an account that's already here?</strong> A child on a parent's, say. Add a profile to that account instead: no invitation needed.</p>
+          <div class="inv-or-row"><div class="field"><label for="inv-or-acct" class="adm-sr">Account</label><div class="control"><select id="inv-or-acct">${accounts.filter(a => !a.disabled).map(a => `<option value="${a.id}">${esc(possessive(mainOf(a).name))} account</option>`).join('')}</select>${svg('down', 'chev')}</div></div><button type="button" class="btn secondary" data-add-profile-from="inv-or-acct">${svg('plus')}Add a profile…</button></div></div></div>
         <div class="field"><label for="inv-for">Who it's for <span class="optional">(optional)</span></label><input id="inv-for" value="${esc(d.for)}" autocomplete="off" aria-describedby="inv-for-hint"><p class="hint" id="inv-for-hint">Only you and other administrators see it, in the list of invitations.</p></div>
         <fieldset class="seg"><legend>Role</legend><div class="seg-track">${[['member', 'Member'], ['admin', 'Administrator']].map(([v, t]) => `<label><input type="radio" name="inv-role" value="${v}"${d.role === v ? ' checked' : ''}${v === 'admin' && !viewerIsOwner() ? ' disabled' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
         ${viewerIsOwner() ? '' : `<p class="hint">Only ${esc(ownerName())}, the owner, invites administrators.</p>`}
@@ -186,7 +196,8 @@
         <fieldset class="seg"><legend>Age limit</legend><div class="seg-track">${[['none', 'No limit'], ['rating', 'A rating'], ['age', 'An age']].map(([v, t]) => `<label><input type="radio" name="inv-age" value="${v}"${d.ageHow === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
         ${d.ageHow === 'rating' ? `<div class="row lim-row"><div class="field"><label for="inv-country">Ratings of</label><div class="control"><select id="inv-country">${Object.keys(H.systems).map(c => `<option${c === d.country ? ' selected' : ''}>${c}</option>`).join('')}</select>${svg('down', 'chev')}</div></div><div class="field grow"><label for="inv-rating">Up to</label><div class="control"><select id="inv-rating">${H.systems[d.country].ratings.map(([r, , m]) => `<option value="${r}"${r === d.rating ? ' selected' : ''}>${r}: ${m}</option>`).join('')}</select>${svg('down', 'chev')}</div></div></div>` : ''}
         ${d.ageHow === 'age' ? `<div class="field num"><label for="inv-agen">Age</label><div class="stepper"><button type="button" data-inv-age="-1" aria-label="Younger">${svg('minus')}</button><input id="inv-agen" type="number" inputmode="numeric" min="0" max="21" value="${d.age}"><button type="button" data-inv-age="1" aria-label="Older">${svg('plus')}</button></div></div>` : ''}
-        <p class="hint">A birthday that grows the limit can be set once they've joined.</p>` : `<p class="hint">Administrators see every library and every rating.</p>`}
+        <p class="hint">A birthday that grows the limit can be set once they've joined.</p>
+        ${H.labelsBlock({ scope: 'inv', key: 'new', l: d, T: null, subj: null })}` : `<p class="hint">Administrators see every library and every rating.</p>`}
         <div class="switch-row"><label class="switch" for="inv-home"><input type="checkbox" role="switch" id="inv-home"${d.home ? ' checked' : ''} aria-describedby="inv-home-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Lives here</span></label><p class="hint" id="inv-home-desc">Can cast to the TVs and speakers on the home network.</p></div>
         <div class="field inv-exp"><label for="inv-exp">Works until</label><div class="control"><select id="inv-exp">${[['1', 'Tomorrow'], ['7', 'In a week (December 2)'], ['30', 'In 30 days (December 25)']].map(([v, t]) => `<option value="${v}"${d.expires === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${svg('down', 'chev')}</div><p class="hint">Or until it's used once, whichever comes first.</p></div>
         <div class="form-actions"><button class="btn primary">Make the invitation</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
@@ -200,7 +211,7 @@
         <div class="field"><label for="inv-link">Invitation link</label><div class="copy-row"><input id="inv-link" class="mono" readonly value="${inviteLink}"><button type="button" class="btn secondary" data-copy="inv-link">${svg('copy')}Copy</button></div>
           <p class="hint copy-said" id="copy-said" role="status"></p></div>
         <div class="notice trouble">${svg('alert')}<p><strong>This is the only time the link is shown.</strong> Copy it now. If it's lost, withdraw this invitation and make another.</p></div>
-        <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div><div><dt>Home</dt><dd>${i.home ? 'Yes' : 'No'}</dd></div></dl>
+        <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === 'admin' ? '' : `<div><dt>Labels</dt><dd>${esc(lblText(i) || 'None')}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? 'Yes' : 'No'}</dd></div></dl>
         <div class="form-actions"><a class="btn primary" href="#settings/users/invitations" data-made-done>Done</a></div>
       </div>`;
   }
@@ -323,7 +334,7 @@
     const d = draft();
     if (d.role === 'member' && d.libraries !== 'all' && !d.libs.length) { A.say('Choose at least one library.'); return; }
     const age = d.role === 'admin' || d.ageHow === 'none' ? { how: 'none' } : d.ageHow === 'age' ? { how: 'age', age: d.age } : { how: 'rating', country: d.country, rating: d.rating };
-    U.made = { id: 'inv-' + Date.now(), for: d.for.trim(), role: d.role, libraries: d.role === 'admin' ? 'all' : d.libraries, age, home: d.home, made: '2026-11-24T10:00', expires: d.expires === '1' ? '2026-11-26' : d.expires === '7' ? '2026-12-02' : '2026-12-25', state: 'waiting', by: mock.profile.name };
+    U.made = { id: 'inv-' + Date.now(), for: d.for.trim(), role: d.role, libraries: d.role === 'admin' ? 'all' : d.libraries, age, hide: d.role === 'admin' ? [] : [...d.hide], show: d.role === 'admin' ? [] : [...d.show], showOnly: d.role !== 'admin' && d.showOnly, home: d.home, made: '2026-11-24T10:00', expires: d.expires === '1' ? '2026-11-26' : d.expires === '7' ? '2026-12-02' : '2026-12-25', state: 'waiting', by: mock.profile.name };
     U.invites.unshift(U.made); U.draft = null; U.madeAt = location.hash;
     rerender('h1'); A.say('Invitation made. Copy its link now: it is shown only once.');
   });
@@ -398,10 +409,12 @@
       const a = accountOf(all.dataset.signoutAll), m = mainOf(a);
       return A.askFirst({ title: `Sign ${esc(m.name)} out everywhere?`, danger: false, confirm: 'Sign out everywhere', body: `<p>Every browser, app and app password signed in to ${esc(possessive(m.name))} account stops at once. ${a.id === 'simon' ? 'Including this browser. ' : ''}Tool tokens are kept. They can sign in again.</p>`, onConfirm: () => { if (a.id === 'simon') { location.href = 'signin.html#signin'; return; } a.seen = a.seen === 'now' ? '2026-11-24T10:00' : a.seen; U.flash = `${esc(m.name)} is signed out everywhere.`; rerender('h1'); } });
     }
-    const add = t.closest('[data-add-profile]');
+    const from = t.closest('[data-add-profile-from]');
+    if (from) { const sel = document.getElementById(from.dataset.addProfileFrom); from.dataset.addProfile = sel.value; }
+    const add = t.closest('[data-add-profile], [data-add-profile-from]');
     if (add) {
       const a = accountOf(add.dataset.addProfile);
-      A.openDialog(`<h2 id="adm-dialog-title">Add a profile to ${esc(possessive(mainOf(a).name))} account</h2><div class="dialog-lede"><p>A profile is someone watching: their own progress, lists and limits. It starts with ${mainOf(a).role === 'member' ? esc(possessive(mainOf(a).name)) + ' limits, and can only narrow them' : 'no limits; set them next'}.</p></div>
+      A.openDialog(`<h2 id="adm-dialog-title">Add a profile to ${esc(possessive(mainOf(a).name))} account</h2><div class="dialog-lede"><p>A profile is someone watching on this account, with their own progress, lists and limits. They don't sign in: ${esc(mainOf(a).name)} switches to them, from “Who's watching?”. The new profile starts with ${mainOf(a).role === 'member' ? esc(possessive(mainOf(a).name)) + ' limits, and can only narrow them' : 'no limits; you set them next'}.</p><p>For a person who signs in themselves, <a href="#settings/users/invitations/new" data-close>invite them</a> instead.</p></div>
         <form id="addp-form" class="dialog-form" novalidate><div class="field"><label for="addp-name">Name</label><input id="addp-name" autocomplete="off"></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`, false);
       A.dialogEl().querySelector('#addp-name').focus();
@@ -415,7 +428,7 @@
       return;
     }
     if (t.closest('[data-make-account]')) {
-      A.openDialog(`<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>For someone who'd rather not use a link. Give them the sign-in name and this password; they choose their own when they first sign in. They start as a member with every library and no age limit, which you can change next.</p></div>
+      A.openDialog(`<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>For a person who signs in themselves but would rather not use a link. Someone who'll watch on an account that's already here needs a profile instead: use + Profile on that account. Give them the sign-in name and this password; they choose their own when they first sign in. They start as a member with every library and no age limit, which you can change next.</p></div>
         <form id="mk-form" class="dialog-form" novalidate><div class="field"><label for="mk-name">Sign-in name</label><input id="mk-name" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
         <div class="field"><label for="mk-prof">Profile name</label><input id="mk-prof" autocomplete="off"></div>
         <div class="field"><label for="mk-pw">Password to give them</label><input id="mk-pw" class="mono" value="cedar-pebble-73-harbor" autocomplete="off"></div>
@@ -450,6 +463,8 @@
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? ' checked' : ''}> 30 accounts</label>`);
   group.querySelector('#mock-not-owner').onchange = e => { U.owner = !e.target.checked; route(); };
   group.querySelector('#mock-many-accounts').onchange = e => { try { if (e.target.checked) sessionStorage.setItem('bosh-many-accounts', '1'); else sessionStorage.removeItem('bosh-many-accounts'); } catch {} location.reload(); };
+  // The invitation form's labels: the same component as a profile's, kept in the draft until it's made.
+  H.labelScopes.inv = { get: () => location.hash.startsWith('#settings/users/invitations/new') && !U.made ? draft() : null, redraw: (sel, msg) => { rerender(sel); if (msg) A.say(msg.replace(' Saved.', '')); } };
   // An invitation's link is shown once: leaving its page forgets it.
   renderHooks.push(() => { if (U.made && location.hash !== U.madeAt) U.made = null; });
   window.boshUsers = { U };

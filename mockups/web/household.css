@@ -409,3 +409,32 @@ body.is-restoring{overflow:hidden}
 .adm .confirm-or{display:grid;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--color-line)}
 .adm .confirm-or span{font-size:var(--text-sm);color:var(--color-muted)}
 .adm .confirm-or .btn{width:100%;justify-content:center}
+
+/* Users: account or profile, said where people choose (round 2) */
+.adm .acct-kinds{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;margin:0 0 20px;padding:14px 16px;border-radius:var(--radius-md);background:var(--color-sunken);border:1px solid var(--color-line)}
+.adm .acct-kinds p{display:flex;gap:10px;align-items:flex-start;margin:0;font-size:var(--text-sm);line-height:1.5;color:var(--color-ink-soft)}
+.adm .acct-kinds p>.adm-icon{flex:none;width:20px;height:20px;margin-top:1px;color:var(--color-ink-soft)}
+.adm .acct-kinds strong{color:var(--color-ink)}
+.adm .acct-kinds .kbd-ish{display:inline-flex;align-items:center;gap:2px;font-weight:600;color:var(--color-ink);white-space:nowrap}
+.adm .acct-kinds .kbd-ish .adm-icon{width:12px;height:12px}
+.adm .acct-row{display:flex;align-items:center;gap:8px}
+.adm .acct-row .acct-link{flex:1;min-width:0}
+.adm .acct-add{flex:none;min-width:96px;justify-content:center}
+.adm .acct-add .adm-icon{width:16px;height:16px}
+.adm .inv-or{display:flex;gap:12px;margin:16px 0 8px;padding:14px 16px;border-radius:var(--radius-md);background:var(--color-well)}
+.adm .inv-or>.adm-icon{flex:none;width:20px;height:20px;margin-top:2px}
+.adm .inv-or p{margin:0}
+.adm .inv-or-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:10px}
+.adm .inv-or-row .field{margin:0;min-width:200px}
+/* Labels: collapsed until something is set */
+.adm .lbl-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:10px 12px 10px 14px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-sunken)}
+.adm .lbl-line{font-size:var(--text-sm);color:var(--color-ink-soft)}
+.adm .lbl-group .hint{margin:-4px 0 8px}
+.adm .inv-form .lbl-sec{margin-top:8px;padding-top:0;border-top:0}
+@media (max-width:680px){
+  .adm .acct-kinds{grid-template-columns:1fr}
+  .adm .acct-add{min-width:44px;min-height:44px;padding:0 8px}
+}
+@media(min-width:901px){.adm .acct-row .acct-link{grid-template-columns:120px minmax(130px,1.3fr) 112px minmax(150px,1.1fr) minmax(104px,.9fr) 16px;gap:14px}}
+.adm .inv-form .lbl-sec{max-width:40rem}
+.adm .dialog-lede a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}

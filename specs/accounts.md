@@ -161,7 +161,8 @@ so every rule that reads it compares ages.
 
 - An administrator makes an invitation: a link with a single-use code,
   lasting 7 days by default, with the new account's starting role and
-  limits.
+  limits: libraries, a fixed age limit, and labels hidden and shown, so
+  they apply from the first sign-in however long the invitation waits.
 - The person opens it, chooses a sign-in name and password, and lands in
   their main profile.
 - Invitations can be listed and withdrawn. They aren't sent by email: the

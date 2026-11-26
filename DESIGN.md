@@ -571,6 +571,16 @@ empty one left out) is there from the first account, so 3 accounts and 30
 read the same way (the mock's **30 accounts** switch).
 Tabs: Accounts, Invitations (with its count), Sign-in and home.
 
+**Account or profile** is said where people choose. Above the list, two
+short lines: an account is a person who signs in (invite them); a profile
+is someone watching on an account, like a child on a parent's, who doesn't
+sign in. Each account's row ends with its own **+ Profile** button (named "Add a
+profile to Simon's account" for screen readers), beside the
+link to the account, so adding a profile never goes through Invite
+someone. Invite someone's page opens by saying it makes an account and
+offers "Add a profile…" to a chosen account instead; the Make an account
+and Add a profile dialogs each say the other exists.
+
 ### The limits editor
 
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
@@ -584,11 +594,22 @@ and requests). Every change saves on its own and says "Saved".
   birthday). All three come down to an age, and a readout under it says so
   in a numeral chip: "Kids is held to age 9. 10 on March 1, 2027, and the
   limit ends at 21." A birthday is a month and year only.
-- **Labels**: two chip lists, "Never show works labeled" (`danger-soft`
-  chips) and "Show works labeled", each with an Add select. The shown
-  labels take a choice: **As well as everything else** (exceptions to the
-  age limit) or **Instead of everything else** (only those works). A line
-  says **Hidden wins**.
+- **Labels** (the same component on a profile's limits and on a new
+  invitation): one plain intro says what they're for, and who sees them (an
+administrator reads "your own tags", a main profile "tags your server's
+administrators put on works") ("Labels are your
+  own tags on works, like “Scary” or “School”… Use them to keep some
+  works from Kids, or to let Kids see some past the age limit. Kids never
+  sees the labels."). Below it a summary row, "None" or "Hides 1 label ·
+  Shows 1", with **Add labels**, **Change** or **Done** (a disclosure button:
+focus stays on it). The lists are
+  **collapsed while nothing is set** and open once labels are set, so
+  what applies is in view; toggling is remembered for the visit. Open:
+  "Hide works with these labels" (`danger-soft` chips) and "Also show
+  works with these labels", each with a line on what it does and an Add
+  select; shown labels take **As well as the rest** or **Instead of the
+  rest**; and a closing line: "If a work has labels in both lists, it
+  stays hidden."
 - **Beside it, What Kids sees** (sticky on the desk, first on a phone): the
   count of works the profile reaches and a bar of it against the whole
   server, the limits as plain sentences, and **Check a title**, which says
@@ -874,9 +895,11 @@ What the mockup uses, and the rules for the client:
   month, so a child born late in a month gets the next age early. Only
   the month and year are kept, on purpose; is that early enough to
   matter?
-- **Invitations' limits**: an invitation sets libraries and a fixed age
-  limit (a rating or an age), not a birthday or labels; those are set on
-  the new profile afterward. Enough?
+- **Invitations' limits**: an invitation sets libraries, a fixed age limit
+  (a rating or an age) and labels, hidden and shown, so nothing waits on
+  someone remembering to set them after a slow acceptance. A birthday is
+  still set once they've joined, since the invitation can't know whose it
+  is. Is that the right line?
 - **Home only**: an account's home setting is on the account's page and,
   for all accounts at once, on Sign-in and home. Should it move to each
   profile, as Watch away from home does?
