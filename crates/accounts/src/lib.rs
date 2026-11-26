@@ -911,8 +911,8 @@ impl Accounts {
             .fetch_optional(self.inner.db.read())
             .await?;
         let now = self.now();
-        let good = |row: &(i64, i64)| now - row.1 <= ms(SESSION_IDLE) && now - row.0 <= ms(SESSION_AT_MOST);
-        Ok(row.filter(|row| good(&(row.created, row.last_used))).and_then(|row| match row.reason.as_str() {
+        let row = row.filter(|row| now - row.last_used <= ms(SESSION_IDLE) && now - row.created <= ms(SESSION_AT_MOST));
+        Ok(row.and_then(|row| match row.reason.as_str() {
             "server_restored" => Some(Ended::ServerRestored),
             _ => None,
         }))

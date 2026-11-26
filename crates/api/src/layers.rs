@@ -121,7 +121,8 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
 /// with `details.reason` `password_change_needed`. For a request that only
 /// reads (`GET`, `HEAD`), the session found is the one the rest of the
 /// request takes, so it's read once; one with a body reads it again once
-/// the body is in, so a session ended while it came isn't acted on. A
+/// the body is in, so a session ended while it came isn't acted on (a
+/// password set for it meanwhile ended its other sessions already). A
 /// request with an `Authorization` header takes no session; a token of such
 /// an account (a Jellyfin app's) opens nothing until it's changed, as the
 /// accounts find it.

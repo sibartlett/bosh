@@ -301,23 +301,33 @@ const SERVER_FACTS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
     // Left out when they can't be read in time: who is signed in still
     // answers, and a sign-in, switch or invitation already done says so.
-    let facts = async { (state.accounts.owner_name().await, state.catalog.defaults().await) };
-    let (owner, country) = match tokio::time::timeout(SERVER_FACTS_WAIT, facts).await {
-        Ok((owner, defaults)) => (
-            owner.unwrap_or_else(|err| {
+    let owner = async {
+        match tokio::time::timeout(SERVER_FACTS_WAIT, state.accounts.owner_name()).await {
+            Ok(Ok(owner)) => owner,
+            Ok(Err(err)) => {
                 tracing::error!("the owner's name can't be read: {err}");
                 None
-            }),
-            defaults
-                .map(|d| d.country)
-                .map_err(|err| tracing::error!("the server's country can't be read: {err}"))
-                .ok(),
-        ),
-        Err(_) => {
-            tracing::warn!("the owner's name and the server's country took too long to read");
-            (None, None)
+            }
+            Err(_) => {
+                tracing::warn!("the owner's name took too long to read");
+                None
+            }
         }
     };
+    let country = async {
+        match tokio::time::timeout(SERVER_FACTS_WAIT, state.catalog.defaults()).await {
+            Ok(Ok(defaults)) => Some(defaults.country),
+            Ok(Err(err)) => {
+                tracing::error!("the server's country can't be read: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("the server's country took too long to read");
+                None
+            }
+        }
+    };
+    let (owner, country) = tokio::join!(owner, country);
     MeInfo {
         account: AccountInfo {
             id: me.account,
