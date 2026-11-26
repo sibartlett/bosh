@@ -32,6 +32,9 @@ pub(crate) struct QuickConnectLookup {
 /// The app waiting with a code, for the person to check before approving.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct QuickConnectRequestView {
+    /// The request: approving names it with the code, so a code that ends
+    /// and is given to another app meanwhile isn't approved by mistake.
+    id: Uuid,
     /// As the app names itself ("Swiftfin").
     app: String,
     /// The app's version, as it says.
@@ -82,6 +85,7 @@ pub(crate) async fn look_up(
     };
     match state.accounts.look_up_quick_connect(&viewer, &request.code).await {
         Ok(waiting) => Json(QuickConnectRequestView {
+            id: waiting.id,
             home_network: on_home_network(&waiting.address),
             app: waiting.app,
             version: waiting.version,
@@ -99,6 +103,8 @@ pub(crate) async fn look_up(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuickConnectApproval {
+    /// The request looked up (its `id`).
+    request: Uuid,
     /// The code the app shows.
     code: String,
     /// The profile the app signs in as: one of the account's.
@@ -153,7 +159,11 @@ pub(crate) async fn approve(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notAnApproval").into_response();
     };
-    match state.accounts.approve_quick_connect(&viewer, &request.code, request.profile, request.pin.as_deref()).await {
+    match state
+        .accounts
+        .approve_quick_connect(&viewer, request.request, &request.code, request.profile, request.pin.as_deref())
+        .await
+    {
         Ok(me) => Json(QuickConnectApproved { profile: QuickConnectProfile { id: me.profile, name: me.profile_name } })
             .into_response(),
         Err(err) => error(err),

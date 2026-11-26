@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE quick_connect_requests\n             SET account_id = ?2, profile_id = ?3, approved_by = ?4, approved = ?5, expires = MAX(expires, ?6)\n             WHERE id = ?7 AND code = ?1 AND expires > ?5 AND approved IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6ca0d4678d25c60ae50a377fc831c25a6d75c4da2ecbc7859b183273e895d923"
+}

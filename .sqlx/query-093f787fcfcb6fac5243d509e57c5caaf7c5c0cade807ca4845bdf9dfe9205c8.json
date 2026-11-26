@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+  "query": "SELECT COUNT(*) FROM quick_connect_requests\n                 WHERE id = ?1 AND code = ?2 AND expires > ?3 AND approved IS NULL",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false
     ]
   },
-  "hash": "d2182e707a6ea9fad87494406b157263996f3dfcc9a3391e485a1e67514475db"
+  "hash": "093f787fcfcb6fac5243d509e57c5caaf7c5c0cade807ca4845bdf9dfe9205c8"
 }

@@ -52,16 +52,43 @@ function isOff(error: unknown): boolean {
   return error instanceof Failure && error.reason === "quick_connect_off";
 }
 
+function isNotWaiting(error: unknown): boolean {
+  return error instanceof Failure && error.reason === "code_not_waiting";
+}
+
+/** The time now, kept current every `every` ms while `running`, so what's counted down from it moves. */
+function useNow(running: boolean, every: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), every);
+    return () => window.clearInterval(timer);
+  }, [running, every]);
+  return now;
+}
+
 export function QuickConnectArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
   const [params] = useSearchParams();
   // An address with the code (`/quick-connect/482913`) fills it in; looking it up stays the person's step.
-  const [code, setCode] = useState(() => codeFrom(params.get("code")) ?? takeCode() ?? "");
+  // The code kept through signing in is taken either way, so it's never filled in again later.
+  const [code, setCode] = useState(() => {
+    const kept = takeCode();
+    return codeFrom(params.get("code")) ?? kept ?? "";
+  });
   const [stage, setStage] = useState<Stage>({ kind: "enter" });
   const [locked, setLocked] = useState<number | null>(null);
   const [off, setOff] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // While locked, the countdown moves, and the lock lifts on its own when it ends.
+  const now = useNow(locked !== null, 15_000);
+  useEffect(() => {
+    if (locked === null) return;
+    const timer = window.setTimeout(() => setLocked(null), Math.max(0, locked - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [locked]);
   const lookup = useMutation({
     mutationFn: (typed: string) => call(api.POST("/api/v1/quick-connect/lookup", { body: { code: typed } })),
     onSuccess: (request, typed) => setStage({ kind: "check", code: typed, request }),
@@ -69,7 +96,7 @@ export function QuickConnectArea({ me }: { me: Me }) {
       const until = lockedUntil(error);
       if (until) return setLocked(until);
       if (isOff(error)) return setOff(true);
-      if (error instanceof Failure && error.reason === "code_not_waiting") return setCodeError(t("quickConnect.notWaiting"));
+      if (isNotWaiting(error)) return setCodeError(t("quickConnect.notWaiting"));
       setCodeError(null);
     },
   });
@@ -141,14 +168,14 @@ export function QuickConnectArea({ me }: { me: Me }) {
       </div>
     );
   }
-  const isLocked = locked !== null && locked > Date.now();
-  const other = lookup.error && !lockedUntil(lookup.error) && !isOff(lookup.error) && !(lookup.error instanceof Failure && lookup.error.status === 404);
+  const isLocked = locked !== null && locked > now;
+  const other = lookup.error && !lockedUntil(lookup.error) && !isOff(lookup.error) && !isNotWaiting(lookup.error);
   return (
     <div className="flex flex-col gap-6">
       {head}
       {isLocked ? (
         <Notice tone="problem" alert title={t("quickConnect.lockedTitle")} className="max-w-[44rem]">
-          <p className="text-pretty">{`${tryAgainIn(Math.max(1, Math.ceil((locked - Date.now()) / 1000)))} ${t("quickConnect.lockedLine")}`}</p>
+          <p className="text-pretty">{`${tryAgainIn(Math.max(1, Math.ceil((locked - now) / 1000)))} ${t("quickConnect.lockedLine")}`}</p>
         </Notice>
       ) : (
         <Notice tone="trouble" icon="shield" live={false} title={t("quickConnect.warnTitle")} className="max-w-[44rem] bg-caution-soft [&>svg]:text-caution">
@@ -205,7 +232,7 @@ function Check(props: {
     mutationFn: () =>
       call(
         api.POST("/api/v1/quick-connect/approve", {
-          body: { code: props.code, profile: chosen, pin: pick?.pin_needed ? pin : undefined },
+          body: { request: request.id, code: props.code, profile: chosen, pin: pick?.pin_needed ? pin : undefined },
         }),
       ),
     onSuccess: (answer) => props.onDone(answer.profile.name),
@@ -215,7 +242,7 @@ function Check(props: {
       if (isOff(error)) return props.onOff();
       if (!(error instanceof Failure)) return;
       const name = pick?.name ?? "";
-      if (error.reason === "code_not_waiting") return props.onGone();
+      if (isNotWaiting(error)) return props.onGone();
       if (error.code === "wrong_pin") return setPinError(t("quickConnect.wrongPin", { name }));
       if (error.code === "pin_needed") {
         void picks.refetch();
@@ -233,8 +260,15 @@ function Check(props: {
   };
   const app = request.app || t("quickConnect.anApp");
   const device = request.device || t("quickConnect.aDevice");
-  const minutes = Math.max(1, Math.round((new Date(request.expires).getTime() - Date.now()) / 60_000));
-  const shownError = approve.error && approve.error instanceof Failure && !pinError && !lockedUntil(approve.error) && !isOff(approve.error) && approve.error.reason !== "code_not_waiting" ? approve.error : null;
+  // The time left moves; when the code ends, it's gone, and Approve with it.
+  const now = useNow(true, 15_000);
+  const left = new Date(request.expires).getTime() - now;
+  const { onGone } = props;
+  useEffect(() => {
+    if (left <= 0) onGone();
+  }, [left, onGone]);
+  const minutes = Math.max(1, Math.ceil(left / 60_000));
+  const shownError = approve.error && approve.error instanceof Failure && !pinError && !lockedUntil(approve.error) && !isOff(approve.error) && !isNotWaiting(approve.error) ? approve.error : null;
   // A div as a region: the page frame takes the top padding off its first
   // section, which is meant for plain sections, not this card.
   return (

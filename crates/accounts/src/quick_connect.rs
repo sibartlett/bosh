@@ -77,6 +77,9 @@ pub struct QuickConnectState {
 /// A request as the person approving it sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickConnectWaiting {
+    /// The request, which approving names with its code: a code ended and
+    /// given again to another app isn't approved by mistake.
+    pub id: Uuid,
     /// As the app names itself ("Swiftfin").
     pub app: String,
     pub version: String,
@@ -103,6 +106,18 @@ fn secret_hash(secret: &str) -> Option<Vec<u8>> {
     let secret = secret.trim();
     (secret.len() == TOKEN_LEN * 2 && secret.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| hash_token(&secret.to_ascii_lowercase()))
+}
+
+/// Who starting codes counts against: the address, but an IPv6 address's
+/// /64, which one home or one host is given whole.
+fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
+    match address? {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => Some(IpAddr::V4(v4)),
+            None => Some(IpAddr::V6((u128::from(v6) & !((1u128 << 64) - 1)).into())),
+        },
+        v4 => Some(v4),
+    }
 }
 
 /// A name from an app, as tokens keep them.
@@ -152,11 +167,11 @@ impl Accounts {
         if device_id.is_empty() {
             return Err(AccountsError::Invalid { field: "device_id", why: Refused::Name });
         }
-        let at = self.elapsed();
+        let (at, key) = (self.elapsed(), starts_key(address));
         let counted = self.count_attempt(
-            |attempts| attempts.quick_connect_starts.wait(&address, at),
-            |attempts| attempts.quick_connect_starts.count(address, at),
-            move |attempts| attempts.quick_connect_starts.uncount(&address, at),
+            |attempts| attempts.quick_connect_starts.wait(&key, at),
+            |attempts| attempts.quick_connect_starts.count(key, at),
+            move |attempts| attempts.quick_connect_starts.uncount(&key, at),
         )?;
         let secret_bytes: [u8; TOKEN_LEN] = self.random();
         let secret: String = secret_bytes.iter().map(|b| format!("{b:02X}")).collect();
@@ -166,6 +181,15 @@ impl Accounts {
         let (app_name, device, version) = (clean(&app.app), clean(&app.device), clean(&app.version));
         let address_text = address.map(|a| a.to_string()).unwrap_or_default();
         let mut tx = self.inner.db.write().await?;
+        // Again in the write, as turning it off deletes the requests: one
+        // checked before it, and inserted after, would outlive it.
+        let on = sqlx::query_scalar!(r#"SELECT quick_connect AS "on: bool" FROM jellyfin_settings WHERE id = 1"#)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(true);
+        if !on {
+            return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
+        }
         sqlx::query!("DELETE FROM quick_connect_requests WHERE expires <= ?1", now).execute(&mut *tx).await?;
         let waiting = sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests").fetch_one(&mut *tx).await?;
         if waiting >= WAITING_AT_MOST {
@@ -286,8 +310,8 @@ impl Accounts {
         let row = if is_code(&code) {
             let now = self.now();
             sqlx::query!(
-                "SELECT app, version, device, address, created, expires FROM quick_connect_requests
-                 WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+                r#"SELECT id AS "id: Uuid", app, version, device, address, created, expires
+                   FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL"#,
                 code,
                 now
             )
@@ -299,6 +323,7 @@ impl Accounts {
         let Some(row) = row else { return Err(self.wrong_code(viewer, counted, at)) };
         drop(counted);
         Ok(QuickConnectWaiting {
+            id: row.id,
             app: row.app,
             version: row.version,
             device: row.device,
@@ -308,7 +333,8 @@ impl Accounts {
         })
     }
 
-    /// Approves the request waiting with `code` as `profile`, one of
+    /// Approves the request `request` waiting with `code` (as looked up) as
+    /// `profile`, one of
     /// `viewer`'s account's, with `profile`'s PIN where switching to it
     /// from `viewer`'s profile would ask for it
     /// (accounts.md#switching-profile). Its app then signs in as that
@@ -317,6 +343,7 @@ impl Accounts {
     pub async fn approve_quick_connect(
         &self,
         viewer: &SessionViewer,
+        request: Uuid,
         code: &str,
         profile: Uuid,
         pin: Option<&str>,
@@ -331,7 +358,9 @@ impl Accounts {
         let now = self.now();
         let waiting = is_code(&code)
             && sqlx::query_scalar!(
-                "SELECT COUNT(*) FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+                "SELECT COUNT(*) FROM quick_connect_requests
+                 WHERE id = ?1 AND code = ?2 AND expires > ?3 AND approved IS NULL",
+                request,
                 code,
                 now
             )
@@ -353,13 +382,14 @@ impl Accounts {
         let done = sqlx::query!(
             "UPDATE quick_connect_requests
              SET account_id = ?2, profile_id = ?3, approved_by = ?4, approved = ?5, expires = MAX(expires, ?6)
-             WHERE code = ?1 AND expires > ?5 AND approved IS NULL",
+             WHERE id = ?7 AND code = ?1 AND expires > ?5 AND approved IS NULL",
             code,
             viewer.account,
             target.id,
             viewer.profile,
             now,
-            waits_until
+            waits_until,
+            request
         )
         .execute(&mut *tx)
         .await?
@@ -440,6 +470,15 @@ mod tests {
         assert!(!is_code("12345"));
         assert!(!is_code("1234567"));
         assert!(!is_code("١٢٣٤٥٦"), "other digits aren't codes");
+    }
+
+    #[test]
+    fn starts_count_against_an_ipv6_addresss_64() {
+        let key = |a: &str| starts_key(Some(a.parse().unwrap()));
+        assert_eq!(key("2001:db8:1:2:aaaa::1"), key("2001:db8:1:2:bbbb::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
+        assert_eq!(starts_key(None), None);
     }
 
     #[test]

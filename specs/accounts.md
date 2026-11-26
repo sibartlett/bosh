@@ -646,13 +646,17 @@ The web client's side of Jellyfin's Quick Connect
   waiting device: app and version, device name, the address and whether
   it is the home network's, when it asked and when the code ends. A code
   not waiting answers `404` `code_not_waiting`.
-- `POST /api/v1/quick-connect/approve` with the code and a profile of the
+- `POST /api/v1/quick-connect/approve` with the request looked up (its
+  `id`, so a code that ended and was given to another app meanwhile isn't
+  approved by mistake), the code and a profile of the
   account (and that profile's PIN, by [Switching profile](#switching-profile)'s
   rules from the session's profile) approves it; the device then gets a
   Jellyfin token for that profile, marked as made by Quick Connect and
   approved by the session's profile. Any profile approves, for any of the
   account's profiles. Confirming for administration doesn't apply: a
   Jellyfin token administers nothing.
+- Signing out everywhere, or a password change that signs out elsewhere,
+  ends codes approved and not used yet too.
 - 10 wrong codes in a minute per account locks lookups and approvals for
   10 minutes: `429` `quick_connect_locked`, with `Retry-After`.
 - Turned off, both answer `403` `quick_connect_off`.

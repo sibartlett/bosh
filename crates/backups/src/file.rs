@@ -38,11 +38,13 @@ pub const FORMAT: i64 = 1;
 /// The most the uploads in one backup may add up to; past it, the backup
 /// says how many were left out (ops.md#limits).
 pub const UPLOADS_AT_MOST: u64 = 2 * 1024 * 1024 * 1024;
-/// Who's signed in, and sessions ended: never in a backup, nor in a
-/// restored server (but for [`carry_ended_sessions`]).
-const SIGNED_IN: [(&str, &str); 3] = [
+/// Who's signed in, apps waiting to (Quick Connect), and sessions ended:
+/// never in a backup, nor in a restored server (but for
+/// [`carry_ended_sessions`]).
+const SIGNED_IN: [(&str, &str); 4] = [
     ("sessions", "DELETE FROM sessions"),
     ("jellyfin_tokens", "DELETE FROM jellyfin_tokens"),
+    ("quick_connect_requests", "DELETE FROM quick_connect_requests"),
     ("ended_sessions", "DELETE FROM ended_sessions"),
 ];
 /// The ended sessions' table, as its migration makes it: a backup from an

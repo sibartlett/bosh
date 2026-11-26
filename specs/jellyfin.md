@@ -137,7 +137,8 @@ Rules:
   next look. An unknown or used secret answers `404`.
 - Codes are 6 digits, so approving is limited: 10 wrong codes in a
   minute for a person locks Quick Connect for them for 10 minutes. Starting
-  codes is limited per address: 20 in 10 minutes. At most 1000 wait at
+  codes is limited per address (an IPv6 address's /64 counted as one):
+  20 in 10 minutes. At most 1000 wait at
   once.
 - The token remembers it came by Quick Connect and which profile
   approved it, for [Apps and devices](accounts.md#apps-and-devices).

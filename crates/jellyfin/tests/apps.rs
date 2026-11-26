@@ -685,7 +685,7 @@ async fn an_app_signs_in_with_a_quick_connect_code_approved_in_the_web_client() 
     let looked = json(looked).await;
     assert_eq!((looked["app"].as_str(), looked["device"].as_str()), (Some("Swiftfin iOS"), Some("Alex's iPad")));
     assert_eq!(looked["version"], "1.3.0");
-    let approval = json!({ "code": code, "profile": profile });
+    let approval = json!({ "request": looked["id"], "code": code, "profile": profile });
     let approved = s.web(Method::POST, "/api/v1/quick-connect/approve", Some(approval)).await;
     assert_eq!(approved.status(), StatusCode::OK);
     assert_eq!(json(approved).await["profile"]["name"], "sam");

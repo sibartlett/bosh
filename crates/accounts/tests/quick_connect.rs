@@ -40,6 +40,19 @@ fn app() -> AppDevice {
     AppDevice { app: "Swiftfin".into(), device: "Living room".into(), device_id: "atv-1".into(), version: "1.3".into() }
 }
 
+/// Looks `code` up as `viewer` and approves it as `profile`, as the web
+/// client does.
+async fn approve(
+    s: &Setup,
+    viewer: &SessionViewer,
+    code: &str,
+    profile: uuid::Uuid,
+    pin: Option<&str>,
+) -> Result<accounts::Me, AccountsError> {
+    let request = s.accounts.look_up_quick_connect(viewer, code).await?.id;
+    s.accounts.approve_quick_connect(viewer, request, code, profile, pin).await
+}
+
 async fn owner(s: &Setup) -> SessionViewer {
     let code = s.accounts.setup_code().await.unwrap().unwrap();
     let device = Device { user_agent: "Firefox".into(), address: address() };
@@ -65,10 +78,10 @@ async fn an_approved_code_signs_its_device_in_once() {
     assert!(matches!(early, Err(AccountsError::NotFound)), "not approved yet: {early:?}");
 
     let spaced = format!("{} {}", &started.code[..3], &started.code[3..]);
-    let me = s.accounts.approve_quick_connect(&sam, &spaced, sam.profile, None).await.unwrap();
+    let me = s.accounts.approve_quick_connect(&sam, waiting.id, &spaced, sam.profile, None).await.unwrap();
     assert_eq!(me.profile, sam.profile);
     assert!(s.accounts.quick_connect_state(&secret).await.unwrap().unwrap().approved);
-    let again = s.accounts.approve_quick_connect(&sam, &started.code, sam.profile, None).await;
+    let again = s.accounts.approve_quick_connect(&sam, waiting.id, &started.code, sam.profile, None).await;
     assert!(matches!(again, Err(AccountsError::CodeNotWaiting)), "approved once: {again:?}");
 
     let elsewhere = s.accounts.quick_connect_sign_in(&secret, "phone-2").await;
@@ -103,7 +116,7 @@ async fn a_code_lasts_ten_minutes() {
     // Approved near the end, it waits a minute more for the app's look.
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
     s.clock.advance(QUICK_CONNECT_LASTS - Duration::from_secs(5));
-    s.accounts.approve_quick_connect(&sam, &started.code, sam.profile, None).await.unwrap();
+    approve(&s, &sam, &started.code, sam.profile, None).await.unwrap();
     s.clock.advance(Duration::from_secs(30));
     s.accounts.quick_connect_sign_in(started.secret.expose(), "atv-1").await.unwrap();
 }
@@ -121,7 +134,7 @@ async fn ten_wrong_codes_in_a_minute_lock_approving() {
     let locked = s.accounts.look_up_quick_connect(&sam, &started.code).await;
     let Err(AccountsError::QuickConnectLocked { retry_after }) = locked else { panic!("{locked:?}") };
     assert_eq!(retry_after, Duration::from_secs(600));
-    let approving = s.accounts.approve_quick_connect(&sam, &started.code, sam.profile, None).await;
+    let approving = s.accounts.approve_quick_connect(&sam, uuid::Uuid::nil(), &started.code, sam.profile, None).await;
     assert!(matches!(approving, Err(AccountsError::QuickConnectLocked { .. })), "{approving:?}");
 
     // After 10 minutes, it's lifted.
@@ -143,21 +156,21 @@ async fn a_pin_is_asked_as_switching_asks_it() {
 
     // From the main profile, never.
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
-    let me = s.accounts.approve_quick_connect(&sam, &started.code, kid.id, None).await.unwrap();
+    let me = approve(&s, &sam, &started.code, kid.id, None).await.unwrap();
     assert_eq!(me.profile_name, "Kid");
 
     // From another profile, the main profile's PIN.
     s.accounts.switch_profile(&sam, kid.id, Some("9876")).await.unwrap();
     let as_kid = SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..sam };
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
-    let asked = s.accounts.approve_quick_connect(&as_kid, &started.code, sam.profile, None).await;
+    let asked = approve(&s, &as_kid, &started.code, sam.profile, None).await;
     assert!(matches!(asked, Err(AccountsError::PinNeeded)), "{asked:?}");
-    let wrong = s.accounts.approve_quick_connect(&as_kid, &started.code, sam.profile, Some("0000")).await;
+    let wrong = approve(&s, &as_kid, &started.code, sam.profile, Some("0000")).await;
     assert!(matches!(wrong, Err(AccountsError::WrongPin)), "{wrong:?}");
-    s.accounts.approve_quick_connect(&as_kid, &started.code, sam.profile, Some("1234")).await.unwrap();
+    approve(&s, &as_kid, &started.code, sam.profile, Some("1234")).await.unwrap();
     // As itself, nothing.
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
-    s.accounts.approve_quick_connect(&as_kid, &started.code, kid.id, None).await.unwrap();
+    approve(&s, &as_kid, &started.code, kid.id, None).await.unwrap();
 }
 
 #[tokio::test]
@@ -166,7 +179,7 @@ async fn only_the_accounts_own_profiles_are_approved() {
     let sam = owner(&s).await;
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
     let other = uuid::Uuid::from_u128(42);
-    let refused = s.accounts.approve_quick_connect(&sam, &started.code, other, None).await;
+    let refused = approve(&s, &sam, &started.code, other, None).await;
     assert!(matches!(refused, Err(AccountsError::NotFound)), "{refused:?}");
 }
 
@@ -176,7 +189,7 @@ async fn turned_off_it_does_nothing() {
     let sam = owner(&s).await;
     assert!(s.accounts.quick_connect_on().await.unwrap(), "on by default");
     let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
-    s.accounts.approve_quick_connect(&sam, &started.code, sam.profile, None).await.unwrap();
+    approve(&s, &sam, &started.code, sam.profile, None).await.unwrap();
     s.accounts.set_quick_connect(false).await.unwrap();
     for refused in [
         s.accounts.start_quick_connect(&app(), address()).await.map(|_| ()),
@@ -202,4 +215,38 @@ async fn starting_codes_is_limited_per_address_and_needs_a_device() {
     let limited = s.accounts.start_quick_connect(&app(), address()).await;
     assert!(matches!(limited, Err(AccountsError::TooManyAttempts { .. })), "{limited:?}");
     s.accounts.start_quick_connect(&app(), Some("192.168.1.41".parse().unwrap())).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_code_given_again_isnt_approved_for_the_request_looked_up() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let looked = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap();
+    let other = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let mixed = s.accounts.approve_quick_connect(&sam, looked.id, &other.code, sam.profile, None).await;
+    assert!(matches!(mixed, Err(AccountsError::CodeNotWaiting)), "{mixed:?}");
+    s.accounts.approve_quick_connect(&sam, looked.id, &started.code, sam.profile, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn signing_out_everywhere_ends_codes_approved_and_not_used() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    approve(&s, &sam, &started.code, sam.profile, None).await.unwrap();
+    s.accounts.sign_out_everywhere(&sam, sam.account).await.unwrap();
+    let after = s.accounts.quick_connect_sign_in(started.secret.expose(), "atv-1").await;
+    assert!(matches!(after, Err(AccountsError::NotFound)), "{after:?}");
+}
+
+#[tokio::test]
+async fn starting_codes_counts_an_ipv6_64_as_one() {
+    let s = setup().await;
+    for n in 0..STARTS_FROM_AN_ADDRESS {
+        let address = format!("2001:db8:1:2::{:x}", n + 1).parse().ok();
+        s.accounts.start_quick_connect(&app(), address).await.unwrap();
+    }
+    let limited = s.accounts.start_quick_connect(&app(), "2001:db8:1:2::ffff".parse().ok()).await;
+    assert!(matches!(limited, Err(AccountsError::TooManyAttempts { .. })), "{limited:?}");
 }

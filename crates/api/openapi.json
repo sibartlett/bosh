@@ -13291,6 +13291,7 @@
         "type": "object",
         "description": "Approving a code as a profile.",
         "required": [
+          "request",
           "code",
           "profile"
         ],
@@ -13310,6 +13311,11 @@
             "type": "string",
             "format": "uuid",
             "description": "The profile the app signs in as: one of the account's."
+          },
+          "request": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The request looked up (its `id`)."
           }
         },
         "additionalProperties": false
@@ -13360,6 +13366,7 @@
         "type": "object",
         "description": "The app waiting with a code, for the person to check before approving.",
         "required": [
+          "id",
           "app",
           "version",
           "device",
@@ -13392,6 +13399,11 @@
           "home_network": {
             "type": "boolean",
             "description": "It asked from a local network's address. Until proxies can be named\n(phase 1d), a request through a proxy looks local too."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The request: approving names it with the code, so a code that ends\nand is given to another app meanwhile isn't approved by mistake."
           },
           "version": {
             "type": "string",
