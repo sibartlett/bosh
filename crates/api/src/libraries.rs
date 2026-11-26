@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
-use crate::events::{Audience, Event, EventType};
+use crate::events::Event;
 use crate::settings::present;
 use crate::time::rfc3339;
 use crate::{AppState, Viewer};
@@ -1233,9 +1233,7 @@ fn internal(err: &CatalogError) -> Response {
 
 /// Tells clients a library was added, changed or removed.
 pub(crate) fn publish(state: &AppState, library: Uuid) {
-    let mut data = serde_json::Map::new();
-    data.insert("library".into(), library.to_string().into());
-    state.hub.publish(Event::new(EventType::LibraryChanged, Audience::Everyone, data));
+    state.hub.publish(Event::library_changed(library));
 }
 
 #[cfg(test)]

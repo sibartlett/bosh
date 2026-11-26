@@ -314,6 +314,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   or one the server hasn't reached, the first event is `reset`: the client
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
+- When a library is added, changed or removed, everyone gets
+  `library_changed` with its `library`; and when its works change after
+  their scan, as matching finds them or their pictures are fetched
+  (pictures fetched tell every library), so pages showing them refresh
+  ([scanning.md](scanning.md#progress)).
 - When a scan of a library's location starts, everyone gets
   `scan_started` with its `library` and `location`, and `scan_finished`
   with the same when it ends, however it ended; what it found is in the

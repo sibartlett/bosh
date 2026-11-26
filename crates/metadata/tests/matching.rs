@@ -187,6 +187,19 @@ async fn a_movie_is_matched_by_its_title_and_year() {
 }
 
 #[tokio::test]
+async fn a_run_that_changes_a_librarys_works_says_so() {
+    let s = setup().await;
+    let mut changes = s.matcher.changes();
+    s.add("heat", Some(1995), &[]).await;
+    let matched = s.run().await;
+    assert_eq!(matched.libraries.into_iter().collect::<Vec<_>>(), [s.library]);
+    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Library(s.library));
+    // Nothing left to match: nothing to say.
+    assert!(s.run().await.libraries.is_empty());
+    assert!(changes.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn ids_in_names_are_taken_without_searching() {
     let s = setup().await;
     s.add("Something Else Entirely", None, &[("tmdb", "949")]).await;

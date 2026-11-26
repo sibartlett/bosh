@@ -34,6 +34,7 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 
 use crate::blobs::Blobs;
 use crate::picture;
+use crate::{Announcer, WorksChange};
 
 /// The job that fetches chosen pictures; its subject is empty.
 pub const FETCH: &str = "metadata.artwork";
@@ -113,6 +114,7 @@ pub struct Fetcher {
     catalog: Catalog,
     blobs: Blobs,
     http: OutsideClient,
+    announcer: Announcer,
 }
 
 /// A client for pictures: the public internet only, with a budget of its
@@ -124,7 +126,12 @@ pub fn picture_client(context: Context) -> Result<OutsideClient, OutsideError> {
 
 impl Fetcher {
     pub fn new(catalog: Catalog, blobs: Blobs, http: OutsideClient) -> Arc<Self> {
-        Arc::new(Self { catalog, blobs, http })
+        Arc::new(Self { catalog, blobs, http, announcer: Announcer::default() })
+    }
+
+    /// Each run that fetched pictures, from now on.
+    pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
+        self.announcer.listen()
     }
 
     /// The schedule that looks for pictures to fetch.
@@ -141,12 +148,22 @@ impl Fetcher {
     /// Fetches every chosen picture not fetched yet, then every person's
     /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
-        let mut fetched = self.fetch_works(&stop).await?;
-        if fetched.stopped || fetched.slowed {
-            return Ok(fetched);
+        let mut fetched = Fetched::default();
+        let result = self.fetch_both(&stop, &mut fetched).await;
+        // Pages showing works without them refresh, though the run ended
+        // early.
+        if fetched.fetched > 0 {
+            self.announcer.send(WorksChange::Pictures);
         }
-        self.fetch_photos(&stop, &mut fetched).await?;
-        Ok(fetched)
+        result.map(|()| fetched)
+    }
+
+    async fn fetch_both(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
+        self.fetch_works(stop, fetched).await?;
+        if fetched.stopped || fetched.slowed {
+            return Ok(());
+        }
+        self.fetch_photos(stop, fetched).await
     }
 
     /// Fetches the picture at `url` into the blob store now: its hash, width
@@ -234,17 +251,16 @@ impl Fetcher {
         Ok(())
     }
 
-    async fn fetch_works(&self, stop: &impl Fn() -> bool) -> Result<Fetched, FetchError> {
-        let mut fetched = Fetched::default();
+    async fn fetch_works(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
         let mut after = None;
         loop {
             if stop() {
                 fetched.stopped = true;
-                return Ok(fetched);
+                return Ok(());
             }
             let page = self.catalog.artwork_to_fetch(after, PAGE).await?;
             let Some(last) = page.last() else {
-                return Ok(fetched);
+                return Ok(());
             };
             after = Some(last.id);
             // By index, not reference: a closure over a reference isn't
@@ -275,14 +291,14 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
-                self.write(picture, outcome, &mut fetched).await?;
+                self.write(picture, outcome, fetched).await?;
             }
             if let Some(why) = store {
                 tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
                 return Err(FetchError::Blobs(why));
             }
             if fetched.slowed {
-                return Ok(fetched);
+                return Ok(());
             }
         }
     }
