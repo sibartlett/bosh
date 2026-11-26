@@ -369,10 +369,11 @@ impl Jobs {
         Ok(found)
     }
 
-    /// Lets every job of `kind` (for `subject`, if given) waiting for a
-    /// later time (a retry's, [`Done::After`]'s) run without that wait, as
-    /// when what it waited for has come. Its class stays, and one running
-    /// isn't run again (queue it for that). Returns how many there were.
+    /// Lets every job of `kind` (for `subject`, if given) waiting out its
+    /// [`Done::After`] run without that wait, as when what it waited for
+    /// has come. One waiting out a failure keeps its wait, its class
+    /// stays, and one running isn't run again (queue it for that). Returns
+    /// how many there were.
     pub async fn hurry(&self, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
         let hurried = store::hurry(&self.inner.db, kind, subject).await?;
         self.inner.wake.notify_one();

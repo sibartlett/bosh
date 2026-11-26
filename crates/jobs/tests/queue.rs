@@ -511,3 +511,18 @@ async fn jobs_of_a_kind_waiting_for_later_are_hurried() {
     assert_eq!(job.class, Class::Upkeep, "its class stays");
     running.stop().await;
 }
+
+#[tokio::test]
+async fn a_job_waiting_out_a_failure_isnt_hurried() {
+    let s = setup().await;
+    s.handler.failing.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("the first failure is recorded", async || {
+        jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == 1 && !j.running)
+    })
+    .await;
+    assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 0);
+    running.stop().await;
+}

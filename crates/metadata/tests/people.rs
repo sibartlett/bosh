@@ -894,6 +894,50 @@ async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
 }
 
 #[tokio::test]
+async fn a_picture_listed_only_under_another_kind_isnt_listed_in_its_own() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    for (n, picture) in s.catalog.artwork_to_fetch(None, 10).await.unwrap().iter().enumerate() {
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+    }
+    // TMDB lists the poster shown as a backdrop now, and not as a poster.
+    s.refresh(work, "949", |found| {
+        let poster = found.artwork.iter_mut().find(|a| a.url.ends_with("poster949.jpg")).unwrap();
+        poster.kind = "backdrop".into();
+    })
+    .await;
+    let rows: Vec<(String, i64, bool)> = sqlx::query_as(
+        "SELECT kind, rank, chosen FROM artwork WHERE work_id = ?1 AND url LIKE '%poster949.jpg' ORDER BY kind",
+    )
+    .bind(work)
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [("backdrop".into(), 0, false), ("poster".into(), i64::MAX, true)],
+        "the poster shown is unlisted, kept until the best takes over"
+    );
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert_eq!(posters.len(), 3, "the others listed stay: {posters:?}");
+    let mut to_fetch: Vec<(String, String)> = s
+        .catalog
+        .artwork_to_fetch(None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.kind, p.url.rsplit('/').next().unwrap().to_owned()))
+        .collect();
+    to_fetch.sort();
+    assert_eq!(
+        to_fetch,
+        [("backdrop".into(), "poster949.jpg".into()), ("poster".into(), "heat-fr.jpg".into())],
+        "each kind's new best is fetched to take over"
+    );
+}
+
+#[tokio::test]
 async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;
@@ -1064,31 +1108,50 @@ async fn a_refresh_without_a_provider_waits_until_one_is_added() {
     s.catalog.change_library(s.library, change).await.unwrap().unwrap();
 
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let context = Context::new(clock, Arc::new(SeededRandom::new(9)));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
     let jobs = jobs::Jobs::builder(context, s.db.clone())
         .handler(metadata::Refresher::new(s.catalog.clone(), s.connections.clone()))
         .handler(s.matcher.clone())
         .build();
     let runner = jobs.clone();
     let running = tokio::spawn(async move { runner.run().await.unwrap() });
-    let subject = s.library.to_string();
-    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    // When it last ended, while it waits; `None` while it's due or running.
     let parked = async || {
-        let list = jobs.list(10).await.unwrap();
-        list.iter().any(|j| j.kind == metadata::REFRESH && !j.running)
-            && jobs.due(metadata::REFRESH, std::slice::from_ref(&subject)).await.unwrap().is_empty()
+        let job = jobs.list(10).await.unwrap().into_iter().find(|j| j.kind == metadata::REFRESH)?;
+        let due = jobs.due(metadata::REFRESH, &[job.subject.clone()]).await.unwrap();
+        due.is_empty().then_some(job.queued)
     };
-    for _ in 0..500 {
-        if parked().await {
-            break;
+    let until_parked_after = async |before: i64| {
+        for _ in 0..500 {
+            if parked().await.is_some_and(|at| at > before) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    assert!(parked().await, "it waits for the provider to open");
+        panic!("it didn't run and wait again");
+    };
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    until_parked_after(0).await;
+    let first = parked().await.unwrap();
+
+    // Saved but not open: looked for again within the hour.
     let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
     let mut refreshed = metadata::Refreshed::default();
     refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
     assert!(refreshed.no_provider && refreshed.provider_closed, "saved, but not open: {refreshed:?}");
+    clock.advance(metadata::refresh::PROVIDER_CLOSED_WAIT - std::time::Duration::from_secs(1));
+    jobs.wake();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(parked().await, Some(first), "not before the hour");
+    clock.advance(std::time::Duration::from_secs(1));
+    jobs.wake();
+    until_parked_after(first).await;
+
+    // The library's language changing again wakes it at once.
+    let second = parked().await.unwrap();
+    clock.advance(std::time::Duration::from_secs(1));
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    until_parked_after(second).await;
 
     s.connections.open(connection).await.unwrap();
     metadata::queue_all(&jobs, jobs::Class::Waiting).await.unwrap();

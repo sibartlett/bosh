@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET not_before = 0\n         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "eb4beb5bd6a908a7d2738a709f58bed2c087264131d3a88510f16e52d6922908"
+}

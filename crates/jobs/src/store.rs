@@ -275,14 +275,14 @@ pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<bool, DbError
     Ok(done.rows_affected() > 0)
 }
 
-/// Lets every job of `kind` (for `subject`, if given) waiting for a later
-/// time (a retry's, [`Done::After`](crate::Done::After)'s) run at once.
-/// Returns how many there were.
+/// Lets every job of `kind` (for `subject`, if given) waiting out its
+/// [`Done::After`](crate::Done::After) run at once; one waiting out a
+/// failure keeps its wait. Returns how many there were.
 pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
     let mut tx = db.write().await?;
     let done = sqlx::query!(
         "UPDATE jobs SET not_before = 0
-         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0",
+         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0",
         kind,
         subject
     )
