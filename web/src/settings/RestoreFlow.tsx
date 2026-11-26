@@ -26,6 +26,7 @@ import {
   waitForRestart,
   type BackupEntry,
   type BackupFacts,
+  type BackupsPage,
   type Uploaded,
 } from "./backups";
 import { asError } from "./common";
@@ -52,7 +53,12 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
           },
         }),
       ),
-    onMutate: (sent) => setGoing(sent),
+    onMutate: (sent) => {
+      // A stage left from an earlier attempt isn't this one's: it starts at the first step.
+      void client.cancelQueries({ queryKey: backupsQuery.queryKey });
+      client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) => (page ? { ...page, restoring: null } : page));
+      setGoing(sent);
+    },
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
     // Back to the question, which says what went wrong; an upload the
     // server no longer has (it restarted, or another replaced it) is chosen again.
@@ -169,7 +175,7 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
   const { t } = useTranslation("backups");
   const { facts, passphrase, setPassphrase } = props;
   // Who's watching now, as the page has it: their playback stops with the restart.
-  const watching = useQuery(backupsQuery).data?.watching ?? 0;
+  const watching = useQuery(backupsQuery).data?.watching;
   const [missing, setMissing] = useState(false);
   const code = codeOf(props.error);
   const wrong = code === "wrong_passphrase";
@@ -233,10 +239,10 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
           <li>{t("restore.replacedSettings")}</li>
           <li>
             {t("restore.replacedSignedOut")}
-            {watching > 0 && (
+            {watching !== 0 && (
               <>
                 {" "}
-                <strong className="font-semibold">{t("restore.watching", { count: watching })}</strong>
+                <strong className="font-semibold">{watching === undefined ? t("restore.watchingAny") : t("restore.watching", { count: watching })}</strong>
               </>
             )}
           </li>
@@ -290,6 +296,12 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
     if (at < 0) return;
     setReached((was) => ({ at: Math.max(was.at, at), unlocked: was.unlocked || stage === "unlocking" }));
   }, [stage]);
+  // Gone unanswered once it was backing up: it was ready, and restarts.
+  // (`ready` stands only a moment before the restart, which a read can miss.)
+  const gone = page.error instanceof Failure && (page.error.status === 0 || page.error.status >= 502);
+  useEffect(() => {
+    if (gone && reached.at >= stages.indexOf("backing_up")) setReached((was) => ({ ...was, at: stages.indexOf("ready") }));
+  }, [gone, reached.at]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;

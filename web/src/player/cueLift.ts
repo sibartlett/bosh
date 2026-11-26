@@ -22,6 +22,9 @@ const ROOM_PX = 8;
 /** The most of the picture a lift takes: a cue stays on it. */
 const AT_MOST = 0.9;
 
+/** Said on the video when cues are added to its tracks, so they're placed before they show. */
+export const CUES_ADDED = "bosh-cues-added";
+
 /** Whether the browser placed each cue: those a file placed are left alone. */
 const placedByBrowser = new WeakMap<Liftable, boolean>();
 
@@ -68,13 +71,52 @@ export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | n
     const from = video.getBoundingClientRect().bottom - controls.getBoundingClientRect().top;
     return { by: from > 0 ? Math.min(from + ROOM_PX, height * AT_MOST) : 0, height };
   };
-  if (!aligns) {
-    // The text-track box moves up as a whole (player.css).
-    const place = () => video.style.setProperty("--p-cue-lift", `${measure().by}px`);
-    place();
-    globalThis.addEventListener("resize", place);
+  // The video's box or the controls' height can change without the window's.
+  const watch = (again: () => void) => {
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(again) : null;
+    observer?.observe(video);
+    if (controls) observer?.observe(controls);
+    globalThis.addEventListener("resize", again);
     return () => {
-      globalThis.removeEventListener("resize", place);
+      observer?.disconnect();
+      globalThis.removeEventListener("resize", again);
+    };
+  };
+  if (!aligns) {
+    // The text-track box moves up as a whole (player.css): not while a
+    // cue its file placed shows, which would go up with it.
+    const tracks = video.textTracks;
+    const filePlaced = () => {
+      for (let i = 0; i < (tracks?.length ?? 0); i++) {
+        const track = tracks![i];
+        if (track?.mode !== "showing") continue;
+        const active = track.activeCues;
+        for (let j = 0; j < (active?.length ?? 0); j++) {
+          const cue = active![j] as unknown as Partial<Liftable> | undefined;
+          if (cue && "line" in cue && cue.line !== "auto") return true;
+        }
+      }
+      return false;
+    };
+    const place = () => video.style.setProperty("--p-cue-lift", `${filePlaced() ? 0 : measure().by}px`);
+    place();
+    const unwatch = watch(place);
+    const listening = new Set<TextTrack>();
+    const listen = () => {
+      for (let i = 0; i < (tracks?.length ?? 0); i++) {
+        const track = tracks![i];
+        if (track && !listening.has(track)) {
+          track.addEventListener("cuechange", place);
+          listening.add(track);
+        }
+      }
+    };
+    listen();
+    tracks?.addEventListener?.("addtrack", listen);
+    return () => {
+      unwatch();
+      tracks?.removeEventListener?.("addtrack", listen);
+      for (const track of listening) track.removeEventListener("cuechange", place);
       video.style.removeProperty("--p-cue-lift");
     };
   }
@@ -111,10 +153,12 @@ export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | n
   listen();
   placeAll();
   tracks.addEventListener?.("addtrack", onTrack);
-  globalThis.addEventListener("resize", placeAll);
+  video.addEventListener(CUES_ADDED, placeAll);
+  const unwatch = watch(placeAll);
   return () => {
     for (const track of listening) track.removeEventListener("cuechange", onCue);
     tracks.removeEventListener?.("addtrack", onTrack);
-    globalThis.removeEventListener("resize", placeAll);
+    video.removeEventListener(CUES_ADDED, placeAll);
+    unwatch();
   };
 }

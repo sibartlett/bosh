@@ -31,7 +31,7 @@ import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
-import { keepCuesClear } from "./player/cueLift";
+import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
@@ -1208,6 +1208,8 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
             const by = offsetNow.current;
             return new VTTCue(Math.max(0, cue.start + by), Math.max(0, cue.end + by), cue.text);
           });
+          // Placed clear of the controls before they show, not as they do.
+          media.dispatchEvent(new Event(CUES_ADDED));
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
         () => {

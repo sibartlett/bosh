@@ -277,6 +277,7 @@ body.has-mini main{padding-bottom:calc(var(--space-gutter) + 260px)}
 }
 @media(prefers-reduced-motion:reduce){
  .p-top,.p-bottom,.p-center,.p-scrim,.p-track,.p-thumb,.p-volume input,.p-ring circle{transition:none}
+ .player video::-webkit-media-text-track-container{transition:none}
  .p-card-spinner,.p-spinner svg{animation:none}
 }
 /* Who can change what stops a copy playing here; for an administrator, the setting itself */

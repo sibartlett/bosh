@@ -157,6 +157,7 @@
     "replacedAccounts": "Accounts, profiles and invitations, as they were then",
     "replacedSettings": "Settings, libraries and matches, as they were then",
     "replacedSignedOut": "Everyone is signed out, and the server restarts.",
+    "watchingAny": "Anyone watching now stops.",
     "watching_one": "One person is watching now: their playback stops.",
     "watching_other": "{{count, number}} people are watching now: their playback stops.",
     "safe": "First, Bosh backs up the server as it is now, so you can come back to today. Your media isn't touched.",
