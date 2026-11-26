@@ -12,7 +12,7 @@
 // tab: this browser, or one of the players listed.
 import { useSyncExternalStore } from "react";
 import { locale, t } from "../i18n";
-import { deviceId } from "../profile";
+import { deviceId, newUuid } from "../profile";
 import type { components } from "../schema";
 
 export type Target = components["schemas"]["TargetInfo"];
@@ -56,10 +56,10 @@ function tabId(fresh = false): string {
   if (tab && !fresh) return tab;
   try {
     const kept = fresh ? null : sessionStorage.getItem(TAB_KEY);
-    tab = kept && /^[0-9a-f-]{36}$/i.test(kept) ? kept : crypto.randomUUID();
+    tab = kept && /^[0-9a-f-]{36}$/i.test(kept) ? kept : newUuid();
     sessionStorage.setItem(TAB_KEY, tab);
   } catch {
-    tab ??= crypto.randomUUID();
+    tab ??= newUuid();
   }
   return tab;
 }
@@ -132,11 +132,20 @@ interface Handlers {
 }
 
 /**
- * How much later than its quickest message this socket's messages came: the
- * most `at_ms` was ahead of this page's clock, so a command that came later
- * than that by its `within_ms` came too late to carry out.
+ * How far ahead of this page's clock the socket's recent messages' `at_ms`
+ * were, by when each came: the most, of those of the last `aheadKept`, is
+ * its quickest, so a command that came later than that by its `within_ms`
+ * came too late to carry out. Only recent ones count, so the two clocks
+ * drifting apart (a server that slept) never makes every command late.
  */
-let quickest = -Infinity;
+let aheads: { ahead: number; at: number }[] = [];
+const aheadKept = 5 * 60_000;
+
+/** Notes a message `ahead` of this page's clock, and gives the quickest recent one's. */
+function quickest(ahead: number, at: number): number {
+  aheads = [...aheads.filter((a) => at - a.at < aheadKept).slice(-63), { ahead, at }];
+  return Math.max(...aheads.map((a) => a.ahead));
+}
 let nextId = 1;
 const pending = new Map<number, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
@@ -241,7 +250,7 @@ function receive(message: ServerMessage) {
       handlers?.onProfile();
       break;
     case "announced":
-      if (Number.isFinite(message.at_ms)) quickest = Math.max(quickest, message.at_ms - performance.now());
+      if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
       relist(listed);
       // What plays already, said again on a new socket.
@@ -251,12 +260,12 @@ function receive(message: ServerMessage) {
     case "command": {
       // Answered, so the remote learns whether it was carried out; one that
       // came after its sender stopped waiting isn't.
-      const ahead = message.at_ms - performance.now();
-      const timed = Number.isFinite(ahead) && Number.isFinite(message.within_ms);
-      if (timed) quickest = Math.max(quickest, ahead);
+      const now = performance.now();
+      const ahead = message.at_ms - now;
+      const late = Number.isFinite(ahead) && Number.isFinite(message.within_ms) ? quickest(ahead, now) - ahead : 0;
       let ok = false;
       let reason: Reason = "nothing_plays";
-      if (timed && quickest - ahead >= message.within_ms) {
+      if (late >= message.within_ms) {
         reason = "too_late";
       } else if (message.command.type === "play") {
         ok = !!handlers;
@@ -284,7 +293,7 @@ function open() {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new Socket(url.href);
   socket = ws;
-  quickest = -Infinity;
+  aheads = [];
   ws.onopen = () => {
     if (socket !== ws) return;
     attempts = 0;
@@ -477,7 +486,7 @@ export function forgetRemote() {
   sentAt = 0;
   clearTimeout(held);
   held = undefined;
-  quickest = -Infinity;
+  aheads = [];
   tab = null;
   dropPending(t("remote:forgotten"));
   try {

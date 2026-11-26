@@ -5,6 +5,7 @@
 mod cast_device;
 mod transcoder;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
@@ -534,7 +535,8 @@ async fn a_device_is_added_by_address_once_it_answers_as_one() {
     s.casting.devices().await.unwrap();
     assert_eq!(s.casting.added().await.unwrap(), [(id, moved)], "kept at its new address");
     assert!(s.casting.forget_added(id).await.unwrap());
-    assert!(s.casting.devices().await.unwrap().is_empty());
+    // Still found by the look, but no longer added.
+    assert!(s.casting.devices().await.unwrap().iter().all(|d| !d.added));
 }
 
 #[tokio::test]
@@ -727,7 +729,7 @@ async fn an_airplay_cast_takes_no_volume() {
 async fn with_every_count_kept_fresh_a_gone_devices_goes_first() {
     let s = setup().await;
     let tv = airplay(airplay_device("4821").await);
-    let other = airplay(airplay_device("1234").await);
+    let other = Found { id: "112233445566".into(), ..airplay(airplay_device("1234").await) };
     s.sees(vec![tv.clone(), other.clone()]);
     s.casting.devices().await.unwrap();
     s.clock.advance(Duration::from_secs(10));
@@ -918,4 +920,26 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.
     assert_eq!(s.casting.device_key(&id.to_string()), tv.key());
+}
+
+#[tokio::test]
+async fn two_devices_added_by_address_that_swapped_are_kept_swapped() {
+    let s = setup().await;
+    let at = |n: u8| SocketAddr::from(([10, 0, 5, n], 8009));
+    let (one, two) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let tv = |id: &str, n: u8| Found { id: id.into(), address: at(n), ..cast_device(at(n), "Chromecast") };
+    crate::store::add(&s.casting.inner.db, one, &tv("one", 20), 0).await.unwrap();
+    crate::store::add(&s.casting.inner.db, two, &tv("two", 21), 0).await.unwrap();
+    crate::store::add(&s.casting.inner.db, Uuid::from_u128(3), &tv("three", 22), 0).await.unwrap();
+    let moved = [
+        crate::store::Moved { id: one, from: at(20), to: at(21) },
+        crate::store::Moved { id: two, from: at(21), to: at(20) },
+    ];
+    assert!(crate::store::move_added(&s.casting.inner.db, &moved).await.unwrap().is_empty());
+    // One onto an address another still holds stays where it was.
+    let blocked = [crate::store::Moved { id: one, from: at(21), to: at(22) }];
+    assert_eq!(crate::store::move_added(&s.casting.inner.db, &blocked).await.unwrap(), [one]);
+    let kept: HashMap<Uuid, SocketAddr> =
+        s.casting.added().await.unwrap().into_iter().map(|(id, found)| (id, found.address)).collect();
+    assert_eq!((kept[&one], kept[&two]), (at(21), at(20)));
 }

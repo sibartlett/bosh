@@ -189,21 +189,47 @@ pub async fn add(db: &Db, id: Uuid, found: &Found, now: i64) -> Result<(), Store
     Ok(())
 }
 
-/// Keeps the device added as `id` at `address`, where a look found it
-/// since; unless another device added by address is kept there.
-pub async fn move_added(db: &Db, id: Uuid, address: SocketAddr) -> Result<(), StoreError> {
-    let address = address.to_string();
+/// A device added by address that a look found at another: its row, the
+/// address it was kept at, and the new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moved {
+    pub id: Uuid,
+    pub from: SocketAddr,
+    pub to: SocketAddr,
+}
+
+/// Keeps the devices added by address at the addresses a look found them
+/// at since, together, so two that swapped addresses are both kept. One
+/// whose new address another device added by address still holds stays
+/// where it was: the rows that didn't move.
+pub async fn move_added(db: &Db, moved: &[Moved]) -> Result<Vec<Uuid>, StoreError> {
     let mut tx = db.write().await?;
-    sqlx::query!(
-        "UPDATE cast_devices SET address = ?1
-         WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM cast_devices WHERE address = ?1)",
-        address,
-        id
-    )
-    .execute(&mut *tx)
-    .await?;
+    // Out of the way first, so the moves don't meet each other's old rows.
+    for m in moved {
+        let aside = format!("moving:{}", m.id);
+        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", aside, m.id).execute(&mut *tx).await?;
+    }
+    let mut stayed = Vec::new();
+    for m in moved {
+        let to = m.to.to_string();
+        let done = sqlx::query!(
+            "UPDATE cast_devices SET address = ?1
+             WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM cast_devices WHERE address = ?1)",
+            to,
+            m.id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            stayed.push(m.id);
+        }
+    }
+    for m in moved.iter().filter(|m| stayed.contains(&m.id)) {
+        let from = m.from.to_string();
+        sqlx::query!("UPDATE cast_devices SET address = ?1 WHERE id = ?2", from, m.id).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
-    Ok(())
+    Ok(stayed)
 }
 
 /// Forgets a device added by address: whether there was one.

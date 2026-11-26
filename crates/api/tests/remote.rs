@@ -669,3 +669,27 @@ async fn a_client_that_keeps_on_past_its_pace_is_closed() {
     // slow machine), one when it ran out, and none for the rest.
     assert!(refusals < 100, "{refusals}");
 }
+
+#[tokio::test]
+async fn a_duplicated_tabs_copy_is_closed_to_come_back_as_its_own() {
+    let server = server().await;
+    let tab = Uuid::from_u128(600);
+    let hello_from_tab = json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": tab, "can": ["pause"] });
+    let mut original = connect(&server, "sam").await;
+    next(&mut original).await;
+    say(&mut original, hello_from_tab.clone()).await;
+    let id = next_of(&mut original, "announced").await["id"].clone();
+
+    // The copy says hello as the same tab while the original still answers
+    // (read meanwhile, so its pings are answered): the copy is closed.
+    let mut copy = connect(&server, "sam").await;
+    next(&mut copy).await;
+    say(&mut copy, hello_from_tab).await;
+    let (closed, _) = tokio::join!(next_of(&mut copy, "never"), async {
+        let _ = tokio::time::timeout(Duration::from_secs(3), next_of(&mut original, "never")).await;
+    });
+    assert_eq!(closed, json!({ "closed": 4409 }));
+    let listed = server.api.targets().list(&targets::Who { account: SAM.account, profile: SAM.profile });
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id.to_string(), id.as_str().unwrap());
+}

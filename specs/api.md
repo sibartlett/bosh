@@ -446,15 +446,18 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   by the server in each reader's language (a name from codes comes with
   them, so a client may word it itself); one with no browser it knows is
   "A browser". A player's id is made from its account, device and tab, so
-  it's the same each time the tab connects; a socket of the same tab still
-  announced is closed (4409), and a client that's closed so (a duplicated
-  tab's copy) connects again with a tab id of its own; without a tab, the
+  it's the same each time the tab connects. A socket of the same tab
+  still announced is pinged: one that answers within 2 seconds is a live
+  tab's, so the newcomer is a duplicated tab's copy and is closed (4409)
+  to connect again with a tab id of its own; one that doesn't is one the
+  tab left, and is replaced (closed with 4409). Without a tab, the
   device's id while it's free. A player that doesn't answer within 5
   seconds is reported as not answering, and a command of its still queued
   on the server then isn't sent. A command sent says how long the player
   may still carry it out (`within_ms`, the 5 seconds less one for the
   answer's way back) and the socket's clock (`at_ms`): a player takes how
-  much later than its quickest message a command came as how late it is,
+  much later than its quickest message of the last 5 minutes a command
+  came as how late it is,
   and answers `too_late` rather than carry out one its sender stopped
   waiting for. A
   remote sends `command` with its own `id` and a target, answered `done`

@@ -89,6 +89,10 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 /// Of that, what's kept for the answer's way back: a player is told to
 /// carry a command out only within the rest (`within_ms`).
 const ANSWER_ON_ITS_WAY: Duration = Duration::from_secs(1);
+/// How long a tab's socket still announced has to answer before a socket
+/// of the same tab takes its place: one that answers is a live tab's, and
+/// the newcomer is its copy.
+const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
 /// The longest code a client may give for its browser or system, or a
 /// reason: longer ones aren't read.
 const CODE_AT_MOST: usize = 32;
@@ -396,6 +400,10 @@ struct SocketPlayer {
     /// Another socket of the same tab announced the player in this one's
     /// place.
     replaced: tokio::sync::Notify,
+    /// Asks the socket to ping its client, to learn it's still there.
+    probe: tokio::sync::Notify,
+    /// Told whenever anything comes from the client, pongs included.
+    heard: tokio::sync::Notify,
     /// The commands passed on and not answered yet, by their number.
     waiting: Mutex<Waiting>,
     next: AtomicU64,
@@ -458,6 +466,16 @@ impl Target for SocketPlayer {
         // Its commands now go to the socket that replaced it.
         self.waiting().clear();
         self.replaced.notify_one();
+    }
+
+    fn answers(&self, within: Duration) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
+        Box::pin(async move {
+            let heard = self.heard.notified();
+            tokio::pin!(heard);
+            heard.as_mut().enable();
+            self.probe.notify_one();
+            tokio::time::timeout(within, heard).await.is_ok()
+        })
     }
 
     fn send(&self, command: Command, _from: Who) -> Sent<'_> {
@@ -727,6 +745,9 @@ impl Remote {
                 message = socket.recv() => match message {
                     Some(Ok(message)) => {
                         self.silent = 0;
+                        if let Some(player) = &me {
+                            player.heard.notify_waiters();
+                        }
                         match message {
                             Message::Text(text) => self.message(&text, &commands, &mut answers).await,
                             Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
@@ -757,6 +778,15 @@ impl Remote {
                         None => std::future::pending().await,
                     }
                 } => Next::Close(CLOSE_REPLACED, "Another connection of this tab took its place."),
+                () = async {
+                    match &me {
+                        Some(player) => player.probe.notified().await,
+                        None => std::future::pending().await,
+                    }
+                } => match socket.send(Message::Ping(Default::default())).await {
+                    Ok(()) => Next::Carry,
+                    Err(_) => return,
+                },
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
                     Err(_) => Next::Carry,
@@ -801,7 +831,10 @@ impl Remote {
     fn everything(&mut self) -> RemoteOut {
         let listed = self.state.targets.list(&self.who);
         self.shown = listed.iter().map(|l| l.id).collect();
-        RemoteOut::Targets { targets: listed.into_iter().map(|l| TargetInfo::new(self.language, l)).collect() }
+        let mut targets: Vec<TargetInfo> = listed.into_iter().map(|l| TargetInfo::new(self.language, l)).collect();
+        // By name as this client reads it: a player's is worded for it.
+        targets.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        RemoteOut::Targets { targets }
     }
 
     /// What this client is told of a change to `id`: the target as it is
@@ -923,7 +956,7 @@ impl Remote {
                         system: code(system).as_deref().and_then(System::of),
                         can,
                     };
-                    self.hello(hello, commands)
+                    self.hello(hello, commands).await
                 }
                 close => close,
             },
@@ -970,17 +1003,20 @@ impl Remote {
         }
     }
 
-    fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
+    async fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
         if self.player.is_some() {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::Conflict, "remote.alreadyAnnounced"));
         }
-        // The same id each time the tab connects: a socket of the tab still
-        // announced is one it left, or a copy's, and is replaced. Without a
-        // tab, the device's id while it's free.
+        // The same id each time the tab connects. A socket of the tab still
+        // announced that answers is a live tab's, so this is its copy (a
+        // duplicated tab), closed to come back as a tab of its own; one
+        // that doesn't is one the tab left, and is replaced. Without a tab,
+        // the device's id while it's free.
         let stable = player_id(self.who.account, hello.device, hello.tab);
-        let taken = self.state.targets.taken(stable);
-        let id = if hello.tab.is_some() || !taken { stable } else { self.state.context.new_id() };
-        let replacing = hello.tab.is_some() && taken;
+        let replacing = hello.tab.is_some() && self.state.targets.taken(stable);
+        if replacing && self.state.targets.answers(stable, STILL_THERE_WITHIN).await {
+            return Next::Close(CLOSE_REPLACED, "Another tab has this tab's id.");
+        }
         let players =
             self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
         if players >= PLAYERS_AT_MOST && !replacing {
@@ -1012,11 +1048,21 @@ impl Remote {
             state: Mutex::new(TargetState::default()),
             commands: commands.clone(),
             replaced: tokio::sync::Notify::new(),
+            probe: tokio::sync::Notify::new(),
+            heard: tokio::sync::Notify::new(),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             context: self.state.context.clone(),
         });
-        let registration = self.state.targets.add(id, player.clone());
+        let targets = &self.state.targets;
+        let registration = if hello.tab.is_some() {
+            targets.add(stable, player.clone())
+        } else {
+            targets
+                .add_if_free(stable, player.clone())
+                .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
+        };
+        let id = registration.id();
         self.player = Some((registration, player));
         Next::say(RemoteOut::Announced { id, at_ms: self.at_ms() })
     }

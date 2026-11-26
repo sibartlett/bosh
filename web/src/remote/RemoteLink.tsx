@@ -21,14 +21,15 @@ export function RemoteLink() {
   go.current = navigate;
   const outside = pathname === "/sign-in" || pathname === "/setup" || pathname.startsWith("/setup/");
   const profile = !outside && !me.error ? me.data?.profile.id : undefined;
-  const signedIn = !!profile;
+  // Another account (an invitation taken while signed in) connects afresh.
+  const account = profile ? me.data?.account.id : undefined;
   const was = useRef(profile);
   useEffect(() => {
     if (profile && was.current && profile !== was.current) profileSwitched();
     was.current = profile;
   }, [profile]);
   useEffect(() => {
-    if (!signedIn) return;
+    if (!account) return;
     return startRemote({
       onPlay: (command: PlayCommand) => {
         const opened: Opened = {
@@ -43,6 +44,6 @@ export function RemoteLink() {
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
       onProfile: () => void client.invalidateQueries({ queryKey: ["me"] }),
     });
-  }, [signedIn, client]);
+  }, [account, client]);
   return null;
 }

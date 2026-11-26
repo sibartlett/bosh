@@ -510,21 +510,27 @@ impl Casting {
         let seen = self.inner.look.look(&own).await;
         let own: Vec<IpAddr> = own.into_iter().map(IpAddr::V4).collect();
         let now = self.now();
-        let moved: Vec<(Uuid, SocketAddr)> = {
+        let moved: Vec<store::Moved> = {
             let mut state = self.state();
             // Turned off while it looked: nothing is kept.
             if state.casting != Some(true) {
                 return;
             }
             let moved = state.kept.saw(seen, &own, now);
-            moved.into_iter().filter_map(|(key, at)| state.added.get(&key).map(|row| (*row, at))).collect()
+            let row = |key: &String| state.added.get(key).copied();
+            moved.into_iter().filter_map(|(key, from, to)| Some(store::Moved { id: row(&key)?, from, to })).collect()
         };
         // A device added by address that moved is kept at its new one, as
         // Settings → Network shows it and after a restart.
-        for (row, at) in moved {
-            if let Err(err) = store::move_added(&self.inner.db, row, at).await {
-                tracing::warn!("a device's new address couldn't be kept: {err}");
+        if moved.is_empty() {
+            return;
+        }
+        match store::move_added(&self.inner.db, &moved).await {
+            Ok(stayed) if !stayed.is_empty() => {
+                tracing::warn!("{} devices' new addresses are kept by other devices added by address", stayed.len());
             }
+            Ok(_) => {}
+            Err(err) => tracing::warn!("devices' new addresses couldn't be kept: {err}"),
         }
     }
 

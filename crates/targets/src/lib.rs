@@ -528,6 +528,13 @@ pub trait Target: Send + Sync + 'static {
     /// by default.
     fn replaced(&self) {}
 
+    /// Whether it shows it's still there within `within`: a player whose
+    /// socket answers. Yes, by default.
+    fn answers(&self, within: std::time::Duration) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        let _ = within;
+        Box::pin(std::future::ready(true))
+    }
+
     /// Carries out `command`, sent by `from` (whose profile a cast plays
     /// as). Answers once the command is passed on (a player) or taken (a
     /// device); a target that went answers [`TargetError::Gone`].
@@ -607,6 +614,26 @@ impl Targets {
     /// Whether a target is registered under `id`.
     pub fn taken(&self, id: Uuid) -> bool {
         self.all().contains_key(&id)
+    }
+
+    /// Registers `target` under `id` if no target is registered there.
+    pub fn add_if_free(&self, id: Uuid, target: Arc<dyn Target>) -> Option<Registration> {
+        {
+            let mut all = self.all();
+            if all.contains_key(&id) {
+                return None;
+            }
+            all.insert(id, target.clone());
+        }
+        let _ = self.changes.send(Change::Changed(id));
+        Some(Registration { targets: self.clone(), id, target })
+    }
+
+    /// Whether a target is registered under `id` and shows it's still there
+    /// within `within` ([`Target::answers`]).
+    pub async fn answers(&self, id: Uuid, within: std::time::Duration) -> bool {
+        let Some(target) = self.get(id) else { return false };
+        target.answers(within).await
     }
 
     /// Tells listeners `id`'s state changed.
@@ -827,7 +854,7 @@ mod tests {
         let id = Uuid::from_u128(10);
         let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let first = targets.add(id, Arc::new(Told(fake(SAM, "Old tab"), told.clone())));
-        assert!(targets.taken(id));
+        assert!(targets.add_if_free(id, fake(SAM, "Another")).is_none(), "taken");
         let mut changes = targets.changes();
         let second = targets.add(id, fake(SAM, "New tab"));
         assert!(told.load(std::sync::atomic::Ordering::SeqCst), "the one replaced is told");
@@ -837,7 +864,7 @@ mod tests {
         assert_eq!(targets.list(&SAM)[0].description.name, "New tab");
         drop(second);
         assert_eq!(changes.try_recv().unwrap(), Change::Gone(id));
-        assert!(!targets.taken(id));
+        assert!(targets.add_if_free(id, fake(SAM, "Another")).is_some(), "free again");
     }
 
     #[test]
