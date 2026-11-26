@@ -25,7 +25,7 @@ import { audioLabel, clock } from "./format";
 import { i18n, t } from "./i18n";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
-import { Details, modeWords, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
+import { Details, modeWords, playsAs, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
@@ -489,7 +489,7 @@ export function PlayerPage(props: {
   }
   // Its first picture not come while playing is asked for: it's said, and
   // only pausing does anything meanwhile.
-  const converting = !card && !!decision && decision.method === "transcode" && firstStream && !media.loaded && !media.paused;
+  const converting = !card && !!decision && playsAs(decision) === "transcode" && firstStream && !media.loaded && !media.paused;
   // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
   if (converting) card = <StartingCard title={title} converting focus={false} onBack={props.onClose} />;
   const blocked = card !== null || !decision;

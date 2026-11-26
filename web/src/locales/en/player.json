@@ -183,6 +183,7 @@
       "audio": "Streams the video as it is, with the audio converted.",
       "transcode": "Streams the video converted."
     },
+    "fellBack": "The transcoder couldn't copy the video as it is yet, so it's converted for now.",
     "video": "Video",
     "converted": "Converted",
     "asItIs": "As it is",

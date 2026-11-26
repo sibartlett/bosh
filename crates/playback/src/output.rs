@@ -59,8 +59,12 @@ impl StreamOut {
             let source = stream(media, asked.stream_index, MediaInfo::video);
             let made = created.video.as_ref();
             let copied = made.map_or(asked.mode, |m| m.mode) == VideoMode::Copy;
-            let hdr = made
-                .map_or_else(|| source.is_some_and(|s| s.dynamic_range().is_hdr()), |m| m.dynamic_range_in.is_hdr());
+            // Dolby Vision on an SDR base layer (profile 8.2) is SDR
+            // underneath, as the transcoder takes it.
+            let hdr = match made {
+                Some(m) => hdr_underneath(m.dynamic_range_in, m.dv_bl_compat),
+                None => source.is_some_and(|s| hdr_underneath(s.dynamic_range(), s.dv_bl_compat)),
+            };
             if copied {
                 let codec = made
                     .map(|m| m.codec_out.clone())
@@ -80,7 +84,7 @@ impl StreamOut {
             };
             // An older transcoder doesn't say the range it made, but warns
             // when it tone maps what was asked to keep HDR.
-            let warned = created.warnings.iter().any(|w| w.contains("tone-mapped to SDR"));
+            let warned = created.warnings.iter().any(|w| w.ends_with(transcoder_api::TONE_MAPPED));
             let range = made.and_then(|m| m.dynamic_range_out).unwrap_or(if hdr && !warned {
                 asked.dynamic_range.dynamic_range()
             } else {
@@ -123,6 +127,12 @@ impl StreamOut {
         });
         Self { video, audio, segments: created.segment_format }
     }
+}
+
+/// Whether video in `range` is HDR to a conversion: Dolby Vision on an
+/// SDR base layer isn't.
+fn hdr_underneath(range: DynamicRange, bl_compat: Option<i64>) -> bool {
+    range.is_hdr() && !(range == DynamicRange::DolbyVision && bl_compat == Some(2))
 }
 
 /// FFmpeg's name for a codec video is converted to.
@@ -234,7 +244,7 @@ mod tests {
             ..request.clone()
         };
         let warned = JobCreated {
-            warnings: vec!["no Main 10 encoder: HDR10 is tone-mapped to SDR".into()],
+            warnings: vec![format!("no Main 10 encoder: HDR10 {}", transcoder_api::TONE_MAPPED)],
             ..JobCreated::default()
         };
         assert!(StreamOut::of(&keep, &warned).video.unwrap().tone_mapped);
@@ -276,6 +286,17 @@ mod tests {
             }),
             ..JobCreated::default()
         };
+        // Dolby Vision on an SDR base layer is SDR underneath: nothing is
+        // tone mapped.
+        let mut sdr_base = media(Some(DynamicRange::DolbyVision));
+        sdr_base.streams[0].dv_bl_compat = Some(2);
+        let converted = JobRequest {
+            media: Some(sdr_base),
+            video: Some(VideoRequest { stream_index: Some(0), ..VideoRequest::default() }),
+            ..JobRequest::default()
+        };
+        assert!(!StreamOut::of(&converted, &JobCreated::default()).video.unwrap().tone_mapped);
+
         let fell_back = StreamOut::of(&request, &created);
         assert!(!fell_back.video.as_ref().unwrap().tone_mapped, "SDR already");
         let video = fell_back.video.unwrap();

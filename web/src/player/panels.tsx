@@ -392,7 +392,7 @@ function codecName(codec: string): string {
 
 /** Kilobits a second as a quality says them: "12 Mbps", "11.8 Mbps". */
 function mbps(kbps: number): string {
-  const tenths = Math.round(kbps / 100) / 10;
+  const tenths = Math.max(0.1, Math.round(kbps / 100) / 10);
   return say("common:quality.mbps", { mbps: Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1) });
 }
 
@@ -411,7 +411,8 @@ function lines(width?: number | null, height?: number | null): string | null {
  */
 export function playsAs(decision: Decision): string {
   const { method, output } = decision;
-  if (method === "direct" || !output) return method;
+  // Played as it is, or a way of playing a newer server has: as it says.
+  if (!output || !["remux", "audio", "transcode"].includes(method)) return method;
   if (output.video && !output.video.copied) return "transcode";
   if (output.audio && !output.audio.copied) return "audio";
   return method === "transcode" ? method : "remux";
@@ -524,6 +525,7 @@ export function Details(props: {
         <ul className="p-why">
           {/* A way of playing a newer server has, this client doesn't name. */}
           {i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>}
+          {method === "transcode" && decision.method !== "transcode" && <li>{t("details.fellBack")}</li>}
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>
           ))}
