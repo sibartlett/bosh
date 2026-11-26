@@ -202,7 +202,7 @@ Every answer that isn't a success carries:
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
 | `wrong_password` | 422 | The account's password, asked again (confirming, handing over ownership, changing it), is wrong |
 | `pin_needed` | 403 | Switching to the profile asks for its PIN ([accounts.md](accounts.md#switching-profile)) |
-| `wrong_pin` | 422 | The PIN is wrong |
+| `wrong_pin` | 422 | The PIN is wrong: a profile's, or not the one a casting device shows |
 | `pin_locked` | 403 | 100 wrong PINs in a row: it works again once it's set again |
 | `confirmation_required` | 403 | Administration needs the account's password, a passkey or a single sign-on sign-in again ([accounts.md](accounts.md#confirming-for-administration)); `POST /api/v1/auth/confirm` confirms |
 | `not_found` | 404 | Not there, or not the profile's to see |
