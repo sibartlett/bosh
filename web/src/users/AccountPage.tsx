@@ -14,7 +14,7 @@ import { andList, date, when } from "../format";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
-import { Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
+import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName } from "./data";
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
 
@@ -100,7 +100,6 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
 function ProfileRow({ account, profile }: { account: Account; profile: Profile }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const facts = [t(`common:roles.${profile.role}`)];
-  if (profile.main) facts.push(t("account.mainProfile"));
   if (profile.has_pin) facts.push(t("account.pin"));
   return (
     <Link
@@ -109,7 +108,10 @@ function ProfileRow({ account, profile }: { account: Account; profile: Profile }
     >
       <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <strong className="truncate text-md font-medium">{profile.name}</strong>
+        <span className="flex min-w-0 items-center gap-2">
+          <strong className="truncate text-md font-medium">{profile.name}</strong>
+          {profile.main && <Badge className="shrink-0">{t("account.mainProfile")}</Badge>}
+        </span>
         <small className="text-sm text-muted">
           {facts.join(" · ")}
           {profile.role === "member" ? <ShortLimits profile={profile.id} /> : ` · ${profile.role === "owner" ? t("account.ownerDoes") : t("account.adminDoes")}`}
@@ -273,6 +275,7 @@ function HomePart({ account, manage }: { account: Account; manage: boolean }) {
         label={t("home.lives")}
         checked={change.isPending ? Boolean(change.variables) : account.home}
         disabled={owners || !manage || change.isPending}
+        className="text-pretty"
         hint={owners ? t("home.ownerAlways") : t("home.line")}
         onChange={(on) => {
           setSaved(false);

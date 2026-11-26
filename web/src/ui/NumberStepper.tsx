@@ -86,7 +86,7 @@ export function NumberStepper(props: {
             commit();
             setTimeout(() => form.requestSubmit());
           }}
-          className={cx(controlClass, "w-20 text-center tabular-nums")}
+          className={cx(controlClass, "w-22 max-w-22 text-center tabular-nums")}
         />
         <IconButton
           icon="plus"

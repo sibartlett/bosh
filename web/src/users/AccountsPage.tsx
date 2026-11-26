@@ -5,7 +5,7 @@
 // two-step) with More (Away from home network, Disabled), each with its
 // count, an empty one left out; a search field above 8 accounts.
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
@@ -70,6 +70,7 @@ export function AccountsPage({ me }: { me: Me }) {
               {all.length >= SEARCH_FROM && <Search value={query} onChange={setQuery} />}
               <Segmented<Filter>
                 legend={t("filter.legend")}
+                quietLegend
                 value={more.includes(shown) ? ("" as Filter) : shown}
                 onChange={setFilter}
                 choices={segments.map((f) => ({ value: f, label: t("filter.withCount", { name: names[f], count: counts[f] }) }))}
@@ -247,12 +248,13 @@ function Row({ account, onAdd }: { account: Account; onAdd?: () => void }) {
               </>
             )}
           </span>
-          <span className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted">
+          {/* One line however narrow, cut short rather than wrapped. */}
+          <span className="truncate text-sm text-muted">
             {facts.map((fact, n) => (
-              <span key={n} className="inline-flex items-center gap-1.5">
-                {n > 0 && <span aria-hidden="true">·</span>}
+              <Fragment key={n}>
+                {n > 0 && <span aria-hidden="true"> · </span>}
                 {fact}
-              </span>
+              </Fragment>
             ))}
           </span>
         </span>

@@ -9,7 +9,7 @@ import { api, call, type Me } from "../api";
 import type { Account } from "../account/data";
 import { Avatar, LaterBox, PhasePill } from "../account/parts";
 import { AreaHead, asError, Section, useSay } from "../settings/common";
-import { Problem, Skeleton, Switch } from "../ui";
+import { Field, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, mainOf, mayManage, nameOf, rank } from "./data";
 import { UsersTabs } from "./parts";
 
@@ -18,7 +18,8 @@ export function SignInHome({ me }: { me: Me }) {
   return (
     <div className="flex flex-col gap-section">
       <AreaHead area="users" />
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
+        {/* The tabs' own rule stands for the first section's. */}
         <UsersTabs />
         <Section id="users-two-step" title={t("signIn.twoStep")} badge={<PhasePill>{t("signIn.phase")}</PhasePill>}>
           <LaterBox>{t("signIn.twoStepLater")}</LaterBox>
@@ -30,7 +31,23 @@ export function SignInHome({ me }: { me: Me }) {
           <LaterBox>{t("signIn.ssoLater")}</LaterBox>
           <fieldset disabled className="flex flex-col gap-3 opacity-80">
             <legend className="sr-only">{t("signIn.ssoLegend")}</legend>
+            <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
+              <Field label={t("signIn.ssoIssuer")} className="[&_input]:font-mono" />
+              <Field label={t("signIn.ssoButton")} placeholder={t("signIn.ssoButtonValue")} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t("signIn.ssoClient")} className="[&_input]:font-mono" />
+              <Field label={t("signIn.ssoSecret")} type="password" placeholder={t("signIn.ssoSecretHint")} />
+            </div>
+            <Switch label={t("signIn.ssoSecondStep")} checked={false} disabled hint={t("signIn.ssoSecondStepLine")} onChange={() => undefined} />
+            <h3 className="mt-2 text-md font-semibold">{t("signIn.ssoLinking")}</h3>
+            <p className="text-sm text-muted">{t("signIn.ssoLinkingLine")}</p>
             <Switch label={t("signIn.ssoMake")} checked={false} disabled hint={t("signIn.ssoMakeLine")} onChange={() => undefined} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t("signIn.ssoGroup")} className="[&_input]:font-mono" />
+              <Field label={t("signIn.ssoAdmins")} required={false} className="[&_input]:font-mono" />
+            </div>
+            <p className="text-sm text-muted">{t("signIn.ssoGroupLine")}</p>
             <Switch label={t("signIn.ssoOut")} checked={false} disabled hint={t("signIn.ssoOutLine")} onChange={() => undefined} />
           </fieldset>
         </Section>

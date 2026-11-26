@@ -321,9 +321,8 @@ function LibrariesPart(props: {
                   />
                   <span className={cx("flex flex-col", !ok && "opacity-60")}>
                     <span className="text-md text-ink">{library.name}</span>
-                    <small className="text-sm text-muted">
-                      {ok ? t(`common:libraryKinds.${library.kind}` as "common:libraryKinds.movies", { defaultValue: "" }) : t("libraries.notMain", { main: props.main })}
-                    </small>
+                    {/* The mock's count of works waits on the server (a follow-up); its kind would only repeat the name. */}
+                    {!ok && <small className="text-sm text-muted">{t("libraries.notMain", { main: props.main })}</small>}
                   </span>
                 </label>
               </li>

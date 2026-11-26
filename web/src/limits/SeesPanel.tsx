@@ -152,6 +152,7 @@ function Check({ profile, name }: { profile: string; name: string }) {
           id={id}
           type="search"
           autoComplete="off"
+          placeholder={t("check.placeholder")}
           value={typed}
           aria-describedby={`${id}-hint`}
           aria-controls={`${id}-results`}

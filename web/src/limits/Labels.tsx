@@ -23,7 +23,7 @@ export function forgetLabelsOpened() {
   opened.clear();
 }
 
-const quoted = (labels: readonly string[]) => labels.map((l) => `“${l}”`);
+export const quoted = (labels: readonly string[]) => labels.map((l) => `“${l}”`);
 
 /** The summary row's words: "None", or what hides and shows. Idle labels are left out. */
 export function labelsLine(choice: LabelChoice, hasAge: boolean, locked: readonly string[] = []): string | null {

@@ -150,6 +150,7 @@
   "check": {
     "title": "Check a title",
     "hint": "Whether {{name}} would see it, and why.",
+    "placeholder": "Toy Story, Tenet…",
     "results": "Titles",
     "none": "No title by that name.",
     "sees": "{{name}} sees {{title}}",

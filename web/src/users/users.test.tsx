@@ -315,7 +315,7 @@ test("invitations: waiting, used, and withdrawn after asking", async () => {
   });
   start("/settings/users/invitations");
   expect(await screen.findByText("Sam, next door")).toBeTruthy();
-  expect(screen.getByText(/Member · Movies · Up to 15 \(United Kingdom\) · Hides 1 label/)).toBeTruthy();
+  expect(screen.getByText(/Member · Movies · Up to 15 \(United Kingdom\) · Hides “Scary”/)).toBeTruthy();
   expect(screen.getByText(/By priya.n/)).toBeTruthy();
   // The tab says how many wait.
   expect(screen.getByText("1 waiting")).toBeTruthy();

@@ -10,10 +10,10 @@ import { Link, useNavigate } from "react-router";
 import { api, call, type Library, type Me } from "../api";
 import type { Account, Role } from "../account/data";
 import { Segmented } from "../account/parts";
-import { date, when } from "../format";
+import { andList, date, when } from "../format";
 import { t as tText } from "../i18n";
-import { Labels, labelsLine } from "../limits/Labels";
-import { AGE_AT_MOST, countryName, labelsQuery, ratingFor, ratingsQuery, startingCountry, type RatingSystem, type ShowMode } from "../limits/data";
+import { Labels, orList, quoted } from "../limits/Labels";
+import { AGE_AT_MOST, countryName, shownApply, labelsQuery, ratingFor, ratingsQuery, startingCountry, type RatingSystem, type ShowMode } from "../limits/data";
 import { AreaHead, AskFirst, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
@@ -38,9 +38,17 @@ function ageText(limits: InvitationLimits): string {
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
 }
 
+/** The labels by name, as an administrator scanning the list needs them: Hides “Scary” · Shows “Bluey” past the age limit. */
 function labelsText(limits: InvitationLimits): string {
-  const value = { hidden: limits.labels_hidden ?? [], shown: limits.labels_shown ?? [], show: limits.show_mode ?? "as_well" };
-  return labelsLine(value, Boolean(limits.age_limit)) ?? "";
+  const hidden = limits.labels_hidden ?? [];
+  const shown = limits.labels_shown ?? [];
+  const show = limits.show_mode ?? "as_well";
+  const parts: string[] = [];
+  if (hidden.length) parts.push(tText("users:invitations.hidesNamed", { labels: andList(quoted(hidden)) }));
+  if (shownApply(shown, show, Boolean(limits.age_limit))) {
+    parts.push(show === "instead" ? tText("limits:labels.onlyLabeled", { labels: orList(quoted(shown)) }) : tText("users:invitations.showsNamed", { labels: andList(quoted(shown)) }));
+  }
+  return parts.join(" · ");
 }
 
 export function InvitationsPage() {
