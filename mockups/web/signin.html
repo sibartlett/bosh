@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-before-profile>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -75,7 +75,7 @@ main{grid-row:1/3;grid-column:2;display:grid;align-content:center;padding:var(--
 main:focus{outline:0}
 .panel{width:min(100%,28rem)}
 .panel.wide{width:min(100%,34rem)}
-.panel h1{overflow-wrap:anywhere;font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em;text-wrap:balance}
+.panel h1{overflow-wrap:anywhere;font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.035em * var(--font-display-tracking));text-wrap:balance}
 .panel h1:focus{outline:0}
 .lede{margin-top:12px;color:var(--color-ink-soft);text-wrap:pretty}
 .panel form{margin-top:32px}

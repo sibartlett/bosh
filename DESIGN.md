@@ -46,14 +46,30 @@ new value is a new token, not a one-off.
 
 ### Theme
 
+Three choices shape how Bosh looks, kept in two places:
+
+| Choice | Values | Kept | Why there |
+|---|---|---|---|
+| Light or dark | System, Light, Dark | This browser (`bosh-theme` in local storage) | It depends on the screen and the room, not the person |
+| Theme | Bosh, Tide, Plum, Cocoa, Slate | The profile, on the server | It's the person's: it follows them to every browser, phone and TV, and differs between family members |
+| Font set | Bosh, Plain, Clear, Marquee | The profile, on the server | The same |
+
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
-  dark` on the root, so the page follows the system.
-- A person can pin it under **Appearance** (System, Light, Dark): in the
-  user menu, and at the foot of the setup pages; sign-in shows none and
-  follows the system, or what was pinned before. `theme.js` runs first in
-  `<head>`, reads `bosh-theme` from local storage and sets `data-theme` on
-  the root, which pins `color-scheme`; nothing flashes.
-- Night colors are plain values, the same in both themes.
+  dark` on the root, so the page follows the system. Every theme has both.
+- Light or dark is pinned under **Appearance** (System, Light, Dark): in the
+  user menu, at the foot of the setup pages, and in Account → Profile →
+  Appearance; sign-in shows none and follows the system, or what was
+  pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
+  sets `data-theme` on the root, which pins `color-scheme`; nothing flashes.
+- The profile's theme and font set are `data-palette` and `data-fonts` on
+  the root (absent for Bosh's own). `theme.js` sets them too, before the
+  page draws, from the last profile's choice that the client keeps in
+  local storage; when `/api/v1/me` answers with something else (changed
+  on another device), it sets that. Pages before a profile is chosen
+  (sign-in, "Who's watching?", setup) carry `data-before-profile` and stay
+  Bosh's.
+- Night colors are plain values, the same in both modes; a theme only
+  tints them (see [Themes](#themes)).
 
 ### Colors
 
@@ -67,17 +83,70 @@ new value is a new token, not a one-off.
 | Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
-| Night (fixed) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
+| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
 
 Rules:
 
 - Text meets 4.5:1 and controls 3:1 against what they sit on, in both
-  themes. Every pair in the mockup was measured; measure a new one.
+  modes and every theme. Every pair in the mockup was measured; measure a
+  new one.
 - `faint` is never text. `muted` is the faintest text.
 - A problem is `danger` text on `danger-soft`, or `danger-on-night` on
   night. Trouble that isn't the person's (busy, offline, retrying) uses
   `well`, not danger. Something waiting for an administrator's look is
   `caution` on `caution-soft`.
+
+### Themes
+
+A profile picks one of five themes in Account → Profile → Appearance.
+Bosh's greens are the default and the theme of every page before a profile
+is chosen. A small, curated set rather than a color picker: each one was
+built and measured, and a picker can't promise contrast, or that a theme
+still reads as Bosh.
+
+| Theme | Character | Primary, light / dark | Paper, light / dark |
+|---|---|---|---|
+| **Bosh** | Bosh's greens | `#294936` / `#3c7a57` | `#f5f5ed` / `#0f1a16` |
+| **Tide** | Sea blues, cool and calm | `#23455b` / `#2e729c` | `#eff6f7` / `#12181d` |
+| **Plum** | Dusky purples, for evenings | `#4d3851` / `#845b8b` | `#f4f3fb` / `#1c151b` |
+| **Cocoa** | Warm browns on cream | `#513c24` / `#896333` | `#f9f3ef` / `#1b1610` |
+| **Slate** | Quiet grays, a breath of blue in the buttons: the art brings the color | `#38424d` / `#5b6d81` | `#f3f5f5` / `#161719` |
+
+- A theme redefines the paper surfaces (`paper` to `tint`), the lines,
+  the text (`ink` to `faint`), `primary` and its family, and `accent`, in
+  light and dark: `[data-palette="…"]` in `tokens.css`. Bosh's own are
+  `:root` and `[data-palette="bosh"]`.
+- The night surfaces stay night: `night`, `night-raised`, `on-night-soft`
+  and `forest` are only tinted toward the theme's hue, so the hero, the
+  player and anything over a picture stay dark in both modes. Progress and
+  the light button on art (`spring`, `spring-soft`, `on-spring`) take the
+  theme's own pale color: sky in Tide, lilac in Plum, cream-peach in
+  Cocoa, a cool gray in Slate. Without that, a brown or purple app kept a
+  green core and read as half applied.
+- Nothing else changes. `focus` (burnt orange, coral in dark), `danger`,
+  `danger-on-night`, `caution`, `on-night`, the profile tones and the logo
+  stay Bosh's, so a problem and the focus ring read the same everywhere,
+  and none of the five is orange, red or amber, so none can be mistaken
+  for them.
+- Each theme was derived from Bosh's palette in OKLCH: the same lightness
+  for every token, the theme's hue, its own chroma (Slate's almost none),
+  then each foreground nudged until every pair passed. Every text color
+  (`ink`, `ink-soft`, `muted`, `media-meta`, `primary-strong`, `accent`,
+  `danger`, `caution`, white on `primary` and `primary-hover`) was measured
+  against every surface it can sit on, and every control color
+  (`line-control`, `primary`, `primary-soft`, `focus`) at 3:1, light and
+  dark. The closest: text `muted` or `media-meta` on `tint`, 4.52 to 4.54;
+  controls `primary` on `sunken`, 3.04 (Plum) to 3.14 (Tide). On night,
+  `on-spring` on `spring` is 8.8 or more, `on-night-soft` on
+  `night-raised` 8.6 or more, `spring` on `night` 11.5 or more. Measured
+  in the browser too, every text element of Appearance and the sidebar in
+  each theme and mode: 5.1:1 at the least.
+- Any element can carry `data-palette`: the swatch cards draw each theme
+  in itself. Because tokens are `light-dark()` resolved where they're
+  used, a swatch shows light and dark side by side by setting
+  `color-scheme` on each half.
+- Kids profiles get the same five, with the same names: plain nouns a
+  child can say, and the same words when a parent helps.
 
 ### Corners and depth
 
@@ -104,6 +173,37 @@ Rules:
   (`size-adjust` and the ascent and descent overrides), so text barely
   moves when they do.
 
+### Font sets
+
+A profile picks one of four in Account → Profile → Appearance, each shown
+as a sample line in its own faces:
+
+| Set | Titles | Text | For |
+|---|---|---|---|
+| **Bosh** | Newsreader, 400 | Figtree | The default: bookish titles, round text |
+| **Plain** | Figtree, 600 | Figtree | All sans; nothing more to fetch |
+| **Clear** | Atkinson Hyperlegible Next, 650 | Atkinson Hyperlegible Next, a size larger | Low vision, early readers, a TV across the room: made by the Braille Institute so letters that look alike (I l 1, O 0, b d p q) can't be mistaken |
+| **Marquee** | Big Shoulders, 700 | Figtree | Character: tall and narrow like a cinema's sign, so long titles take fewer lines |
+
+- All open (SIL OFL 1.1; `fonts/OFL-*.txt`), variable, self-hosted and
+  split by subset like the others. Atkinson Hyperlegible Next has Latin
+  and Latin Extended (53 KB); Big Shoulders those and Vietnamese (76 KB).
+  A browser fetches them only when the set is in use.
+- Stand-ins while they load: Arial sized to Atkinson (98.9%), Arial
+  Narrow sized to Big Shoulders (100.6%), measured in Chrome.
+- A set changes four tokens and nothing else: `--face-display` and
+  `--face-sans` (the faces), `--font-display-weight` (titles' weight,
+  as every heading's `font` names it) and `--font-display-tracking` (how
+  much of each heading's tight letter-spacing it keeps: 1 for Newsreader,
+  .6 Figtree, .3 Atkinson, 0 for Big Shoulders, which is already narrow).
+  Line heights stay the same, and so do sizes, except in Clear: its
+  interface sizes are each a pixel up (`text-2xs` 12 to `text-lg` 17), and
+  on a TV a pixel above the TV's (`html.tv[data-fonts="clear"]`). The
+  display sizes are large enough already. Arabic and Hebrew keep their
+  own scaled sizes.
+- `data-fonts` works on any element, as `data-palette` does; the sample
+  lines use it.
+
 ### Other writing systems
 
 The faces cover Latin, Latin Extended and (Newsreader) Vietnamese. Text in
@@ -121,6 +221,17 @@ listing Apple's, then Windows', then Noto (Android, TVs):
 
 - Where neither face has a script's letters, the whole text moves to a
   system face, rather than mixing faces inside a word.
+- **With a font set**, every list above starts with the set's faces
+  (`var(--face-display)`, `var(--face-sans)`) instead of Newsreader and
+  Figtree, and goes on to the same system faces. In a set whose titles
+  are sans (Plain, Clear, Marquee), titles follow the language's sans list
+  rather than its serif one: Chinese, Japanese and Korean keep the set's
+  face for Latin letters and digits, then the language's sans; Cyrillic and
+  Greek, which none of the faces have, move whole to the system sans;
+  Vietnamese too, except in Marquee, whose Big Shoulders has it. Clear's
+  text falls back for Vietnamese as Figtree's does. The sizes for Arabic
+  and Hebrew, the taller lines, and dropping the tight tracking apply in
+  every set.
 - Arabic is set 18% larger and Hebrew 10%, as their letters draw small
   beside Latin at the same size. Other scripts drop the headings' tight
   tracking. Japanese and Chinese titles break between phrases and balance
@@ -486,7 +597,10 @@ where it is and the target growing around it.
      second row.
   2. Settings (on phones), and Appearance on one line: its label, and the
      three choices as icons, each named for screen readers and in a
-     tooltip. The setup pages keep the labeled choices.
+     tooltip. The setup pages keep the labeled choices. Under it, **Theme
+     and fonts**, a row with the profile's choice ("Plum · Clear") and a
+     chevron, opening Account → Profile → Appearance
+     (`#account/profile/appearance`).
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -585,6 +699,39 @@ work whose folder is out of reach isn't anyone's mistake, so its icon is
 the offline one and never `danger`; on night, `on-night-soft` in a faint
 `on-night` circle), **problem** (`danger-soft`; wrong, refused, failed). Announced as `role="alert"`
 when they report an error the person caused, else `role="status"`.
+
+### Appearance
+
+Account → Profile → Appearance (`index.html#account/profile/appearance`),
+second on the page, after Name and picture. Choosing saves at once (the
+Saved mark, as the page's other sections) and redraws Bosh in it: the page
+itself is the preview.
+
+- **Theme**: five swatch cards in a row (three and two on phones), each a
+  little page in that theme (its sidebar, a title, two lines, a primary
+  button and a tint chip), light in the upper left and dark across the
+  lower right, then the name and a few words. The chosen card has a
+  `primary-strong` edge on `tint-soft` and a check badge at its corner, so it
+  doesn't lean on the color alone.
+- **Fonts**: four rows, each the profile's hero film's title and a line
+  of its meta in that set's faces and sizes, then the
+  set's name and what it's for, in plain words rather than the faces'
+  names; the chosen one is marked as a theme card is.
+- **Light or dark, on this browser**: the same three choices as the user
+  menu's (System, Light, Dark), labeled, with a hint that only this
+  browser keeps them.
+- **Preview**: beside the choices when the section is 600px or wider, and
+  none narrower, where
+  it would sit below every choice and the page itself shows them: a film's
+  page in small, in the page's own theme and set: a backdrop with its
+  title and progress on night, then the title, meta, a line of the
+  summary, Resume and My List, and a credit link in `accent`. The film is
+  the profile's own hero, so a limited profile sees one it may watch. It shows
+  what Account's own page has none of: art, the primary button, the
+  display face at size.
+- A main profile setting up another profile's limits doesn't see its
+  Appearance: like the picture and languages, each profile chooses its
+  own, Kids too.
 
 ### The account list
 
@@ -994,6 +1141,10 @@ What the mockup uses, and the rules for the client:
   under it; the no-keys list has bullets.
 
 ## Open questions
+
+- **Themes and font sets**: the five themes and four sets, their names
+  (the same for Kids profiles), and that Who's watching? stays in Bosh's
+  own theme, are for the owner to approve (the pull request lists them).
 
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

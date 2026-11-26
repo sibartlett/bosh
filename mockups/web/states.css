@@ -17,7 +17,7 @@
 .placeholder-art:before{left:-8px;clip-path:inset(0 0 0 50%)}
 .placeholder-art:after{right:-8px;clip-path:inset(0 50% 0 0)}
 .placeholder-icon{width:24px;height:24px;flex:none;fill:none;stroke:var(--color-primary-soft);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.placeholder-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;max-width:100%;font:normal clamp(16px,13cqi,28px)/1.1 var(--font-display);letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}
+.placeholder-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;max-width:100%;font:var(--font-display-weight) clamp(16px,13cqi,28px)/1.1 var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking));text-wrap:balance;overflow-wrap:anywhere}
 .placeholder-year{font:500 var(--text-xs)/1 var(--font-sans);color:var(--color-ink-soft);font-variant-numeric:tabular-nums}
 .sheet-poster.placeholder{display:block;position:relative;container-type:inline-size;overflow:hidden;aspect-ratio:2/3;border-radius:var(--radius-sm)}
 
@@ -68,7 +68,7 @@
 .nav-add .icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .nav-none{margin:0;padding:10px 12px;color:var(--color-muted);font-size:var(--text-base)}
 .empty-state.welcome{margin-top:clamp(8px,4vw,48px);padding-block:clamp(40px,7vw,96px)}
-.empty-state.welcome h1{margin:0;font:normal var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:-.035em}
+.empty-state.welcome h1{margin:0;font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.035em * var(--font-display-tracking))}
 
 /* The first scan's status, above Home's rows and in each library */
 .scan-status{container-type:inline-size;margin:0 0 var(--space-section);padding:20px clamp(16px,2vw,24px) 24px;border-radius:var(--radius-lg);background:var(--color-sunken)}
@@ -79,7 +79,7 @@
 .scan-status:not(.is-done) .scan-chip svg{animation:states-pulse 2.4s ease-in-out infinite}
 @keyframes states-pulse{50%{opacity:.45}}
 .scan-text{flex:1;min-width:0}
-.scan-text h2{margin:0;font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.01em}
+.scan-text h2{margin:0;font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.01em * var(--font-display-tracking))}
 .scan-meta{margin:4px 0 0;color:var(--color-ink-soft);font-size:var(--text-sm)}
 .scan-sep{margin:0 8px;color:var(--color-faint)}
 .scan-link,.scan-dismiss{flex:none;align-self:center;padding:8px 14px;border-radius:var(--radius-full);border:1px solid var(--color-line-control);background:var(--color-raised);color:var(--color-ink);font:500 var(--text-sm) var(--font-sans);cursor:pointer}

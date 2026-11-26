@@ -152,7 +152,8 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   profile's picture opens the user menu: the profile and its role, which
   opens Account; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
-  menu, with a number pad); Appearance on one line; and Sign out. A switch keeps the page where the new profile
+  menu, with a number pad); Appearance on one line, with a link to the
+  profile's theme and fonts; and Sign out. A switch keeps the page where the new profile
   can see it, and goes Home where it can't; anything playing stops, its
   place saved for the profile that watched. With more than four, the row
   shows three and a fourth button, "More" with the count left over, which
@@ -182,9 +183,20 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   keep. Downloads are for Jellyfin's apps and the native apps
   ([playback.md](playback.md#downloads)).
 - **Light and dark**: the web client follows the system's setting, or
-  light or dark as the person picks it under Appearance, in the user menu
-  and at the foot of the sign-in pages. The choice is kept in the browser,
-  so it applies before signing in.
+  light or dark as the person picks it under Appearance, in the user menu,
+  in Account → Profile and at the foot of the sign-in pages. The choice is
+  kept in the browser, so it applies before signing in, and differs
+  between screens.
+- **Theme and fonts**: each profile's own, kept on the server
+  ([accounts.md](accounts.md#appearance)), so they follow it to every
+  browser, phone and TV. The client draws them from `/api/v1/me` as soon
+  as a profile is chosen, and switches them with the profile. To draw them
+  before the server answers, it keeps the last profile's in local storage
+  and applies them in the theme script, before the page draws; the
+  server's answer wins when they differ. Sign-in, "Who's watching?" and
+  setup, before any profile, use Bosh's own. A theme or font set the
+  client doesn't know (from a newer server) draws as Bosh's. A change on
+  another device arrives on the event stream and redraws the page.
 
 ## Signing in
 
@@ -691,7 +703,9 @@ the device name and playback protocol.
 
 Under the profile's picture → Account:
 
-- **Profile**: name, picture, language, subtitle and audio preferences,
+- **Profile**: name, picture; **Appearance**: the theme and font set, each
+  shown in itself, saved as chosen and redrawing Bosh at once, beside
+  this browser's light or dark; language, subtitle and audio preferences,
   PIN; the order of its libraries, by dragging or by each one's up and
   down buttons, and which to hide from
   Home and navigation ([catalog.md](catalog.md#peoples-data)).
