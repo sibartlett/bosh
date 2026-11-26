@@ -510,10 +510,21 @@ impl Casting {
         let seen = self.inner.look.look(&own).await;
         let own: Vec<IpAddr> = own.into_iter().map(IpAddr::V4).collect();
         let now = self.now();
-        let mut state = self.state();
-        // Turned off while it looked: nothing is kept.
-        if state.casting == Some(true) {
-            state.kept.saw(seen, &own, now);
+        let moved: Vec<(Uuid, SocketAddr)> = {
+            let mut state = self.state();
+            // Turned off while it looked: nothing is kept.
+            if state.casting != Some(true) {
+                return;
+            }
+            let moved = state.kept.saw(seen, &own, now);
+            moved.into_iter().filter_map(|(key, at)| state.added.get(&key).map(|row| (*row, at))).collect()
+        };
+        // A device added by address that moved is kept at its new one, as
+        // Settings → Network shows it and after a restart.
+        for (row, at) in moved {
+            if let Err(err) = store::move_added(&self.inner.db, row, at).await {
+                tracing::warn!("a device's new address couldn't be kept: {err}");
+            }
         }
     }
 
@@ -735,8 +746,10 @@ impl Casting {
     }
 
     /// Counts a try at pairing with `key` as a wrong PIN, unless 5 were
-    /// wrong in the last 15 minutes, or every device's count kept is fresh
-    /// (no more are kept).
+    /// wrong in the last 15 minutes. With every count kept fresh (no more
+    /// are kept), the count of a device no longer listed goes, the one
+    /// tried longest ago first: only a listed device can be paired with, so
+    /// a device's own count never goes while it can be tried.
     fn try_pin<'a>(&'a self, key: &'a str) -> Result<CountedTry<'a>, CastError> {
         let now = self.now();
         let mut state = self.state();
@@ -750,9 +763,19 @@ impl Casting {
                 fresh(times);
                 !times.is_empty()
             });
-            // Never a try uncounted: refused until counts expire.
             if state.wrong.len() >= KNOWN_AT_MOST {
-                return Err(CastError::TooMany(WRONG_PINS_FOR));
+                let listed: HashSet<String> = state.kept.listed(now).iter().map(Found::key).collect();
+                let unlisted = state
+                    .wrong
+                    .iter()
+                    .filter(|(k, _)| !listed.contains(*k))
+                    .min_by_key(|(_, times)| times.back().copied())
+                    .map(|(k, _)| k.clone());
+                // Never a try uncounted: with every count a listed
+                // device's (only more devices than are kept get here),
+                // refused until counts expire.
+                let Some(unlisted) = unlisted else { return Err(CastError::TooMany(WRONG_PINS_FOR)) };
+                state.wrong.remove(&unlisted);
             }
         }
         let wrong = state.wrong.entry(key.to_owned()).or_default();

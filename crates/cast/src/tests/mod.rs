@@ -527,6 +527,12 @@ async fn a_device_is_added_by_address_once_it_answers_as_one() {
     assert!(matches!(s.casting.add("not an address").await, Err(CastError::Invalid(_))));
     let nothing = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
     assert!(matches!(s.casting.add(&nothing.to_string()).await, Err(CastError::Invalid(_))));
+    // A look that finds it at a new address keeps it there.
+    let moved = Found { address: SocketAddr::new(address.ip(), address.port() + 1), ..found.clone() };
+    s.sees(vec![moved.clone()]);
+    s.clock.advance(crate::devices::LOOK_AGAIN);
+    s.casting.devices().await.unwrap();
+    assert_eq!(s.casting.added().await.unwrap(), [(id, moved)], "kept at its new address");
     assert!(s.casting.forget_added(id).await.unwrap());
     assert!(s.casting.devices().await.unwrap().is_empty());
 }
@@ -718,7 +724,32 @@ async fn an_airplay_cast_takes_no_volume() {
 }
 
 #[tokio::test]
-async fn no_pin_is_tried_uncounted_while_every_count_kept_is_fresh() {
+async fn with_every_count_kept_fresh_a_gone_devices_goes_first() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("4821").await);
+    let other = airplay(airplay_device("1234").await);
+    s.sees(vec![tv.clone(), other.clone()]);
+    s.casting.devices().await.unwrap();
+    s.clock.advance(Duration::from_secs(10));
+    {
+        let now = s.casting.now();
+        let mut state = s.casting.state();
+        // A device still listed, tried longest ago, and others gone.
+        state.wrong.insert(other.key(), [now - Duration::from_secs(10)].into());
+        for n in 1..crate::KNOWN_AT_MOST {
+            let at = now - Duration::from_secs(if n == 1 { 5 } else { 1 });
+            state.wrong.insert(format!("airplay:gone{n}"), [at].into());
+        }
+    }
+    s.casting.pair(&tv.key(), "4821").await.unwrap();
+    let state = s.casting.state();
+    assert!(!state.wrong.contains_key("airplay:gone1"), "the gone one tried longest ago went");
+    assert!(state.wrong.contains_key(&other.key()), "a listed device's count stays");
+    assert!(state.wrong.contains_key("airplay:gone2"));
+}
+
+#[tokio::test]
+async fn no_pin_is_tried_uncounted_while_every_count_kept_is_a_listed_devices() {
     let s = setup().await;
     let tv = airplay(airplay_device("4821").await);
     s.sees(vec![tv.clone()]);
@@ -726,8 +757,16 @@ async fn no_pin_is_tried_uncounted_while_every_count_kept_is_fresh() {
     {
         let now = s.casting.now();
         let mut state = s.casting.state();
-        for n in 0..crate::KNOWN_AT_MOST {
-            state.wrong.insert(format!("airplay:other{n}"), [now].into());
+        let others: Vec<Found> = (0..crate::KNOWN_AT_MOST)
+            .map(|n| Found {
+                id: format!("other{n}"),
+                address: SocketAddr::from(([10, 0, 9, 1], 7000 + n as u16)),
+                ..tv.clone()
+            })
+            .collect();
+        for other in others {
+            state.wrong.insert(other.key(), [now].into());
+            state.kept.add(other);
         }
     }
     assert!(matches!(s.casting.pair(&tv.key(), "4821").await, Err(CastError::TooMany(_))));
@@ -800,13 +839,27 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     // And a kid can't cast it.
     let play =
         targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
-    assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Said(_))));
+    // As one the profile may not see: not found, as over HTTP.
+    assert!(matches!(
+        s.targets.send(&who(KID), id, play).await,
+        Err(targets::TargetError::Said(targets::Refusal::NotFound, _))
+    ));
 
-    // The kid may pause or stop it, not move it.
+    // The kid may pause or stop it, not move it, and isn't offered to.
+    let kids = listed(&s, KID, &tv).await.unwrap().description.can;
+    assert_eq!(kids, vec![targets::Capability::Play, targets::Capability::Pause, targets::Capability::Stop]);
+    let mine = listed(&s, SAM, &tv).await.unwrap().description.can;
+    assert!(mine.contains(&targets::Capability::Seek) && mine.contains(&targets::Capability::Volume));
     let seek = targets::Command::Seek { position_ms: 0 };
-    assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Said(_))));
+    assert!(matches!(
+        s.targets.send(&who(KID), id, seek).await,
+        Err(targets::TargetError::Said(targets::Refusal::NotAllowed, _))
+    ));
     let mute = targets::Command::Volume { level: Some(40), muted: Some(true) };
-    assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Said(_))));
+    assert!(matches!(
+        s.targets.send(&who(SAM), id, mute).await,
+        Err(targets::TargetError::Said(targets::Refusal::NotSupported, _))
+    ));
     // A level, unmuted, is one Cast sets.
     let level = targets::Command::Volume { level: Some(40), muted: Some(false) };
     s.targets.send(&who(SAM), id, level).await.unwrap();

@@ -232,6 +232,9 @@
     "busy": "That player is busy. Try again in a moment.",
     "noAnswer": "That player didn't answer. Try again.",
     "refused": "That player can't do that now.",
+    "reason": {
+      "nothingPlays": "Nothing plays on that player now."
+    },
     "notFromThisServer": "Remote control opens only from this server's own pages.",
     "notAWebSocket": "This address takes a WebSocket.",
     "notText": "Messages are JSON text.",
@@ -242,6 +245,23 @@
     "alreadyAnnounced": "This connection already announced its player.",
     "tooManyPlayers": "The account has {{most}} players open already. Close one first.",
     "aBrowser": "A browser",
+    "browserOn": "{{browser}} on {{system}}",
+    "browser": {
+      "chrome": "Chrome",
+      "edge": "Edge",
+      "firefox": "Firefox",
+      "opera": "Opera",
+      "safari": "Safari"
+    },
+    "system": {
+      "iphone": "iPhone",
+      "ipad": "iPad",
+      "android": "Android",
+      "chromeos": "ChromeOS",
+      "mac": "Mac",
+      "windows": "Windows",
+      "linux": "Linux"
+    },
     "helloFirst": "Say hello as a player before its state.",
     "pairingNeeded": "That device wants a PIN first: have it show one, then type it here.",
     "castUnreachable": "That device can't reach the server: Bosh listens only on its own computer.",

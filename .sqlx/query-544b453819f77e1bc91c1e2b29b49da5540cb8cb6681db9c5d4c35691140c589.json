@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE cast_devices SET address = ?1\n         WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM cast_devices WHERE address = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "544b453819f77e1bc91c1e2b29b49da5540cb8cb6681db9c5d4c35691140c589"
+}

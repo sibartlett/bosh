@@ -26,6 +26,7 @@ rust-embed.workspace = true
 scan.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sources-api.workspace = true
 sources-local.workspace = true
 targets.workspace = true
@@ -36,7 +37,6 @@ utoipa-axum.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
-sha2.workspace = true
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }

@@ -12,11 +12,21 @@
 //! only, and of those only the same profile's until switching profile
 //! lands.
 //!
-//! The socket closes when its sign-in ends (checked every
-//! [`SESSION_CHECKED_EVERY`] and before each `hello` and command) or its
-//! profile changes, with [`CLOSE_SIGNED_OUT`]; when the client stops
-//! answering pings, with [`CLOSE_NO_ANSWER`]; and when the server stops.
-//! The messages are listed in the OpenAPI document under `x-websockets`.
+//! The sign-in is checked every [`SESSION_CHECKED_EVERY`] and before each
+//! `hello` and command. When its session switches profile, the socket
+//! switches with it in place (`profile`, then the targets again, its player
+//! kept as the new profile's); it closes when its sign-in ends, with
+//! [`CLOSE_SIGNED_OUT`]; when the client stops answering pings, with
+//! [`CLOSE_NO_ANSWER`]; when another socket of the same tab announced its
+//! player in this one's place, with [`CLOSE_REPLACED`]; and when the server
+//! stops. The messages are listed in the OpenAPI document under
+//! `x-websockets`.
+//!
+//! A player's id is the same each time its tab connects (made from the
+//! account, its device and its tab), so a remote's choice survives a
+//! reconnect; its name is codes for its browser and system, worded by the
+//! server in each reader's language, as are the reasons a player gives for
+//! refusing a command.
 //!
 //! Watching together's messages join here (playback.md#watching-together),
 //! and Jellyfin apps' sessions join as targets of their own with phase 1c.
@@ -34,8 +44,10 @@ use axum::response::{IntoResponse, Response};
 use i18n::Text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use targets::{
-    Capability, Command, Description, Reach, Registration, Sent, Target, TargetError, TargetKind, TargetState, Who,
+    Browser, Capability, Command, Description, Reach, Reason, Refusal, Registration, Sent, System, Target, TargetError,
+    TargetKind, TargetState, Who,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
@@ -48,9 +60,12 @@ use crate::{AppState, Viewer};
 
 /// How often a socket checks its sign-in still holds, and pings its client.
 pub const SESSION_CHECKED_EVERY: Duration = Duration::from_secs(30);
-/// The close code for a sign-in that ended, or a profile that changed: the
-/// client signs in, or connects again as the new profile.
+/// The close code for a sign-in that ended: the client signs in again.
 pub const CLOSE_SIGNED_OUT: u16 = 4401;
+/// The close code for a socket whose player another socket of the same tab
+/// announced in its place: a tab that was duplicated, whose copy connects
+/// again as a tab of its own.
+pub const CLOSE_REPLACED: u16 = 4409;
 /// The close code for a client that stopped answering: it connects again
 /// when it's back.
 pub const CLOSE_NO_ANSWER: u16 = 4408;
@@ -71,6 +86,12 @@ const COMMANDS_QUEUED: usize = 16;
 const COMMANDS_IN_FLIGHT: usize = 8;
 /// How long a player has to answer a command.
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+/// Of that, what's kept for the answer's way back: a player is told to
+/// carry a command out only within the rest (`within_ms`).
+const ANSWER_ON_ITS_WAY: Duration = Duration::from_secs(1);
+/// The longest code a client may give for its browser or system, or a
+/// reason: longer ones aren't read.
+const CODE_AT_MOST: usize = 32;
 /// Messages a client may send in a burst, and a second after.
 const BURST: f64 = 40.0;
 const PER_SECOND: f64 = 20.0;
@@ -92,8 +113,9 @@ pub(crate) fn described() -> Value {
             "close_codes": {
                 "1001": "The server is stopping",
                 "1008": "Too many messages",
-                "4401": "The sign-in ended, or the profile changed",
+                "4401": "The sign-in ended",
                 "4408": "The client stopped answering pings",
+                "4409": "Another socket of the same tab announced its player",
             },
         }
     })
@@ -108,14 +130,36 @@ pub(crate) enum RemoteIn {
     Hello {
         /// The player's own id for its device, as it sends with `/play`.
         device: Uuid,
-        /// What it's called, from the browser and system: "Chrome on Mac".
-        name: String,
+        /// Its own id for its tab, kept while the tab is open: with it, the
+        /// player's id is the same each time the tab connects, and a socket
+        /// of the same tab still announced is replaced (closed with 4409).
+        /// Left out, the id is new each time but the first.
+        #[serde(default)]
+        tab: Option<Uuid>,
+        /// What it's called, where it was given a name; left out, it's
+        /// worded for each reader from `browser` and `system`.
+        #[serde(default)]
+        name: Option<String>,
+        /// Its browser, as a code; one the server doesn't know (a newer
+        /// client's) is taken as none.
+        #[serde(default)]
+        #[schema(value_type = Option<Browser>)]
+        browser: Option<String>,
+        /// The system its browser runs on, as a code; one the server doesn't
+        /// know is taken as none.
+        #[serde(default)]
+        #[schema(value_type = Option<System>)]
+        system: Option<String>,
         /// What it can be told to do.
         can: Vec<Capability>,
     },
     /// The player's state, after `hello`: whenever it changes, and every
     /// few seconds while it plays.
     State { state: TargetState },
+    /// Asks the server to check the sign-in now, as it does every 30
+    /// seconds: after the client switched profile, so the socket switches
+    /// with it (`profile`) at once.
+    Check,
     /// A command for a target, answered by `done` or `error` with the same
     /// `id`.
     Command {
@@ -131,7 +175,13 @@ pub(crate) enum RemoteIn {
     Answer {
         id: u64,
         ok: bool,
-        /// Why not, for people.
+        /// Why not, as a code, which the server words for the remote; one
+        /// it doesn't know is taken as none.
+        #[serde(default)]
+        #[schema(value_type = Option<Reason>)]
+        reason: Option<String>,
+        /// Why not, in the player's own words, for a reason it has no code
+        /// for: shown to the remote as it is.
         #[serde(default)]
         message: Option<String>,
     },
@@ -141,12 +191,22 @@ pub(crate) enum RemoteIn {
 #[derive(Serialize, ToSchema, Debug, Clone)]
 pub(crate) struct TargetInfo {
     id: Uuid,
+    /// Its name, in the remote's language where it's worded from
+    /// `browser` and `system`.
     name: String,
+    /// A player's browser, where its name is worded from it and `system`
+    /// (it was given none): a client may word the name itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    browser: Option<Browser>,
+    /// The system a player's browser runs on, where its name is worded
+    /// from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<System>,
     kind: TargetKind,
     /// What it can be told to do.
     can: Vec<Capability>,
     /// For a player, its own id for its device: a client knows its other
-    /// tabs by it, and a remote knows the player again after it reconnects.
+    /// tabs by it.
     #[serde(skip_serializing_if = "Option::is_none")]
     device: Option<Uuid>,
     /// Whether this profile's commands reach it. A player on another
@@ -160,16 +220,47 @@ pub(crate) struct TargetInfo {
     problem: Option<String>,
 }
 
+/// A target's name: the one it was given, or else its browser and system
+/// worded in `language`.
+fn name(language: Lang, description: &Description) -> String {
+    if !description.name.is_empty() {
+        return description.name.clone();
+    }
+    let browser = Text::new(match description.browser {
+        Some(Browser::Chrome) => "remote.browser.chrome",
+        Some(Browser::Edge) => "remote.browser.edge",
+        Some(Browser::Firefox) => "remote.browser.firefox",
+        Some(Browser::Opera) => "remote.browser.opera",
+        Some(Browser::Safari) => "remote.browser.safari",
+        None => "remote.aBrowser",
+    });
+    let Some(system) = description.system else { return browser.render(language.0) };
+    let system = Text::new(match system {
+        System::Iphone => "remote.system.iphone",
+        System::Ipad => "remote.system.ipad",
+        System::Android => "remote.system.android",
+        System::Chromeos => "remote.system.chromeos",
+        System::Mac => "remote.system.mac",
+        System::Windows => "remote.system.windows",
+        System::Linux => "remote.system.linux",
+    });
+    Text::new("remote.browserOn").with_words("browser", browser).with_words("system", system).render(language.0)
+}
+
 impl TargetInfo {
     /// `listed`, its words in `language`.
     fn new(language: Lang, mut listed: targets::Listed) -> Self {
         let problem = listed.state.problem.take().map(|why| why.render(language.0));
+        let description = listed.description;
+        let worded = description.name.is_empty();
         Self {
             id: listed.id,
-            name: listed.description.name,
-            kind: listed.description.kind,
-            can: listed.description.can,
-            device: listed.description.device,
+            name: name(language, &description),
+            browser: description.browser.filter(|_| worded),
+            system: description.system.filter(|_| worded),
+            kind: description.kind,
+            can: description.can,
+            device: description.device,
             reachable: listed.reachable,
             state: listed.state,
             problem,
@@ -189,10 +280,30 @@ pub(crate) enum RemoteOut {
     /// A target that went.
     TargetGone { id: Uuid },
     /// This client is listed as the player `id`: its `hello` was taken.
-    Announced { id: Uuid },
+    Announced {
+        id: Uuid,
+        /// The server's clock, as for `command`.
+        at_ms: u64,
+    },
     /// A command for this client, as a player: it sends `answer` with this
     /// `id`.
-    Command { id: u64, command: Command },
+    Command {
+        id: u64,
+        command: Command,
+        /// How long after it was sent the player may still carry it out:
+        /// after, its sender was told it wasn't, and the player answers
+        /// `too_late` instead.
+        within_ms: u64,
+        /// The server's clock as it was sent, in milliseconds from when the
+        /// socket opened. Only how two of them differ means anything: a
+        /// player tells how late a command came by how much later than its
+        /// quickest message it came, against its own clock.
+        at_ms: u64,
+    },
+    /// The socket's session switched profile: this client is now `profile`
+    /// (its player too, under the same id), and `targets` follows, as the
+    /// new profile sees them.
+    Profile { profile: Uuid },
     /// The command `id` was carried out.
     Done {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -205,6 +316,10 @@ pub(crate) enum RemoteOut {
         id: Option<u64>,
         code: ErrorCode,
         message: String,
+        /// For `too_many_requests` where the server knows: the seconds to
+        /// wait before trying again, as HTTP's `Retry-After`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retry_after_s: Option<u64>,
     },
 }
 
@@ -212,10 +327,11 @@ impl RemoteOut {
     /// A refusal, its words in the socket's `language` (chosen as it
     /// opened, as a request's is).
     fn error(language: Lang, id: Option<u64>, code: ErrorCode, message: impl Into<Text>) -> Self {
-        Self::Error { id, code, message: message.into().render(language.0) }
+        Self::Error { id, code, message: message.into().render(language.0), retry_after_s: None }
     }
 
     fn refused(language: Lang, id: Option<u64>, err: &TargetError) -> Self {
+        let mut retry_after_s = None;
         let (code, message) = match err {
             TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
             TargetError::OtherProfile => (ErrorCode::OtherProfile, Text::new("remote.otherProfile")),
@@ -227,26 +343,64 @@ impl RemoteOut {
             TargetError::PairingNeeded => (ErrorCode::PairingNeeded, Text::new("remote.pairingNeeded")),
             TargetError::Unreachable => (ErrorCode::CastUnreachable, Text::new("remote.castUnreachable")),
             TargetError::NotPlayable => (ErrorCode::NotCastable, Text::new("remote.notCastable")),
-            TargetError::Said(why) => (ErrorCode::Unavailable, why.clone()),
+            TargetError::Said(refusal, why) => {
+                let code = match refusal {
+                    Refusal::NotFound => ErrorCode::NotFound,
+                    Refusal::NotSupported => ErrorCode::NotSupported,
+                    Refusal::NotNow => ErrorCode::Conflict,
+                    Refusal::NotAllowed => ErrorCode::Forbidden,
+                    Refusal::Failed => ErrorCode::CastFailed,
+                    Refusal::TooMany(wait) => {
+                        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+                        retry_after_s = Some(seconds.max(1));
+                        ErrorCode::TooManyRequests
+                    }
+                    Refusal::Broken => ErrorCode::Internal,
+                };
+                (code, why.clone())
+            }
+            TargetError::Because(Reason::NothingPlays) => {
+                (ErrorCode::Conflict, Text::new("remote.reason.nothingPlays"))
+            }
+            TargetError::Because(Reason::CantNow) => (ErrorCode::Unavailable, Text::new("remote.refused")),
+            // The player was told too late: as if it hadn't answered.
+            TargetError::Because(Reason::TooLate) => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
             // What the player said, as it said it.
-            TargetError::Failed(why) => return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone() },
+            TargetError::Failed(why) => {
+                return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone(), retry_after_s: None };
+            }
         };
-        Self::error(language, id, code, message)
+        let mut out = Self::error(language, id, code, message);
+        if let Self::Error { retry_after_s: retry, .. } = &mut out {
+            *retry = retry_after_s;
+        }
+        out
     }
 }
 
-type Waiting = HashMap<u64, oneshot::Sender<Result<(), TargetError>>>;
+/// A command waiting for its answer: whom to tell, and when it was sent.
+type Waiting = HashMap<u64, (oneshot::Sender<Result<(), TargetError>>, Duration)>;
+
+/// Who a socket's player is: its profile changes with its session's.
+struct Owned {
+    owner: Who,
+    description: Description,
+}
 
 /// The server's own player on the other end of a socket, as a target.
 struct SocketPlayer {
-    owner: Who,
-    description: Description,
+    owned: Mutex<Owned>,
     state: Mutex<TargetState>,
     /// Commands for the socket to pass on, by their number.
     commands: mpsc::Sender<(u64, Command)>,
+    /// Another socket of the same tab announced the player in this one's
+    /// place.
+    replaced: tokio::sync::Notify,
     /// The commands passed on and not answered yet, by their number.
     waiting: Mutex<Waiting>,
     next: AtomicU64,
+    /// The server's clock, for when commands were sent.
+    context: context::Context,
 }
 
 impl SocketPlayer {
@@ -254,9 +408,34 @@ impl SocketPlayer {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn owned(&self) -> std::sync::MutexGuard<'_, Owned> {
+        self.owned.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How long the player may still carry out command `id`; `None` once
+    /// it may not, or it's no longer waited for.
+    fn within(&self, id: u64) -> Option<Duration> {
+        let sent = self.waiting().get(&id).map(|(_, sent)| *sent)?;
+        let since = self.context.clock().elapsed().saturating_sub(sent);
+        let left = ANSWER_WITHIN.saturating_sub(ANSWER_ON_ITS_WAY).checked_sub(since)?;
+        (!left.is_zero()).then_some(left)
+    }
+
+    /// The player is now `who`'s: commands sent as the profile before
+    /// aren't answered, and what it played is no one's until it says.
+    fn switch(&self, who: Who) {
+        {
+            let mut owned = self.owned();
+            owned.owner = who;
+            owned.description.profile = Some(who.profile);
+        }
+        self.waiting().clear();
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
+    }
+
     /// The player answered command `id`.
     fn answered(&self, id: u64, answer: Result<(), TargetError>) {
-        if let Some(waiting) = self.waiting().remove(&id) {
+        if let Some((waiting, _)) = self.waiting().remove(&id) {
             let _ = waiting.send(answer);
         }
     }
@@ -264,7 +443,7 @@ impl SocketPlayer {
 
 impl Target for SocketPlayer {
     fn describe(&self) -> Description {
-        self.description.clone()
+        self.owned().description.clone()
     }
 
     fn state(&self) -> TargetState {
@@ -272,7 +451,13 @@ impl Target for SocketPlayer {
     }
 
     fn reach(&self, who: &Who) -> Reach {
-        targets::player_reach(self.owner, who)
+        targets::player_reach(self.owned().owner, who)
+    }
+
+    fn replaced(&self) {
+        // Its commands now go to the socket that replaced it.
+        self.waiting().clear();
+        self.replaced.notify_one();
     }
 
     fn send(&self, command: Command, _from: Who) -> Sent<'_> {
@@ -280,7 +465,7 @@ impl Target for SocketPlayer {
         // sender's (targets::player_reach): its reports keep the progress.
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
-        self.waiting().insert(id, answer);
+        self.waiting().insert(id, (answer, self.context.clock().elapsed()));
         let queued = match self.commands.try_send((id, command)) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
@@ -354,9 +539,11 @@ fn same_origin(headers: &HeaderMap) -> bool {
 ///
 /// Only the account's own players are listed and reached; of those, a
 /// player on another profile is listed but refused (`other_profile`)
-/// until switching profile lands. The socket closes with code 4401 when the
-/// sign-in ends or the profile changes, 4408 when the client stops
-/// answering pings, and 1001 when the server stops.
+/// until switching profile lands. A session that switches profile switches
+/// its sockets in place (`profile`). The socket closes with code 4401 when
+/// the sign-in ends, 4408 when the client stops answering pings, 4409 when
+/// another socket of its tab announced the player in its place, and 1001
+/// when the server stops.
 #[utoipa::path(
     get,
     path = "/remote",
@@ -475,6 +662,11 @@ struct Remote {
     refused: Refusals,
     /// Checks since anything came from the client.
     silent: u32,
+    /// When it opened, on the server's clock: its own clock's start
+    /// (`at_ms`).
+    opened: Duration,
+    /// What's said before what comes next: a switch of profile's messages.
+    outbox: Vec<RemoteOut>,
 }
 
 /// What a socket does next.
@@ -505,7 +697,15 @@ impl Remote {
             pace: Pace { tokens: BURST, at: now },
             refused: Refusals::default(),
             silent: 0,
+            opened: now,
+            outbox: Vec::new(),
         }
+    }
+
+    /// The socket's clock, as `at_ms` gives it.
+    fn at_ms(&self) -> u64 {
+        let since = self.state.context.clock().elapsed().saturating_sub(self.opened);
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
     }
 
     async fn run(mut self, mut socket: WebSocket) {
@@ -522,6 +722,7 @@ impl Remote {
             return;
         }
         loop {
+            let me = self.player.as_ref().map(|(_, player)| player.clone());
             let next = tokio::select! {
                 message = socket.recv() => match message {
                     Some(Ok(message)) => {
@@ -538,12 +739,24 @@ impl Remote {
                     }
                     None | Some(Err(_)) => return,
                 },
-                // A command its sender gave up waiting for isn't carried
-                // out late: the sender was told it wasn't.
-                Some((id, command)) = for_me.recv() => match &self.player {
-                    Some((_, player)) if player.waiting().contains_key(&id) => Next::say(RemoteOut::Command { id, command }),
-                    _ => Next::Carry,
+                // A command its sender gave up waiting for isn't sent: the
+                // sender was told it wasn't carried out. One sent says how
+                // long it may still be carried out.
+                Some((id, command)) = for_me.recv() => match me.as_ref().and_then(|player| player.within(id)) {
+                    Some(within) => Next::say(RemoteOut::Command {
+                        id,
+                        command,
+                        within_ms: u64::try_from(within.as_millis()).unwrap_or(u64::MAX),
+                        at_ms: self.at_ms(),
+                    }),
+                    None => Next::Carry,
                 },
+                () = async {
+                    match &me {
+                        Some(player) => player.replaced.notified().await,
+                        None => std::future::pending().await,
+                    }
+                } => Next::Close(CLOSE_REPLACED, "Another connection of this tab took its place."),
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
                     Err(_) => Next::Carry,
@@ -561,6 +774,11 @@ impl Remote {
                 _ = check.tick() => self.checked(&mut socket).await,
                 () = async { let _ = stopping.wait_for(|&stop| stop).await; } => Next::Close(CLOSE_GOING_AWAY, "The server is stopping."),
             };
+            for out in std::mem::take(&mut self.outbox) {
+                if !send(&mut socket, &out).await {
+                    return;
+                }
+            }
             match next {
                 Next::Carry => {}
                 Next::Say(out) => {
@@ -611,17 +829,38 @@ impl Remote {
         Next::Carry
     }
 
-    /// Whether the sign-in still holds, as the same account and profile. A
-    /// sign-in that can't be checked now is taken as holding until the next
-    /// check. `used`: for what the client asked (`hello`, `command`), which
-    /// counts as using the session, as a request does; the timed check
-    /// doesn't, so an idle tab doesn't keep a session alive.
-    async fn still_signed_in(&self, used: bool) -> Next {
+    /// Whether the sign-in still holds, as the same account; switched to
+    /// its profile where the session switched. A sign-in that can't be
+    /// checked now is taken as holding until the next check. `used`: for
+    /// what the client asked (`hello`, `command`), which counts as using
+    /// the session, as a request does; the timed check doesn't, so an idle
+    /// tab doesn't keep a session alive.
+    async fn still_signed_in(&mut self, used: bool) -> Next {
         match self.state.auth.check(&self.headers, used).await {
             Err(()) => Next::Carry,
-            Ok(Some(now)) if now.account == self.viewer.account && now.profile == self.viewer.profile => Next::Carry,
-            Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed."),
+            Ok(Some(now)) if now.account == self.viewer.account => {
+                if now.profile != self.viewer.profile {
+                    self.switch(now);
+                }
+                self.viewer = now;
+                Next::Carry
+            }
+            Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out."),
         }
+    }
+
+    /// The session switched to `now`'s profile: the socket, and its player
+    /// under the same id, are the new profile's from here, and the client
+    /// is told, then sent the targets as the new profile sees them.
+    fn switch(&mut self, now: Viewer) {
+        self.who = Who { account: now.account, profile: now.profile };
+        if let Some((registration, player)) = &self.player {
+            player.switch(self.who);
+            registration.changed();
+        }
+        self.outbox.push(RemoteOut::Profile { profile: now.profile });
+        let everything = self.everything();
+        self.outbox.push(everything);
     }
 
     /// `None` when a message may come now; else what's said, or the close
@@ -673,15 +912,30 @@ impl Remote {
             None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
-            RemoteIn::Hello { device, name, can } => match self.still_signed_in(true).await {
-                Next::Carry => self.hello(device, name, can, commands),
+            RemoteIn::Hello { device, tab, name, browser, system, can } => match self.still_signed_in(true).await {
+                Next::Carry => {
+                    let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
+                    let hello = Hello {
+                        device,
+                        tab,
+                        name: name.unwrap_or_default(),
+                        browser: code(browser).as_deref().and_then(Browser::of),
+                        system: code(system).as_deref().and_then(System::of),
+                        can,
+                    };
+                    self.hello(hello, commands)
+                }
                 close => close,
             },
             RemoteIn::State { state } => self.report(state),
-            RemoteIn::Answer { id, ok, message } => {
+            RemoteIn::Check => self.still_signed_in(false).await,
+            RemoteIn::Answer { id, ok, reason, message } => {
                 if let Some((_, player)) = &self.player {
+                    let reason = reason.filter(|r| r.len() <= CODE_AT_MOST).as_deref().and_then(Reason::of);
                     let answer = if ok {
                         Ok(())
+                    } else if let Some(reason) = reason {
+                        Err(TargetError::Because(reason))
                     } else {
                         let why = message.map(|m| targets::cut(m.trim().to_owned())).filter(|m| !m.is_empty());
                         Err(why.map_or(TargetError::Refused, TargetError::Failed))
@@ -716,19 +970,20 @@ impl Remote {
         }
     }
 
-    fn hello(
-        &mut self,
-        device: Uuid,
-        name: String,
-        can: Vec<Capability>,
-        commands: &mpsc::Sender<(u64, Command)>,
-    ) -> Next {
+    fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
         if self.player.is_some() {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::Conflict, "remote.alreadyAnnounced"));
         }
+        // The same id each time the tab connects: a socket of the tab still
+        // announced is one it left, or a copy's, and is replaced. Without a
+        // tab, the device's id while it's free.
+        let stable = player_id(self.who.account, hello.device, hello.tab);
+        let taken = self.state.targets.taken(stable);
+        let id = if hello.tab.is_some() || !taken { stable } else { self.state.context.new_id() };
+        let replacing = hello.tab.is_some() && taken;
         let players =
             self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
-        if players >= PLAYERS_AT_MOST {
+        if players >= PLAYERS_AT_MOST && !replacing {
             return Next::say(RemoteOut::error(
                 self.language,
                 None,
@@ -736,29 +991,34 @@ impl Remote {
                 Text::new("remote.tooManyPlayers").with("most", PLAYERS_AT_MOST),
             ));
         }
-        let mut can = can;
+        let mut can = hello.can;
         can.sort_by_key(|c| *c as u8);
         can.dedup();
-        let name = targets::cut(name.trim().to_owned());
-        let name = if name.is_empty() { self.language.t("remote.aBrowser") } else { name };
+        // No name is kept as none: each reader words one in their language.
+        let name = targets::cut(hello.name.trim().to_owned());
         let player = Arc::new(SocketPlayer {
-            owner: self.who,
-            description: Description {
-                name,
-                kind: TargetKind::Player,
-                can,
-                profile: Some(self.who.profile),
-                device: Some(device),
-            },
+            owned: Mutex::new(Owned {
+                owner: self.who,
+                description: Description {
+                    name,
+                    kind: TargetKind::Player,
+                    can,
+                    profile: Some(self.who.profile),
+                    device: Some(hello.device),
+                    browser: hello.browser,
+                    system: hello.system,
+                },
+            }),
             state: Mutex::new(TargetState::default()),
             commands: commands.clone(),
+            replaced: tokio::sync::Notify::new(),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
+            context: self.state.context.clone(),
         });
-        let id = self.state.context.new_id();
         let registration = self.state.targets.add(id, player.clone());
         self.player = Some((registration, player));
-        Next::say(RemoteOut::Announced { id })
+        Next::say(RemoteOut::Announced { id, at_ms: self.at_ms() })
     }
 
     fn report(&mut self, state: TargetState) -> Next {
@@ -785,6 +1045,29 @@ impl Drop for Remote {
     }
 }
 
+/// What a `hello` says, read.
+struct Hello {
+    device: Uuid,
+    tab: Option<Uuid>,
+    name: String,
+    browser: Option<Browser>,
+    system: Option<System>,
+    can: Vec<Capability>,
+}
+
+/// A player's id: the same for the same account, device and tab, and never
+/// another account's or a cast device's.
+fn player_id(account: Uuid, device: Uuid, tab: Option<Uuid>) -> Uuid {
+    let mut digest =
+        Sha256::new().chain_update(b"bosh player\0").chain_update(account.as_bytes()).chain_update(device.as_bytes());
+    if let Some(tab) = tab {
+        digest = digest.chain_update(tab.as_bytes());
+    }
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.finalize()[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
 /// Sends `message`; false when the socket is gone.
 async fn send(socket: &mut WebSocket, message: &RemoteOut) -> bool {
     match serde_json::to_string(message) {
@@ -799,6 +1082,7 @@ async fn send(socket: &mut WebSocket, message: &RemoteOut) -> bool {
 #[cfg(test)]
 mod tests {
     use axum::http::HeaderValue;
+    use serde_json::json;
 
     use super::*;
 
@@ -812,6 +1096,8 @@ mod tests {
                 can: vec![Capability::Play],
                 profile: None,
                 device: None,
+                browser: None,
+                system: None,
             },
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
             reachable: true,
@@ -819,6 +1105,29 @@ mod tests {
         let info = serde_json::to_value(TargetInfo::new(Lang("en"), listed)).unwrap();
         assert_eq!(info["problem"], "That device doesn't play this.");
         assert!(info["state"].get("problem").is_none(), "{info}");
+    }
+
+    #[test]
+    fn a_targets_own_refusals_have_the_codes_http_gives() {
+        let refused = |err: TargetError| serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &err)).unwrap();
+        let wait = refused(TargetError::Said(
+            Refusal::TooMany(Duration::from_millis(1500)),
+            Text::new("casting.tooManyTries"),
+        ));
+        assert_eq!((wait["code"].clone(), wait["retry_after_s"].clone()), (json!("too_many_requests"), json!(2)));
+        let unseen = refused(TargetError::Said(Refusal::NotFound, Text::new("casting.said.notFound")));
+        assert_eq!(unseen["code"], "not_found");
+        assert!(unseen.get("retry_after_s").is_none(), "{unseen}");
+        let broken = refused(TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")));
+        assert_eq!(broken["code"], "internal");
+    }
+
+    #[test]
+    fn a_players_id_is_its_accounts_devices_and_tabs() {
+        let (sam, alex, device, tab) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        assert_eq!(player_id(sam, device, Some(tab)), player_id(sam, device, Some(tab)));
+        assert_ne!(player_id(sam, device, Some(tab)), player_id(alex, device, Some(tab)));
+        assert_ne!(player_id(sam, device, Some(tab)), player_id(sam, device, None));
     }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {

@@ -18,7 +18,8 @@ use std::time::Duration;
 use playback::SubtitlesAsked;
 use sha2::{Digest, Sha256};
 use targets::{
-    Capability, Command, Description, Playing, Reach, Sent, Target, TargetError, TargetKind, TargetState, Volume, Who,
+    Capability, Command, Description, Playing, Reach, Refusal, Sent, Target, TargetError, TargetKind, TargetState,
+    Volume, Who,
 };
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -63,7 +64,25 @@ impl Target for CastTarget {
             Protocol::AirPlay => (TargetKind::Airplay, Vec::new()),
         };
         can.splice(0..0, [Capability::Play, Capability::Pause, Capability::Seek, Capability::Stop]);
-        Description { name: targets::cut(self.found.name.clone()), kind, can, profile: None, device: None }
+        Description {
+            name: targets::cut(self.found.name.clone()),
+            kind,
+            can,
+            profile: None,
+            device: None,
+            browser: None,
+            system: None,
+        }
+    }
+
+    fn can_for(&self, who: &Who) -> Vec<Capability> {
+        let mut can = self.describe().can;
+        // Who may not see what plays may not move it or change its volume
+        // (control_device), so isn't offered either.
+        if self.casting().is_some_and(|c| c.hidden_from(&self.key, who.profile)) {
+            can.retain(|c| !matches!(c, Capability::Seek | Capability::Volume));
+        }
+        can
     }
 
     fn state(&self) -> TargetState {
@@ -105,7 +124,7 @@ impl Target for CastTarget {
                 Command::Volume { level: Some(level), muted: None | Some(false) } => {
                     casting.control_device(&self.key, Control::Volume(level), from).await
                 }
-                Command::Volume { .. } => Err(TargetError::Said(Text::new("casting.cantMute"))),
+                Command::Volume { .. } => Err(TargetError::Said(Refusal::NotSupported, Text::new("casting.cantMute"))),
                 other => Err(TargetError::NotSupported(other.needs())),
             }
         })
@@ -119,7 +138,12 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
         CastError::PairingNeeded => TargetError::PairingNeeded,
         CastError::Unreachable => TargetError::Unreachable,
         CastError::KeepsVolume => TargetError::NotSupported(Capability::Volume),
-        other => TargetError::Said(said(&other)),
+        CastError::NotFound => TargetError::Said(Refusal::NotFound, said(&err)),
+        CastError::TooMany(wait) => TargetError::Said(Refusal::TooMany(wait), said(&err)),
+        CastError::Store(_) => TargetError::Said(Refusal::Broken, said(&err)),
+        CastError::Failed(_) | CastError::Superseded | CastError::WrongPin | CastError::Invalid(_) => {
+            TargetError::Said(Refusal::Failed, said(&err))
+        }
     }
 }
 
@@ -186,6 +210,15 @@ impl Casting {
         TargetState { problem, ..TargetState::default() }
     }
 
+    /// Whether a cast plays or starts on the device of `key` that `profile`
+    /// may not see.
+    pub(crate) fn hidden_from(&self, key: &str, profile: Uuid) -> bool {
+        let state = self.state();
+        let playing = state.sessions.values().find(|live| live.device.key() == key).map(|live| &live.shown_to);
+        let starting = state.starting.get(key).map(|(_, starting)| &starting.shown_to);
+        playing.or(starting).is_some_and(|shown_to| !shown_to.contains(&profile))
+    }
+
     /// Casts `cast` from a remote: answers once it plays or fails, or once
     /// [`TAKEN_WITHIN`] has passed with it starting. A failure no one was
     /// told of (taken, or the remote gone) shows on the device.
@@ -228,7 +261,7 @@ impl Casting {
         match answer {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(err)) => Err(target_error(err)),
-            Err(_) => Err(TargetError::Said(said(&CastError::Failed("casting.failed.stopped")))),
+            Err(_) => Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.stopped")))),
         }
     }
 
@@ -265,9 +298,10 @@ impl Casting {
                 .find(|(_, live)| live.device.key() == key)
                 .map(|(id, live)| (*id, live.shown_to.contains(&from.profile)))
         };
-        let (session, sees) = session.ok_or_else(|| TargetError::Said(Text::new("casting.nothingPlays")))?;
+        let (session, sees) =
+            session.ok_or_else(|| TargetError::Said(Refusal::NotNow, Text::new("casting.nothingPlays")))?;
         if !sees && matches!(control, Control::Seek(_) | Control::Volume(_)) {
-            return Err(TargetError::Said(Text::new("casting.onlyWhoSees")));
+            return Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.onlyWhoSees")));
         }
         self.control(session, control).await.map_err(target_error)
     }

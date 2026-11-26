@@ -75,6 +75,9 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 - **Added by address**: an administrator can add a device by its IP address,
   for networks mDNS and SSDP don't cross (VLANs).
   The server checks it is a Cast, AirPlay or DLNA device and keeps it.
+  A look that finds it at a new address (its DHCP lease changed) keeps it
+  there: Settings → Network shows the new address, and it's where the
+  server tries after a restart.
 - **On or off**: casting to devices is a setting (Settings → Network). Off
   by default; the first-run setup asks whether to turn it on, explaining
   that the server will look for TVs on the network. While off, the server
@@ -99,7 +102,9 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   that something plays (no title, poster, work or place), in the device
   menu, its state over the remote socket and everywhere else a cast's
   state reaches a client; it may still pause, resume or stop it, as the
-  household's, but not move it or change its volume. Until profiles' limits (phase 1b), the catalog's rule is
+  household's, but not move it or change its volume, which the device's
+  listing doesn't offer it either (its `can` leaves out `seek` and
+  `volume` while what plays isn't that profile's to see). Until profiles' limits (phase 1b), the catalog's rule is
   every work it has. A profile can't cast what it can't see.
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
@@ -186,7 +191,11 @@ them by model, as Pley does. Each model is a device profile for playback:
   keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).
 - A wrong PIN answers `wrong_pin` (422). Wrong PINs: 5 in 15 minutes per
   device, then `too_many_requests`; a new PIN is shown at most every 3
-  seconds.
+  seconds. The server keeps the counts of 256 devices at most: with every
+  one recent, a device no longer listed loses its count first (the one
+  tried longest ago), since it can't be paired with until it's found
+  again; only when all 256 are listed devices' is pairing refused until
+  counts expire.
 - A device open to everyone on its network needs no PIN.
 
 ## DLNA TVs

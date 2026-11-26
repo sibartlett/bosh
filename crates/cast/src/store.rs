@@ -189,6 +189,23 @@ pub async fn add(db: &Db, id: Uuid, found: &Found, now: i64) -> Result<(), Store
     Ok(())
 }
 
+/// Keeps the device added as `id` at `address`, where a look found it
+/// since; unless another device added by address is kept there.
+pub async fn move_added(db: &Db, id: Uuid, address: SocketAddr) -> Result<(), StoreError> {
+    let address = address.to_string();
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE cast_devices SET address = ?1
+         WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM cast_devices WHERE address = ?1)",
+        address,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Forgets a device added by address: whether there was one.
 pub async fn forget_added(db: &Db, id: Uuid) -> Result<bool, StoreError> {
     let mut tx = db.write().await?;

@@ -308,10 +308,53 @@ impl Command {
     }
 }
 
-/// A target as described: everything but its id and state is fixed while
-/// it's registered.
+/// A player's browser, as a code its readers word: the name is the
+/// browser's own, the same in every language.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Browser {
+    Chrome,
+    Edge,
+    Firefox,
+    Opera,
+    Safari,
+}
+
+impl Browser {
+    /// The browser of `code`, as a player says it; `None` for one this
+    /// server doesn't know (a newer client's).
+    pub fn of(code: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(code.to_owned())).ok()
+    }
+}
+
+/// The system a player's browser runs on, as a code its readers word.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum System {
+    Iphone,
+    Ipad,
+    Android,
+    Chromeos,
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl System {
+    /// The system of `code`, as a player says it; `None` for one this
+    /// server doesn't know.
+    pub fn of(code: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(code.to_owned())).ok()
+    }
+}
+
+/// A target as described: everything but its id, state and (for a player
+/// that switched profile) its profile is fixed while it's registered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Description {
+    /// The name it was given; empty for none, when whoever reads it words
+    /// one, in their own language, from `browser` and `system`.
     pub name: String,
     pub kind: TargetKind,
     /// What it can be told to do.
@@ -322,6 +365,10 @@ pub struct Description {
     /// A player's own id for its device, as it plays with: its other tabs
     /// know it by this.
     pub device: Option<Uuid>,
+    /// A player's browser, where it said one this server knows.
+    pub browser: Option<Browser>,
+    /// The system its browser runs on, where it said one this server knows.
+    pub system: Option<System>,
 }
 
 /// Whether a target is listed to someone, and whether their commands reach
@@ -335,6 +382,27 @@ pub enum Reach {
     OtherProfile,
     /// Never listed, and never reached: as if it weren't there.
     Never,
+}
+
+/// What kind of refusal a target's own words ([`TargetError::Said`]) are,
+/// so a remote is given the code it would be given over HTTP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// What it was asked for isn't there, or isn't the sender's to see: a
+    /// title the profile may not see, a device that went.
+    NotFound,
+    /// It can't do that, however it's asked.
+    NotSupported,
+    /// It can't do that now: nothing plays there, say.
+    NotNow,
+    /// The sender may not: what plays isn't theirs to see.
+    NotAllowed,
+    /// It took the command and failed: the device didn't play it.
+    Failed,
+    /// Too many tries: the next may come after this long.
+    TooMany(std::time::Duration),
+    /// Something failed in the server: what it keeps couldn't be read.
+    Broken,
 }
 
 /// Why a command didn't reach its target.
@@ -360,11 +428,15 @@ pub enum TargetError {
     Unreachable,
     /// The target doesn't play that work.
     NotPlayable,
-    /// The target refused or failed: why, in the server's words, written
-    /// in the language of whoever reads them.
-    Said(i18n::Text),
-    /// The player refused or failed: why, in its own words.
+    /// The target refused or failed: what kind of refusal, and why, in the
+    /// server's words, written in the language of whoever reads them.
+    Said(Refusal, i18n::Text),
+    /// The player refused or failed: why, in its own words (a client that
+    /// gives no [`Reason`]).
     Failed(String),
+    /// The player refused, for a reason the server words for whoever reads
+    /// it.
+    Because(Reason),
 }
 
 impl std::fmt::Display for TargetError {
@@ -380,13 +452,36 @@ impl std::fmt::Display for TargetError {
             Self::PairingNeeded => f.write_str("the device wants pairing first"),
             Self::Unreachable => f.write_str("the device can't reach the server"),
             Self::NotPlayable => f.write_str("the target doesn't play that"),
-            Self::Said(why) => write!(f, "{why}"),
+            Self::Said(_, why) => write!(f, "{why}"),
             Self::Failed(why) => f.write_str(why),
+            Self::Because(reason) => write!(f, "the player refused: {reason:?}"),
         }
     }
 }
 
 impl std::error::Error for TargetError {}
+
+/// Why a player refused a command, as a code: the server words it in the
+/// language of the remote that sent the command.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// Nothing plays on it now.
+    NothingPlays,
+    /// It can't do that now.
+    CantNow,
+    /// The command came after its sender stopped waiting (`within_ms`), so
+    /// it wasn't carried out.
+    TooLate,
+}
+
+impl Reason {
+    /// The reason of `code`, as a player says it; `None` for one this
+    /// server doesn't know.
+    pub fn of(code: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(code.to_owned())).ok()
+    }
+}
 
 /// What [`Target::send`] gives back.
 pub type Sent<'a> = Pin<Box<dyn Future<Output = Result<(), TargetError>> + Send + 'a>>;
@@ -416,9 +511,22 @@ pub trait Target: Send + Sync + 'static {
         self.state()
     }
 
+    /// What `who` (whom it reaches) may tell it: a cast device doesn't
+    /// offer moving what plays, or its volume, to a profile that may not
+    /// see what plays. What it can do, by default.
+    fn can_for(&self, who: &Who) -> Vec<Capability> {
+        let _ = who;
+        self.describe().can
+    }
+
     /// Whether `who` sees it, and whether their commands reach it. A player
     /// is its account's ([`player_reach`]); a cast device the household's.
     fn reach(&self, who: &Who) -> Reach;
+
+    /// Another target was registered under its id in its place
+    /// ([`Targets::add`]): it's no longer listed or sent commands. Nothing,
+    /// by default.
+    fn replaced(&self) {}
 
     /// Carries out `command`, sent by `from` (whose profile a cast plays
     /// as). Answers once the command is passed on (a player) or taken (a
@@ -483,12 +591,22 @@ impl Targets {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Registers `target` under `id` (a new id: one made for it), until the
-    /// registration is dropped.
+    /// Registers `target` under `id`, until the registration is dropped. A
+    /// target registered under `id` already is replaced, and told
+    /// ([`Target::replaced`]); its registration no longer takes anything
+    /// away.
     pub fn add(&self, id: Uuid, target: Arc<dyn Target>) -> Registration {
-        self.all().insert(id, target);
+        let earlier = self.all().insert(id, target.clone());
         let _ = self.changes.send(Change::Changed(id));
-        Registration { targets: self.clone(), id }
+        if let Some(earlier) = earlier {
+            earlier.replaced();
+        }
+        Registration { targets: self.clone(), id, target }
+    }
+
+    /// Whether a target is registered under `id`.
+    pub fn taken(&self, id: Uuid) -> bool {
+        self.all().contains_key(&id)
     }
 
     /// Tells listeners `id`'s state changed.
@@ -507,15 +625,17 @@ impl Targets {
 
     fn listed(id: Uuid, target: &dyn Target, who: &Who) -> Option<Listed> {
         let reach = target.reach(who);
+        if reach == Reach::Never {
+            return None;
+        }
         // What another profile plays is that profile's to see: its limits
         // may hide the work from this one (accounts.md#limits).
         let state = if reach == Reach::Yes { target.state_for(who) } else { TargetState::default() };
-        (reach != Reach::Never).then(|| Listed {
-            id,
-            description: target.describe(),
-            state,
-            reachable: reach == Reach::Yes,
-        })
+        let mut description = target.describe();
+        if reach == Reach::Yes {
+            description.can = target.can_for(who);
+        }
+        Some(Listed { id, description, state, reachable: reach == Reach::Yes })
     }
 
     /// The targets `who` sees, by name.
@@ -554,6 +674,8 @@ impl Targets {
 pub struct Registration {
     targets: Targets,
     id: Uuid,
+    /// What it registered: a target that replaced it isn't taken away.
+    target: Arc<dyn Target>,
 }
 
 impl Registration {
@@ -569,7 +691,12 @@ impl Registration {
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        self.targets.all().remove(&self.id);
+        let mut all = self.targets.all();
+        if !all.get(&self.id).is_some_and(|t| Arc::ptr_eq(t, &self.target)) {
+            return;
+        }
+        all.remove(&self.id);
+        drop(all);
         let _ = self.targets.changes.send(Change::Gone(self.id));
     }
 }
@@ -601,6 +728,8 @@ mod tests {
                 can: self.can.clone(),
                 profile: Some(self.owner.profile),
                 device: None,
+                browser: None,
+                system: None,
             }
         }
         fn state(&self) -> TargetState {
@@ -672,6 +801,78 @@ mod tests {
         drop(registration);
         assert_eq!(changes.try_recv().unwrap(), Change::Gone(Uuid::from_u128(10)));
         assert!(targets.list(&SAM).is_empty());
+    }
+
+    #[test]
+    fn a_target_registered_in_anothers_place_isnt_taken_away_with_it() {
+        struct Told(Arc<Fake>, Arc<std::sync::atomic::AtomicBool>);
+        impl Target for Told {
+            fn describe(&self) -> Description {
+                self.0.describe()
+            }
+            fn state(&self) -> TargetState {
+                self.0.state()
+            }
+            fn reach(&self, who: &Who) -> Reach {
+                self.0.reach(who)
+            }
+            fn send(&self, command: Command, from: Who) -> Sent<'_> {
+                self.0.send(command, from)
+            }
+            fn replaced(&self) {
+                self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let targets = Targets::new();
+        let id = Uuid::from_u128(10);
+        let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let first = targets.add(id, Arc::new(Told(fake(SAM, "Old tab"), told.clone())));
+        assert!(targets.taken(id));
+        let mut changes = targets.changes();
+        let second = targets.add(id, fake(SAM, "New tab"));
+        assert!(told.load(std::sync::atomic::Ordering::SeqCst), "the one replaced is told");
+        assert_eq!(changes.try_recv().unwrap(), Change::Changed(id));
+        drop(first);
+        assert!(changes.try_recv().is_err(), "nothing went");
+        assert_eq!(targets.list(&SAM)[0].description.name, "New tab");
+        drop(second);
+        assert_eq!(changes.try_recv().unwrap(), Change::Gone(id));
+        assert!(!targets.taken(id));
+    }
+
+    #[test]
+    fn what_a_target_offers_is_its_reachers_own() {
+        struct Narrow(Arc<Fake>);
+        impl Target for Narrow {
+            fn describe(&self) -> Description {
+                self.0.describe()
+            }
+            fn can_for(&self, who: &Who) -> Vec<Capability> {
+                if *who == SAM { self.0.can.clone() } else { vec![Capability::Pause] }
+            }
+            fn state(&self) -> TargetState {
+                self.0.state()
+            }
+            fn reach(&self, _: &Who) -> Reach {
+                Reach::Yes
+            }
+            fn send(&self, command: Command, from: Who) -> Sent<'_> {
+                self.0.send(command, from)
+            }
+        }
+        let targets = Targets::new();
+        let _a = targets.add(Uuid::from_u128(10), Arc::new(Narrow(fake(SAM, "Living room TV"))));
+        assert_eq!(targets.list(&SAM)[0].description.can.len(), 3);
+        assert_eq!(targets.list(&SAMS_CHILD)[0].description.can, vec![Capability::Pause]);
+    }
+
+    #[test]
+    fn codes_a_newer_client_sends_arent_known() {
+        assert_eq!(Browser::of("firefox"), Some(Browser::Firefox));
+        assert_eq!(System::of("chromeos"), Some(System::Chromeos));
+        assert_eq!(Reason::of("too_late"), Some(Reason::TooLate));
+        assert_eq!(Browser::of("netscape"), None);
+        assert_eq!(Reason::of(""), None);
     }
 
     #[test]
