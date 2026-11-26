@@ -4,72 +4,91 @@
 // leaves to the browser to place are raised above them; once the controls
 // hide, they go back down. Cues their file places itself stay where it
 // put them.
+//
+// The lift is in px, measured from the controls, so it holds whatever a
+// cue's length and the subtitles' size. A browser with `lineAlign` (Firefox,
+// Safari) anchors each cue's bottom there; one without (Chrome) moves its
+// text-track box up instead (player.css, `--p-cue-lift`).
 
 /** The cue settings this moves: VTTCue's, or a stand-in's in tests. */
 export interface Liftable {
   line: number | "auto";
   snapToLines: boolean;
+  lineAlign: "start" | "center" | "end";
 }
 
 /** Room between a raised cue and the controls, in px. */
 const ROOM_PX = 8;
+/** The most of the picture a lift takes: a cue stays on it. */
+const AT_MOST = 0.9;
 
 /** Whether the browser placed each cue: those a file placed are left alone. */
 const placedByBrowser = new WeakMap<Liftable, boolean>();
 
+/** Whether the browser anchors a cue by its bottom (`lineAlign`); Chrome doesn't. */
+export function alignsCues(): boolean {
+  return typeof VTTCue !== "undefined" && "lineAlign" in VTTCue.prototype;
+}
+
 /**
- * Places `cue` `lines` lines of subtitles up from where the browser puts
- * it, or, at 0, where the browser puts it. Lines, not a share of the
- * picture: a cue's bottom stays on a line whatever its length, in every
- * browser (Chrome has no `lineAlign`). Settings are written only where
+ * Places `cue` with its bottom `clear` of the way up the picture (0–1),
+ * or, at 0, where the browser puts it. Settings are written only where
  * they change, so a cue showing isn't drawn again for nothing.
  */
-export function liftCue(cue: Liftable, lines: number) {
+export function liftCue(cue: Liftable, clear: number) {
   let own = placedByBrowser.get(cue);
   if (own === undefined) {
     own = cue.line === "auto";
     placedByBrowser.set(cue, own);
   }
   if (!own) return;
-  // -1 is the bottom line; each line up is one less.
-  const line = lines > 0 ? -1 - lines : "auto";
-  if (!cue.snapToLines) cue.snapToLines = true;
-  if (cue.line !== line) cue.line = line;
+  if (clear > 0) {
+    const line = Math.round((1 - Math.min(clear, AT_MOST)) * 1000) / 10;
+    if (cue.snapToLines) cue.snapToLines = false;
+    if (cue.lineAlign !== "end") cue.lineAlign = "end";
+    if (cue.line !== line) cue.line = line;
+  } else {
+    if (cue.line !== "auto") cue.line = "auto";
+    if (!cue.snapToLines) cue.snapToLines = true;
+    if (cue.lineAlign !== "start") cue.lineAlign = "start";
+  }
 }
 
 /**
  * Keeps every cue of `video`'s text tracks clear of `controls` while
- * `lifted`: on the cues there now, and on each one as it comes to show.
- * Returns what undoes the listening.
+ * `lifted`: on the cues there now, on each one as it comes to show, and
+ * as the window changes size. Returns what undoes it.
  */
-export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | null, lifted: boolean): () => void {
-  // A line of subtitles' height, in the person's size: measured, as the
-  // browser draws cues in it (player.css's `.p-cue-probe`).
-  const probe = document.createElement("span");
-  probe.className = "p-cue-probe";
-  probe.setAttribute("aria-hidden", "true");
-  probe.textContent = "M";
-  video.parentElement?.append(probe);
-  const clear = () => {
-    if (!lifted || !controls) return 0;
+export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | null, lifted: boolean, aligns = alignsCues()): () => void {
+  /** How far up, in px, and the picture's height. */
+  const measure = () => {
+    const height = video.getBoundingClientRect().height;
+    if (!lifted || !controls || height <= 0) return { by: 0, height };
     // The controls' top, measured from the video's bottom, and a little room.
     const from = video.getBoundingClientRect().bottom - controls.getBoundingClientRect().top;
-    const line = probe.getBoundingClientRect().height;
-    return from > 0 && line > 0 ? Math.ceil((from + ROOM_PX) / line) : 0;
+    return { by: from > 0 ? Math.min(from + ROOM_PX, height * AT_MOST) : 0, height };
   };
+  if (!aligns) {
+    // The text-track box moves up as a whole (player.css).
+    const place = () => video.style.setProperty("--p-cue-lift", `${measure().by}px`);
+    place();
+    globalThis.addEventListener("resize", place);
+    return () => {
+      globalThis.removeEventListener("resize", place);
+      video.style.removeProperty("--p-cue-lift");
+    };
+  }
+  const tracks = video.textTracks;
+  if (!tracks) return () => {};
   const place = (cues: TextTrackCueList | null) => {
     if (!cues) return;
-    const by = clear();
+    const { by, height } = measure();
+    const clear = height > 0 ? by / height : 0;
     for (let i = 0; i < cues.length; i++) {
       const cue = cues[i];
-      if (cue && "line" in cue) liftCue(cue as unknown as Liftable, by);
+      if (cue && "line" in cue) liftCue(cue as unknown as Liftable, clear);
     }
   };
-  const tracks = video.textTracks;
-  if (!tracks) {
-    probe.remove();
-    return () => {};
-  }
   const placeAll = () => {
     for (let i = 0; i < tracks.length; i++) place(tracks[i]?.cues ?? null);
   };
@@ -94,7 +113,6 @@ export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | n
   tracks.addEventListener?.("addtrack", onTrack);
   globalThis.addEventListener("resize", placeAll);
   return () => {
-    probe.remove();
     for (const track of listening) track.removeEventListener("cuechange", onCue);
     tracks.removeEventListener?.("addtrack", onTrack);
     globalThis.removeEventListener("resize", placeAll);

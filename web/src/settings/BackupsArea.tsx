@@ -59,6 +59,8 @@ export function BackupsArea() {
   const restoring = data?.restoring ?? null;
   useEffect(() => {
     if (target) return;
+    // Only as read now, not a stage left from a restore of this page's that failed.
+    if (page.isFetching) return;
     if (restoring && !following) {
       setFollowing(true);
       setStopped(false);
@@ -66,7 +68,7 @@ export function BackupsArea() {
       setFollowing(false);
       setStopped(true);
     }
-  }, [restoring, following, target, page.isSuccess]);
+  }, [restoring, following, target, page.isSuccess, page.isFetching]);
   // Back up now's end: a backup that wasn't listed before, or a new failure;
   // or, failing both, the run seen under way and over.
   useEffect(() => {
@@ -189,6 +191,7 @@ export function BackupsArea() {
           onClose={() => setFile(false)}
           onChecked={(uploaded: Uploaded) => {
             setFile(false);
+            setStopped(false);
             setTarget({ upload: uploaded });
           }}
         />

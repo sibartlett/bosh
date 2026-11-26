@@ -26,7 +26,6 @@ import {
   waitForRestart,
   type BackupEntry,
   type BackupFacts,
-  type BackupsPage,
   type Uploaded,
 } from "./backups";
 import { asError } from "./common";
@@ -58,8 +57,9 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
     // Back to the question, which says what went wrong; an upload the
     // server no longer has (it restarted, or another replaced it) is chosen again.
     onError: (error, sent) => {
-      // It stopped: the stage the page last heard is over, whether or not the event comes.
-      client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) => (page ? { ...page, restoring: null } : page));
+      // The stage the page last heard may be over: read again, past any
+      // read still on its way, rather than following a stage that's gone.
+      void client.cancelQueries({ queryKey: backupsQuery.queryKey }).then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and waits for the server.
       if (error instanceof Failure && error.status === 0) {
