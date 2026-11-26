@@ -1,1 +1,26 @@
-{}
+{
+  "departments": {
+    "acting": "Acting",
+    "directing": "Directing",
+    "writing": "Writing",
+    "producing": "Producing",
+    "music": "Music"
+  },
+  "as": "as {{characters}}",
+  "cast": "Cast",
+  "search": "Search",
+  "notFound": {
+    "title": "Nobody by that name here",
+    "body": "They may have been removed from the work they were in, or the address is out of date."
+  },
+  "all": "All",
+  "born": "Born {{date}}",
+  "died": "Died {{date}}",
+  "inYourLibraries": "In your libraries <count/>",
+  "titles_one": "{{shown}} title",
+  "titles_other": "{{shown}} titles",
+  "showWorkIn": "Show their work in",
+  "less": "Less",
+  "more": "More",
+  "unavailable": "Unavailable"
+}

@@ -5,8 +5,11 @@
 // the jobs that narrow the list, with counts, kept in the address.
 import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
+import { count, date as formatDate } from "./format";
+import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, Picture } from "./browse";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale } from "./ui";
@@ -17,16 +20,10 @@ type PersonDetail = components["schemas"]["PersonDetail"];
 type PersonWork = components["schemas"]["PersonWorkInfo"];
 type Photo = components["schemas"]["PhotoInfo"];
 
-/** The jobs a person's work is chosen by, in the order the choice lists them. */
-const departments = [
-  ["acting", "Acting"],
-  ["directing", "Directing"],
-  ["writing", "Writing"],
-  ["producing", "Producing"],
-  ["music", "Music"],
-] as const;
+/** The jobs a person's work is chosen by, in the order the choice lists them; their names are `person:departments`. */
+const departments = ["acting", "directing", "writing", "producing", "music"] as const;
 
-type Department = (typeof departments)[number][0];
+type Department = (typeof departments)[number];
 
 /** The department a role is in. */
 function departmentOf(role: string): Department {
@@ -42,8 +39,7 @@ function departmentOf(role: string): Department {
 
 /** What a role's department is called: "Acting", for a search's person card too. */
 export function knownAs(role: string): string {
-  const key = departmentOf(role);
-  return departments.find(([k]) => k === key)?.[1] ?? "Acting";
+  return t(`person:departments.${departmentOf(role)}`);
 }
 
 /** Their departments, most works first: what they're known for. */
@@ -55,8 +51,8 @@ function knownFor(works: PersonWork[]): [Department, string, number][] {
     }
   }
   return departments
-    .filter(([key]) => counts.has(key))
-    .map(([key, label]): [Department, string, number] => [key, label, counts.get(key) ?? 0])
+    .filter((key) => counts.has(key))
+    .map((key): [Department, string, number] => [key, t(`person:departments.${key}`), counts.get(key) ?? 0])
     .sort((a, b) => b[2] - a[2]);
 }
 
@@ -65,7 +61,7 @@ function partIn(work: PersonWork): string {
   const acted = work.roles.filter((r) => r.role === "cast");
   const jobs = work.roles.filter((r) => r.role !== "cast").map((r) => roleWord(r.role));
   const characters = acted.map((r) => r.character).filter(Boolean);
-  const playing = acted.length === 0 ? "" : characters.length > 0 ? `as ${characters.join(" / ")}` : "Cast";
+  const playing = acted.length === 0 ? "" : characters.length > 0 ? t("person:as", { characters: characters.join(" / ") }) : t("person:cast");
   return [playing, [...new Set(jobs)].join(", ")].filter(Boolean).join(" · ");
 }
 
@@ -73,7 +69,7 @@ function partIn(work: PersonWork): string {
 function longDate(date: string): string {
   const day = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(day.getTime())) return date;
-  return new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(day);
+  return formatDate(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
 /** A round photo, or their initials. */
@@ -94,12 +90,13 @@ export function PersonPage() {
 
 function Person({ id, role }: { id: string; role?: string }) {
   const location = useLocation();
+  const { t } = useTranslation("person");
   const person = useQuery({
     queryKey: ["person", id],
     queryFn: () => call(api.GET("/api/v1/people/{id}", { params: { path: { id } } })),
   });
   // Back to where they came from; a visit by address goes back to Search.
-  const from = (location.state as { from?: { href: string; label: string } } | null)?.from ?? { href: "/search", label: "Search" };
+  const from = (location.state as { from?: { href: string; label: string } } | null)?.from ?? { href: "/search", label: t("search") };
   const back = (
     <Link className="back" to={from.href}>
       <Icon name="left" />
@@ -108,8 +105,8 @@ function Person({ id, role }: { id: string; role?: string }) {
   );
   if (person.error instanceof Failure && person.error.status === 404) {
     return (
-      <EmptyState icon="search" title="Nobody by that name here" level={1} action={<Link to="/search">Search</Link>}>
-        They may have been removed from the work they were in, or the address is out of date.
+      <EmptyState icon="search" title={t("notFound.title")} level={1} action={<Link to="/search">{t("search")}</Link>}>
+        {t("notFound.body")}
       </EmptyState>
     );
   }
@@ -137,17 +134,18 @@ function Person({ id, role }: { id: string; role?: string }) {
 function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
   // A choice keeps the way back.
   const state: unknown = useLocation().state;
+  const { t } = useTranslation("person");
   const roles = knownFor(person.works);
   const total = person.works.length;
   // The choice holds only the jobs that narrow the list: one in every
   // title adds nothing, and names the first choice instead.
   const narrowing = roles.filter(([, , n]) => n < total);
   const whole = roles.filter(([, , n]) => n === total);
-  const allLabel = whole.length === 1 && whole[0] ? whole[0][1] : "All";
+  const allLabel = whole.length === 1 && whole[0] ? whole[0][1] : t("all");
   const chosen = narrowing.some(([key]) => key === role) ? role : "all";
   const works = person.works.filter((w) => chosen === "all" || w.roles.some((r) => departmentOf(r.role) === chosen));
-  const born = person.born ? `Born ${longDate(person.born)}` : null;
-  const died = person.died ? `Died ${longDate(person.died)}` : null;
+  const born = person.born ? t("born", { date: longDate(person.born) }) : null;
+  const died = person.died ? t("died", { date: longDate(person.died) }) : null;
   const base = `/people/${person.id}`;
   return (
     <>
@@ -175,10 +173,14 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
       <section className="person-works" aria-labelledby="works-title">
         <div className="person-works-head">
           <h2 id="works-title">
-            In your libraries <span className="credit-count">{total === 1 ? "1 title" : `${total} titles`}</span>
+            <Trans
+              t={t}
+              i18nKey="inYourLibraries"
+              components={{ count: <span className="credit-count">{t("titles", { count: total, shown: count(total) })}</span> }}
+            />
           </h2>
           {narrowing.length > 0 && (
-            <nav className="section-links person-roles" aria-label="Show their work in">
+            <nav className="section-links person-roles" aria-label={t("showWorkIn")}>
               {[["all", allLabel, total] as const, ...narrowing].map(([key, label, n]) => (
                 <Link key={key} to={key === "all" ? base : `${base}/${key}`} state={state} replace aria-current={key === chosen ? "page" : undefined}>
                   {label}
@@ -202,6 +204,7 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
 
 /** Three lines of their story, and More when the clamp hides some. */
 function Biography({ text }: { text: string }) {
+  const { t } = useTranslation("person");
   const [open, setOpen] = useState(false);
   const [clamped, setClamped] = useState(false);
   const bio = useRef<HTMLParagraphElement>(null);
@@ -224,7 +227,7 @@ function Biography({ text }: { text: string }) {
       </p>
       {(clamped || open) && (
         <button type="button" className="link-button" aria-controls="person-bio" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Less" : "More"}
+          {open ? t("less") : t("more")}
         </button>
       )}
     </div>
@@ -235,7 +238,7 @@ function Biography({ text }: { text: string }) {
 function WorkCard({ work: credit }: { work: PersonWork }) {
   const { work } = credit;
   const part = partIn(credit);
-  const label = [work.title, work.year, part, work.available ? null : "Unavailable"].filter((x) => x != null && x !== "").join(", ");
+  const label = [work.title, work.year, part, work.available ? null : t("person:unavailable")].filter((x) => x != null && x !== "").join(", ");
   return (
     <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
       <span className="cover">

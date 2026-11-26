@@ -1,6 +1,7 @@
 // The browsing pieces (DESIGN.md#poster, #shelf-and-grid): posters and
 // the rows and grids they sit in, and skeletons in their shapes.
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
@@ -50,6 +51,7 @@ export function Picture(props: { src: string; className?: string; width?: number
  * (mockups/web/states.js, the placeholder entry).
  */
 export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
+  const { t } = useTranslation("browse");
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
   const unidentified = work.origin === "unidentified";
@@ -57,15 +59,10 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
   const waiting = unidentified && known === true;
   // Just found says most while the scan runs; then whether it waits for a
   // match, or is titled as its files' names say until it's matched.
-  const note =
-    arriving && !work.poster
-      ? "Just found"
-      : waiting
-        ? "Not matched yet"
-        : unidentified && known === false
-          ? "Details on the way"
-          : null;
-  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", note ? note.toLowerCase() : arriving ? "just found" : null].filter(Boolean);
+  const noted = arriving && !work.poster ? "justFound" : waiting ? "notMatchedYet" : unidentified && known === false ? "onTheWay" : null;
+  const note = noted && t(`poster.notes.${noted}`);
+  const said = noted ?? (arriving ? "justFound" : null);
+  const states = [work.watched ? t("poster.watched") : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
@@ -86,17 +83,17 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
         {waiting && (
           <span className="state-badge match">
             <Icon name="match" />
-            Not matched
+            {t("poster.notMatched")}
           </span>
         )}
         {(work.watched || !work.available) && (
           <span className="badges">
             {work.watched && (
-              <span className="badge watched" title="Watched">
+              <span className="badge watched" title={t("poster.watched")}>
                 <Icon name="check" />
               </span>
             )}
-            {!work.available && <span className="badge state">Unavailable</span>}
+            {!work.available && <span className="badge state">{t("poster.unavailable")}</span>}
           </span>
         )}
         {place !== null && (
@@ -125,6 +122,7 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
  */
 export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; children: ReactNode }) {
   const id = useId();
+  const { t } = useTranslation("browse");
   const row = useRef<HTMLDivElement>(null);
   const [can, setCan] = useState({ back: false, on: false });
   // More works arriving may make it overflow, as a resize may.
@@ -151,10 +149,10 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}
         {(can.back || can.on) && (
           <span className="shelf-controls">
-            <button type="button" aria-label={`Back in ${props.title}`} title="Back" disabled={!can.back} onClick={() => move(-1)}>
+            <button type="button" aria-label={t("shelf.backIn", { title: props.title })} title={t("shelf.back")} disabled={!can.back} onClick={() => move(-1)}>
               <Icon name="left" />
             </button>
-            <button type="button" aria-label={`On in ${props.title}`} title="On" disabled={!can.on} onClick={() => move(1)}>
+            <button type="button" aria-label={t("shelf.onIn", { title: props.title })} title={t("shelf.on")} disabled={!can.on} onClick={() => move(1)}>
               <Icon name="right" />
             </button>
           </span>

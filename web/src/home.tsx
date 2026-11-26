@@ -7,6 +7,7 @@
 // (shell/events.tsx).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
@@ -24,6 +25,7 @@ export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api
 const known = new Set<string>(["continue_watching", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
+  const { t } = useTranslation("home");
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
@@ -34,7 +36,7 @@ export function HomePage({ me }: { me: Me }) {
   if (!home.data || !libraries.data) {
     return (
       <div className="home" aria-busy="true">
-        <h1 className="sr-only">Home</h1>
+        <h1 className="sr-only">{t("title")}</h1>
         <Skeleton className="hero" />
         <ShelfSkeleton />
       </div>
@@ -54,12 +56,10 @@ export function HomePage({ me }: { me: Me }) {
   if (libraries.data.items.length === 0) {
     return (
       <div className="home">
-        <h1 className="sr-only">Home</h1>
+        <h1 className="sr-only">{t("title")}</h1>
         {stale}
-        <EmptyState icon="libraries" title="Nothing to watch yet" action={isAdmin(me) && <AddLibrary kind="primary" />}>
-          {isAdmin(me)
-            ? "Add a library from a folder of films on this server, and Bosh reads it."
-            : "Libraries come from whoever runs this server. Ask them to add one."}
+        <EmptyState icon="libraries" title={t("noLibraries.title")} action={isAdmin(me) && <AddLibrary kind="primary" />}>
+          {isAdmin(me) ? t("noLibraries.admin") : t("noLibraries.member")}
         </EmptyState>
       </div>
     );
@@ -67,11 +67,11 @@ export function HomePage({ me }: { me: Me }) {
   if (rows.length === 0) {
     return (
       <div className="home">
-        <h1 className="sr-only">Home</h1>
+        <h1 className="sr-only">{t("title")}</h1>
         {stale}
         <HomeScanStatus me={me} />
-        <EmptyState icon="movie" title="Nothing here yet" action={isAdmin(me) && <AddLibrary />}>
-          Works arrive here as their libraries are read. A first look takes a few minutes.
+        <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
+          {t("empty.body")}
         </EmptyState>
       </div>
     );
@@ -80,7 +80,7 @@ export function HomePage({ me }: { me: Me }) {
   const hero = first?.kind === "continue_watching" ? first.items[0] : undefined;
   return (
     <div className="home">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="sr-only">{t("title")}</h1>
       {stale}
       <HomeScanStatus me={me} />
       {hero && <Hero work={hero} />}
@@ -100,13 +100,13 @@ export function HomePage({ me }: { me: Me }) {
   );
 }
 
-/** A library row's link to the whole library: "All movies", for a movie library. */
-const allOf: Record<string, string> = { movies: "All movies", shows: "All shows" };
-
 function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
+  const { t } = useTranslation("home");
   const libraries = useQuery(librariesQuery);
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
-  const more = row.library ? { to: `/libraries/${row.library}`, label: (kind && allOf[kind]) || "See all" } : undefined;
+  // A library row's link to the whole library: "All movies", for a movie library.
+  const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");
+  const more = row.library ? { to: `/libraries/${row.library}`, label } : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (
@@ -126,6 +126,7 @@ type Removed = { work: string; title: string } | { undone: true } | { problem: s
  */
 function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
   const client = useQueryClient();
+  const { t } = useTranslation("home");
   const [removed, setRemoved] = useState<Removed | null>(null);
   // Where focus goes once the row has drawn: a work, "" for Undo, or the note.
   const [focusNext, setFocusNext] = useState<string | null>(null);
@@ -183,18 +184,18 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
     <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
       {removed && "work" in removed && (
         <>
-          Removed <bdi>{removed.title}</bdi>.{" "}
+          <Trans t={t} i18nKey="continue.removed" components={{ title: <bdi>{removed.title}</bdi> }} />{" "}
           <button
             ref={undoButton}
             type="button"
             className="link-button"
             onClick={() => putBack(removed.work)}
           >
-            Undo
+            {t("continue.undo")}
           </button>
         </>
       )}
-      {removed && "undone" in removed && "Put back."}
+      {removed && "undone" in removed && t("continue.putBack")}
       {removed && "problem" in removed && removed.problem}
     </p>
   );
@@ -207,8 +208,8 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
             <button
               type="button"
               className="resume-hide"
-              aria-label={`Remove ${work.title} from Continue Watching`}
-              title="Remove from Continue Watching"
+              aria-label={t("continue.removeTitle", { title: work.title })}
+              title={t("continue.remove")}
               onClick={() => {
                 const next = items[i + 1] ?? items[i - 1];
                 takeOff(work, next?.id ?? "");
@@ -229,9 +230,10 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
  * and a quiet Details.
  */
 function Hero({ work }: { work: WorkInfo }) {
+  const { t } = useTranslation("home");
   const runtime = work.resume?.duration_ms ? duration(work.resume.duration_ms) : null;
   return (
-    <section className="hero" aria-label={`Continue ${work.title}`}>
+    <section className="hero" aria-label={t("hero.continue", { title: work.title })}>
       {work.backdrop && <Picture className="backdrop" src={work.backdrop.address} eager />}
       <div className="hero-copy">
         <h2 className="hero-title">
@@ -248,7 +250,7 @@ function Hero({ work }: { work: WorkInfo }) {
         <div className="hero-actions">
           <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} onArt />
           <Link className="detail-link" to={`/works/${work.id}`}>
-            Details
+            {t("hero.details")}
           </Link>
         </div>
       </div>

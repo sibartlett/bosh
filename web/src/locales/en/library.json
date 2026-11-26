@@ -1,1 +1,16 @@
-{}
+{
+  "noSuchLibrary": "There's no such library",
+  "askingForScan": "Asking for a scan…",
+  "scanNow": "Scan now",
+  "scanning": "Scanning; works arrive here as it finds them.",
+  "scanQueued": "A scan is queued; works arrive here as it finds them.",
+  "titles_one": "{{shown}} title",
+  "titles_other": "{{shown}} titles",
+  "empty": {
+    "title": "Nothing here yet",
+    "admin": "Its works arrive as its folders are read. Scan now if you've just added files.",
+    "member": "Its works arrive as its folders are read."
+  },
+  "loadingMore": "Loading more…",
+  "showMore": "Show more"
+}

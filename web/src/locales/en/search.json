@@ -1,1 +1,35 @@
-{}
+{
+  "searching": "Searching for “{{query}}”",
+  "noMatches": {
+    "title": "No matches for “{{query}}”",
+    "edit": "Edit search",
+    "home": "Go to Home",
+    "hint": "Try a few words from a film's name, its year, or someone in it."
+  },
+  "kinds": {
+    "movies": "Movies",
+    "titles": "Titles",
+    "people": "People",
+    "all": "All"
+  },
+  "matches_one": "{{shown}} match",
+  "matches_other": "{{shown}} matches",
+  "results": "Results for “<query/>”",
+  "someOf": "{{shown}} of {{matches}}",
+  "show": "Show",
+  "titles_one": "{{shown}} title",
+  "titles_other": "{{shown}} titles",
+  "title": "Search",
+  "person": {
+    "label": "{{name}}, {{known}}, {{works}}",
+    "line": "{{known}} · {{works}}"
+  },
+  "start": {
+    "hint": "Type in the search field above: a film's name, or a few words of it.",
+    "recent": "Recent searches",
+    "clearAll": "Clear all",
+    "removeQuery": "Remove “{{query}}” from recent searches",
+    "remove": "Remove",
+    "browse": "Browse"
+  }
+}
