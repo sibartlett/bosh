@@ -361,8 +361,11 @@ pub(crate) struct Attempts {
 #[must_use]
 pub(crate) struct Counted<'a> {
     accounts: &'a Accounts,
-    take_back: Option<Box<dyn FnOnce(&mut Attempts) + Send + 'a>>,
+    take_back: Option<TakeBack<'a>>,
 }
+
+/// What takes a [`Counted`] attempt back.
+type TakeBack<'a> = Box<dyn FnOnce(&mut Attempts) + Send + 'a>;
 
 impl Counted<'_> {
     /// It was wrong: it stays counted.
