@@ -8,11 +8,18 @@ import type { components } from "../schema";
 export type Profile = components["schemas"]["ProfileView"];
 export type Account = components["schemas"]["AccountView"];
 export type Session = components["schemas"]["SessionView"];
+export type Apps = components["schemas"]["AppsView"];
+export type JellyfinApp = components["schemas"]["JellyfinAppView"];
+export type AppPassword = components["schemas"]["AppPasswordView"];
 export type Pick = components["schemas"]["PickView"];
 export type Role = components["schemas"]["RoleName"];
 export type Subtitles = components["schemas"]["SubtitlesName"];
 
-/** Account's areas: every profile has the first group (Quick Connect too); the account's main profile, both. */
+/**
+ * Account's areas: every profile has the first group (Quick Connect too); the account's main profile, both.
+ * Apps and devices is every profile's: the main profile's lists the account's, another profile's its own,
+ * so it's listed in the first group for a profile that isn't the main one.
+ */
 export type AreaId = "profile" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
 
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
@@ -21,14 +28,27 @@ export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
 ];
 
 /** The areas a later phase brings: their place is kept, with what comes. */
-export const later = new Set<AreaId>(["notifications", "apps", "data"]);
+export const later = new Set<AreaId>(["notifications", "data"]);
+
+/** Every profile's, wherever it's listed. */
+const everyones = new Set<AreaId>(["apps"]);
+
+/** A group's areas for who's signed in: a profile that isn't the main one has its own, in the first group. */
+export function areasOf(me: Me, group: (typeof groups)[number]): AreaId[] {
+  if (me.profile.main) return group.areas;
+  if (group.id === "you") return [...group.areas, ...[...everyones]];
+  return [];
+}
 
 /** Whether the area is there for who's signed in: a profile that isn't the main one has only its own. */
 export function opens(me: Me, area: string | undefined): area is AreaId {
-  const group = groups.find((g) => g.areas.includes(area as AreaId));
-  if (!group) return false;
-  return group.id === "you" || me.profile.main;
+  return groups.some((group) => areasOf(me, group).includes(area as AreaId));
 }
+
+export const appsQuery = {
+  queryKey: ["account", "apps"],
+  queryFn: () => call(api.GET("/api/v1/account/apps")),
+};
 
 export function roleName(role: Role): string {
   return t(`common:roles.${role}`);

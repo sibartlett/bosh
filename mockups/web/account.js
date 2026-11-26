@@ -26,8 +26,8 @@
     ],
     apps: [
       { id: 'a1', kind: 'grant', name: 'Couch Remote', by: 'An app by another developer', profile: 'simon', scopes: 'See libraries, play, control players', approved: 'Simon', first: '2026-11-10T19:00', last: '2026-11-24T20:15' },
-      { id: 'a2', kind: 'jellyfin', name: 'Infuse', by: 'Living Room Apple TV', profile: 'simon', scopes: 'A Jellyfin app', approved: 'Quick Connect, as Simon', first: '2026-10-14T20:00', last: '2026-11-23T21:10' },
-      { id: 'a3', kind: 'jellyfin', name: 'Swiftfin', by: "Alex's iPad", profile: 'alex', scopes: 'A Jellyfin app', approved: 'Quick Connect, as Alex', first: '2026-10-22T08:00', last: '2026-11-20T16:45' },
+      { id: 'a2', kind: 'jellyfin', name: 'Infuse', by: 'Living Room Apple TV', profile: 'simon', scopes: 'A Jellyfin app', approved: 'Approved by Simon with Quick Connect', first: '2026-10-14T20:00', last: '2026-11-23T21:10' },
+      { id: 'a3', kind: 'jellyfin', name: 'Swiftfin', by: "Alex's iPad", profile: 'alex', scopes: 'A Jellyfin app', approved: 'Approved by Simon with Quick Connect', first: '2026-10-22T08:00', last: '2026-11-20T16:45' },
       { id: 'a4', kind: 'password', name: 'Home Assistant', by: 'App password', profile: 'simon', scopes: 'Signs in to Jellyfin apps', approved: 'Simon', first: '2026-11-02T11:30', last: '2026-11-24T06:00' },
       { id: 'a5', kind: 'tool', name: 'Kometa', by: 'Tool token · the Plex-compatible API', profile: 'simon', scopes: 'See libraries, manage metadata', approved: 'Simon', first: '2026-10-30T22:00', last: '2026-11-24T03:00', recent: false },
     ],
@@ -37,17 +37,20 @@
   const prefsOf = id => S.prefs[id] ||= { language: 'The server’s (English)', audio: 'The original language', subs: id === 'kids' ? 'always' : 'foreign', subLang: 'English', pic: false };
   const libOrder = () => S.order ||= serverSample.libraries.map(l => ({ id: l.id, shown: true }));
 
+  // Apps and devices is every profile's: the main profile's lists the
+  // account's, another profile's its own, in its You group.
+  const appsItem = ['apps', 'Apps and devices', 'Jellyfin apps and app passwords.'];
   const sections = [
-    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.']]],
-    ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], ['apps', 'Apps and devices', 'Apps, Jellyfin apps and app passwords.', 'main'], ['data', 'Your data', 'Download it.', 'later']]],
+    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.'], [...appsItem, 'others']]],
+    ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], [...appsItem, 'main'], ['data', 'Your data', 'Download it.', 'later']]],
   ];
   // A profile that isn't the main one has only its own pages.
-  const allowed = s => isMain() || ['profile', 'notifications', 'quick-connect'].includes(s[0]);
+  const allowed = s => s[3] === 'others' ? !isMain() : isMain() || ['profile', 'notifications', 'quick-connect'].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections.map(([g, items], i) => {
       const shown = items.filter(allowed);
       return shown.length ? `<p class="nav-group" id="acc-group-${i}">${g}</p><ul aria-labelledby="acc-group-${i}">${shown.map(([id, name, line, tag]) => `<li><a href="#account/${id}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}${tag === 'later' ? `<span class="nav-later">${svg('clock')}<span class="adm-sr">, a later phase</span></span>` : ''}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>` : '';
-    }).join('')}${isMain() ? '' : `<p class="acc-owned">${esc(possessive(mainOf(myAccount()).name))} profile looks after the account's sign-in, sessions and apps.</p>`}</nav>`;
+    }).join('')}${isMain() ? '' : `<p class="acc-owned">${esc(possessive(mainOf(myAccount()).name))} profile looks after the account's sign-in and sessions, and every profile's apps.</p>`}</nav>`;
   }
   const head = (title, line, back = ['#account', 'Account'], extra = '') => `<header class="area-head"><a class="area-back phone-only" href="${back[0]}">${svg('left')}${back[1]}</a><div class="area-title"><h1 tabindex="-1">${esc(title)}</h1>${extra}</div>${line ? `<p class="area-line">${line}</p>` : ''}</header>${S.flash ? `<p class="notice done flash" role="status">${svg('check')}<span>${S.flash}</span></p>` : ''}`;
   const saved = key => `<span class="saved-note" id="saved-acc-${key}" hidden>${svg('check')}Saved</span>`;
@@ -234,10 +237,10 @@
       ['password', 'App passwords', 'For apps that ask only for a name and password. Each works in Jellyfin apps only, for one profile.'],
       ...(isAdmin() ? [['tool', 'Tool tokens', 'For tools like Kometa. Only administrators make them; a password change leaves them signed in.']] : []),
     ];
-    const row = x => `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === 'tool' ? 'chip' : x.kind === 'password' ? 'key' : x.kind === 'jellyfin' ? 'tv' : 'phone')}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || 'Simon')} · ${esc(x.scopes)}</small><small>Approved by ${esc(x.approved)} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small></span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
-    return `${head('Apps and devices', 'Everything signed in to your account that isn\'t a browser.')}
+    const row = x => `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === 'tool' ? 'chip' : x.kind === 'password' ? 'key' : x.kind === 'jellyfin' ? 'tv' : 'phone')}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || 'Simon')} · ${esc(x.scopes)}</small><small>${x.kind === 'jellyfin' ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small></span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
+    return `${head('Apps and devices', isMain() ? 'Everything signed in to your account that isn\'t a browser.' : 'Everything signed in as you that isn\'t a browser.')}
       ${S.newPassword ? newPasswordShown() : ''}
-      ${groups.map(([k, t, line]) => { const items = S.apps.filter(x => x.kind === k); return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
+      ${groups.map(([k, t, line]) => { const items = S.apps.filter(x => x.kind === k && (isMain() || x.profile === mock.profile.id)); return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
         ${items.length ? `<ul class="sess-list">${items.map(row).join('')}</ul>` : '<p class="empty-line">None.</p>'}
         ${k === 'password' ? `<button type="button" class="btn secondary" data-app-new>${svg('plus')}New app password…</button>` : ''}
         ${k === 'tool' ? `<div class="later-note">${svg('clock')}<p>Making tool tokens, with their scopes and the addresses they work from, comes in phase 1c with the Plex-compatible API.</p></div>` : ''}</section>`; }).join('')}`;

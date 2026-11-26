@@ -8,8 +8,11 @@
 //! disabling and deleting, [`household`]); invitations
 //! ([`invitations`]); PINs and switching profile ([`pins`]). Profiles'
 //! limits are the catalog's, reached through [`ProfileLimitsSink`].
-//! Two-step sign-in, single sign-on and apps' tokens come in phase 1d.
+//! Jellyfin tokens and app passwords ([`app_passwords`]), and their list
+//! in Apps and devices. Two-step sign-in and single sign-on come in phase
+//! 1d.
 
+pub mod app_passwords;
 pub mod household;
 pub mod invitations;
 mod jellyfin;
@@ -318,6 +321,9 @@ pub enum Clash {
     NotAnAdministrator,
     /// The account is disabled.
     Disabled,
+    /// A profile has at most [`app_passwords::APP_PASSWORDS_AT_MOST`] app
+    /// passwords.
+    TooManyAppPasswords,
 }
 
 /// How an invitation went.
@@ -341,12 +347,26 @@ struct Checked {
     password_change_needed: bool,
 }
 
-/// The main profile of a [`Checked`] account.
+/// The profile a [`Checked`] sign-in is for: the account's main profile,
+/// or an app password's.
 struct CheckedProfile {
     id: Uuid,
     name: String,
     role: Role,
+    main: bool,
     picture: Option<i64>,
+    /// The app password it signed in with, if it did.
+    app_password: Option<Uuid>,
+}
+
+/// What a sign-in takes as its password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    /// The account's password: the web client, and asking for it again.
+    Password,
+    /// The account's password, or one of its app passwords: the
+    /// Jellyfin-compatible API's name-and-password sign-in alone.
+    PasswordOrAppPassword,
 }
 
 struct Setup {
@@ -684,6 +704,20 @@ impl Accounts {
         password: &str,
         device: &Device,
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
+        self.right_sign_in(name, password, device, Takes::Password).await
+    }
+
+    /// Checks a name and password from `device` as [`Self::right_password`]
+    /// does, taking an app password of the account in place of its password
+    /// where `takes` says so (accounts.md#apps-and-tools): then the profile
+    /// is the app password's. Either counts against the same limits.
+    async fn right_sign_in(
+        &self,
+        name: &str,
+        password: &str,
+        device: &Device,
+        takes: Takes,
+    ) -> Result<(Checked, CheckedProfile), AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
         // Counted before the password is checked; taken back if it was
@@ -712,6 +746,25 @@ impl Accounts {
         )
         .fetch_optional(self.inner.db.read())
         .await?;
+        // An app password is checked first, by its hash: it's 120 random
+        // bits, so it needs no slow hash, and one that isn't the account's
+        // goes on to be checked as its password, as long as any other.
+        let app_password = match takes {
+            // Looked up whether or not the name is an account's, so it takes
+            // as long either way.
+            Takes::PasswordOrAppPassword => self.app_password_of(password).await?,
+            Takes::Password => None,
+        };
+        if let Some(row) = row.as_ref().filter(|r| !r.disabled)
+            && let Some((account, profile)) = app_password
+            && account == row.id
+        {
+            drop(counted);
+            self.attempts().from_an_address.forget(&by_address);
+            let checked =
+                Checked { id: row.id, name: row.name.clone(), password_change_needed: row.password_change_needed };
+            return Ok((checked, profile));
+        }
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.
         let matches = self.inner.passwords.verify(password, hash).await?;
@@ -741,7 +794,9 @@ impl Accounts {
                 id: profile.id,
                 name: profile.name,
                 role: Role::from_number(profile.role),
+                main: true,
                 picture: profile.picture,
+                app_password: None,
             },
         ))
     }

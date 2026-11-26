@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_passwords SET last_used = ?3 WHERE id = ?1 AND profile_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "da4c538bd8e84b16f3322ae9525e7f39c9ccf7c0214f3ec0fae5a21553197eda"
+}

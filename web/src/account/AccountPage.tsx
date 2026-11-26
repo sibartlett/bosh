@@ -1,8 +1,9 @@
 // Account (DESIGN.md#settled-with-the-owner, mockups/web/account.js): the
 // person's own pages, opened from the user menu's top row. Profile and
-// Quick Connect for every profile; the account's profiles, sign-in and
-// sessions for its main profile. Notifications, apps and devices and "Your
-// data" keep their place for later phases. A side list of the areas
+// Quick Connect for every profile, and Apps and devices (the account's for
+// its main profile, a profile's own for another); the account's profiles,
+// sign-in and sessions for its main profile. Notifications and "Your data"
+// keep their place for later phases. A side list of the areas
 // beside the one open, or on phones the list as a page of its own, as
 // Settings has. Loaded on demand.
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +13,8 @@ import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router"
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
 import { buttonClass, cx, EmptyState, Icon, LaterBox } from "../ui";
-import { groups, later, opens, picksQuery, roleName, type AreaId } from "./data";
+import { AppsArea } from "./AppsArea";
+import { areasOf, groups, later, opens, picksQuery, roleName, type AreaId } from "./data";
 import { AccountHead } from "./parts";
 import { ProfileArea } from "./ProfileArea";
 import { ProfileEdit, ProfilesArea } from "./ProfilesArea";
@@ -105,6 +107,8 @@ function body(me: Me, area: AreaId): ReactNode {
       return <SignInArea me={me} />;
     case "sessions":
       return <SessionsArea />;
+    case "apps":
+      return <AppsArea me={me} />;
     case "quick-connect":
       return <QuickConnectArea me={me} />;
     default:
@@ -130,14 +134,14 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
   return (
     <nav aria-label={t("title")} className="flex flex-col gap-5">
       {groups
-        .filter((group) => group.areas.some((area) => opens(me, area)))
+        .filter((group) => areasOf(me, group).length > 0)
         .map((group) => (
           <div key={group.id} className="flex flex-col gap-1">
             <p id={`account-group-${group.id}`} className="px-3 text-sm text-muted">
               {t(`groups.${group.id}`)}
             </p>
             <ul aria-labelledby={`account-group-${group.id}`} className="flex flex-col gap-0.5">
-              {group.areas.map((id) => (
+              {areasOf(me, group).map((id) => (
                 <li key={id}>
                   <NavLink
                     to={`/account/${id}`}
@@ -201,7 +205,7 @@ function NothingHere() {
 }
 
 /** An area that comes in a later phase: its place, and what comes. */
-function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions" | "quick-connect"> }) {
+function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect"> }) {
   const { t } = useTranslation("account");
   return (
     <div className="flex flex-col gap-6">

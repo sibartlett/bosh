@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id: Uuid\", w.account_id AS \"account: Uuid\", p.id AS \"profile: Uuid\", p.name,\n                      p.role, p.main AS \"main: bool\", pp.updated AS \"picture?: i64\"\n               FROM app_passwords w JOIN profiles p ON p.id = w.profile_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE w.password_hash = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "main: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "main"
+          }
+        }
+      },
+      {
+        "name": "picture?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "af79b2457dff73b7641e214736b1f3ffe55b7a29607692e00814a547a61ab7f8"
+}

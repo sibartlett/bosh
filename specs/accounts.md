@@ -588,6 +588,15 @@ Three kinds of token besides sessions, and app passwords:
   two-step sign-in together, so it is made only by someone fully signed in.
   Ending it ends the tokens it signed in to. At most 25 per profile;
   wrong ones count against the same attempt limits as passwords.
+  It's typed with the account's sign-in name, any case and with or
+  without its dashes, and is kept as a SHA-256 hash (it's 120 random
+  bits, so a slow hash adds nothing); it works nowhere else, not in the
+  web client's sign-in nor where the password is asked again. Signing in
+  again with it from the same device (its `DeviceId`) ends that device's
+  earlier token, as Jellyfin keeps one sign-in for each device, so an app
+  that signs in at each start (Home Assistant) doesn't fill the list.
+  App passwords are kept in backups, as passwords are; the tokens they
+  signed in to aren't ([ops.md](ops.md#backups)).
 - A token never gains scopes: not by being refreshed, not when its profile
   becomes an administrator's.
 - "Sign out everywhere", a password change with that box checked, a password
@@ -673,6 +682,15 @@ One page in the web client lists, for the person's account:
   app, device, profile, scopes, who approved it, first and last use;
 - each can be ended, and "Sign out everywhere" ends all but this session
   and the tool tokens.
+
+The account's main profile sees and ends all of the account's; another
+profile sees and ends its own Jellyfin tokens and app passwords (and makes
+its own app passwords), and nothing of the others'. Built so far
+(`/api/v1/account/apps`, session only): Jellyfin tokens, with how each
+signed in (the password, Quick Connect and which profile approved it, or
+which app password), and app passwords, with how many apps each has
+signed in now; app grants and tool tokens join as they come. Sessions
+stay on their own page, the main profile's.
 
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's

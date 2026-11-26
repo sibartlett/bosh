@@ -373,7 +373,9 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
 
 /// `POST /Users/AuthenticateByName {"Username", "Pw"}`: a Jellyfin token
 /// for the account's main profile, through the server's own sign-in
-/// checks. The body must be JSON, as Jellyfin's is: another site's page
+/// checks; or, with one of the account's app passwords as `Pw`, for the
+/// profile it was made for (accounts.md#apps-and-tools: Home Assistant,
+/// which sends `username` in lower case, as any key here may be). The body must be JSON, as Jellyfin's is: another site's page
 /// can't send JSON here without asking first, and its wrong passwords would
 /// count against the account's limits.
 async fn authenticate(

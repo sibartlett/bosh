@@ -468,6 +468,9 @@
       "mainFirst": "{{main}}'s own limits come first. {{why}}"
     }
   },
+  "apps": {
+    "tooManyAppPasswords": "A profile can have at most {{most}} app passwords. End one you no longer use first."
+  },
   "quickConnect": {
     "notACode": "Send the code the app shows.",
     "notAnApproval": "Send the code, the profile, and its PIN where it needs one.",

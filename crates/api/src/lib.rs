@@ -8,6 +8,7 @@
 //! says otherwise, and an `X-Request-Id`; errors have the one shape in
 //! [`ApiError`].
 
+mod apps;
 mod artwork;
 mod auth;
 pub mod backups;
@@ -510,6 +511,15 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(household::account_sign_out_everywhere))
 }
 
+/// Apps and devices: Jellyfin apps and app passwords.
+fn apps_and_devices() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(apps::list))
+        .routes(routes!(apps::end_jellyfin_app))
+        .routes(routes!(apps::make))
+        .routes(routes!(apps::end))
+}
+
 /// Libraries, their works, matching and search.
 fn libraries_and_works() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -574,6 +584,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(people())
+        .merge(apps_and_devices())
         .merge(libraries_and_works())
         .merge(limits_and_settings())
         .route_layer(axum::middleware::from_fn(layers::time_limit))

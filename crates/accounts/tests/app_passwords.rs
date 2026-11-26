@@ -1,0 +1,302 @@
+//! App passwords' rules (accounts.md#apps-and-tools): made by a profile for
+//! itself and shown once, typed with the account's name in the
+//! Jellyfin-compatible API's sign-in alone, for the profile it was made
+//! for; wrong ones count against the password's limits; ending one ends its
+//! apps, and signing out everywhere ends them all. And who sees what in
+//! Apps and devices.
+
+#![allow(clippy::unwrap_used)]
+
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use accounts::app_passwords::{APP_PASSWORDS_AT_MOST, SignedInBy};
+use accounts::household::AccountChange;
+use accounts::{Accounts, AccountsError, AppDevice, Clash, Device, Forbid, Role, SessionViewer};
+use context::{Context, ManualClock, SeededRandom};
+
+const PASSWORD: &str = "correct horse battery";
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    clock: Arc<ManualClock>,
+    accounts: Accounts,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(11)));
+    let accounts = Accounts::new(context, db.clone());
+    Setup { _dir: dir, db, clock, accounts }
+}
+
+fn device() -> Device {
+    Device { user_agent: "HomeAssistant/2026.11".into(), address: Some("192.168.1.9".parse::<IpAddr>().unwrap()) }
+}
+
+fn home_assistant() -> AppDevice {
+    AppDevice {
+        app: "Home Assistant".into(),
+        device: "Home Assistant".into(),
+        device_id: "ha-0123".into(),
+        version: "2026.11.0".into(),
+    }
+}
+
+async fn owner(s: &Setup) -> SessionViewer {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device()).await.unwrap();
+    s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
+}
+
+/// `sam`'s account with a second profile, Kid, and a session on it.
+async fn with_kid(s: &Setup, sam: &SessionViewer) -> SessionViewer {
+    let kid = s.accounts.add_profile(sam, sam.account, "Kid").await.unwrap();
+    SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..*sam }
+}
+
+#[tokio::test]
+async fn an_app_password_signs_a_jellyfin_app_in_as_its_profile() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = with_kid(&s, &sam).await;
+    let made = s.accounts.make_app_password(&kid, " Home Assistant ").await.unwrap();
+    let password = made.password.expose().to_owned();
+    assert_eq!(password.len(), 29, "24 characters in 6 groups: {password}");
+    assert_eq!(password.split('-').count(), 6);
+    assert_eq!(made.app_password.name, "Home Assistant");
+    assert_eq!((made.app_password.profile, made.app_password.last_used), (kid.profile, None));
+    assert!(!format!("{made:?}").contains(&password), "never printed");
+
+    // Typed with the account's name, any case, dashes or not.
+    let signed_in =
+        s.accounts.jellyfin_sign_in("sam", &password.to_uppercase(), &home_assistant(), &device()).await.unwrap();
+    assert_eq!(signed_in.me.profile, kid.profile, "the profile it was made for, not the main one");
+    assert!(!signed_in.me.main);
+    let token = s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap().unwrap();
+    assert_eq!((token.profile, token.device_id.as_str()), (kid.profile, "ha-0123"));
+    let plain = password.replace('-', "");
+    s.accounts.jellyfin_sign_in("Sam", &plain, &home_assistant(), &device()).await.unwrap();
+
+    // Home Assistant signs in at each start, from the same device: one sign-in stays.
+    let apps = s.accounts.apps(&sam).await.unwrap();
+    assert_eq!(apps.jellyfin.len(), 1, "{apps:?}");
+    let app = &apps.jellyfin[0];
+    assert_eq!((app.app.as_str(), app.profile_name.as_str()), ("Home Assistant", "Kid"));
+    assert_eq!(app.signed_in_by, SignedInBy::AppPassword { id: made.app_password.id, name: "Home Assistant".into() });
+    assert_eq!(app.address, "192.168.1.9");
+    assert_eq!(apps.app_passwords.len(), 1);
+    assert_eq!(apps.app_passwords[0].apps, 1);
+    assert!(apps.app_passwords[0].last_used.is_some());
+    assert_eq!(s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap(), None, "replaced");
+
+    // Nowhere else: not the web client's sign-in, nor where the password is asked again.
+    let web = s.accounts.sign_in("sam", &password, &device()).await;
+    assert!(matches!(web, Err(AccountsError::WrongNameOrPassword)), "{web:?}");
+    let confirm = s.accounts.confirm(&sam, &password, &device()).await;
+    assert!(matches!(confirm, Err(AccountsError::WrongPassword)), "{confirm:?}");
+    // Not with another account's name.
+    s.accounts.make_account(&sam, "alex", PASSWORD, None).await.unwrap();
+    let elsewhere = s.accounts.jellyfin_sign_in("alex", &password, &home_assistant(), &device()).await;
+    assert!(matches!(elsewhere, Err(AccountsError::WrongNameOrPassword)), "{elsewhere:?}");
+    // The account's own password still signs in its main profile.
+    let main = s.accounts.jellyfin_sign_in("sam", PASSWORD, &home_assistant(), &device()).await.unwrap();
+    assert_eq!(main.me.profile, sam.profile);
+}
+
+#[tokio::test]
+async fn an_app_password_stands_in_for_the_password_whatever_it_is() {
+    // Two-step sign-in comes in phase 1d; what makes an app password work
+    // for such an account is that it's checked apart from the password:
+    // changed, with everything else left signed in, it still works.
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    s.accounts.change_password(&sam, PASSWORD, "a whole new password", false, &device()).await.unwrap();
+    let signed_in = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
+    assert_eq!(signed_in.unwrap().me.profile, sam.profile);
+}
+
+#[tokio::test]
+async fn ending_an_app_password_ends_its_apps() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let ha = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let other = s.accounts.make_app_password(&sam, "Kodi").await.unwrap();
+    let signed_in =
+        s.accounts.jellyfin_sign_in("sam", ha.password.expose(), &home_assistant(), &device()).await.unwrap();
+    let kodi = AppDevice { app: "Kodi".into(), device_id: "kodi-1".into(), ..AppDevice::default() };
+    let kept = s.accounts.jellyfin_sign_in("sam", other.password.expose(), &kodi, &device()).await.unwrap();
+
+    s.accounts.end_app_password(&sam, ha.app_password.id).await.unwrap();
+    assert_eq!(s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap(), None);
+    assert!(s.accounts.jellyfin_token(kept.token.expose()).await.unwrap().is_some(), "only its own");
+    let again = s.accounts.jellyfin_sign_in("sam", ha.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(again, Err(AccountsError::WrongNameOrPassword)), "{again:?}");
+    let twice = s.accounts.end_app_password(&sam, ha.app_password.id).await;
+    assert!(matches!(twice, Err(AccountsError::NotFound)), "{twice:?}");
+    let apps = s.accounts.apps(&sam).await.unwrap();
+    assert_eq!(apps.app_passwords.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Kodi"]);
+    assert_eq!(apps.jellyfin.len(), 1);
+
+    // An app ended on its own leaves its app password.
+    s.accounts.end_jellyfin_app(&sam, kept.id).await.unwrap();
+    assert_eq!(s.accounts.jellyfin_token(kept.token.expose()).await.unwrap(), None);
+    assert!(s.accounts.jellyfin_sign_in("sam", other.password.expose(), &kodi, &device()).await.is_ok());
+}
+
+#[tokio::test]
+async fn signing_out_everywhere_ends_every_app_password() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = with_kid(&s, &sam).await;
+    let mine = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let kids = s.accounts.make_app_password(&kid, "Kodi").await.unwrap();
+    let signed_in =
+        s.accounts.jellyfin_sign_in("sam", mine.password.expose(), &home_assistant(), &device()).await.unwrap();
+
+    s.accounts.sign_out_everywhere(&sam, sam.account).await.unwrap();
+    assert_eq!(s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap(), None);
+    for password in [&mine.password, &kids.password] {
+        let refused = s.accounts.jellyfin_sign_in("sam", password.expose(), &home_assistant(), &device()).await;
+        assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+    }
+    assert_eq!(s.accounts.apps(&sam).await.unwrap(), accounts::app_passwords::Apps::default());
+}
+
+#[tokio::test]
+async fn a_password_change_that_signs_out_elsewhere_ends_them_and_one_set_for_you_too() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    s.accounts.change_password(&sam, PASSWORD, "a whole new password", true, &device()).await.unwrap();
+    let refused = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+
+    // An administrator setting a member's password, or disabling them, ends theirs.
+    let alex = s.accounts.make_account(&sam, "alex", PASSWORD, None).await.unwrap();
+    let signed_in = s.accounts.sign_in("alex", PASSWORD, &device()).await.unwrap();
+    let as_alex = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    let theirs = s.accounts.make_app_password(&as_alex, "Home Assistant").await.unwrap();
+    s.accounts.set_password(&sam, alex.id, "another good password").await.unwrap();
+    let refused = s.accounts.jellyfin_sign_in("alex", theirs.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn a_disabled_account_s_app_passwords_sign_nothing_in() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let alex = s.accounts.make_account(&sam, "alex", PASSWORD, None).await.unwrap();
+    let signed_in = s.accounts.sign_in("alex", PASSWORD, &device()).await.unwrap();
+    let as_alex = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    let theirs = s.accounts.make_app_password(&as_alex, "Home Assistant").await.unwrap();
+    let change = AccountChange { disabled: Some(true), ..AccountChange::default() };
+    s.accounts.change_account(&sam, alex.id, change).await.unwrap();
+    let refused = s.accounts.jellyfin_sign_in("alex", theirs.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn wrong_app_passwords_count_against_the_passwords_limits() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    // Shaped like one, and not one: wrong like any password.
+    let wrong = "abcd-efgh-jkmn-pqrs-tuvw-xyz2";
+    for _ in 0..5 {
+        let refused = s.accounts.jellyfin_sign_in("sam", wrong, &home_assistant(), &device()).await;
+        assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+    }
+    let limited = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(limited, Err(AccountsError::TooManyAttempts { .. })), "{limited:?}");
+    let web = s.accounts.sign_in("sam", PASSWORD, &device()).await;
+    assert!(matches!(web, Err(AccountsError::TooManyAttempts { .. })), "the same limits: {web:?}");
+
+    s.clock.advance(Duration::from_secs(15 * 60 + 1));
+    let signed_in = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
+    assert!(signed_in.is_ok(), "{signed_in:?}");
+}
+
+#[tokio::test]
+async fn a_profile_has_at_most_25_and_each_is_named() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    for name in ["", "   ", "tab\there", &"x".repeat(65)] {
+        let refused = s.accounts.make_app_password(&sam, name).await;
+        assert!(matches!(refused, Err(AccountsError::Invalid { field: "name", .. })), "{name:?}: {refused:?}");
+    }
+    for n in 0..APP_PASSWORDS_AT_MOST {
+        s.accounts.make_app_password(&sam, &format!("App {n}")).await.unwrap();
+    }
+    let refused = s.accounts.make_app_password(&sam, "One more").await;
+    assert!(matches!(refused, Err(AccountsError::Conflict(Clash::TooManyAppPasswords))), "{refused:?}");
+    let kid = with_kid(&s, &sam).await;
+    assert!(s.accounts.make_app_password(&kid, "Kodi").await.is_ok(), "each profile's own");
+}
+
+#[tokio::test]
+async fn the_main_profile_sees_the_accounts_and_another_profile_its_own() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = with_kid(&s, &sam).await;
+    let mine = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let kids = s.accounts.make_app_password(&kid, "Kodi").await.unwrap();
+    let ha = s.accounts.jellyfin_sign_in("sam", mine.password.expose(), &home_assistant(), &device()).await.unwrap();
+    let kodi = AppDevice { app: "Kodi".into(), device_id: "kodi-1".into(), ..AppDevice::default() };
+    let kodi = s.accounts.jellyfin_sign_in("sam", kids.password.expose(), &kodi, &device()).await.unwrap();
+
+    let all = s.accounts.apps(&sam).await.unwrap();
+    assert_eq!(all.app_passwords.len(), 2);
+    assert_eq!(all.jellyfin.len(), 2);
+    let own = s.accounts.apps(&kid).await.unwrap();
+    assert_eq!(own.app_passwords.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Kodi"]);
+    assert_eq!(own.jellyfin.iter().map(|a| a.id).collect::<Vec<_>>(), [kodi.id]);
+
+    // Kid ends nothing of Sam's; Sam ends Kid's.
+    let refused = s.accounts.end_app_password(&kid, mine.app_password.id).await;
+    assert!(matches!(refused, Err(AccountsError::Forbidden(Forbid::NotYours))), "{refused:?}");
+    let refused = s.accounts.end_jellyfin_app(&kid, ha.id).await;
+    assert!(matches!(refused, Err(AccountsError::Forbidden(Forbid::NotYours))), "{refused:?}");
+    s.accounts.end_jellyfin_app(&sam, kodi.id).await.unwrap();
+    s.accounts.end_app_password(&sam, kids.app_password.id).await.unwrap();
+
+    // Another account's are not there at all, even to an administrator.
+    s.accounts.make_account(&sam, "alex", PASSWORD, None).await.unwrap();
+    let signed_in = s.accounts.sign_in("alex", PASSWORD, &device()).await.unwrap();
+    let alex = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    assert_eq!(s.accounts.apps(&alex).await.unwrap(), accounts::app_passwords::Apps::default());
+    let theirs = s.accounts.make_app_password(&alex, "Home Assistant").await.unwrap();
+    let refused = s.accounts.end_app_password(&sam, theirs.app_password.id).await;
+    assert!(matches!(refused, Err(AccountsError::NotFound)), "{refused:?}");
+    let refused = s.accounts.end_jellyfin_app(&alex, ha.id).await;
+    assert!(matches!(refused, Err(AccountsError::NotFound)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn only_its_hash_is_kept() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let plain = made.password.expose().replace('-', "");
+    let stored: Vec<u8> =
+        sqlx::query_scalar("SELECT password_hash FROM app_passwords").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(stored.len(), 32);
+    assert!(!stored.windows(plain.len()).any(|w| w == plain.as_bytes()));
+}
+
+#[tokio::test]
+async fn deleting_a_profile_ends_its_app_passwords() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = with_kid(&s, &sam).await;
+    let kids = s.accounts.make_app_password(&kid, "Kodi").await.unwrap();
+    s.accounts.delete_profile(&sam, kid.profile).await.unwrap();
+    let refused = s.accounts.jellyfin_sign_in("sam", kids.password.expose(), &home_assistant(), &device()).await;
+    assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
+}

@@ -1,0 +1,100 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id: Uuid\", w.name, w.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      w.created, w.last_used AS \"last_used?: i64\",\n                      (SELECT MAX(t.last_used) FROM jellyfin_tokens t\n                       WHERE t.app_password_id = w.id AND t.last_used >= ?3) AS \"apps_used?: i64\",\n                      (SELECT COUNT(*) FROM jellyfin_tokens t\n                       WHERE t.app_password_id = w.id AND t.last_used >= ?3) AS \"apps!: i64\"\n               FROM app_passwords w JOIN profiles p ON p.id = w.profile_id\n               WHERE w.account_id = ?1 AND (?2 IS NULL OR w.profile_id = ?2)\n               ORDER BY w.created DESC, w.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "profile_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "last_used?: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "last_used"
+          }
+        }
+      },
+      {
+        "name": "apps_used?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "apps!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "cc971048551eb13e33d630bd60283a1aec9f105d4f6bcdcb273027f11dada578"
+}

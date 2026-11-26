@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile: Uuid\" FROM app_passwords WHERE id = ?1 AND account_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "app_passwords",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c35f1763aa66969e60a46fcc040ffd83d3509e93f139b1637a42856269bfc0a3"
+}
