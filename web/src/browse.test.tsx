@@ -372,6 +372,31 @@ test("several offline copies are listed in the line, and one not yet read is ano
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: [heatDetail.copies[0], unread] } }) });
   start("/works/w1");
   expect(await screen.findByRole("button", { name: /^1080p \(another copy offline\) · / })).toBeTruthy();
+  cleanup();
+  // Two 4K copies, editions say, are one name.
+  const cut = { ...heatDetail.copies[1], id: "c5", edition: "Director's Cut" };
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: [...heatDetail.copies, cut] } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: /^1080p \(4K offline\) · / })).toBeTruthy();
+});
+
+test("a copy chosen that has gone offline since is said to be, not every copy", async () => {
+  let gone = false;
+  const online = heatDetail.copies.map((c) => ({ ...c, available: true }));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...heatDetail, copies: gone ? [online[0], { ...online[1], available: false }] : online },
+    }),
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: /^1080p · / }));
+  await user.click(within(screen.getByRole("dialog", { name: "How it plays" })).getByRole("radio", { name: /^4K/ }));
+  await user.keyboard("{Escape}");
+  gone = true;
+  await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
+  expect(await screen.findByRole("button", { name: /^4K \(offline\)/ })).toBeTruthy();
 });
 
 test("only films have Scan now, as only films are read", async () => {
@@ -924,6 +949,13 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   expect(within(heat).queryByText("Not matched")).toBeNull();
   const ronin = screen.getByRole("link", { name: "Ronin, 1998, details on the way" });
   expect(within(ronin).queryByText("Not matched")).toBeNull();
+  cleanup();
+
+  // A list asked for before Beast was matched doesn't badge it once it is.
+  signedIn({ ...routes, "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 1, items: [work("w1", "Beast", 2026)] } }) });
+  start("/libraries/l1");
+  const matched = await screen.findByRole("link", { name: "Beast, 2026" });
+  expect(within(matched).queryByText("Not matched")).toBeNull();
   cleanup();
 
   signedIn(routes, member);

@@ -562,6 +562,16 @@ test("a work not yet tried with the provider is on its way, even to an administr
   expect(screen.queryByText("Named from its file")).toBeNull();
 });
 
+test("when Needs a match can't be had, an administrator is told the work's details are on the way", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+  });
+  start("/works/w1");
+  expect(await screen.findByText("Details on the way.")).toBeTruthy();
+  expect(screen.queryByText("Not matched yet.")).toBeNull();
+});
+
 test("to a watcher, a work waiting for a match is one whose details are on the way", async () => {
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }) }, member);
   start("/works/w1");
@@ -627,6 +637,8 @@ test("copies in several offline folders name each, and since when", async () => 
     "Its files are in folders the server can't reach: /media/Movies 4K since Nov 20, 2025 and /media/Old. Nothing has been removed: it plays again when the folders are back.",
   );
   expect(screen.getByRole("link", { name: "See the locations in Settings" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Still can't play: the folders are still out of reach.")).toBeTruthy();
 });
 
 test("a watcher isn't told which folder, nor offered Settings", async () => {

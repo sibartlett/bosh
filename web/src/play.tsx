@@ -212,7 +212,7 @@ function Unavailable({ work }: { work: string }) {
         Nothing has been removed: it plays again when {offline.length > 1 ? "the folders are" : "the folder is"} back.
       </p>
       <p role="status" className="text-sm">
-        {still && !trying ? "Still can't play: the folder is still out of reach." : ""}
+        {still && !trying ? `Still can't play: ${offline.length > 1 ? "the folders are" : "the folder is"} still out of reach.` : ""}
       </p>
     </Notice>
   );

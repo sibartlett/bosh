@@ -36,7 +36,9 @@ export function folderOf(path: string, folders: readonly Folder[]): Folder | und
 export function useFolders(enabled: boolean): readonly Folder[] {
   const libraries = useQuery({ ...librariesQuery, enabled });
   const details = useQueries({
-    queries: (enabled ? (libraries.data?.items ?? []) : []).map((library) => ({ ...libraryQuery(library.id) })),
+    // Folders change seldom, and Try again and Settings ask again: each
+    // page that looks a copy's folder up doesn't ask for every library.
+    queries: (enabled ? (libraries.data?.items ?? []) : []).map((library) => ({ ...libraryQuery(library.id), staleTime: 60_000 })),
   });
   return details.flatMap((detail) => detail.data?.locations ?? []);
 }

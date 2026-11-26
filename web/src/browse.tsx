@@ -52,11 +52,19 @@ export function Picture(props: { src: string; className?: string; width?: number
 export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
-  const waiting = useWaiting(admin)(work.id);
+  const unidentified = work.origin === "unidentified";
+  const known = useWaiting(admin)(work.id);
+  const waiting = unidentified && known === true;
   // Just found says most while the scan runs; then whether it waits for a
   // match, or is titled as its files' names say until it's matched.
   const note =
-    arriving && !work.poster ? "Just found" : waiting ? "Not matched yet" : work.origin === "unidentified" ? "Details on the way" : null;
+    arriving && !work.poster
+      ? "Just found"
+      : waiting
+        ? "Not matched yet"
+        : unidentified && known === false
+          ? "Details on the way"
+          : null;
   const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", note ? note.toLowerCase() : arriving ? "just found" : null].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);

@@ -12,11 +12,14 @@ export const needsMatchQuery = {
 
 /**
  * Whether a work waits in Needs a match, as far as the list says: it
- * lists the newest 100, so one waiting beyond them reads as on its way.
- * Never, for anyone but an administrator.
+ * lists the newest 100, so one waiting beyond them reads as on its way,
+ * as every work does when the list can't be had. Undefined while it's
+ * asked for, so nothing is said that changes once it comes; never, for
+ * anyone but an administrator.
  */
-export function useWaiting(admin: boolean): (work: string) => boolean {
+export function useWaiting(admin: boolean): (work: string) => boolean | undefined {
   const waiting = useQuery({ ...needsMatchQuery, enabled: admin });
   const items = waiting.data?.items;
+  if (admin && waiting.isPending && !waiting.isError) return () => undefined;
   return (work) => !!items?.some((item) => item.id === work);
 }

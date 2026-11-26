@@ -76,7 +76,8 @@ function Loaded({ work }: { work: WorkDetail }) {
   // Titled as its files' names say: waiting in Needs a match once the
   // provider's been asked (an administrator's to fix), else on its way.
   const unidentified = work.origin === "unidentified";
-  const waiting = useWaiting(admin)(work.id);
+  const known = useWaiting(admin)(work.id);
+  const waiting = unidentified && known === true;
   const facts = [
     work.year,
     work.duration_ms ? duration(work.duration_ms) : null,
@@ -157,7 +158,7 @@ function Loaded({ work }: { work: WorkDetail }) {
               />
             )}
           </div>
-          {unidentified && <Unmatched work={work} waiting={waiting} />}
+          {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {(work.summary || directors.length > 0) && (
             <section className="sheet-story" aria-label="Synopsis">
               {work.summary && (
@@ -281,8 +282,10 @@ function plainNote(copy: CopyInfo): string | null {
 /** Offline copies in the playback line: "4K offline", "4K, 1080p and 720p offline", "another copy offline". */
 function offlineList(copies: CopyInfo[]): string | null {
   if (copies.length === 0) return null;
-  const names = copies.map((c) => resolution(c.width, c.height));
-  if (names.some((n) => n === null)) return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
+  const read = copies.map((c) => resolution(c.width, c.height));
+  if (read.some((n) => n === null)) return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
+  // Two 4K copies (editions, say) are "4K offline".
+  const names = [...new Set(read)];
   const said = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${said} offline`;
 }
@@ -365,15 +368,16 @@ function PlaybackLine(props: {
   const subtitlesWords =
     subtitlesId === undefined ? "Subtitles as usual" : subtitles ? `${subtitleLabel(subtitles)} subtitles` : "Subtitles off";
   // Only administrators can bring an offline copy back, so only they are
-  // told of one here; the copy shown is offline only when every one is.
+  // told of one here. The copy shown is offline when every one is, or
+  // when it was chosen and has gone since.
   const quality = resolution(copy.width, copy.height);
   const offlineWords = !admin
     ? null
-    : !copy.available
-      ? work.copies.length > 1
-        ? "every copy offline"
-        : "offline"
-      : offlineList(work.copies.filter((c) => !c.available));
+    : work.copies.length > 1 && work.copies.every((c) => !c.available)
+      ? "every copy offline"
+      : !copy.available
+        ? "offline"
+        : offlineList(work.copies.filter((c) => !c.available));
   const line: ReactNode[] = [
     quality || offlineWords ? (
       <Fragment key="copy">
