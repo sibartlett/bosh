@@ -5,7 +5,7 @@
 // unreachable server said plainly; and why a session that was in use
 // ended. No "remember me" and no reset link: a line says how long the
 // browser stays signed in, and who resets a password.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
@@ -49,6 +49,11 @@ export function SignInPage() {
   const ended = tried ? undefined : (location.state as SignedOutState | null)?.signedOut;
   // Restored from this browser: when to, said until someone signs in.
   const [restored] = useState(restoredFrom);
+  const client = useQueryClient();
+  // What was kept came from the server as it was before: it's asked for afresh.
+  useEffect(() => {
+    if (restored) client.removeQueries({ predicate: (query) => !["setup", "server"].includes(String(query.queryKey[0])) });
+  }, [client, restored]);
   const noticeId = useId();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");

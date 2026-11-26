@@ -16,7 +16,10 @@
     "lastGood": "Last good backup {{when}}.",
     "noneYet": "No good backup yet.",
     "checked": "Checked, and it opens on this version.",
-    "next": "Next: {{when}}."
+    "next": "Next: {{when}}.",
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}",
+    "onDay": "{{day}} at {{time}}"
   },
   "failed": {
     "title_one": "A backup failed since the last good one.",
@@ -168,7 +171,8 @@
     "withoutMore": "Everything else comes back from {{when}}. This server keeps its present identity and secrets, which the backup's data won't match: connections' secrets must be entered again, everyone sets up two-step sign-in again, and AirPlay devices pair again.",
     "backsUpFirst": "Bosh backs up the server as it is now first.",
     "withoutConfirm": "Replace everything, without the keys",
-    "backToPassphrase": "Back to the passphrase"
+    "backToPassphrase": "Back to the passphrase",
+    "uploadGone": "The uploaded file is gone, as when the server restarts or another is uploaded."
   },
   "steps": {
     "checking": "Checking the backup",

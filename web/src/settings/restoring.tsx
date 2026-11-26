@@ -2,7 +2,7 @@
 // (DESIGN.md#restoring): a checked backup's facts, and the steps of the
 // restore, ticked as each is done, with a spinner on the one under way,
 // said politely as each starts.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx, Icon, Spinner } from "../ui";
 import { madeAt, type BackupFacts } from "./backups";
@@ -92,4 +92,25 @@ export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
       </p>
     </>
   );
+}
+
+/**
+ * A dialog held open while what it sent is answered: Cancel and Escape
+ * wait, and if the browser shut it all the same (a second Escape), it's
+ * shown again, so the answer, or what went wrong, is seen. Its `box` wraps
+ * the dialog, keyed by `key`, closed with `close`.
+ */
+export function useHeldOpen(busy: boolean, onClose: () => void): { box: RefObject<HTMLDivElement | null>; key: number; close: () => void } {
+  const box = useRef<HTMLDivElement>(null);
+  const [key, setKey] = useState(0);
+  const close = () => {
+    if (!busy) {
+      onClose();
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (box.current?.querySelector("dialog")?.open === false) setKey((n) => n + 1);
+    });
+  };
+  return { box, key, close };
 }

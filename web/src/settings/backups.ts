@@ -6,6 +6,7 @@
 // restored.
 import { api, call, Failure } from "../api";
 import { date } from "../format";
+import { t } from "../i18n";
 import type { components } from "../schema";
 
 export type BackupsPage = components["schemas"]["BackupsPage"];
@@ -75,11 +76,15 @@ export const longerAfter = 3 * 60_000;
 export async function waitForRestart(back: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     await new Promise<void>((done) => {
-      const wait = setTimeout(done, askEvery);
-      signal.addEventListener("abort", () => {
+      const stop = () => {
         clearTimeout(wait);
         done();
-      });
+      };
+      const wait = setTimeout(() => {
+        signal.removeEventListener("abort", stop);
+        done();
+      }, askEvery);
+      signal.addEventListener("abort", stop, { once: true });
     });
     if (signal.aborted) return;
     try {
@@ -103,23 +108,27 @@ export async function startedOnBackup(): Promise<boolean> {
 }
 
 const restoredKey = "bosh-restored";
+/** How long the note stands: a restore that never finished, or a sign-in in another tab, leaves it behind. */
+const restoredFor = 60 * 60_000;
 
 /** Notes, for the sign-in page, that the server was restored to the backup made at `made`. */
 export function noteRestored(made: string) {
   try {
-    sessionStorage.setItem(restoredKey, made);
+    sessionStorage.setItem(restoredKey, JSON.stringify({ made, at: Date.now() }));
   } catch {
     // Storage refused: sign-in says only that the session ended.
   }
 }
 
-/** When the backup the server was restored to was made, if this browser restored it. */
+/** When the backup the server was restored to was made, if this browser restored it lately. */
 export function restoredFrom(): string | null {
   try {
-    return sessionStorage.getItem(restoredKey);
+    const note = JSON.parse(sessionStorage.getItem(restoredKey) ?? "null") as { made?: unknown; at?: unknown } | null;
+    if (note && typeof note.made === "string" && typeof note.at === "number" && Date.now() - note.at < restoredFor) return note.made;
   } catch {
-    return null;
+    // Unreadable: as if there were none.
   }
+  return null;
 }
 
 /** Forgets it, once someone has signed in again. */
@@ -143,6 +152,18 @@ export function madeOn(time: string): string {
   const then = new Date(time);
   if (Number.isNaN(then.getTime())) return time;
   return date(then, { month: "long", day: "numeric", ...(then.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+/** When the next backup runs: "today at 3:00 AM", "tomorrow at 3:00 AM", else "Nov 28 at 3:00 AM". */
+export function nextAt(time: string, now: Date = new Date()): string {
+  const then = new Date(time);
+  if (Number.isNaN(then.getTime())) return time;
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(then) - day(now)) / 86_400_000);
+  const at = date(then, { hour: "numeric", minute: "2-digit" });
+  if (days <= 0) return t("backups:status.today", { time: at });
+  if (days === 1) return t("backups:status.tomorrow", { time: at });
+  return t("backups:status.onDay", { day: date(then, { month: "short", day: "numeric" }), time: at });
 }
 
 /** "3:00 AM" for `HH:MM`, as the language shown writes a time of day. */

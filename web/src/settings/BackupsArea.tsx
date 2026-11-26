@@ -11,9 +11,10 @@ import { api, call } from "../api";
 import { date, size, when } from "../format";
 import { locale } from "../i18n";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { backupsQuery, madeAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
-import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useSay } from "./common";
+import { backupsQuery, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
+import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
 import { FileDialog, RestoreFlow, type Target } from "./RestoreFlow";
+import { useHeldOpen } from "./restoring";
 
 /** How often the page asks again while a backup is being made, besides the events. */
 const whileRunning = 2000;
@@ -22,8 +23,8 @@ export function BackupsArea() {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const say = useSay();
-  // Back up now was pressed: what was newest then, to tell when it's done.
-  const [asked, setAsked] = useState<{ newest: string | null; failed: string | null } | null>(null);
+  // Back up now was pressed: the backups listed then, and the last failure, to tell when it's done.
+  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean } | null>(null);
   const page = useQuery({
     ...backupsQuery,
     refetchInterval: (query) => (query.state.data?.running || asked ? whileRunning : false),
@@ -31,13 +32,13 @@ export function BackupsArea() {
   const [flash, setFlash] = useState<ReactNode>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState(false);
-  const [file, setFile] = useState(false);
+  const [file, setFile] = useState<false | "choose" | "gone">(false);
   const [target, setTarget] = useState<Target | null>(null);
   const backUp = useMutation({
     mutationFn: () => call(api.POST("/api/v1/server/backups")),
     onMutate: () => {
       setFlash(null);
-      setAsked({ newest: page.data?.backups[0]?.id ?? null, failed: page.data?.failures[0]?.at ?? null });
+      setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false });
     },
     onSuccess: () => {
       say(t("now.started"));
@@ -46,24 +47,29 @@ export function BackupsArea() {
     onError: () => setAsked(null),
   });
   const data = page.data;
-  // Back up now's end: a new backup at the top, or a new failure.
+  // Back up now's end: a backup that wasn't listed before, or a new failure;
+  // or, failing both, the run seen under way and over.
   useEffect(() => {
-    if (!asked || !data || data.running) return;
-    const newest = data.backups[0];
+    if (!asked || !data) return;
+    if (data.running) {
+      if (!asked.seenRunning) setAsked({ ...asked, seenRunning: true });
+      return;
+    }
+    const made = data.backups.find((b) => !asked.ids.has(b.id));
     const failure = data.failures[0];
-    if (newest && newest.id !== asked.newest) {
+    if (made) {
       setAsked(null);
-      setFresh(newest.id);
+      setFresh(made.id);
       setFlash(
         <Notice tone="good" title={t("now.done")} live={false}>
-          <span className="font-mono text-sm">{newest.id}</span>
+          <span className="font-mono text-sm">{made.id}</span>
         </Notice>,
       );
       say(t("now.doneSaid"));
     } else if (failure && failure.at !== asked.failed) {
       setAsked(null);
       say(t("now.failedSaid", { why: failure.error }));
-    }
+    } else if (asked.seenRunning) setAsked(null);
   }, [asked, data, say, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
@@ -125,7 +131,7 @@ export function BackupsArea() {
               {t("keys.notCurrentMore")}
             </Notice>
           )}
-          <List data={data} fresh={fresh} onRestore={(entry) => setTarget({ backup: entry })} onFile={() => setFile(true)} />
+          <List data={data} fresh={fresh} onRestore={(entry) => setTarget({ backup: entry })} onFile={() => setFile("choose")} />
           <When data={data} />
           <Where data={data} />
           <Keys data={data} onSet={() => setPassphrase(true)} />
@@ -145,6 +151,7 @@ export function BackupsArea() {
       )}
       {file && (
         <FileDialog
+          gone={file === "gone"}
           onClose={() => setFile(false)}
           onChecked={(uploaded: Uploaded) => {
             setFile(false);
@@ -152,7 +159,16 @@ export function BackupsArea() {
           }}
         />
       )}
-      {target && <RestoreFlow target={target} onCancel={() => setTarget(null)} />}
+      {target && (
+        <RestoreFlow
+          target={target}
+          onCancel={() => setTarget(null)}
+          onUploadGone={() => {
+            setTarget(null);
+            setFile("gone");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -160,7 +176,7 @@ export function BackupsArea() {
 /** The last good backup, and the next; a backup being made. */
 function Status({ data, running }: { data: BackupsPage; running: boolean }) {
   const { t } = useTranslation("backups");
-  const next = t("status.next", { when: when(data.next) });
+  const next = t("status.next", { when: nextAt(data.next) });
   // Two days without a good one is worth a look.
   const stale = !data.last_good || Date.now() - new Date(data.last_good).getTime() > 2 * 86_400_000;
   const stage = data.running === "copying" ? 1 : data.running === "checking" ? 2 : 0;
@@ -276,7 +292,7 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
       id={`backup-${entry.id}`}
       className={cx(
         "grid min-h-15 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-line py-2 wide:grid-cols-[minmax(0,1fr)_12rem_5rem_7.5rem]",
-        fresh && "backup-fresh",
+        fresh && "bg-tint-soft",
       )}
     >
       <span className="grid gap-0.5">
@@ -362,7 +378,6 @@ function Where({ data }: { data: BackupsPage }) {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const say = useSay();
-  const [typed, setTyped] = useState(data.folder);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
@@ -370,11 +385,12 @@ function Where({ data }: { data: BackupsPage }) {
     onMutate: () => setSaved(false),
     onSuccess: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
-      setTyped(answer.folder);
       setSaved(true);
       say(t("where.saved"));
     },
   });
+  // Follows the saved folder (another administrator's change) until it's edited here.
+  const [typed, setTyped] = useEdited(data.folder, save.isPending ? (save.variables ?? undefined) : undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const folder = typed.trim();
@@ -513,12 +529,13 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
     set.mutate(first);
   };
   const serverSaid = fieldError(set.error, "passphrase");
+  const held = useHeldOpen(set.isPending, props.onClose);
   return (
+    <div ref={held.box} className="contents">
     <Dialog
+      key={held.key}
       open
-      onClose={() => {
-        if (!set.isPending) props.onClose();
-      }}
+      onClose={held.close}
       title={props.changing ? t("passphrase.changeTitle") : t("passphrase.setTitle")}
       description={`${props.changing ? t("passphrase.changeLede") : t("passphrase.setLede")} ${t("passphrase.writeDown")}`}
       actions={
@@ -559,5 +576,6 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
       </form>
       {set.error != null && !serverSaid && <Problem error={asError(set.error)} />}
     </Dialog>
+    </div>
   );
 }

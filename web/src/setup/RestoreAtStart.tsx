@@ -37,6 +37,13 @@ export function RestoreAtStart() {
   // What sent it back to the start: the code refused, or the upload gone.
   const [refused, setRefused] = useState<Refused | null>(null);
   const [gone, setGone] = useState(false);
+  // A wait the server set ends on its own: the lock goes with it.
+  const until = refused !== null && "locked" in refused ? refused.until : null;
+  useEffect(() => {
+    if (until === null) return;
+    const wait = setTimeout(() => setRefused(null), Math.max(0, until - Date.now()));
+    return () => clearTimeout(wait);
+  }, [until]);
   const restore = useMutation({
     mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) =>
       callWithCode(api.POST("/api/v1/auth/setup/restore", { body: { code, upload: uploaded!.upload, ...answer } })),

@@ -249,3 +249,28 @@ test("a file is uploaded and checked before it's restored; a damaged or newer on
   expect(within(ask).getByText("This backup's keys aren't in it.")).toBeTruthy();
   expect(within(ask).queryByLabelText("Backup passphrase")).toBeNull();
 });
+
+test("an uploaded file the server no longer has is chosen again", async () => {
+  signedIn({
+    "POST /api/v1/server/backups/uploads": () => ({ status: 200, body: { upload: "u1", backup: { ...facts, keys: false } } }),
+    "POST /api/v1/server/backups/restore": () => ({ status: 404, body: { code: "not_found", message: "No such backup or upload." } }),
+  });
+  start("/settings/backups");
+  await userEvent.click(await screen.findByRole("button", { name: "Restore from a file…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Restore from a file" });
+  await userEvent.upload(dialog.querySelector<HTMLInputElement>("input[type=file]")!, new File(["x"], "old.backup"));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
+  const ask = await screen.findByRole("dialog", { name: /^Restore the backup from/ });
+  await userEvent.click(within(ask).getByRole("button", { name: /^Replace everything with/ }));
+  const again = await screen.findByRole("dialog", { name: "Restore from a file" });
+  expect(within(again).getByText(/The uploaded file is gone/)).toBeTruthy();
+});
+
+test("the next backup says tomorrow, with its time", async () => {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(3, 0, 0, 0);
+  signedIn({ "GET /api/v1/server/backups": () => ({ status: 200, body: page({ next: tomorrow.toISOString() }) }) });
+  start("/settings/backups");
+  expect(await screen.findByText(/Next: tomorrow at 3:00\sAM\./)).toBeTruthy();
+});

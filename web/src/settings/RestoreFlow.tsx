@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api } from "../api";
+import { api, Failure } from "../api";
 import { size } from "../format";
 import { serverQuery } from "../signin/session";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, Spinner } from "../ui";
@@ -27,14 +27,14 @@ import {
   type Uploaded,
 } from "./backups";
 import { asError } from "./common";
-import { Facts, RestoreSteps, type Step } from "./restoring";
+import { Facts, RestoreSteps, useHeldOpen, type Step } from "./restoring";
 
 /** What's restored: a backup in the list, or a file uploaded and checked. */
 export type Target = { backup: BackupEntry } | { upload: Uploaded };
 
 type Answer = { passphrase?: string; withoutKeys?: boolean };
 
-export function RestoreFlow({ target, onCancel }: { target: Target; onCancel: () => void }) {
+export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target; onCancel: () => void; onUploadGone: () => void }) {
   const [going, setGoing] = useState<{ facts: BackupFacts; answer: Answer } | null>(null);
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
@@ -49,8 +49,12 @@ export function RestoreFlow({ target, onCancel }: { target: Target; onCancel: ()
       ),
     onMutate: (sent) => setGoing(sent),
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
-    // Back to the question, which says what went wrong.
-    onError: () => setGoing(null),
+    // Back to the question, which says what went wrong; an upload the
+    // server no longer has (it restarted, or another replaced it) is chosen again.
+    onError: (error) => {
+      setGoing(null);
+      if ("upload" in target && error instanceof Failure && error.status === 404) onUploadGone();
+    },
   });
   if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess} backedUpFirst={restore.data?.backed_up_first ?? null} />;
   return (
@@ -72,12 +76,16 @@ function Ask(props: { target: Target; known?: BackupFacts; error: unknown; onCan
   const { t } = useTranslation("backups");
   const id = "backup" in props.target ? props.target.backup.id : null;
   const check = useQuery({
-    queryKey: ["settings", "backups", "check", id],
+    // Apart from the page's own key: the check reads the whole file, so
+    // it's asked for once, not again with the page.
+    queryKey: ["backup-check", id],
     queryFn: () => callWithCode(api.GET("/api/v1/server/backups/{id}/check", { params: { path: { id: id! } } })),
     // Checked once: back from a refused restore, what it found stands.
     enabled: id !== null && !props.known,
     gcTime: 0,
-    staleTime: 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const facts = "upload" in props.target ? props.target.upload.backup : (props.known ?? check.data);
   const [withoutKeys, setWithoutKeys] = useState(false);
@@ -275,6 +283,11 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
       ref={dialog}
       aria-labelledby={titleId}
       onCancel={(event) => event.preventDefault()}
+      // Shut by the browser all the same (a second Escape): the restore goes on, so it's shown again.
+      onClose={(event) => {
+        const element = event.currentTarget;
+        if (!element.open && typeof element.showModal === "function") element.showModal();
+      }}
       className="restore-screen fixed inset-0 m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
     >
       <div className="grid w-[min(100%,30rem)] justify-items-start gap-3">
@@ -298,7 +311,7 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
 }
 
 /** Restore from a file: chosen or dropped, uploaded and checked. */
-export function FileDialog(props: { onClose: () => void; onChecked: (uploaded: Uploaded) => void }) {
+export function FileDialog(props: { gone?: boolean; onClose: () => void; onChecked: (uploaded: Uploaded) => void }) {
   const { t } = useTranslation("backups");
   const [file, setFile] = useState<File | null>(null);
   const [missing, setMissing] = useState(false);
@@ -313,15 +326,11 @@ export function FileDialog(props: { onClose: () => void; onChecked: (uploaded: U
     if (!file) return setMissing(true);
     upload.mutate(file);
   };
+  const held = useHeldOpen(upload.isPending, props.onClose);
   return (
-    <Dialog
-      open
-      onClose={() => {
-        if (!upload.isPending) props.onClose();
-      }}
-      title={t("file.title")}
-      description={t("file.lede")}
-    >
+    <div ref={held.box} className="contents">
+    <Dialog key={held.key} open onClose={held.close} title={t("file.title")} description={t("file.lede")}>
+      {props.gone && !file && <Notice tone="problem" title={t("restore.uploadGone")} />}
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <FilePicker id={inputId} file={file} disabled={upload.isPending} missing={missing} onFile={(chosen) => {
           setFile(chosen);
@@ -347,6 +356,7 @@ export function FileDialog(props: { onClose: () => void; onChecked: (uploaded: U
         </div>
       </form>
     </Dialog>
+    </div>
   );
 }
 

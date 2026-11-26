@@ -3,7 +3,7 @@
 // waits for its keys before anything else. The setup code from the log and
 // the backup's passphrase unlock them, or it goes on without them and makes
 // new ones; then it starts, and sign-in says it was restored.
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate } from "react-router";
@@ -12,6 +12,7 @@ import { callWithCode, codeOf, madeAt, noteRestored, type BackupFacts } from "..
 import { asError } from "../settings/common";
 import { Facts } from "../settings/restoring";
 import { Door, Lede, Panel, Title } from "../signin/Door";
+import { setupQuery } from "../signin/session";
 import { Button, Field, Notice, Problem, Skeleton } from "../ui";
 import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
 import { Going, WithoutKeys } from "./RestoreAtStart";
@@ -25,12 +26,20 @@ type Stage = "ask" | "nokeys" | "going";
 
 export function UnlockKeys() {
   const { t } = useTranslation("setup");
+  const client = useQueryClient();
   const state = useQuery(keysQuery);
   const [stage, setStage] = useState<Stage>("ask");
   const [code, setCode] = useState("");
   // Kept through a refused code; what's typed goes after a wrong passphrase.
   const [passphrase, setPassphrase] = useState("");
   const [refused, setRefused] = useState<Refused | null>(null);
+  // A wait the server set ends on its own: the lock goes with it.
+  const until = refused !== null && "locked" in refused ? refused.until : null;
+  useEffect(() => {
+    if (until === null) return;
+    const wait = setTimeout(() => setRefused(null), Math.max(0, until - Date.now()));
+    return () => clearTimeout(wait);
+  }, [until]);
   const unlock = useMutation({
     mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) => callWithCode(api.POST("/api/v1/auth/setup/keys", { body: { code, ...answer } })),
     onMutate: () => setStage("going"),
@@ -44,8 +53,13 @@ export function UnlockKeys() {
       setStage("ask");
     },
   });
-  // No longer waiting (started by another tab, or from the command line).
-  if (state.data && !state.data.needed && stage !== "going") return <Navigate to="/sign-in" replace />;
+  // No longer waiting (started by another tab, or from the command line):
+  // sign-in, told so, so it doesn't send it back here.
+  const done = Boolean(state.data && !state.data.needed && stage !== "going");
+  useEffect(() => {
+    if (done) client.setQueryData(setupQuery.queryKey, { needed: false, keys_needed: false });
+  }, [client, done]);
+  if (done) return <Navigate to="/sign-in" replace />;
   const backup = state.data?.backup;
   return (
     <Door steps screen={stage}>
@@ -181,7 +195,9 @@ function Ask(props: {
           <button
             type="button"
             className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
+            aria-disabled={locked || undefined}
             onClick={() => {
+              if (locked) return;
               // The code is needed either way: asked for first.
               const problem = codeProblem(props.code);
               setProblems({ code: problem });
