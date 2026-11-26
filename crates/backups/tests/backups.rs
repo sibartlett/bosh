@@ -135,6 +135,20 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     std::fs::write(&fresh, "being written").unwrap();
     let held = std::fs::File::create(folder.join("bosh-2026-11-18-1105.backup.4567.partial.lock")).unwrap();
     held.try_lock().unwrap();
+    // A lock left with no partial goes; one this account can't open (a run
+    // as another account) is taken as held.
+    let stray = folder.join("bosh-2026-11-18-0800.backup.89ab.partial.lock");
+    std::fs::write(&stray, "").unwrap();
+    #[cfg(unix)]
+    let other = {
+        use std::os::unix::fs::PermissionsExt;
+        let partial = folder.join("bosh-2026-11-18-1104.backup.cdef.partial");
+        std::fs::write(&partial, "another account's").unwrap();
+        let lock = folder.join("bosh-2026-11-18-1104.backup.cdef.partial.lock");
+        std::fs::write(&lock, "").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+        (partial, lock)
+    };
     let first = s.backups.back_up(Kind::Manual).await.unwrap();
     let second = s.backups.back_up_to(Kind::Manual, &folder).await.unwrap();
     assert_eq!(first, folder.join("bosh-2026-11-18-1106.backup"));
@@ -143,6 +157,15 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     assert!(!stale.exists(), "what a crash left goes");
     assert!(!folder.join("bosh-2026-11-18-0906.backup.0123.partial.lock").exists());
     assert!(fresh.exists(), "another run's partial is never touched");
+    assert!(!stray.exists(), "a lock left with no partial goes");
+    #[cfg(unix)]
+    {
+        // Root opens anything: then the check says nothing.
+        let can_open = std::fs::File::open(&other.1).is_ok();
+        assert!(can_open || other.0.exists(), "a partial whose lock can't be opened stays");
+        std::fs::remove_file(&other.0).ok();
+        std::fs::remove_file(&other.1).ok();
+    }
     drop(held);
     let partials = std::fs::read_dir(&folder)
         .unwrap()

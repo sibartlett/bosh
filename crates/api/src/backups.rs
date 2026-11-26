@@ -761,17 +761,13 @@ async fn run_restore(
         let Some(backups) = state.backups.get() else {
             return ApiError::new(ErrorCode::Unavailable, "Backups aren't running on this server.").into_response();
         };
-        // An upload isn't replaced while it's restored from.
-        let _receiving = if uploaded {
-            match state.receiving.try_lock() {
-                Ok(guard) => Some(guard),
-                Err(_) => {
-                    return ApiError::new(ErrorCode::Conflict, "A backup is being uploaded. Try again once it's done.")
-                        .into_response();
-                }
-            }
-        } else {
-            None
+        // No upload starts (replacing the one before) while a restore runs.
+        let Ok(_receiving) = state.receiving.try_lock() else {
+            return ApiError::new(
+                ErrorCode::Conflict,
+                "A backup is being uploaded or restored. Try again once it's done.",
+            )
+            .into_response();
         };
         if uploaded && !path.is_file() {
             return ApiError::not_found().into_response();

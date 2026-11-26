@@ -187,7 +187,17 @@ pub async fn write_staged(
     let lock = lock_path(&partial);
     let held = crate::fs::private_file(&lock).map_err(failed)?;
     let mut guard = PartialGuard { partial: Some(partial.clone()), lock: lock.clone(), _held: held };
-    guard._held.try_lock().map_err(|err| failed(io::Error::other(err.to_string())))?;
+    match guard._held.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(failed(io::Error::new(io::ErrorKind::WouldBlock, "another run holds this backup's lock")));
+        }
+        // A share without locks: the backup goes on, and a partial it
+        // leaves in a crash stays (nothing can tell it from a live one).
+        Err(std::fs::TryLockError::Error(err)) => {
+            tracing::warn!("the backups folder can't lock files ({err}): going on without");
+        }
+    }
     // Empty and private: `VACUUM INTO` takes an empty file, and the copy
     // is never readable by others, even in a shared folder.
     crate::fs::private_file(&partial).map_err(failed)?;
@@ -210,6 +220,15 @@ pub async fn write_staged(
     .map_err(failed)?;
     guard.partial = None;
     Ok((to, info))
+}
+
+/// Whether a run holds the lock at `lock`, or might: only a lock that's
+/// missing, or that this process can take, isn't held.
+fn held(lock: &Path) -> bool {
+    match std::fs::File::open(lock) {
+        Ok(file) => !matches!(file.try_lock(), Ok(())),
+        Err(err) => err.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 /// The lock a run holds beside its partial file.
@@ -237,12 +256,25 @@ impl Drop for PartialGuard {
 }
 
 /// Gives `from` the name `dir/name`, or `name-2`… when that's taken, never
-/// replacing a file already there: the name is claimed with an empty file
-/// made only if there's none (atomic, shares included), then the backup is
+/// replacing a file already there: by a hard link, which fails rather than
+/// replace and is atomic; where the file system has none, the name is
+/// claimed with an empty file made only if there's none, then the backup is
 /// renamed over its own claim.
 fn take_name(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
     for _ in 0..100 {
         let to = names::unique(dir, name);
+        match std::fs::hard_link(from, &to) {
+            Ok(()) => {
+                // The backup has its name; the partial guard removes what
+                // this leaves.
+                if let Err(err) = std::fs::remove_file(from) {
+                    tracing::warn!("a backup's partial file couldn't be removed: {err}");
+                }
+                return Ok(to);
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => {}
+        }
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
             Ok(claim) => {
                 drop(claim);
@@ -266,16 +298,22 @@ pub fn remove_stale_partials(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("bosh-") || !name.ends_with(names::PARTIAL) || !entry.path().is_file() {
+        if !name.starts_with("bosh-") || !entry.path().is_file() {
+            continue;
+        }
+        // A lock with no partial beside it, which a crash left.
+        if let Some(partial) = name.strip_suffix(".lock").filter(|p| p.ends_with(names::PARTIAL)) {
+            if !dir.join(partial).exists() && !held(&entry.path()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+            continue;
+        }
+        if !name.ends_with(names::PARTIAL) {
             continue;
         }
         let partial = entry.path();
         let lock = lock_path(&partial);
-        let held = match std::fs::File::open(&lock) {
-            Ok(file) => file.try_lock().is_err(),
-            Err(_) => false,
-        };
-        if held {
+        if held(&lock) {
             continue;
         }
         match std::fs::remove_file(&partial) {

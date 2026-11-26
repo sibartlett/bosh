@@ -194,7 +194,8 @@ Two places, each for its own kind of setting:
   before anything is copied into it, and removed if the backup fails or
   stops part-way; the run holds a lock beside it while it works, and the
   next backup removes a partial whose lock no one holds, which a crash
-  left). Backups are 0600 in a 0700 folder. One backup a day is kept for
+  left; on a share that can't lock files, a crash's partial stays for the
+  owner to remove). Backups are 0600 in a 0700 folder. One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
   settable); an asked-for backup counts as the day's, so the newest of a
   day is the one kept. The newest before-restore backup is kept apart,
