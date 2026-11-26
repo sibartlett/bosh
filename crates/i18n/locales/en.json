@@ -234,6 +234,7 @@
     "noPosition": "Say where to move to, with SeekPositionTicks.",
     "noVolume": "Say the volume, with Volume, from 0 to 100.",
     "noIndex": "Say which track, with Index.",
+    "titleNotSeen": "That app's profile can't play that title.",
     "unreadable": "Something failed in the server. Try again in a moment."
   },
   "remote": {

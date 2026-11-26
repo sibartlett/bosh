@@ -38,7 +38,7 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
-use crate::sessions::AppReport;
+use crate::sessions::{AppReport, AppReported};
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
@@ -753,8 +753,12 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // The app's state as a target, for the remotes controlling it.
     if reported != Reported::Ping {
         let copy = play.as_ref().map(|p| p.copy);
-        let app =
-            (state != PlayState::Stopped).then(|| AppReport::of(body, work, position, state == PlayState::Paused));
+        let paused = state == PlayState::Paused;
+        let app = match reported {
+            Reported::Stopped => AppReported::Stopped(work),
+            Reported::Started => AppReported::Started(AppReport::of(body, work, true, position, paused)),
+            _ => AppReported::Progress(AppReport::of(body, work, false, position, paused)),
+        };
         jellyfin.app_reported(caller, copy, app).await;
     }
     let report = Report { position_ms: position, state, measures: playback::Measures::default() };

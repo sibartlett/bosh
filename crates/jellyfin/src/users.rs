@@ -419,7 +419,7 @@ async fn authenticate(
     let user = user_dto(&jellyfin, &signed_in.me);
     let now = iso(now_ms(&jellyfin));
     let session_info = SessionInfo {
-        id: hex(signed_in.id),
+        id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
         user_id: user.id.clone(),
         user_name: user.name.clone(),
         client: client.app,

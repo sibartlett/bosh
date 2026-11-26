@@ -292,7 +292,7 @@ impl Socket {
                 }
                 Next::Close(code, reason) => {
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-                    let _ = ws.send(Message::Close(Some(frame))).await;
+                    let _ = tokio::time::timeout(SEND_AT_MOST, ws.send(Message::Close(Some(frame)))).await;
                     return;
                 }
             }
@@ -428,9 +428,13 @@ impl Socket {
     }
 }
 
-/// Sends `text`; false when the socket is gone.
+/// How long a send may wait on an app that doesn't read: past it, the
+/// socket is given up rather than left to hold its loop.
+const SEND_AT_MOST: Duration = Duration::from_secs(10);
+
+/// Sends `text`; false when the socket is gone or doesn't take it in time.
 async fn say(ws: &mut WebSocket, text: String) -> bool {
-    ws.send(Message::Text(text.into())).await.is_ok()
+    matches!(tokio::time::timeout(SEND_AT_MOST, ws.send(Message::Text(text.into()))).await, Ok(Ok(())))
 }
 
 #[cfg(test)]

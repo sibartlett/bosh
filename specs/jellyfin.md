@@ -359,23 +359,35 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
   its sign-in's account and profile, named for its device, with its app's
   name and version, under an id made from its sign-in (the same each time
-  it connects). Its state is its reports' (`/Sessions/Playing`,
-  `/Progress`, `/Stopped`: the title, place, paused, volume, tracks; the
-  tracks to choose from are its copy's). It takes `pause`, `resume`,
+  it connects, and the `SessionInfo.Id` its sign-in answered). With
+  several sockets open, commands go to the newest; one closing leaves the
+  others. Its state is its reports' (`/Sessions/Playing`, `/Progress`,
+  `/Stopped`: the title, place, paused, volume, tracks; the tracks to
+  choose from are its copy's); a stop for another title, or progress for
+  a title other than the one it started last, came late and changes
+  nothing. It takes `pause`, `resume`,
   `seek`, `next`, `previous` and `stop` (`Playstate`); `play` where it
   plays `Video` (`Play`, from the place asked or its profile's resume
   point, with the copy and tracks chosen; a title its profile may not see
   isn't sent); `tracks` where it lists `SetAudioStreamIndex` or
   `SetSubtitleStreamIndex`, and `volume` where it lists `SetVolume`
-  (`GeneralCommand`, its arguments as text). Jellyfin's apps don't answer
+  (`GeneralCommand`, its arguments as text). A command needing what it
+  didn't list (subtitles without `SetSubtitleStreamIndex`, muting without
+  `Mute` and `Unmute`) is refused as unsupported, never sent to be
+  ignored; a command that changes nothing (`tracks` or `volume` with
+  neither field) too. Jellyfin's apps don't answer
   commands, so one is carried out once it's on its way; one an app is too
   far behind to take answers busy.
 - **Jellyfin apps control other sessions** of the same account:
   `GET /Sessions` lists the targets the app's profile sees, as
   `SessionInfoDto` (the web client's players as `Bosh`, Jellyfin apps by
-  their own name and device id, so an app finds itself, and the
-  household's cast devices), with only Jellyfin's values in its
-  enumerations (Swiftfin refuses a list with one it doesn't know);
+  their own name and device id, and the household's cast devices); the
+  app's own session is always listed, as Jellyfin lists it, though it be
+  no target (no media control, or no socket open), and never as one its
+  commands reach. A session's `SupportedCommands` are only those it
+  takes: an app's, those it listed; a Google Cast device's, no muting.
+  Only Jellyfin's values are used in its enumerations (Swiftfin refuses a
+  list with one it doesn't know);
   `ControllableByUserId` keeps those its commands reach, and `DeviceId`
   those of a device. `POST /Sessions/{id}/Playing` (`PlayNow` only: the
   server has no queues), `/Playing/{command}` (all of `PlaystateCommand`:

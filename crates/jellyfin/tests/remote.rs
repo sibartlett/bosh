@@ -513,6 +513,77 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
 }
 
 #[tokio::test]
+async fn an_app_stays_a_target_through_what_it_says_again() {
+    let s = server().await;
+    let (token, mut first, id) = moonfin(&s).await;
+    let hex = Uuid::parse_str(&id).unwrap().simple().to_string();
+    let mut web = web_socket(&s, &s.sam).await;
+    target(&mut web, &id).await;
+    let pause = |n: u64| json!({ "type": "command", "id": n, "target": id, "command": { "type": "pause" } });
+
+    // Its capabilities said again, as Moonfin does each time it connects,
+    // now without volume: still a target, as it now is, commands still
+    // reaching it.
+    let mut less = moonfin_capabilities();
+    less["SupportedCommands"] = json!(["SetAudioStreamIndex", "SetSubtitleStreamIndex"]);
+    let said = s.app(MOONFIN, &token, Method::POST, "/Sessions/Capabilities/Full", Some(less)).await;
+    assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    let changed = target(&mut web, &id).await;
+    assert_eq!(changed["can"], json!(["play", "pause", "seek", "next", "previous", "tracks", "stop"]));
+    say(&mut web, pause(1)).await;
+    next_of(&mut first, "Playstate").await;
+    until(&mut web, |m| m["type"] == "done" && m["id"] == 1).await;
+
+    // A second socket of its; the first closed, commands go to the second.
+    let mut second = app_socket(&s, &token).await;
+    next(&mut second).await;
+    first.close(None).await.unwrap();
+    // The server sees the first close before it's sent anything more.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    say(&mut web, pause(2)).await;
+    next_of(&mut second, "Playstate").await;
+    until(&mut web, |m| m["type"] == "done" && m["id"] == 2).await;
+
+    // A stop for another title, which came late, leaves what plays.
+    let progress = json!({ "ItemId": s.id(), "PositionTicks": 60_000 * TICKS_PER_MS, "IsPaused": false });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(progress)).await;
+    until(&mut web, |m| m["type"] == "target" && m["target"]["state"]["playing"] == "playing").await;
+    let other = json!({ "ItemId": "0123456789abcdef0123456789abcdef", "PositionTicks": 0 });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Stopped", Some(other)).await;
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+    assert_eq!(sessions[0]["NowPlayingItem"]["Id"], s.id(), "{sessions}");
+
+    // Swiftfin, its socket not open: listed to itself, as Jellyfin lists
+    // an app's own session, under the id its sign-in gave; no target.
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let answer = s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", SWIFTFIN)]).await;
+    let answer = json(answer).await;
+    let swift = answer["AccessToken"].as_str().unwrap().to_owned();
+    s.app(SWIFTFIN, &swift, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let own = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    assert_eq!(own.as_array().unwrap().len(), 1, "{own}");
+    assert_eq!(own[0]["Id"], answer["SessionInfo"]["Id"], "the id its sign-in gave");
+    assert_eq!(own[0]["SupportsRemoteControl"], false);
+    let controllable = format!("/Sessions?ControllableByUserId={}", answer["User"]["Id"].as_str().unwrap());
+    let listed = json(s.app(SWIFTFIN, &swift, Method::GET, &controllable, None).await).await;
+    assert!(listed.as_array().unwrap().iter().all(|l| l["Id"] != own[0]["Id"]), "{listed}");
+    assert!(listed.as_array().unwrap().iter().any(|l| l["Id"] == hex.as_str()), "Moonfin: {listed}");
+
+    // What Swiftfin didn't say it takes isn't sent it.
+    let mut swiftfin = app_socket(&s, &swift).await;
+    next(&mut swiftfin).await;
+    let swift_id = json(s.app(SWIFTFIN, &swift, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await[0]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let message = json!({ "Header": "Hi", "Text": "there" });
+    let shown = s.app(MOONFIN, &token, Method::POST, &format!("/Sessions/{swift_id}/Message"), Some(message)).await;
+    assert_eq!(shown.status(), StatusCode::BAD_REQUEST);
+    let muted = s.app(MOONFIN, &token, Method::POST, &format!("/Sessions/{swift_id}/Command/Mute"), None).await;
+    assert_eq!(muted.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn another_accounts_apps_are_never_listed_or_reached() {
     let s = server().await;
     let (_, mut moonfin, id) = moonfin(&s).await;

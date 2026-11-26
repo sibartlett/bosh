@@ -24,6 +24,7 @@
 //! own remote control.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::Json;
@@ -202,12 +203,13 @@ impl SignIn {
 pub(crate) type Outbox = mpsc::Sender<String>;
 
 /// An app's sign-in as the server knows it: what it said it can do, its
-/// socket, and its place among the targets while it's one.
+/// sockets, and its place among the targets while it's one.
 struct App {
     target: Arc<AppTarget>,
     capabilities: Option<Capabilities>,
-    /// Its open socket, by the socket's number: the newest.
-    socket: Option<(u64, Outbox)>,
+    /// Its open sockets, by their numbers, the newest last: messages go to
+    /// the newest.
+    sockets: Vec<(u64, Outbox)>,
     registration: Option<Registration>,
     /// When it last said anything, for forgetting the longest unseen.
     seen: u64,
@@ -227,25 +229,27 @@ impl Apps {
         self.next
     }
 
-    /// The app of `sign_in`, made if new, as last named.
-    fn app(&mut self, inner: &Arc<Inner>, sign_in: &SignIn, name: &AppName) -> &mut App {
+    /// The app of `sign_in`, made if new, as last named and with its role
+    /// as it is now; and whether its name changed.
+    fn app(&mut self, inner: &Arc<Inner>, sign_in: &SignIn, name: &AppName) -> (&mut App, bool) {
         let seen = self.tick();
         if !self.by_token.contains_key(&sign_in.token) && self.by_token.len() >= APPS_AT_MOST {
-            let oldest = self.by_token.iter().filter(|(_, a)| a.socket.is_none()).min_by_key(|(_, a)| a.seen);
+            let oldest = self.by_token.iter().filter(|(_, a)| a.sockets.is_empty()).min_by_key(|(_, a)| a.seen);
             if let Some(oldest) = oldest.map(|(id, _)| *id) {
                 self.by_token.remove(&oldest);
             }
         }
         let app = self.by_token.entry(sign_in.token).or_insert_with(|| App {
-            target: Arc::new(AppTarget::new(inner, sign_in.clone())),
+            target: Arc::new(AppTarget::new(inner, sign_in)),
             capabilities: None,
-            socket: None,
+            sockets: Vec::new(),
             registration: None,
             seen,
         });
         app.seen = seen;
-        app.target.named(name);
-        app
+        app.target.admin.store(sign_in.admin, Ordering::Relaxed);
+        let renamed = app.target.named(name);
+        (app, renamed)
     }
 
     fn target(&self, token: Uuid) -> Option<Arc<AppTarget>> {
@@ -259,32 +263,45 @@ impl Apps {
 }
 
 impl App {
-    /// Registered while it takes media control and its socket is open;
-    /// registered again when what it can do changed.
-    fn place(&mut self, targets: &targets::Targets) {
+    /// Registered while it takes media control and a socket of its is
+    /// open; listeners told when what it is or can do changed. What's no
+    /// longer registered is given back, to drop outside the lock.
+    #[must_use]
+    fn place(&mut self, targets: &targets::Targets, renamed: bool) -> Option<Registration> {
         let capabilities = self.capabilities.as_ref().filter(|c| c.media_control);
-        let (Some(capabilities), Some((_, outbox))) = (capabilities, &self.socket) else {
-            self.registration = None;
+        let (Some(capabilities), Some((_, outbox))) = (capabilities, self.sockets.last()) else {
             self.target.unlink();
-            return;
+            return self.registration.take();
         };
         let changed = self.target.link(capabilities, outbox.clone());
-        if changed || self.registration.is_none() {
-            self.registration = Some(targets.add(self.target.id, self.target.clone()));
+        match &self.registration {
+            // The same target, still registered: told, not added again,
+            // which would take it away with the registration it replaced.
+            Some(_) if changed || renamed => targets.changed(self.target.id),
+            Some(_) => {}
+            None => self.registration = Some(targets.add(self.target.id, self.target.clone())),
         }
+        None
     }
 }
 
 /// A Jellyfin app as a target.
 pub(crate) struct AppTarget {
     pub(crate) id: Uuid,
-    sign_in: SignIn,
+    who: Who,
+    token: Uuid,
+    /// Whether its profile is an administrator, as last seen: for what it
+    /// may play.
+    admin: AtomicBool,
     description: Mutex<Description>,
     name: Mutex<AppName>,
     state: Mutex<TargetState>,
     /// The work its state names, with what's known of it, to see whether a
     /// report moved to another.
     now: Mutex<Option<NowPlaying>>,
+    /// The work its latest `/Sessions/Playing` started: a progress report
+    /// for another, which came late, isn't taken.
+    started: Mutex<Option<Uuid>>,
     outbox: Mutex<Option<Outbox>>,
     /// What it said it can do, while it's linked to its socket.
     capabilities: Mutex<Capabilities>,
@@ -296,7 +313,8 @@ pub(crate) struct AppTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NowPlaying {
     work: Uuid,
-    copy: Option<Uuid>,
+    /// The copy its play asked for, which may be gone.
+    asked: Option<Uuid>,
     title: String,
     duration_ms: Option<i64>,
     audio: Vec<Track>,
@@ -307,10 +325,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A report's place in a play: its start, its progress, or its stop.
+pub(crate) enum AppReported {
+    Started(AppReport),
+    Progress(AppReport),
+    Stopped(Uuid),
+}
+
 impl AppTarget {
-    fn new(inner: &Arc<Inner>, sign_in: SignIn) -> Self {
+    fn new(inner: &Arc<Inner>, sign_in: &SignIn) -> Self {
         Self {
             id: inner.keys.app_target(sign_in.who.account, sign_in.token),
+            who: sign_in.who,
+            token: sign_in.token,
+            admin: AtomicBool::new(sign_in.admin),
             description: Mutex::new(Description {
                 // Until it says its name.
                 name: "Jellyfin".to_owned(),
@@ -322,26 +350,31 @@ impl AppTarget {
                 system: None,
                 app: None,
             }),
-            sign_in,
             name: Mutex::new(AppName::default()),
             state: Mutex::new(TargetState::default()),
             now: Mutex::new(None),
+            started: Mutex::new(None),
             outbox: Mutex::new(None),
             capabilities: Mutex::new(Capabilities::default()),
             inner: Arc::downgrade(inner),
         }
     }
 
-    fn named(&self, name: &AppName) {
+    /// Named as it says it's called: whether its name or app changed.
+    fn named(&self, name: &AppName) -> bool {
         if name.app.is_empty() && name.device.is_empty() {
-            return;
+            return false;
         }
         *lock(&self.name) = name.clone();
         let mut description = lock(&self.description);
         // Its device's name, else its app's.
         let named = if name.device.trim().is_empty() { &name.app } else { &name.device };
-        description.name = targets::cut(named.trim().to_owned());
-        description.app = name.app_and_version();
+        let named = targets::cut(named.trim().to_owned());
+        let app = name.app_and_version();
+        let changed = description.name != named || description.app != app;
+        description.name = named;
+        description.app = app;
+        changed
     }
 
     /// Linked to its socket, with what it can do: whether that changed.
@@ -359,11 +392,25 @@ impl AppTarget {
         *lock(&self.outbox) = None;
     }
 
-    /// Its state, from a report: `None` for a stop.
-    pub(crate) fn reported(&self, report: Option<AppReport>) -> bool {
-        let state = match report {
-            None => TargetState::default(),
-            Some(report) => {
+    /// Its state, from a report: whether it changed. A stop clears it only
+    /// for the work it names, and a progress report for a work other than
+    /// the one started last is one that came late: neither undoes a newer
+    /// play's state.
+    fn reported(&self, reported: AppReported) -> bool {
+        let state = match reported {
+            AppReported::Stopped(work) => {
+                let mut started = lock(&self.started);
+                if *started == Some(work) {
+                    *started = None;
+                }
+                drop(started);
+                if lock(&self.state).work.is_some_and(|playing| playing != work) {
+                    return false;
+                }
+                TargetState::default()
+            }
+            AppReported::Started(report) | AppReported::Progress(report) if !self.takes(&report) => return false,
+            AppReported::Started(report) | AppReported::Progress(report) => {
                 let now = lock(&self.now).clone().filter(|n| n.work == report.work);
                 let Some(now) = now else { return false };
                 TargetState {
@@ -390,9 +437,20 @@ impl AppTarget {
         true
     }
 
-    /// Whether what's known of the work it plays is `work`'s (and `copy`'s).
+    /// Whether a report is taken: a start always (and noted), progress
+    /// unless another work started since.
+    fn takes(&self, report: &AppReport) -> bool {
+        let mut started = lock(&self.started);
+        if report.start {
+            *started = Some(report.work);
+            return true;
+        }
+        started.is_none_or(|work| work == report.work)
+    }
+
+    /// Whether what's known of the work it plays is `work`'s, for `copy`.
     fn knows(&self, work: Uuid, copy: Option<Uuid>) -> bool {
-        lock(&self.now).as_ref().is_some_and(|n| n.work == work && (copy.is_none() || n.copy == copy))
+        lock(&self.now).as_ref().is_some_and(|n| n.work == work && (copy.is_none() || n.asked == copy))
     }
 
     fn knew(&self, now: NowPlaying) {
@@ -403,14 +461,29 @@ impl AppTarget {
         lock(&self.name).clone()
     }
 
-    /// Passes `message` on to its socket.
-    fn pass(&self, message: String) -> Result<(), TargetError> {
+    fn supports(&self, command: &str) -> bool {
+        lock(&self.capabilities).supports(command)
+    }
+
+    /// Passes `messages` on to its socket, all or none.
+    fn pass(&self, messages: Vec<String>) -> Result<(), TargetError> {
         let outbox = lock(&self.outbox).clone().ok_or(TargetError::Gone)?;
-        match outbox.try_send(message) {
-            Ok(()) => Ok(()),
-            Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(TargetError::Gone),
+        if outbox.is_closed() {
+            return Err(TargetError::Gone);
         }
+        // Room for every one, so a command isn't half carried out. Only
+        // this target's sockets' loop takes from it, so room seen stays.
+        if outbox.capacity() < messages.len() {
+            return Err(TargetError::Busy);
+        }
+        for message in messages {
+            match outbox.try_send(message) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => return Err(TargetError::Busy),
+                Err(mpsc::error::TrySendError::Closed(_)) => return Err(TargetError::Gone),
+            }
+        }
+        Ok(())
     }
 
     /// Shows a message on the app (`DisplayMessage`), where it takes it.
@@ -422,18 +495,20 @@ impl AppTarget {
             arguments.insert("TimeoutMs".into(), ms.to_string().into());
         }
         let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
-        self.pass(general_command(&inner, "DisplayMessage", arguments, self.sign_in.who.profile))
+        self.pass(vec![general_command(&inner, "DisplayMessage", arguments, self.who.profile)])
     }
 
     /// Whether it shows messages: it said so, and its socket is open.
     fn takes_messages(&self) -> bool {
-        lock(&self.outbox).is_some() && lock(&self.capabilities).supports("DisplayMessage")
+        lock(&self.outbox).is_some() && self.supports("DisplayMessage")
     }
 }
 
 /// A report's state, read.
 pub(crate) struct AppReport {
     pub(crate) work: Uuid,
+    /// A `/Sessions/Playing`: the start of a play.
+    pub(crate) start: bool,
     pub(crate) position_ms: i64,
     pub(crate) paused: bool,
     pub(crate) volume: Option<Volume>,
@@ -442,7 +517,7 @@ pub(crate) struct AppReport {
 }
 
 impl AppReport {
-    pub(crate) fn of(body: &Body, work: Uuid, position_ms: i64, paused: bool) -> Self {
+    pub(crate) fn of(body: &Body, work: Uuid, start: bool, position_ms: i64, paused: bool) -> Self {
         let level = body.number("VolumeLevel").map(|l| u8::try_from(l.clamp(0, 100)).unwrap_or(100));
         let muted = body.flag("IsMuted");
         let volume = match (level, muted) {
@@ -451,6 +526,7 @@ impl AppReport {
         };
         Self {
             work,
+            start,
             position_ms,
             paused,
             volume,
@@ -470,14 +546,14 @@ impl targets::Target for AppTarget {
     }
 
     fn reach(&self, who: &Who) -> Reach {
-        targets::player_reach(self.sign_in.who, who)
+        targets::player_reach(self.who, who)
     }
 
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
-            let message = command_message(&Jellyfin { inner }, &self.sign_in, command, from).await?;
-            self.pass(message)
+            let messages = command_messages(&Jellyfin { inner }, self, command, from).await?;
+            self.pass(messages)
         })
     }
 }
@@ -507,54 +583,66 @@ fn general_command(inner: &Inner, name: &str, arguments: serde_json::Map<String,
     socket_message(inner, "GeneralCommand", Some(data))
 }
 
-/// `command`, from `from`, as the message an app on `sign_in` is sent; a
-/// command of several messages is joined in one only where Jellyfin has
-/// one (tracks and volume are sent one by one, the first here and the
-/// rest after it).
-async fn command_message(
+/// `command`, from `from`, as the messages `app` is sent: one, but for
+/// tracks and volume, which Jellyfin sends one by one. What the app didn't
+/// say it takes is refused rather than sent to be ignored.
+async fn command_messages(
     jellyfin: &Jellyfin,
-    sign_in: &SignIn,
+    app: &AppTarget,
     command: Command,
     from: Who,
-) -> Result<String, TargetError> {
+) -> Result<Vec<String>, TargetError> {
     let inner = &jellyfin.inner;
     let by = from.profile;
-    Ok(match command {
+    let needs = command.needs();
+    let general = |name: &str, arguments: serde_json::Map<String, Value>| {
+        if app.supports(name) {
+            Ok(general_command(inner, name, arguments, by))
+        } else {
+            Err(TargetError::NotSupported(needs))
+        }
+    };
+    let messages = match command {
         Command::Play { work, start_ms, copy, audio, subtitles, .. } => {
-            play_message(jellyfin, sign_in, work, start_ms, copy, audio, subtitles, by).await?
+            let play = Play { work, start_ms, copy, audio, subtitles, by };
+            vec![play_message(jellyfin, app, play).await?]
         }
-        Command::Pause => playstate_message(inner, "Pause", None, by),
-        Command::Resume => playstate_message(inner, "Unpause", None, by),
+        Command::Pause => vec![playstate_message(inner, "Pause", None, by)],
+        Command::Resume => vec![playstate_message(inner, "Unpause", None, by)],
         Command::Seek { position_ms } => {
-            playstate_message(inner, "Seek", Some(position_ms.saturating_mul(TICKS_PER_MS)), by)
+            vec![playstate_message(inner, "Seek", Some(position_ms.saturating_mul(TICKS_PER_MS)), by)]
         }
-        Command::Next => playstate_message(inner, "NextTrack", None, by),
-        Command::Previous => playstate_message(inner, "PreviousTrack", None, by),
-        Command::Stop => playstate_message(inner, "Stop", None, by),
+        Command::Next => vec![playstate_message(inner, "NextTrack", None, by)],
+        Command::Previous => vec![playstate_message(inner, "PreviousTrack", None, by)],
+        Command::Stop => vec![playstate_message(inner, "Stop", None, by)],
         Command::Tracks { audio, subtitles } => {
             let mut messages = Vec::new();
             if let Some(audio) = audio {
-                messages.push(general_command(inner, "SetAudioStreamIndex", index(audio), by));
+                messages.push(general("SetAudioStreamIndex", index(audio))?);
             }
             if let Some(subtitles) = subtitles {
-                messages.push(general_command(inner, "SetSubtitleStreamIndex", index(subtitles.unwrap_or(-1)), by));
+                messages.push(general("SetSubtitleStreamIndex", index(subtitles.unwrap_or(-1)))?);
             }
-            return several(jellyfin, sign_in, messages);
+            messages
         }
         Command::Volume { level, muted } => {
             let mut messages = Vec::new();
             if let Some(level) = level {
                 let mut arguments = serde_json::Map::new();
                 arguments.insert("Volume".into(), level.to_string().into());
-                messages.push(general_command(inner, "SetVolume", arguments, by));
+                messages.push(general("SetVolume", arguments)?);
             }
             if let Some(muted) = muted {
-                let name = if muted { "Mute" } else { "Unmute" };
-                messages.push(general_command(inner, name, serde_json::Map::new(), by));
+                messages.push(general(if muted { "Mute" } else { "Unmute" }, serde_json::Map::new())?);
             }
-            return several(jellyfin, sign_in, messages);
+            messages
         }
-    })
+    };
+    // Tracks or volume that change nothing.
+    if messages.is_empty() {
+        return Err(TargetError::NotSupported(needs));
+    }
+    Ok(messages)
 }
 
 fn index(index: i64) -> serde_json::Map<String, Value> {
@@ -563,68 +651,64 @@ fn index(index: i64) -> serde_json::Map<String, Value> {
     arguments
 }
 
-/// The first of `messages` to send as the answer, the rest passed on now,
-/// ahead of it: they're independent (audio and subtitles, level and mute).
-fn several(jellyfin: &Jellyfin, sign_in: &SignIn, mut messages: Vec<String>) -> Result<String, TargetError> {
-    let last = messages.pop().ok_or(TargetError::Refused)?;
-    if !messages.is_empty() {
-        let target = jellyfin.apps().target(sign_in.token).ok_or(TargetError::Gone)?;
-        for message in messages {
-            target.pass(message)?;
-        }
-    }
-    Ok(last)
-}
-
-/// `Play`: the title, from where it was asked to start or else the app's
-/// profile's resume point, with the copy and tracks chosen. A title the
-/// app's profile may not see isn't sent.
-#[allow(clippy::too_many_arguments, reason = "the play command's fields, each its own")]
-async fn play_message(
-    jellyfin: &Jellyfin,
-    sign_in: &SignIn,
+/// A play command's fields, and who sent it.
+struct Play {
     work: Uuid,
     start_ms: Option<i64>,
     copy: Option<Uuid>,
     audio: Option<i64>,
     subtitles: Option<Option<i64>>,
     by: Uuid,
-) -> Result<String, TargetError> {
+}
+
+/// `Play`: the title, from where it was asked to start or else the app's
+/// profile's resume point, with the copy and tracks chosen. A title the
+/// app's profile may not see isn't sent.
+async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Result<String, TargetError> {
     let inner = &jellyfin.inner;
-    let broken = |err: catalog::CatalogError| {
-        tracing::warn!("a title for a Jellyfin app can't be read: {err}");
-        TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"))
-    };
-    let limits = inner.seer.effective(sign_in.who.profile, sign_in.admin).await.map_err(|err| {
+    let broken = || TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"));
+    let profile = app.who.profile;
+    let limits = inner.seer.effective(profile, app.admin.load(Ordering::Relaxed)).await.map_err(|err| {
         tracing::warn!("a Jellyfin app's limits can't be read: {err}");
-        TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"))
+        broken()
     })?;
-    let found = inner.catalog.work_to_play(&limits.access, work).await.map_err(broken)?;
-    let found = found.ok_or(TargetError::Said(targets::Refusal::NotFound, i18n::Text::new("remote.notThere")))?;
-    let start_ms = match start_ms {
-        Some(ms) => Some(ms),
-        None => {
-            let data = inner.catalog.people_data(sign_in.who.profile, &[work]).await.map_err(broken)?;
-            data.get(&work).and_then(|d| d.resume).map(|r| r.position)
+    let read = async {
+        let Some(found) = inner.catalog.work_to_play(&limits.access, play.work).await? else {
+            return Ok(None);
+        };
+        let resume = match play.start_ms {
+            Some(_) => None,
+            None => inner.catalog.people_data(profile, &[play.work]).await?.get(&play.work).and_then(|d| d.resume),
+        };
+        Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position))))
+    };
+    let (found, resume) = match read.await {
+        Ok(Some(found)) => found,
+        Ok(None) => {
+            return Err(TargetError::Said(targets::Refusal::NotFound, i18n::Text::new("jellyfin.titleNotSeen")));
+        }
+        Err(err) => {
+            tracing::warn!("a title for a Jellyfin app can't be read: {err}");
+            return Err(broken());
         }
     };
     let mut data = json!({
-        "ItemIds": [hex(work)],
+        "ItemIds": [hex(play.work)],
         "PlayCommand": "PlayNow",
-        "ControllingUserId": hex(by),
+        "ControllingUserId": hex(play.by),
     });
-    if let Some(ms) = start_ms.filter(|ms| *ms > 0) {
+    if let Some(ms) = play.start_ms.or(resume).filter(|ms| *ms > 0) {
         data["StartPositionTicks"] = ms.saturating_mul(TICKS_PER_MS).into();
     }
-    if let Some(copy) = copy.filter(|c| found.copies.iter().any(|f| f.id == *c)) {
-        let source = inner.keys.media_source(sign_in.token, copy);
-        jellyfin.plays().source_given(&source, sign_in.token, work, copy);
+    if let Some(copy) = play.copy.filter(|c| found.copies.iter().any(|f| f.id == *c)) {
+        let source = inner.keys.media_source(app.token, copy);
+        jellyfin.plays().source_given(&source, app.token, play.work, copy);
         data["MediaSourceId"] = source.into();
     }
-    if let Some(audio) = audio {
+    if let Some(audio) = play.audio {
         data["AudioStreamIndex"] = audio.into();
     }
-    if let Some(subtitles) = subtitles {
+    if let Some(subtitles) = play.subtitles {
         data["SubtitleStreamIndex"] = subtitles.unwrap_or(-1).into();
     }
     Ok(socket_message(inner, "Play", Some(data)))
@@ -638,39 +722,42 @@ impl Jellyfin {
     /// What the app of `token` said it can do, kept for its sign-in.
     fn said_capabilities(&self, token: &accounts::TokenViewer, client: &Client, capabilities: Capabilities) {
         let targets = self.targets().clone();
-        let mut apps = self.apps();
-        let app = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
-        app.capabilities = Some(capabilities);
-        app.place(&targets);
+        let gone = {
+            let mut apps = self.apps();
+            let (app, renamed) = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
+            app.capabilities = Some(capabilities);
+            app.place(&targets, renamed)
+        };
+        // Dropped outside the lock: listeners are told it went.
+        drop(gone);
     }
 
     /// The app of `token` opened a socket: messages for it go to `outbox`,
     /// until [`Jellyfin::socket_closed`] with the number given.
     pub(crate) fn socket_opened(&self, token: &accounts::TokenViewer, client: &Client, outbox: Outbox) -> u64 {
         let targets = self.targets().clone();
-        let mut apps = self.apps();
-        let number = apps.tick();
-        let app = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
-        app.socket = Some((number, outbox));
-        app.place(&targets);
+        let (number, gone) = {
+            let mut apps = self.apps();
+            let number = apps.tick();
+            let (app, renamed) = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
+            app.sockets.push((number, outbox));
+            (number, app.place(&targets, renamed))
+        };
+        drop(gone);
         number
     }
 
-    /// The socket `number` of `token`'s app closed: the app is no target
-    /// until another opens.
+    /// The socket `number` of `token`'s app closed: messages go to another
+    /// of its sockets still open, else it's no target until one opens.
     pub(crate) fn socket_closed(&self, token: Uuid, number: u64) {
-        let registration = {
+        let targets = self.targets().clone();
+        let gone = {
             let mut apps = self.apps();
             let Some(app) = apps.by_token.get_mut(&token) else { return };
-            if !app.socket.as_ref().is_some_and(|(n, _)| *n == number) {
-                return;
-            }
-            app.socket = None;
-            app.target.unlink();
-            app.registration.take()
+            app.sockets.retain(|(n, _)| *n != number);
+            app.place(&targets, false)
         };
-        // Dropped outside the lock: listeners are told it went.
-        drop(registration);
+        drop(gone);
     }
 
     /// Forgets the app of the sign-in `token`, which ended: it's no
@@ -684,12 +771,11 @@ impl Jellyfin {
         drop(app);
     }
 
-    /// A report from `caller`'s app, for its state as a target: `report`
-    /// `None` for a stop. `copy`: the copy it plays, where its play is
-    /// known.
-    pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, report: Option<AppReport>) {
+    /// A report from `caller`'s app, for its state as a target. `copy`: the
+    /// copy it plays, where its play is known.
+    pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, reported: AppReported) {
         let Some(target) = self.apps().target(caller.token.id) else { return };
-        if let Some(report) = &report
+        if let AppReported::Started(report) | AppReported::Progress(report) = &reported
             && !target.knows(report.work, copy)
         {
             match self.now_playing(caller, report.work, copy).await {
@@ -701,7 +787,7 @@ impl Jellyfin {
                 }
             }
         }
-        if target.reported(report) {
+        if target.reported(reported) {
             self.targets().changed(target.id);
         }
     }
@@ -733,7 +819,7 @@ impl Jellyfin {
         };
         Ok(Some(NowPlaying {
             work,
-            copy: chosen.map(|c| c.id),
+            asked: copy,
             title: found.title.clone(),
             duration_ms: chosen.and_then(|c| c.duration),
             audio: tracks(transcoder_api::StreamKind::Audio),
@@ -844,14 +930,24 @@ struct NowPlayingItem {
     media_type: &'static str,
 }
 
-/// The `GeneralCommandType`s a target takes, by what it can do.
-fn commands_of(can: &[Capability]) -> Vec<String> {
+/// The `GeneralCommandType`s a target takes, by what it can do: for an
+/// app, only those it said it takes; a Google Cast device can't be muted.
+fn commands_of(can: &[Capability], kind: TargetKind, app: Option<&AppTarget>) -> Vec<String> {
+    let said = |command: &str| app.is_none_or(|a| a.supports(command));
     let mut commands = Vec::new();
     if can.contains(&Capability::Tracks) {
-        commands.extend(["SetAudioStreamIndex", "SetSubtitleStreamIndex"]);
+        commands.extend(["SetAudioStreamIndex", "SetSubtitleStreamIndex"].into_iter().filter(|c| said(c)));
     }
     if can.contains(&Capability::Volume) {
-        commands.extend(["SetVolume", "VolumeUp", "VolumeDown", "Mute", "Unmute", "ToggleMute"]);
+        if said("SetVolume") {
+            commands.extend(["SetVolume", "VolumeUp", "VolumeDown"]);
+        }
+        if kind != TargetKind::GoogleCast && said("Mute") && said("Unmute") {
+            commands.extend(["Mute", "Unmute", "ToggleMute"]);
+        }
+    }
+    if app.is_some_and(AppTarget::takes_messages) {
+        commands.push("DisplayMessage");
     }
     commands.into_iter().map(str::to_owned).collect()
 }
@@ -933,6 +1029,25 @@ pub(crate) async fn session_list(
         let seen = Seen { who, device_id: session_device, user_name, language, now: &now };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
     }
+    // The caller's own, as Jellyfin always lists it, though it's no
+    // target (it takes no control, or its socket is closed): one its
+    // commands don't reach.
+    let own = jellyfin.inner.keys.app_target(token.account, token.id);
+    let wanted = !listing.controllable && listing.device_id.is_none_or(|d| d.eq_ignore_ascii_case(&token.device_id));
+    if wanted && !sessions.iter().any(|s| s.id == hex(own)) {
+        let app = jellyfin.apps().target(token.id);
+        if let Some(app) = app {
+            let listed = targets::Listed {
+                id: own,
+                description: targets::Target::describe(&*app),
+                state: TargetState::default(),
+                reachable: false,
+            };
+            let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
+            let seen = Seen { who, device_id: token.device_id.clone(), user_name, language, now: &now };
+            sessions.push(session_info(jellyfin, listed, Some(&app), seen));
+        }
+    }
     Ok(sessions)
 }
 
@@ -950,10 +1065,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
     let description = &listed.description;
     let state = &listed.state;
     let can = if listed.reachable { description.can.clone() } else { Vec::new() };
-    let mut commands = commands_of(&can);
-    if listed.reachable && app.is_some_and(AppTarget::takes_messages) {
-        commands.push("DisplayMessage".to_owned());
-    }
+    let commands = if listed.reachable { commands_of(&can, description.kind, app) } else { Vec::new() };
     let media_types = if can.contains(&Capability::Play) { vec!["Video".to_owned()] } else { Vec::new() };
     let control = !can.is_empty();
     let name = app.map(AppTarget::app_name);
@@ -1046,8 +1158,14 @@ fn refused(err: TargetError) -> JfError {
         }
         TargetError::Said(_, why) => JfError::Unavailable(why),
         TargetError::Busy => JfError::Unavailable(i18n::Text::new("remote.busy")),
-        TargetError::NoAnswer | TargetError::Because(_) | TargetError::Refused | TargetError::Failed(_) => {
+        TargetError::NoAnswer | TargetError::Because(targets::Reason::TooLate) => {
             JfError::Unavailable(i18n::Text::new("remote.noAnswer"))
+        }
+        TargetError::Because(targets::Reason::NothingPlays) => {
+            JfError::Unavailable(i18n::Text::new("remote.reason.nothingPlays"))
+        }
+        TargetError::Because(targets::Reason::CantNow) | TargetError::Refused | TargetError::Failed(_) => {
+            JfError::Unavailable(i18n::Text::new("remote.refused"))
         }
         TargetError::PairingNeeded => JfError::Unavailable(i18n::Text::new("remote.pairingNeeded")),
         TargetError::Unreachable => JfError::Unavailable(i18n::Text::new("remote.castUnreachable")),
@@ -1299,7 +1417,7 @@ mod tests {
     fn a_session_lists_only_commands_jellyfin_has() {
         let all = [Capability::Tracks, Capability::Volume, Capability::Pause];
         assert_eq!(
-            commands_of(&all),
+            commands_of(&all, TargetKind::Player, None),
             [
                 "SetAudioStreamIndex",
                 "SetSubtitleStreamIndex",
@@ -1311,7 +1429,9 @@ mod tests {
                 "ToggleMute"
             ]
         );
-        assert!(commands_of(&[Capability::Pause]).is_empty());
+        assert!(commands_of(&[Capability::Pause], TargetKind::Player, None).is_empty());
+        let cast = commands_of(&all, TargetKind::GoogleCast, None);
+        assert!(!cast.iter().any(|c| c.contains("Mute")), "a Google Cast device can't be muted: {cast:?}");
     }
 
     #[test]
