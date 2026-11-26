@@ -279,12 +279,23 @@ impl Catalog {
         let written = match other {
             Some(_) if !rematch => {
                 // Another work took one of its ids meanwhile: matching
-                // merges them, not a refresh. Its credits aren't asked for
-                // again until it's refreshed: asking again would find the
-                // same.
-                sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now)
-                    .execute(&mut *tx)
-                    .await?;
+                // merges them, not a refresh. Its credits are written all
+                // the same, so they aren't asked for again and again.
+                let held = sqlx::query!(
+                    r#"SELECT language, refresh_locked AS "locked!: bool" FROM works WHERE id = ?1"#,
+                    work
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                if held.locked {
+                    sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now)
+                        .execute(&mut *tx)
+                        .await?;
+                } else {
+                    let seq = next_seq(&mut tx).await?;
+                    write_credits(&mut tx, &self.context, work, provider, &held.language, &found.credits, seq, now)
+                        .await?;
+                }
                 tx.commit().await?;
                 return Ok(Written::Stale);
             }
@@ -570,9 +581,9 @@ pub(crate) fn rank(source: &str) -> u8 {
 }
 
 /// Writes `pictures` as `work`'s provider's, in their order. A picture it
-/// had already, by its address, keeps what was fetched of it and whether
-/// it's chosen; those the provider no longer lists go. A kind with nothing
-/// chosen then has its best chosen.
+/// had already, by its address, keeps what was fetched of it; those the
+/// provider no longer lists go. The provider's best is then chosen where
+/// nothing else is.
 async fn write_provider_artwork(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
@@ -591,8 +602,12 @@ async fn write_provider_artwork(
     let mut kinds: Vec<&str> = Vec::new();
     for (rank, picture) in pictures.iter().enumerate() {
         let rank = i64::try_from(rank).unwrap_or(i64::MAX);
+        // One not fetched yet is tried again at once, as a new one would be.
         let kept = sqlx::query!(
-            "UPDATE artwork SET rank = ?5, language = ?4
+            "UPDATE artwork SET rank = ?5, language = ?4,
+                 fetch_tries = CASE WHEN blob IS NULL THEN 0 ELSE fetch_tries END,
+                 fetch_retry_at = CASE WHEN blob IS NULL THEN NULL ELSE fetch_retry_at END,
+                 fetch_error = CASE WHEN blob IS NULL THEN NULL ELSE fetch_error END
              WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3",
             work,
             picture.kind,
@@ -622,12 +637,15 @@ async fn write_provider_artwork(
             kinds.push(&picture.kind);
         }
     }
+    // The provider's best is chosen, unless the owner's, a local or the
+    // file's own picture is.
     for kind in kinds {
         sqlx::query!(
-            "UPDATE artwork SET chosen = 1
-             WHERE id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
-                         ORDER BY rank, id LIMIT 1)
-               AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1)",
+            "UPDATE artwork SET chosen = (id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2
+                                                AND source = 'provider' ORDER BY rank, id LIMIT 1))
+             WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+               AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1
+                               AND a.source != 'provider')",
             work,
             kind
         )

@@ -500,7 +500,8 @@ pub(crate) async fn write_credits(
             Some(person) => {
                 sqlx::query!(
                     "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3, folded = ?4
-                     WHERE id = ?1 AND name != ?2 AND json_extract(field_sources, '$.name') IS NOT 'owner'",
+                     WHERE id = ?1 AND (name != ?2 OR folded != ?4)
+                       AND json_extract(field_sources, '$.name') IS NOT 'owner'",
                     person,
                     credit.name,
                     seq,

@@ -530,9 +530,47 @@ async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
     tx.commit().await.unwrap();
 
     s.run().await;
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4, "its credits written all the same");
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked, "not asked again");
+}
+
+#[tokio::test]
+async fn a_refresh_chooses_the_providers_best_again_and_tries_a_failed_picture_at_once() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    s.sql(
+        "UPDATE artwork SET fetch_tries = 3, fetch_retry_at = 9999999999999, fetch_error = 'gone'
+         WHERE work_id = ?1 AND kind = 'poster'",
+        work,
+    )
+    .await;
+    // TMDB now lists the French poster first.
+    s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.as_deref() != Some("fr"))).await;
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    let chosen: Vec<Option<&str>> = posters.iter().filter(|o| o.chosen).map(|o| o.language.as_deref()).collect();
+    assert_eq!(chosen, [Some("fr")]);
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND (fetch_tries > 0 OR fetch_retry_at IS NOT NULL)",
+    )
+    .bind(work)
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0, "tried again at once");
+}
+
+#[tokio::test]
+async fn people_written_before_their_names_were_folded_are_found_once_credited_again() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    s.sql("UPDATE people SET folded = '' WHERE ?1 IS NOT NULL", heat).await;
+    assert!(s.catalog.find_people("pacino", 10).await.unwrap().is_empty());
+    s.refresh(heat, "949", |_| {}).await;
+    assert_eq!(s.catalog.find_people("pacino", 10).await.unwrap()[0].name, "Al Pacino");
 }
 
 #[tokio::test]

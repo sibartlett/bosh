@@ -229,14 +229,14 @@ impl Catalog {
         .await?
         .rows_affected();
         let people = usize::try_from(people).unwrap_or(usize::MAX);
-        let missing = BlobMissing { works: works.len() + local.works.len() + people, to_scan: local.locations };
-        if works.is_empty() && local.works.is_empty() {
-            tx.commit().await?;
-            return Ok(missing);
-        }
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
+        let missing = BlobMissing { works: works.len() + people, to_scan: local.locations };
+        if works.is_empty() {
+            tx.commit().await?;
+            return Ok(missing);
+        }
         // Their listings show no picture until it's fetched again.
         let seq = next_seq(&mut tx).await?;
         for work in &works {
