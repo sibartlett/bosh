@@ -46,7 +46,8 @@ it plays (`/api/v1/playback/settings`), the integrations
 (`/api/v1/integrations`) and changing a connection
 (`PATCH /api/v1/connections/{id}`, which answers why one that doesn't open
 didn't once it's put back, without waiting for it to open again), the
-`library_changed` event, and serving the web
+`library_changed` event, remote control's socket for the server's own
+players (`/api/v1/remote`, [below](#remote-control)), and serving the web
 client with its `Content-Security-Policy`.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
@@ -198,6 +199,8 @@ Every answer that isn't a success carries:
 | `too_many_requests` | 429 | Attempt limits or rate limits; `Retry-After` says when |
 | `internal` | 500 | |
 | `unavailable` | 503 | Starting, shutting down, or a part it needs is down (the transcoder) |
+| `other_profile` | 403 | Remote control: the player is on another profile of the account ([Remote control](#remote-control)) |
+| `not_supported` | 422 | Remote control: the target can't be told that |
 
 ## Listings
 
@@ -358,7 +361,65 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   controls them through this
   ([jellyfin.md](jellyfin.md#sessions-and-remote-control)).
 - Messages are JSON, typed, and listed in the OpenAPI document's
-  extension for the socket.
+  extension for the socket (`x-websockets`, by path: the client's messages,
+  `RemoteIn`; the server's, `RemoteOut`; and the close codes).
+
+Built so far (the `targets` crate and `crates/api/src/remote.rs`):
+
+- **Targets**: one model for everything a remote plays on. A target has an
+  id, a name, a kind (`player` now; `google_cast` and `airplay` with
+  casting; a list that grows), what it `can` be told (`play`, `pause`,
+  `seek`, `next`, `tracks`, `stop`, `volume`), and its state (`playing`:
+  idle, starting, playing, paused or buffering; the work and its title,
+  `position_ms`, `duration_ms`, `volume`, the audio and subtitles and the
+  tracks to choose from). Every target takes the same commands: `play` (a
+  work, from `start_ms` or the place, with the copy and tracks chosen),
+  `pause`, `resume`, `seek`, `next`, `tracks`, `stop`, `volume`.
+- **The interface** (`targets::Target`): a target describes itself, gives
+  its state, says whether someone reaches it (`reach`: yes, listed but
+  refused, or never), and carries out a command. It registers with
+  `targets::Targets` and is listed until its registration is dropped; it
+  calls `Targets::changed` when its state moves. `Targets` checks the
+  reach and what it can do before a command is sent, so another account's
+  target is never listed or reached, whatever it is. A cast session
+  implements the same interface (its reach is the household's,
+  [casting.md](casting.md#who-may-cast)); Jellyfin apps' sessions join as
+  players in phase 1c, and watching together's messages join this socket.
+- **The socket**: on connecting, a client is sent `targets`, every target
+  its profile sees, then `target` and `target_gone` as they change. It may
+  send `hello` (its device, name and what it can be told) to be listed as
+  a player until it disconnects, then `state` whenever its state changes;
+  it's sent `announced` with its id, and `command`s for it, each with an
+  `id` it answers with `answer` (`ok`, and a `message` when not); a player
+  that doesn't answer within 5 seconds is reported as not answering, and
+  a command of its still queued on the server then isn't sent (one
+  already on its way may still be carried out). A
+  remote sends `command` with its own `id` and a target, answered `done`
+  once the player answered, or `error` (the API's codes; a refusal
+  carries the command's `id` when it could be read). An account has at
+  most 32 players open; a client may send 20 messages a second (bursts of
+  40), up to 64 KiB each. A refused command is answered by its `id`;
+  other refusals only the first of a run. A client is closed (1008) at
+  100 refusals, five a second forgiven with time.
+- **Profiles until phase 1b**: a command reaches a player on the sender's
+  own profile only. Another profile's player of the same account is
+  listed (`reachable: false`, its name only: its state is shown idle) and
+  its commands answer `other_profile` (403), until switching profile ([accounts.md](accounts.md#switching-profile))
+  lands with profiles, which then decides it.
+- **Progress** is never the socket's: a player told to play asks to play
+  with its own session, whose reports keep the place
+  ([playback.md](playback.md#sessions)).
+- **Sign-in**: the web client's session, from this server's own pages
+  only (a browser's `Origin` must match the address it asked: `Host`, or
+  behind a proxy the first `X-Forwarded-Host` or `Forwarded` host); the
+  socket checks the sign-in every 30 seconds (without counting as the
+  session being used) and before each `hello` and `command` (which do
+  count, as a request does), and closes
+  with code 4401 when it ends or the profile changes, and 1001 when the
+  server stops. A sign-in that can't be checked for the moment (the
+  database busy) keeps the socket. Each check also pings, and a client
+  silent for three checks is closed (4408), so a vanished player leaves
+  the list.
 
 ## Languages
 

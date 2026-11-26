@@ -9,6 +9,7 @@ import { HomePage } from "./home";
 import { PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { PersonPage } from "./person";
+import { RemoteLink } from "./remote/RemoteLink";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
@@ -29,6 +30,8 @@ export function App() {
       <Pages />
       {/* Beside the pages, so what plays carries on from page to page. */}
       <PlayerLayer />
+      {/* This browser as a player and a remote of the account, on every page. */}
+      <RemoteLink />
     </>
   );
 }

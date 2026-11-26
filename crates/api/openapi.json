@@ -2462,6 +2462,52 @@
         "x-access": "session"
       }
     },
+    "/api/v1/remote": {
+      "get": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "The remote control socket (upgraded from `GET`): players announce\nthemselves and report their state; remotes list the account's players\nand send them commands. Messages are JSON, each with a `type`: the\nclient's are `RemoteIn`, the server's `RemoteOut` (`x-websockets`).",
+        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. The socket closes with code 4401 when the\nsign-in ends or the profile changes, 4408 when the client stops\nanswering pings, and 1001 when the server stops.",
+        "operationId": "remote",
+        "responses": {
+          "101": {
+            "description": "Upgraded to the WebSocket"
+          },
+          "400": {
+            "description": "Not a WebSocket request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "From another site's page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -3934,6 +3980,217 @@
           }
         }
       },
+      "Capability": {
+        "type": "string",
+        "description": "What a target can be told to do.",
+        "enum": [
+          "play",
+          "pause",
+          "seek",
+          "next",
+          "tracks",
+          "stop",
+          "volume"
+        ]
+      },
+      "Command": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Play a work, as the target's own Play would: from `start_ms`, else\nthe resume point.",
+            "required": [
+              "work",
+              "type"
+            ],
+            "properties": {
+              "audio": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The audio track chosen, by its stream index."
+              },
+              "copy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The copy chosen on the work's page; left out, the server\nchooses."
+              },
+              "start_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "subtitles": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The subtitles chosen, by stream index, or null for none; left\nout, the profile's choice."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The work's title, for the target to show while it starts."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "play"
+                ]
+              },
+              "work": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "resume"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Move to `position_ms`.",
+            "required": [
+              "position_ms",
+              "type"
+            ],
+            "properties": {
+              "position_ms": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "seek"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Move to what comes next.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "next"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Change the audio, the subtitles, or both: a field left out stays as\nit is; `subtitles` null turns them off.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "audio": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "subtitles": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "tracks"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stop"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Change the level (0 to 100), mute or unmute: a field left out stays.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "level": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "muted": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "volume"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A command a target is sent. Each needs its [`Capability`]\n([`Command::needs`])."
+      },
       "ConnectionChangeRequest": {
         "type": "object",
         "properties": {
@@ -4345,7 +4602,9 @@
           "internal",
           "not_playable",
           "limit_reached",
-          "unavailable"
+          "unavailable",
+          "other_profile",
+          "not_supported"
         ]
       },
       "EventType": {
@@ -5562,6 +5821,17 @@
           }
         }
       },
+      "Playing": {
+        "type": "string",
+        "description": "Where a target's playing is.",
+        "enum": [
+          "idle",
+          "starting",
+          "playing",
+          "paused",
+          "buffering"
+        ]
+      },
       "ProblemInfo": {
         "type": "object",
         "description": "A file the probe couldn't read.",
@@ -5892,6 +6162,294 @@
             "description": "`titles`: the language changed, which titles and summaries are in;\n`ratings`: the country changed, which age ratings and streaming\nservices are for."
           }
         }
+      },
+      "RemoteIn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Announces this client as a player of the account: it's listed to\nthe account's remotes until the socket closes. Once per socket.",
+            "required": [
+              "device",
+              "name",
+              "can",
+              "type"
+            ],
+            "properties": {
+              "can": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Capability"
+                },
+                "description": "What it can be told to do."
+              },
+              "device": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The player's own id for its device, as it sends with `/play`."
+              },
+              "name": {
+                "type": "string",
+                "description": "What it's called, from the browser and system: \"Chrome on Mac\"."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "hello"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The player's state, after `hello`: whenever it changes, and every\nfew seconds while it plays.",
+            "required": [
+              "state",
+              "type"
+            ],
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/TargetState"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "state"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A command for a target, answered by `done` or `error` with the same\n`id`.",
+            "required": [
+              "target",
+              "command",
+              "type"
+            ],
+            "properties": {
+              "command": {
+                "$ref": "#/components/schemas/Command"
+              },
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The client's own number for the command, sent back with its\nanswer.",
+                "minimum": 0
+              },
+              "target": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "command"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The player's answer to a `command` it was sent, by that command's\n`id`, within 5 seconds: carried out, or why not.",
+            "required": [
+              "id",
+              "ok",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why not, for people."
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "answer"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message from a client."
+      },
+      "RemoteOut": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Every target the profile sees, by name: first, and again whenever\nthe client may have missed a change.",
+            "required": [
+              "targets",
+              "type"
+            ],
+            "properties": {
+              "targets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TargetInfo"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "targets"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A target that came, or whose state changed.",
+            "required": [
+              "target",
+              "type"
+            ],
+            "properties": {
+              "target": {
+                "$ref": "#/components/schemas/TargetInfo"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "target"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A target that went.",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "target_gone"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "This client is listed as the player `id`: its `hello` was taken.",
+            "required": [
+              "id",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "announced"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A command for this client, as a player: it sends `answer` with this\n`id`.",
+            "required": [
+              "id",
+              "command",
+              "type"
+            ],
+            "properties": {
+              "command": {
+                "$ref": "#/components/schemas/Command"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "command"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The command `id` was carried out.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "done"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A message that was refused, in the API's error shape, with the\ncommand's `id` where it was one.",
+            "required": [
+              "code",
+              "message",
+              "type"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message to a client."
       },
       "ReplacedInfo": {
         "type": "object",
@@ -6456,6 +7014,142 @@
           }
         }
       },
+      "TargetInfo": {
+        "type": "object",
+        "description": "A target as a remote sees it.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "can",
+          "reachable",
+          "state"
+        ],
+        "properties": {
+          "can": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "description": "What it can be told to do."
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a player, its own id for its device: a client knows its other\ntabs by it, and a remote knows the player again after it reconnects."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether this profile's commands reach it. A player on another\nprofile of the account is listed, without what it plays, but can't\nbe controlled until switching profile lands (phase 1b)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TargetState"
+          }
+        }
+      },
+      "TargetKind": {
+        "type": "string",
+        "description": "What a target is. More kinds come (Jellyfin apps' sessions are players;\na client ignores a kind it doesn't know).",
+        "enum": [
+          "player",
+          "google_cast",
+          "airplay"
+        ]
+      },
+      "TargetState": {
+        "type": "object",
+        "description": "What a target plays now, as it last said.",
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio track playing."
+          },
+          "audio_tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "description": "The audio tracks it can be told to play."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it is, in milliseconds."
+          },
+          "playing": {
+            "$ref": "#/components/schemas/Playing"
+          },
+          "position_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where it is, in milliseconds."
+          },
+          "subtitle_tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "description": "The subtitle tracks it can be told to show."
+          },
+          "subtitles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subtitles showing; left out for none."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title, as the target shows it."
+          },
+          "volume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Volume",
+                "description": "Left out where the target keeps its volume to itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The work playing; left out when nothing does."
+          }
+        }
+      },
       "TitleFound": {
         "type": "object",
         "description": "A work a search found.",
@@ -6510,6 +7204,25 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "description": "An audio or subtitle track a target can be told to play.",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its stream index, as playing names it."
+          },
+          "label": {
+            "type": "string",
+            "description": "As the target shows it: \"English · 5.1\"."
           }
         }
       },
@@ -6616,6 +7329,25 @@
             },
             "description": "`Main`, `Main 10`, `High`…; empty, every profile.",
             "default": []
+          }
+        }
+      },
+      "Volume": {
+        "type": "object",
+        "description": "A target's volume.",
+        "required": [
+          "level",
+          "muted"
+        ],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100.",
+            "minimum": 0
+          },
+          "muted": {
+            "type": "boolean"
           }
         }
       },
@@ -7161,6 +7893,26 @@
     {
       "name": "playback",
       "description": "Playing works: decisions, sessions and their streams"
+    },
+    {
+      "name": "remote",
+      "description": "Remote control: the account's players, and commands to them"
     }
-  ]
+  ],
+  "x-websockets": {
+    "/api/v1/remote": {
+      "client": {
+        "$ref": "#/components/schemas/RemoteIn"
+      },
+      "close_codes": {
+        "1001": "The server is stopping",
+        "1008": "Too many messages",
+        "4401": "The sign-in ended, or the profile changed",
+        "4408": "The client stopped answering pings"
+      },
+      "server": {
+        "$ref": "#/components/schemas/RemoteOut"
+      }
+    }
+  }
 }

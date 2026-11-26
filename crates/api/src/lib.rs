@@ -20,6 +20,7 @@ mod needs_match;
 mod people;
 mod play;
 mod problems;
+mod remote;
 mod search;
 mod settings;
 mod time;
@@ -82,6 +83,20 @@ pub struct Viewer {
 /// uses [`SessionAuth`]; tests may stand in their own.
 pub trait Auth: Send + Sync + 'static {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
+
+    /// Who the request's sign-in is for now, for a connection that checks
+    /// it still holds (the remote socket): counting as its use when `used`
+    /// (the client asked for something), else not, so an idle connection
+    /// doesn't keep it alive. `Err` when it can't be told now (the database
+    /// didn't answer), which isn't a sign-in that ended.
+    fn check<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        used: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        let _ = used;
+        Box::pin(async move { Ok(self.viewer(headers).await) })
+    }
 }
 
 /// No one is ever signed in.
@@ -110,6 +125,12 @@ pub(crate) struct Inner {
     pub(crate) context: Context,
     db: Db,
     pub(crate) hub: Hub,
+    /// What remotes play on and control: the account's players now, cast
+    /// devices later ([`Api::targets`]).
+    pub(crate) targets: targets::Targets,
+    /// How often a remote socket checks its sign-in: set by
+    /// [`Api::with_session_check`].
+    session_check: OnceLock<Duration>,
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
@@ -152,6 +173,13 @@ impl Inner {
     }
 }
 
+impl Inner {
+    /// How often a remote socket checks its sign-in still holds.
+    pub(crate) fn session_check(&self) -> Duration {
+        self.session_check.get().copied().unwrap_or(remote::SESSION_CHECKED_EVERY)
+    }
+}
+
 impl std::ops::Deref for AppState {
     type Target = Inner;
     fn deref(&self) -> &Inner {
@@ -175,6 +203,8 @@ impl Api {
             context,
             db,
             hub,
+            targets: targets::Targets::new(),
+            session_check: OnceLock::new(),
             auth,
             accounts,
             catalog,
@@ -229,6 +259,19 @@ impl Api {
         // Set once, as the API is made.
         let _ = self.state.front.set(front);
         self
+    }
+
+    /// Checks remote sockets' sign-ins every `every` rather than every
+    /// [`remote::SESSION_CHECKED_EVERY`]: for tests.
+    pub fn with_session_check(self, every: Duration) -> Self {
+        let _ = self.state.session_check.set(every);
+        self
+    }
+
+    /// What remotes play on and control: where cast sessions register as
+    /// targets.
+    pub fn targets(&self) -> &targets::Targets {
+        &self.state.targets
     }
 
     /// Where the server's parts publish events.
@@ -310,8 +353,9 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "libraries", description = "Libraries, and the folders to make them from"),
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
+        (name = "remote", description = "Remote control: the account's players, and commands to them"),
     ),
-    components(schemas(ErrorCode, EventType)),
+    components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
 struct Document;
 
@@ -365,6 +409,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
+        .routes(routes!(remote::socket))
         .routes(routes!(play::stream));
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))
@@ -375,7 +420,11 @@ fn routes() -> OpenApiRouter<AppState> {
 
 /// The OpenAPI document, as served and as committed (`openapi.json`).
 pub fn openapi_json() -> String {
-    let (_, document) = routes().split_for_parts();
+    let (_, mut document) = routes().split_for_parts();
+    // The sockets' messages, by path: on the document rather than the
+    // operation, whose extensions are written in no fixed order.
+    document.extensions =
+        Some(utoipa::openapi::extensions::ExtensionsBuilder::new().add("x-websockets", remote::described()).build());
     // Writing a document of plain data to a string can't fail.
     let mut json = serde_json::to_string_pretty(&document).unwrap_or_default();
     json.push('\n');

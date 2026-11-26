@@ -52,15 +52,22 @@ pub enum ErrorCode {
     LimitReached,
     /// Starting, stopping, or a part it needs is down.
     Unavailable,
+    /// A player on another profile of the account: commands to it wait for
+    /// switching profile (api.md#remote-control).
+    OtherProfile,
+    /// The player can't be told that (api.md#remote-control).
+    NotSupported,
 }
 
 impl ErrorCode {
     pub fn status(self) -> StatusCode {
         match self {
             Self::BadRequest => StatusCode::BAD_REQUEST,
-            Self::Invalid | Self::NotPlayable => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid | Self::NotPlayable | Self::NotSupported => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired | Self::OtherProfile => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict => StatusCode::CONFLICT,

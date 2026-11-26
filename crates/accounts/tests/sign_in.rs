@@ -161,6 +161,21 @@ async fn a_session_ends_when_idle_a_month_or_a_year_old() {
 }
 
 #[tokio::test]
+async fn checking_a_session_untouched_doesnt_keep_it_alive() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let token = owner.token.expose().to_owned();
+    // Checked every few days, as a socket would, it still ends idle.
+    for _ in 0..7 {
+        s.clock.advance(Duration::from_secs(4 * 24 * 3600));
+        assert!(s.accounts.session_untouched(&token).await.unwrap().is_some());
+    }
+    s.clock.advance(Duration::from_secs(3 * 24 * 3600));
+    assert!(s.accounts.session_untouched(&token).await.unwrap().is_none(), "idle 31 days, checked or not");
+    assert!(s.accounts.session(&token).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn signing_out_ends_the_session_at_once() {
     let s = setup().await;
     let owner = with_owner(&s).await;

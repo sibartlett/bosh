@@ -1,0 +1,563 @@
+//! Remote control over its WebSocket: players announcing themselves and
+//! reporting, remotes listing them and sending commands, who sees and
+//! reaches which, and the socket closing when its sign-in ends.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use api::{Api, Auth, Viewer};
+use axum::http::HeaderMap;
+use context::{Context, ManualClock, SeededRandom};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use uuid::Uuid;
+
+/// Signs in by the `x-test-as` header's name, while the name is signed in;
+/// checks can't tell while `unsure`. Counts the times the sign-in was used
+/// (`viewer`), as against only checked.
+#[derive(Clone, Default)]
+struct ByName(Arc<Mutex<HashMap<&'static str, Viewer>>>, Arc<AtomicBool>, Arc<AtomicUsize>);
+
+impl ByName {
+    fn used(&self) -> usize {
+        self.2.load(Ordering::SeqCst)
+    }
+    fn find(&self, headers: &HeaderMap) -> Option<Viewer> {
+        let name = headers.get("x-test-as").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        self.0.lock().unwrap().get(name).copied()
+    }
+    fn unsure(&self, unsure: bool) {
+        self.1.store(unsure, Ordering::SeqCst);
+    }
+    fn sign_in(&self, name: &'static str, viewer: Viewer) {
+        self.0.lock().unwrap().insert(name, viewer);
+    }
+    fn sign_out(&self, name: &'static str) {
+        self.0.lock().unwrap().remove(name);
+    }
+}
+
+impl Auth for ByName {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        self.2.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::ready(self.find(headers)))
+    }
+
+    fn check<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        used: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        if used {
+            self.2.fetch_add(1, Ordering::SeqCst);
+        }
+        if self.1.load(Ordering::SeqCst) {
+            return Box::pin(std::future::ready(Err(())));
+        }
+        Box::pin(std::future::ready(Ok(self.find(headers))))
+    }
+}
+
+const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+/// Another profile of Sam's account.
+const SAMS_CHILD: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(3), admin: false };
+/// Another account.
+const ALEX: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u128(5), admin: false };
+
+struct Server {
+    _dir: tempfile::TempDir,
+    api: Api,
+    address: SocketAddr,
+    auth: ByName,
+    clock: Arc<ManualClock>,
+}
+
+/// A server whose sockets check their sign-in and ping every second.
+async fn server() -> Server {
+    server_checking(Duration::from_secs(1)).await
+}
+
+/// A server whose sockets check their sign-in and ping every `every`: a
+/// client that reads nothing for three of them is taken as gone.
+async fn server_checking(every: Duration) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let auth = ByName::default();
+    for (name, viewer) in [("sam", SAM), ("sam-too", SAM), ("child", SAMS_CHILD), ("alex", ALEX)] {
+        auth.sign_in(name, viewer);
+    }
+    let api =
+        Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(auth.clone())).with_session_check(every);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(api.serve(listener));
+    Server { _dir: dir, api, address, auth, clock }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn connect(server: &Server, name: &str) -> Socket {
+    let mut request = format!("ws://{}/api/v1/remote", server.address).into_client_request().unwrap();
+    request.headers_mut().insert("x-test-as", name.parse().unwrap());
+    request.headers_mut().insert("origin", format!("http://{}", server.address).parse().unwrap());
+    let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket
+}
+
+/// The next message, as JSON (5 s at most); `Value::Null` when the socket
+/// closed, with its close code under `"closed"`.
+async fn next(socket: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap();
+        match message {
+            Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
+            Some(Ok(Message::Close(frame))) => return json!({ "closed": frame.map(|f| u16::from(f.code)) }),
+            None | Some(Err(_)) => return json!({ "closed": null }),
+            Some(Ok(_)) => {}
+        }
+    }
+}
+
+/// The next message of `kind`, skipping others.
+async fn next_of(socket: &mut Socket, kind: &str) -> Value {
+    loop {
+        let message = next(socket).await;
+        if message["type"] == kind || message.get("closed").is_some() {
+            return message;
+        }
+    }
+}
+
+/// Nothing more comes for a moment.
+async fn quiet(socket: &mut Socket) {
+    let more = tokio::time::timeout(Duration::from_millis(200), async {
+        loop {
+            match socket.next().await {
+                // The server's pings are answered as they're read.
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                other => return other,
+            }
+        }
+    })
+    .await;
+    assert!(more.is_err(), "nothing more: {more:?}");
+}
+
+/// Reads what comes until nothing more does for a moment.
+async fn drain(socket: &mut Socket) {
+    while tokio::time::timeout(Duration::from_millis(200), socket.next()).await.is_ok() {}
+}
+
+async fn say(socket: &mut Socket, message: Value) {
+    socket.send(Message::Text(message.to_string().into())).await.unwrap();
+}
+
+/// Announces a player named `name`, and gives its id.
+async fn hello(socket: &mut Socket, name: &str) -> String {
+    say(socket, json!({ "type": "hello", "device": Uuid::from_u128(99), "name": name, "can": ["play", "pause", "seek", "stop", "volume"] })).await;
+    let announced = next_of(socket, "announced").await;
+    announced["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_player_announces_reports_and_obeys() {
+    let server = server().await;
+    let mut laptop = connect(&server, "sam").await;
+    assert_eq!(next(&mut laptop).await, json!({ "type": "targets", "targets": [] }));
+    let mut phone = connect(&server, "sam-too").await;
+    assert_eq!(next(&mut phone).await, json!({ "type": "targets", "targets": [] }));
+
+    let id = hello(&mut laptop, "Firefox on Linux").await;
+    let listed = next_of(&mut phone, "target").await;
+    assert_eq!(listed["target"]["id"], id.as_str());
+    assert_eq!(listed["target"]["name"], "Firefox on Linux");
+    assert_eq!(listed["target"]["kind"], "player");
+    assert_eq!(listed["target"]["reachable"], true);
+    assert_eq!(listed["target"]["can"], json!(["play", "pause", "seek", "stop", "volume"]));
+    assert_eq!(listed["target"]["state"], json!({ "playing": "idle" }));
+
+    // Its state, as it reports it.
+    let work = Uuid::from_u128(7);
+    say(
+        &mut laptop,
+        json!({ "type": "state", "state": { "playing": "playing", "work": work, "title": "Heat", "position_ms": 61_000, "duration_ms": 600_000, "volume": { "level": 80, "muted": false } } }),
+    )
+    .await;
+    let changed = next_of(&mut phone, "target").await;
+    assert_eq!(changed["target"]["state"]["title"], "Heat");
+    assert_eq!(changed["target"]["state"]["position_ms"], 61_000);
+    assert_eq!(changed["target"]["state"]["playing"], "playing");
+
+    // A command from the phone reaches the laptop, which answers, and the
+    // phone is told.
+    say(
+        &mut phone,
+        json!({ "type": "command", "id": 1, "target": id, "command": { "type": "seek", "position_ms": 120_000 } }),
+    )
+    .await;
+    let told = next_of(&mut laptop, "command").await;
+    assert_eq!(told["command"], json!({ "type": "seek", "position_ms": 120_000 }));
+    say(&mut laptop, json!({ "type": "answer", "id": told["id"], "ok": true })).await;
+    assert_eq!(next_of(&mut phone, "done").await, json!({ "type": "done", "id": 1 }));
+    say(
+        &mut phone,
+        json!({ "type": "command", "id": 2, "target": id, "command": { "type": "play", "work": work, "start_ms": 0 } }),
+    )
+    .await;
+    let told = next_of(&mut laptop, "command").await;
+    assert_eq!(told["command"], json!({ "type": "play", "work": work, "start_ms": 0 }));
+    say(&mut laptop, json!({ "type": "answer", "id": told["id"], "ok": true })).await;
+    assert_eq!(next_of(&mut phone, "done").await["id"], 2);
+
+    // One the player can't carry out now comes back as it says.
+    say(&mut phone, json!({ "type": "command", "id": 4, "target": id, "command": { "type": "pause" } })).await;
+    let told = next_of(&mut laptop, "command").await;
+    say(&mut laptop, json!({ "type": "answer", "id": told["id"], "ok": false, "message": "Nothing plays here." }))
+        .await;
+    let refused = next_of(&mut phone, "error").await;
+    assert_eq!((refused["id"].clone(), refused["message"].clone()), (json!(4), json!("Nothing plays here.")));
+
+    // What it can't do isn't sent.
+    say(&mut phone, json!({ "type": "command", "id": 3, "target": id, "command": { "type": "next" } })).await;
+    let refused = next_of(&mut phone, "error").await;
+    assert_eq!((refused["id"].clone(), refused["code"].clone()), (json!(3), json!("not_supported")));
+
+    // A second connection sees it from the start.
+    let mut tablet = connect(&server, "sam").await;
+    let first = next(&mut tablet).await;
+    assert_eq!(first["targets"][0]["id"], id.as_str());
+    assert_eq!(first["targets"][0]["state"]["title"], "Heat");
+}
+
+#[tokio::test]
+async fn another_accounts_players_are_never_listed_or_reached() {
+    let server = server().await;
+    let mut sams = connect(&server, "sam").await;
+    next(&mut sams).await;
+    let mut alexs = connect(&server, "alex").await;
+    next(&mut alexs).await;
+
+    let id = hello(&mut sams, "Safari on Mac").await;
+    say(
+        &mut sams,
+        json!({ "type": "state", "state": { "playing": "paused", "work": Uuid::from_u128(7), "title": "Heat" } }),
+    )
+    .await;
+    // Sam's connection is a remote too: it's told of its own player.
+    drain(&mut sams).await;
+    quiet(&mut alexs).await;
+
+    // Asked by its id, it isn't there.
+    say(&mut alexs, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
+    let refused = next_of(&mut alexs, "error").await;
+    assert_eq!(refused["code"], "not_found");
+    quiet(&mut sams).await;
+
+    // Nor in what a new connection is sent.
+    let mut again = connect(&server, "alex").await;
+    assert_eq!(next(&mut again).await, json!({ "type": "targets", "targets": [] }));
+
+    // And its going says nothing to Alex either.
+    drop(sams);
+    quiet(&mut alexs).await;
+}
+
+#[tokio::test]
+async fn another_profiles_player_is_listed_but_refused() {
+    let server = server().await;
+    let mut tv = connect(&server, "child").await;
+    next(&mut tv).await;
+    let id = hello(&mut tv, "Chrome on Android").await;
+    drain(&mut tv).await;
+
+    let mut sams = connect(&server, "sam").await;
+    let first = next(&mut sams).await;
+    assert_eq!(first["targets"][0]["id"], id.as_str());
+    assert_eq!(first["targets"][0]["reachable"], false);
+    // Nor what it plays: that's its profile's to see.
+    say(
+        &mut tv,
+        json!({ "type": "state", "state": { "playing": "playing", "work": Uuid::from_u128(7), "title": "Heat" } }),
+    )
+    .await;
+    assert_eq!(next_of(&mut sams, "target").await["target"]["state"], json!({ "playing": "idle" }));
+    drain(&mut tv).await;
+
+    say(&mut sams, json!({ "type": "command", "id": 5, "target": id, "command": { "type": "pause" } })).await;
+    let refused = next_of(&mut sams, "error").await;
+    assert_eq!(refused["id"], 5);
+    assert_eq!(refused["code"], "other_profile");
+    assert!(refused["message"].as_str().unwrap().contains("another profile"), "{refused}");
+    quiet(&mut tv).await;
+}
+
+#[tokio::test]
+async fn a_player_that_disconnects_goes_from_the_list() {
+    let server = server().await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    let id = hello(&mut laptop, "Edge on Windows").await;
+    assert_eq!(next_of(&mut phone, "target").await["target"]["id"], id.as_str());
+
+    laptop.close(None).await.unwrap();
+    assert_eq!(next_of(&mut phone, "target_gone").await, json!({ "type": "target_gone", "id": id }));
+    assert!(server.api.targets().list(&targets::Who { account: SAM.account, profile: SAM.profile }).is_empty());
+
+    // Commands to it now find nothing.
+    say(&mut phone, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
+    assert_eq!(next_of(&mut phone, "error").await["code"], "not_found");
+}
+
+#[tokio::test]
+async fn the_socket_closes_when_its_sign_in_ends() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    hello(&mut laptop, "Firefox on Linux").await;
+    next_of(&mut phone, "target").await;
+
+    server.auth.sign_out("sam-too");
+    // Checked every 100 ms here: it closes by itself, and its player goes.
+    assert_eq!(next_of(&mut laptop, "never").await, json!({ "closed": 4401 }));
+    assert_eq!(next_of(&mut phone, "target_gone").await["type"], "target_gone");
+
+    // A profile that changed closes it too.
+    server.auth.sign_in("sam", SAMS_CHILD);
+    assert_eq!(next_of(&mut phone, "never").await, json!({ "closed": 4401 }));
+}
+
+#[tokio::test]
+async fn the_socket_is_refused_signed_out_or_from_another_site() {
+    let server = server().await;
+    let mut request = format!("ws://{}/api/v1/remote", server.address).into_client_request().unwrap();
+    request.headers_mut().insert("x-test-as", "nobody".parse().unwrap());
+    let refused = tokio_tungstenite::connect_async(request).await.unwrap_err();
+    assert!(refused.to_string().contains("401"), "{refused}");
+
+    let mut request = format!("ws://{}/api/v1/remote", server.address).into_client_request().unwrap();
+    request.headers_mut().insert("x-test-as", "sam".parse().unwrap());
+    request.headers_mut().insert("origin", "http://evil.example".parse().unwrap());
+    let refused = tokio_tungstenite::connect_async(request).await.unwrap_err();
+    assert!(refused.to_string().contains("403"), "{refused}");
+}
+
+#[tokio::test]
+async fn messages_that_cant_be_read_are_refused() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    say(&mut socket, json!({ "type": "self_destruct" })).await;
+    assert_eq!(next(&mut socket).await["code"], "bad_request");
+    socket.send(Message::Text("not json".into())).await.unwrap();
+    assert_eq!(next(&mut socket).await["code"], "bad_request");
+    say(&mut socket, json!({ "type": "state", "state": { "playing": "playing" } })).await;
+    assert_eq!(next(&mut socket).await["code"], "bad_request", "a state before hello");
+
+    hello(&mut socket, "Chrome on Mac").await;
+    say(&mut socket, json!({ "type": "hello", "device": Uuid::from_u128(1), "name": "Again", "can": [] })).await;
+    assert_eq!(next_of(&mut socket, "error").await["code"], "conflict", "one player per connection");
+}
+
+#[tokio::test]
+async fn the_socket_closes_when_the_server_stops() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    server.api.stop();
+    assert_eq!(next_of(&mut socket, "never").await, json!({ "closed": 1001 }));
+}
+
+#[test]
+fn the_document_lists_the_sockets_messages() {
+    let document: Value = serde_json::from_str(&api::openapi_json()).unwrap();
+    let socket = &document["x-websockets"]["/api/v1/remote"];
+    assert_eq!(socket["client"]["$ref"], "#/components/schemas/RemoteIn");
+    assert_eq!(socket["server"]["$ref"], "#/components/schemas/RemoteOut");
+    let schemas = &document["components"]["schemas"];
+    for name in ["RemoteIn", "RemoteOut", "TargetInfo", "TargetState", "Command", "Capability", "TargetKind"] {
+        assert!(schemas.get(name).is_some(), "{name} is in the document");
+    }
+    assert_eq!(document["paths"]["/api/v1/remote"]["get"]["x-access"], "session");
+}
+
+#[tokio::test]
+async fn a_player_that_stops_answering_goes_from_the_list() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    let id = hello(&mut laptop, "Firefox on Linux").await;
+    assert_eq!(next_of(&mut phone, "target").await["target"]["id"], id.as_str());
+    // The laptop's lid shuts: it reads nothing more, so answers no ping.
+    // The phone, read meanwhile, answers its own and stays.
+    assert_eq!(next_of(&mut phone, "target_gone").await, json!({ "type": "target_gone", "id": id }));
+    drop(laptop);
+    quiet(&mut phone).await;
+}
+
+#[tokio::test]
+async fn a_sign_in_that_cant_be_checked_now_keeps_the_socket() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    server.auth.unsure(true);
+    server.auth.sign_out("sam");
+    // Several checks pass: it stays open, answering pings as it's read.
+    quiet(&mut phone).await;
+    quiet(&mut phone).await;
+    // Once it can be told, the ended sign-in closes it.
+    server.auth.unsure(false);
+    assert_eq!(next_of(&mut phone, "never").await, json!({ "closed": 4401 }));
+}
+
+#[tokio::test]
+async fn a_player_that_goes_with_a_command_unanswered_says_so() {
+    let server = server().await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+    let id = hello(&mut laptop, "Safari on Mac").await;
+    say(&mut phone, json!({ "type": "command", "id": 9, "target": id, "command": { "type": "stop" } })).await;
+    next_of(&mut laptop, "command").await;
+    laptop.close(None).await.unwrap();
+    let refused = next_of(&mut phone, "error").await;
+    assert_eq!((refused["id"].clone(), refused["code"].clone()), (json!(9), json!("gone")));
+}
+
+#[tokio::test]
+async fn refusals_name_the_command() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    // A command this server doesn't know.
+    say(
+        &mut socket,
+        json!({ "type": "command", "id": 3, "target": Uuid::from_u128(1), "command": { "type": "rewind" } }),
+    )
+    .await;
+    let refused = next(&mut socket).await;
+    assert_eq!((refused["id"].clone(), refused["code"].clone()), (json!(3), json!("bad_request")));
+    // Past the pace: each refused command is said, by its id, for the
+    // remote waiting on it.
+    for n in 0..60u64 {
+        say(
+            &mut socket,
+            json!({ "type": "command", "id": 100 + n, "target": Uuid::from_u128(1), "command": { "type": "pause" } }),
+        )
+        .await;
+    }
+    let mut paced = Vec::new();
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await {
+        let Message::Text(text) = message else { continue };
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        if answer["message"] == "Too many messages. Slow down." {
+            paced.push(answer["id"].as_u64().unwrap());
+        }
+    }
+    // The clock stands still here: none is let through after the burst.
+    assert!(paced.len() >= 20 && paced == (paced[0]..160).collect::<Vec<_>>(), "{paced:?}");
+    // Other refusals, only the first of a run: a second on, 20 are let
+    // through (each refused as unreadable), then 5 aren't.
+    server.clock.advance(Duration::from_secs(1));
+    for _ in 0..25 {
+        socket.send(Message::Binary(vec![0; 8].into())).await.unwrap();
+    }
+    let mut codes = Vec::new();
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await {
+        let Message::Text(text) = message else { continue };
+        codes.push(serde_json::from_str::<Value>(&text).unwrap()["code"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(codes.iter().filter(|c| *c == "bad_request").count(), 20, "{codes:?}");
+    assert_eq!(codes.iter().filter(|c| *c == "too_many_requests").count(), 1, "{codes:?}");
+}
+
+#[tokio::test]
+async fn a_client_past_its_pace_is_closed_however_it_spaces_its_messages() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    // Twice its pace: every other message is refused.
+    let mut sent = 0;
+    let closed = loop {
+        server.clock.advance(Duration::from_millis(25));
+        say(&mut socket, json!({ "type": "state", "state": { "playing": "idle" } })).await;
+        sent += 1;
+        assert!(sent < 1000, "still open");
+        let next = tokio::time::timeout(Duration::from_millis(20), socket.next()).await;
+        if let Ok(Some(Ok(Message::Close(frame)))) = next {
+            break frame.map(|f| u16::from(f.code));
+        }
+    };
+    assert_eq!(closed, Some(1008));
+    // 40 at once, then 20 a second: about seven seconds of refusals.
+    assert!((200..400).contains(&sent), "{sent}");
+}
+
+#[tokio::test]
+async fn what_a_client_asks_counts_as_using_its_sign_in_and_the_timed_check_doesnt() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    let connected = server.auth.used();
+    // A few checks, answered as it reads.
+    let _ = tokio::time::timeout(Duration::from_millis(350), async { while socket.next().await.is_some() {} }).await;
+    assert_eq!(server.auth.used(), connected, "checks didn't use it");
+    hello(&mut socket, "Laptop").await;
+    assert_eq!(server.auth.used(), connected + 1);
+}
+
+#[tokio::test]
+async fn a_client_that_keeps_on_past_its_pace_is_closed() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    for _ in 0..200 {
+        if socket.send(Message::Binary(vec![0; 8].into())).await.is_err() {
+            break;
+        }
+    }
+    let mut refusals = 0;
+    loop {
+        let message = next(&mut socket).await;
+        if message.get("closed").is_some() {
+            assert_eq!(message["closed"], 1008);
+            break;
+        }
+        refusals += 1;
+    }
+    // One for each message within its pace (more as the pace refills on a
+    // slow machine), one when it ran out, and none for the rest.
+    assert!(refusals < 100, "{refusals}");
+}

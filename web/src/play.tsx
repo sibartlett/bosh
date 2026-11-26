@@ -1,7 +1,9 @@
 // Play, one button everywhere a title has one (DESIGN.md#hero-and-banner):
 // the verb alone ("Play", "Resume"), split with its ▾ holding the other ways
 // to play it just this time (From the start), and the place hanging from
-// it: a bar and the time left. Casting adds its devices here later. A work
+// it: a bar and the time left. Play and Resume go where the casting and
+// remote control menu says (specs/web.md#casting-and-remote-control): this
+// browser, or another player of the account, named on the button. A work
 // none of whose copies can be reached says so beneath, and that nothing has
 // been removed, with Try again (mockups/web/states.js, the unavailable
 // notice).
@@ -12,6 +14,7 @@ import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
+import { away, awayName, playsOn, sendCommand, useRemote } from "./remote/socket";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -46,12 +49,47 @@ export function PlayButton(props: {
   const play = usePlay(props.work);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  const remote = useRemote();
+  const on = playsOn(remote);
+  // The player chosen, while it isn't open: Play waits for it, not here.
+  const missing = awayName(remote);
+  const why = away(remote);
+  const where = on?.name ?? missing;
+  // What became of Play sent to another player, said while it's still
+  // where Play goes.
+  const [said, say] = useState({ to: "", text: "" });
+  const to = on?.id ?? missing ?? "";
+  const setSaid = (text: string) => say({ to, text });
   const resume = props.resume;
   const place = share(resume);
   const verb = resume ? "Resume" : "Play";
-  const start = (start_ms?: number) => {
+  /** Plays from `start_ms` (left out: the place) where Play goes, or `here`. */
+  const start = (start_ms?: number, here = false) => {
     if (!props.available) return;
-    play({ title: props.title, ...props.choice, ...(start_ms === undefined ? { resume: true } : { start_ms }) });
+    const choice = props.choice ?? {};
+    if (why && !here) {
+      setSaid(why);
+      return;
+    }
+    if (on && !here) {
+      const target = on;
+      setSaid(`Starting ${props.title} on ${target.name}…`);
+      sendCommand(target.id, {
+        type: "play",
+        work: props.work,
+        title: props.title,
+        ...(start_ms === undefined ? {} : { start_ms }),
+        ...(choice.copy ? { copy: choice.copy } : {}),
+        ...(typeof choice.audio === "number" ? { audio: choice.audio } : {}),
+        ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
+      }).then(
+        () => setSaid(`Playing ${props.title} on ${target.name}.`),
+        (failed: Error) => setSaid(`Can't play on ${target.name}: ${failed.message}`),
+      );
+      return;
+    }
+    setSaid("");
+    play({ title: props.title, ...choice, ...(start_ms === undefined ? { resume: true } : { start_ms }) });
   };
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
@@ -66,6 +104,7 @@ export function PlayButton(props: {
         >
           <PlayMark />
           {verb}
+          {where ? ` on ${where}` : ""}
         </button>
         <button
           ref={more}
@@ -92,20 +131,20 @@ export function PlayButton(props: {
           <Icon name="restart" />
           <span>
             From the start
-            <small>Here, in this browser</small>
+            <small>{where ? `On ${where}` : "Here, in this browser"}</small>
           </span>
         </button>
-        {resume && (
+        {(resume || where) && (
           <button
             type="button"
             onClick={() => {
               setOpen(false);
-              start(undefined);
+              start(resume ? undefined : 0, true);
             }}
           >
             <Icon name="right" />
             <span>
-              Resume here
+              {verb} here
               <small>In this browser</small>
             </span>
           </button>
@@ -117,6 +156,9 @@ export function PlayButton(props: {
           <span>{timeLeft(resume.position_ms, resume.duration_ms)}</span>
         </p>
       ) : null}
+      <p role="status" className="mt-2 text-sm text-muted empty:hidden">
+        {said.to === to ? said.text : ""}
+      </p>
       {!props.available && <Unavailable work={props.work} />}
     </div>
   );

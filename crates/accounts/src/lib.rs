@@ -502,6 +502,17 @@ impl Accounts {
     /// Who the session with `token` is for, if it's still good: not ended,
     /// not idle 30 days, not a year old, its account not disabled.
     pub async fn session(&self, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+        self.find_session(token, true).await
+    }
+
+    /// The session `token` opens, as [`Accounts::session`], without counting
+    /// as its use: for a connection that checks its sign-in still holds
+    /// (the remote socket), which mustn't keep an idle session alive.
+    pub async fn session_untouched(&self, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+        self.find_session(token, false).await
+    }
+
+    async fn find_session(&self, token: &str, touch: bool) -> Result<Option<SessionViewer>, AccountsError> {
         if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
@@ -526,7 +537,8 @@ impl Accounts {
         }
         // Writing when it was last used is for showing people; a session
         // that can't be touched now still works.
-        if now - row.last_used > ms(TOUCH_EVERY)
+        if touch
+            && now - row.last_used > ms(TOUCH_EVERY)
             && let Err(err) = self.touch_session(row.id, now).await
         {
             tracing::warn!("can't record a session's use: {err}");
