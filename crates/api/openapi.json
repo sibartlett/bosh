@@ -5464,7 +5464,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Sets the libraries a profile hides from its Home and navigation,\nkeeping its order (its own, or the shared one it follows): by the\nprofile itself or its account's main profile.",
+        "summary": "Sets which of the libraries it sees a profile hides from its Home and\nnavigation, keeping its order (its own, or the shared one it follows):\nby the profile itself or its account's main profile. Libraries its\nlimits keep from it keep whether they're hidden.",
         "operationId": "set_profile_hidden_libraries",
         "parameters": [
           {
@@ -5523,7 +5523,7 @@
             }
           },
           "422": {
-            "description": "Not a library",
+            "description": "Not a library it sees",
             "content": {
               "application/json": {
                 "schema": {

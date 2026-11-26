@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, Library, invalid};
+use crate::{Access, Catalog, CatalogError, Library, invalid};
 
 /// A library as a profile lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,15 +83,23 @@ impl Catalog {
         Ok(())
     }
 
-    /// Sets the libraries `profile` hides, keeping its order: its own, or
-    /// the shared one when it has none. Each id must be a library.
-    pub async fn set_hidden_libraries(&self, profile: Uuid, hidden: &[Uuid]) -> Result<(), CatalogError> {
+    /// Sets which of the libraries `profile` sees it hides, keeping its
+    /// order: its own, or the shared one when it has none. Libraries it
+    /// doesn't see now keep whether they're hidden. Each id must be a
+    /// library it sees.
+    pub async fn set_hidden_libraries(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        hidden: &[Uuid],
+    ) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         let known = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM libraries"#).fetch_all(&mut *tx).await?;
-        if hidden.iter().any(|id| !known.contains(id)) {
+        let seen: Vec<Uuid> = known.into_iter().filter(|id| access.sees_library(*id)).collect();
+        if hidden.iter().any(|id| !seen.contains(id)) {
             return Err(invalid("libraries", "catalog.invalid.notALibrary"));
         }
-        for id in &known {
+        for id in &seen {
             let hide = hidden.contains(id);
             sqlx::query!(
                 "INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, NULL, ?3)

@@ -111,8 +111,9 @@ impl Accounts {
             r#"SELECT password_change_needed AS "needed: bool" FROM accounts WHERE id = ?1"#,
             account.id
         )
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AccountsError::WrongNameOrPassword)?;
         if needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }

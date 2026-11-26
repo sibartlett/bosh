@@ -186,7 +186,10 @@ impl Accounts {
                 // Listed all the same, so it can be withdrawn, and said to
                 // be unreadable rather than shown with limits that look
                 // real.
-                let limits = read_limits(&row.limits).inspect_err(|err| {
+                let role = Role::from_number(row.role);
+                let limits =
+                    if role == Role::Member { read_limits(&row.limits) } else { Ok(InvitationLimits::default()) };
+                let limits = limits.inspect_err(|err| {
                     tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
                 });
                 Invitation {
@@ -276,10 +279,14 @@ impl Accounts {
             id: row.id,
             role: Role::from_number(row.role),
             home: row.home,
-            limits: read_limits(&row.limits).map_err(|err| {
-                tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
-                AccountsError::Conflict(Clash::InvitationUnreadable)
-            })?,
+            // An administrator's carries none to apply.
+            limits: match Role::from_number(row.role) {
+                Role::Member => read_limits(&row.limits).map_err(|err| {
+                    tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
+                    AccountsError::Conflict(Clash::InvitationUnreadable)
+                })?,
+                _ => InvitationLimits::default(),
+            },
             made_by: row.made_by,
             expires: row.expires,
         })

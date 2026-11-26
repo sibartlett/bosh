@@ -960,7 +960,7 @@ async fn a_profile_hides_libraries_without_pinning_an_order() {
 async fn a_profiles_libraries_are_those_its_limits_let_it_see() {
     let s = server().await;
     let (sam, _) = owner(&s).await;
-    let (movies, _) = (library(&s, &sam, "Movies").await, library(&s, &sam, "Shows").await);
+    let (movies, shows) = (library(&s, &sam, "Movies").await, library(&s, &sam, "Shows").await);
     let (jo, _) = join(&s, &sam, "jo", "member").await;
     let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
     let kids = format!("/api/v1/profiles/{}", id(&kid));
@@ -969,6 +969,25 @@ async fn a_profiles_libraries_are_those_its_limits_let_it_see() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, own) = call(&s, Method::GET, &format!("{kids}/libraries"), Some(&jo), None).await;
     assert_eq!(names(&own), ["Movies"]);
+    // Hiding among what it sees leaves the rest as they were.
+    let hidden = format!("{kids}/libraries/hidden");
+    let (status, _) = call(&s, Method::PUT, &hidden, Some(&jo), Some(json!({ "hidden": [shows] }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "Kid doesn't see Shows");
+    let all = json!({ "libraries": null });
+    assert_eq!(call(&s, Method::PUT, &format!("{kids}/limits"), Some(&jo), Some(all.clone())).await.0, StatusCode::OK);
+    let both = json!({ "hidden": [shows] });
+    assert_eq!(call(&s, Method::PUT, &hidden, Some(&jo), Some(both)).await.0, StatusCode::NO_CONTENT);
+    let only = json!({ "libraries": [movies] });
+    assert_eq!(call(&s, Method::PUT, &format!("{kids}/limits"), Some(&jo), Some(only)).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&s, Method::PUT, &hidden, Some(&jo), Some(json!({ "hidden": [] }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::PUT, &format!("{kids}/limits"), Some(&jo), Some(all)).await.0, StatusCode::OK);
+    let (_, own) = call(&s, Method::GET, &format!("{kids}/libraries"), Some(&jo), None).await;
+    let shows_hidden =
+        own["items"].as_array().unwrap().iter().find(|l| l["name"] == "Shows").map(|l| l["hidden"].clone());
+    assert_eq!(shows_hidden, Some(json!(true)), "still hidden: {own}");
 }
 
 #[tokio::test]

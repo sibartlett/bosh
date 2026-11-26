@@ -1181,9 +1181,10 @@ pub(crate) struct HiddenLibrariesRequest {
     hidden: Vec<Uuid>,
 }
 
-/// Sets the libraries a profile hides from its Home and navigation,
-/// keeping its order (its own, or the shared one it follows): by the
-/// profile itself or its account's main profile.
+/// Sets which of the libraries it sees a profile hides from its Home and
+/// navigation, keeping its order (its own, or the shared one it follows):
+/// by the profile itself or its account's main profile. Libraries its
+/// limits keep from it keep whether they're hidden.
 #[utoipa::path(
     put,
     path = "/profiles/{id}/libraries/hidden",
@@ -1196,7 +1197,7 @@ pub(crate) struct HiddenLibrariesRequest {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
         (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
-        (status = 422, description = "Not a library", body = ApiError),
+        (status = 422, description = "Not a library it sees", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -1207,13 +1208,19 @@ pub(crate) async fn set_hidden_libraries(
     Json(request): Json<HiddenLibrariesRequest>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    if let Err(err) = state.accounts.may_set_for(&viewer, id).await {
-        return error(err);
-    }
+    let profile = match state.accounts.may_set_for(&viewer, id).await {
+        Ok(profile) => profile,
+        Err(err) => return error(err),
+    };
     if let Some(refused) = too_many(&[], &request.hidden) {
         return refused;
     }
-    libraries_set(state.catalog.set_hidden_libraries(id, &request.hidden).await)
+    let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
+    let effective = match crate::profile_limits::effective(&state, &target).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    libraries_set(state.catalog.set_hidden_libraries(id, &effective.access, &request.hidden).await)
 }
 
 #[cfg(test)]

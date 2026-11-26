@@ -215,9 +215,9 @@ async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
     assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), own, "Sam's own order");
     assert_eq!(libraries(&s.json(ALEX, "/api/v1/home").await), shared, "another profile's stays the shared one");
     // Hiding keeps the order, and leaves the hidden library's row out.
-    s.catalog.set_hidden_libraries(SAM.profile, &[s.library]).await.unwrap();
+    s.catalog.set_hidden_libraries(SAM.profile, &catalog::Access::everything(), &[s.library]).await.unwrap();
     assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), [films.to_string()]);
-    s.catalog.set_hidden_libraries(SAM.profile, &[]).await.unwrap();
+    s.catalog.set_hidden_libraries(SAM.profile, &catalog::Access::everything(), &[]).await.unwrap();
     assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), own, "shown again, in Sam's order still");
 }
 
