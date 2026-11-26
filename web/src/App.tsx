@@ -18,6 +18,7 @@ import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { useTvFocus } from "./shell/tv";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
+import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
@@ -181,6 +182,9 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
       </Outside>
     );
   if (!me.data) return <Starting />;
+  // A password an administrator set: the person's own first (the server
+  // refuses the rest until then). Absent from older servers: as false.
+  if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
   return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
 }
 

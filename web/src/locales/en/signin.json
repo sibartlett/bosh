@@ -54,5 +54,16 @@
     "create": "Create account",
     "creating": "Creating your account…",
     "backToSignIn": "Back to sign in"
+  },
+  "choose": {
+    "pageTitle": "Choose your password · Bosh",
+    "title": "Choose your own password",
+    "lede": "An administrator set the password you signed in with. Choose one only you know to carry on.",
+    "given": "The password you were given",
+    "enterGiven": "Enter the password you were given.",
+    "new": "New password",
+    "notTheGiven": "Choose a different password from the one you were given.",
+    "save": "Save and continue",
+    "saving": "Saving…"
   }
 }
