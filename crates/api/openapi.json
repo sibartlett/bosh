@@ -10719,7 +10719,8 @@
         "required": [
           "id",
           "name",
-          "kind"
+          "kind",
+          "works"
         ],
         "properties": {
           "hidden": {
@@ -10736,6 +10737,11 @@
           },
           "name": {
             "type": "string"
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many works it has that the profile sees: those at its top\n(movies, shows, artists…), as its works' `total` counts them."
           }
         }
       },
@@ -14146,7 +14152,7 @@
               "string",
               "null"
             ],
-            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the mark has changed since (another mark, a play that\nfinished it), so Undo never takes back what happened after."
+            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the mark has changed since (another mark, a play that\nfinished it), even back to what it was, so Undo never takes back\nwhat happened after."
           },
           "watched": {
             "type": "boolean",

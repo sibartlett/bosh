@@ -35,11 +35,15 @@ pub(crate) struct LibraryInfo {
     /// to search and links.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hidden: bool,
+    /// How many works it has that the profile sees: those at its top
+    /// (movies, shows, artists…), as its works' `total` counts them.
+    works: i64,
 }
 
-impl From<catalog::ProfileLibrary> for LibraryInfo {
-    fn from(l: catalog::ProfileLibrary) -> Self {
-        Self { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden }
+impl LibraryInfo {
+    pub(crate) fn of(l: catalog::ProfileLibrary, works: &HashMap<Uuid, i64>) -> Self {
+        let works = works.get(&l.library.id).copied().unwrap_or(0);
+        Self { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden, works }
     }
 }
 
@@ -196,12 +200,16 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(effective) => effective,
         Err(response) => return *response,
     };
+    let works = match state.catalog.library_work_counts(&effective.access).await {
+        Ok(works) => works,
+        Err(err) => return internal(&err),
+    };
     match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
             let items = libraries
                 .into_iter()
                 .filter(|l| effective.access.sees_library(l.library.id))
-                .map(LibraryInfo::from)
+                .map(|l| LibraryInfo::of(l, &works))
                 .collect();
             Json(LibraryList { items }).into_response()
         }
@@ -595,11 +603,18 @@ pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderM
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
+    let works = match state.catalog.library_work_counts(&catalog::Access::everything()).await {
+        Ok(works) => works,
+        Err(err) => return internal(&err),
+    };
     match state.catalog.libraries().await {
         Ok(libraries) => {
             let items = libraries
                 .into_iter()
-                .map(|l| LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false })
+                .map(|l| {
+                    let works = works.get(&l.id).copied().unwrap_or(0);
+                    LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false, works }
+                })
                 .collect();
             Json(LibraryList { items }).into_response()
         }

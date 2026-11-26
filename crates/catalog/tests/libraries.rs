@@ -141,3 +141,73 @@ async fn a_profile_orders_and_hides_libraries_for_itself() {
     let unknown = catalog.set_profile_libraries(kid, None, &[Uuid::from_u128(77)]).await;
     assert!(matches!(unknown, Err(CatalogError::Invalid { field: "libraries", .. })), "{unknown:?}");
 }
+
+#[tokio::test]
+async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
+    use catalog::{Access, Rule};
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let catalog = Catalog::new(context(), db.clone());
+    let (movies, kids, empty) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let mut tx = db.write().await.unwrap();
+    for (position, id) in [movies, kids, empty].into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'A library', 'movies', ?2, 'en', 'US', 0, 0)",
+        )
+        .bind(id)
+        .bind(position as i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // Movies: two films, one for adults, and a film's extra, which isn't
+    // counted; Kids: one film, also in Movies.
+    let (heat, toy_story, extra) = (Uuid::from_u128(10), Uuid::from_u128(11), Uuid::from_u128(12));
+    for (id, kind, parent, root, min_age) in [
+        (heat, "movie", None, heat, Some(18)),
+        (toy_story, "movie", None, toy_story, Some(0)),
+        (extra, "extra", Some(heat), heat, None),
+    ] {
+        sqlx::query(
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, min_age, seq)
+             VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', 'provider', ?5, 0)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(root)
+        .bind(min_age)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (library, work, parent, root, kind) in [
+        (movies, heat, None, heat, "movie"),
+        (movies, toy_story, None, toy_story, "movie"),
+        (movies, extra, Some(heat), heat, "extra"),
+        (kids, toy_story, None, toy_story, "movie"),
+    ] {
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(library)
+        .bind(work)
+        .bind(parent)
+        .bind(root)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let counts = catalog.library_work_counts(&Access::everything()).await.unwrap();
+    assert_eq!((counts.get(&movies), counts.get(&kids), counts.get(&empty)), (Some(&2), Some(&1), None));
+    let age = Rule { age: Some(12), ..Rule::default() };
+    let counts = catalog.library_work_counts(&Access::new(None, vec![age.clone()])).await.unwrap();
+    assert_eq!((counts.get(&movies), counts.get(&kids)), (Some(&1), Some(&1)), "the adults' film left out");
+    let counts = catalog.library_work_counts(&Access::new(Some(vec![kids]), vec![age])).await.unwrap();
+    assert_eq!((counts.get(&movies), counts.get(&kids)), (None, Some(&1)), "a library it doesn't see");
+}

@@ -4,8 +4,8 @@ Status: **draft**. Expect changes. Built so far, in `crates/api`: the
 error shape, the event stream, the headers, the time and body limits,
 `/api/v1/server`, the health routes, the OpenAPI document, and signing in
 with a password (`/api/v1/auth/…`, `/api/v1/me`), libraries (listing
-them, and for administrators adding and removing them:
-`/api/v1/libraries`), scanning one and listing its works
+them, each with how many works at its top the profile sees there, and
+for administrators adding and removing them: `/api/v1/libraries`), scanning one and listing its works
 (`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,

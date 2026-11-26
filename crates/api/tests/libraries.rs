@@ -184,6 +184,11 @@ async fn a_new_library_is_scanned_and_its_works_listed() {
         (Some(1), Some(true))
     );
     assert!(listed.get("next").is_none(), "one page");
+    // Each library says how many works it has, as its listing counts them.
+    let libraries = json(s.send(Method::GET, "/api/v1/libraries", None).await).await;
+    assert_eq!(libraries["items"][0]["works"], 1, "{libraries}");
+    let shared = json(s.send(Method::GET, "/api/v1/libraries/order", None).await).await;
+    assert_eq!(shared["items"][0]["works"], 1, "{shared}");
 
     let scan = s.send(Method::POST, &format!("/api/v1/libraries/{}/scan", added["id"].as_str().unwrap()), None).await;
     assert_eq!(scan.status(), StatusCode::ACCEPTED);
