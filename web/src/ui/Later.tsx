@@ -5,10 +5,10 @@ import type { ReactNode } from "react";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
-/** What a later phase brings, where it will go: a dashed box with a clock. */
-export function LaterBox({ children, className }: { children: ReactNode; className?: string }) {
+/** What a later phase brings, where it will go: a dashed box with a clock, at most `width` wide. */
+export function LaterBox({ children, width = "max-w-[62ch]" }: { children: ReactNode; width?: string }) {
   return (
-    <div className={cx("flex max-w-[62ch] items-start gap-3 rounded-md border border-dashed border-line-strong p-4 text-base text-muted", className)}>
+    <div className={cx("flex items-start gap-3 rounded-md border border-dashed border-line-strong p-4 text-base text-muted", width)}>
       <Icon name="clock" className="mt-0.5 size-5 shrink-0" />
       <p>{children}</p>
     </div>

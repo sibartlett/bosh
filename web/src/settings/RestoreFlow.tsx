@@ -26,6 +26,7 @@ import {
   waitForRestart,
   type BackupEntry,
   type BackupFacts,
+  type BackupsPage,
   type Uploaded,
 } from "./backups";
 import { asError } from "./common";
@@ -40,6 +41,7 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
   const [going, setGoing] = useState<{ facts: BackupFacts; answer: Answer } | null>(null);
   // Kept through a refused restore; a wrong one goes.
   const [passphrase, setPassphrase] = useState("");
+  const client = useQueryClient();
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
       callWithCode(
@@ -56,6 +58,8 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
     // Back to the question, which says what went wrong; an upload the
     // server no longer has (it restarted, or another replaced it) is chosen again.
     onError: (error, sent) => {
+      // It stopped: the stage the page last heard is over, whether or not the event comes.
+      client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) => (page ? { ...page, restoring: null } : page));
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and waits for the server.
       if (error instanceof Failure && error.status === 0) {
@@ -275,16 +279,17 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
   const [longer, setLonger] = useState(false);
   // The stage the server says it's at: from the events, which read the
   // page again, and asked for meanwhile in case they don't come.
-  const page = useQuery({ ...backupsQuery, refetchInterval: props.restored ? false : askEvery, retry: false });
-  const stage = page.data?.restoring ?? null;
   const [reached, setReached] = useState({ at: 0, unlocked: false });
+  const ready = stages.indexOf("ready");
+  const restored = props.restored || reached.at === ready;
+  // Not once it's ready: the restored server has no session to answer it.
+  const page = useQuery({ ...backupsQuery, refetchInterval: restored ? false : askEvery, retry: false });
+  const stage = page.data?.restoring ?? null;
   useEffect(() => {
     const at = stage ? stages.indexOf(stage) : -1;
     if (at < 0) return;
     setReached((was) => ({ at: Math.max(was.at, at), unlocked: was.unlocked || stage === "unlocking" }));
   }, [stage]);
-  const ready = stages.indexOf("ready");
-  const restored = props.restored || reached.at === ready;
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -308,11 +313,12 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
       clearTimeout(slow);
     };
   }, [restored, client, navigate]);
-  // Keys known to be in it, or, following one already under way, seen unlocked or not yet past that.
-  const keys = props.keys ?? (reached.unlocked || reached.at < stages.indexOf("copying"));
+  // Following one already under way, whether it unlocks keys is known
+  // only where this page saw it do so.
+  const keys = props.keys ?? (reached.unlocked ? true : null);
   const steps: Step[] = [
     { title: t("steps.checking") },
-    { title: keys ? t("steps.unlocking") : t("steps.keeping") },
+    { title: keys === null ? t("steps.unlockingIfAny") : keys ? t("steps.unlocking") : t("steps.keeping") },
     { title: t("steps.placing") },
     { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
     { title: t("steps.restarting"), detail: t("steps.underAMinute") },

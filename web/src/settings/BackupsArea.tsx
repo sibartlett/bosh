@@ -38,10 +38,13 @@ export function BackupsArea() {
   const [passphrase, setPassphrase] = useState(false);
   const [file, setFile] = useState<false | "choose" | "gone">(false);
   const [target, setTarget] = useState<Target | null>(null);
+  const [following, setFollowing] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const backUp = useMutation({
     mutationFn: () => call(api.POST("/api/v1/server/backups")),
     onMutate: () => {
       setFlash(null);
+      setStopped(false);
       setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false, askedAt: Date.now() });
     },
     onSuccess: () => {
@@ -53,8 +56,6 @@ export function BackupsArea() {
   const data = page.data;
   // A restore under way that this page didn't start (opened, or reloaded,
   // meanwhile): followed on its screen; one that stops part-way says so.
-  const [following, setFollowing] = useState(false);
-  const [stopped, setStopped] = useState(false);
   const restoring = data?.restoring ?? null;
   useEffect(() => {
     if (target) return;
@@ -156,7 +157,15 @@ export function BackupsArea() {
               {t("keys.notCurrentMore")}
             </Notice>
           )}
-          <List data={data} fresh={fresh} onRestore={(entry) => setTarget({ backup: entry })} onFile={() => setFile("choose")} />
+          <List
+            data={data}
+            fresh={fresh}
+            onRestore={(entry) => {
+              setStopped(false);
+              setTarget({ backup: entry });
+            }}
+            onFile={() => setFile("choose")}
+          />
           <When data={data} />
           <Where data={data} />
           <Keys data={data} onSet={() => setPassphrase(true)} />

@@ -37,6 +37,8 @@
 .player[data-sub-color="White"],.player [data-color="White"]{--p-cue-color:var(--color-on-night)}
 .player[data-sub-color="Yellow"],.player [data-color="Yellow"]{--p-cue-color:var(--color-sub-yellow)}
 .player[data-sub-color="Spring"],.player [data-color="Spring"]{--p-cue-color:var(--color-spring)}
+/* A line of subtitles, measured to lift cues clear of the controls (cueLift.ts) */
+.p-cue-probe{position:absolute;visibility:hidden;pointer-events:none;white-space:nowrap;font:600 var(--p-cue-size)/1.3 var(--font-sans)}
 .player video::cue{font:600 var(--p-cue-size)/1.3 var(--font-sans);color:var(--p-cue-color);background-color:transparent}
 .player[data-sub-back="Shadow"] video::cue,.p-cue-look[data-back="Shadow"]{text-shadow:0 1px 3px var(--color-night),0 0 2px var(--color-night),0 0 8px var(--color-night)}
 .player[data-sub-back="Box"] video::cue{background-color:color-mix(in srgb,var(--color-night) 85%,transparent)}

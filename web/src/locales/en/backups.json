@@ -172,6 +172,7 @@
     "checking": "Checking the backup",
     "unlocking": "Unlocking the keys",
     "keeping": "Keeping this server's keys",
+    "unlockingIfAny": "Unlocking the keys, if it holds them",
     "backingUp": "Backing up the server as it is now",
     "savedAs": "Saved as {{file}}",
     "restarting": "Restarting on the backup",

@@ -357,8 +357,8 @@ test("a restore under way when the page opens is followed on its screen, and one
   const restoreScreen = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
   expect(within(restoreScreen).getByText("It carries on if you close this page.")).toBeTruthy();
   expect(within(restoreScreen).getByText(/^Putting the backup in place/, { selector: "strong" }).textContent).toBe("Putting the backup in place, in progress");
-  // It never unlocked keys, and is past that: it keeps this server's.
-  expect(within(restoreScreen).getByText(/^Keeping this server's keys/, { selector: "strong" })).toBeTruthy();
+  // Whether it unlocked keys wasn't seen here: it doesn't say which.
+  expect(within(restoreScreen).getByText(/^Unlocking the keys, if it holds them/, { selector: "strong" })).toBeTruthy();
   restoring = null;
   stream.send("backups_changed", { restore: "failed" });
   expect(await screen.findByText("The restore stopped part-way. Nothing was changed.")).toBeTruthy();

@@ -280,4 +280,5 @@ test("What … sees words an age line's dates as the editor does (#200)", () => 
   );
   // Not a date: left as it was.
   expect(withDates("Until 2027-02-30.")).toBe("Until 2027-02-30.");
+  expect(withDates("Until 2027-13-01.")).toBe("Until 2027-13-01.");
 });

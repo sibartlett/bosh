@@ -92,7 +92,8 @@ function Lines({ lines }: { lines: SeesLine[] }) {
 export function withDates(text: string): string {
   return text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (written, year: string, month: string, day: string) => {
     const at = Date.UTC(Number(year), Number(month) - 1, Number(day));
-    if (Number.isNaN(at) || new Date(at).getUTCDate() !== Number(day)) return written;
+    const then = new Date(at);
+    if (then.getUTCFullYear() !== Number(year) || then.getUTCMonth() !== Number(month) - 1 || then.getUTCDate() !== Number(day)) return written;
     return date(at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
   });
 }

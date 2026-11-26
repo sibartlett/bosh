@@ -94,7 +94,7 @@ export function AreaHead(props: {
 
 /** What an area doesn't hold yet, that a later version brings. */
 export function LaterNote({ children }: { children: ReactNode }) {
-  return <LaterBox className="max-w-[44rem]">{children}</LaterBox>;
+  return <LaterBox width="max-w-[44rem]">{children}</LaterBox>;
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */
