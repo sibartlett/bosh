@@ -10,6 +10,12 @@
 
 use serde_json::Value;
 
+/// The values of the enumeration `name`.
+#[allow(dead_code, reason = "not every test reads an enumeration")]
+pub fn values(name: &str) -> &'static [&'static str] {
+    ENUMS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v).unwrap_or_else(|| panic!("{name} isn't in the table"))
+}
+
 /// Checks that `value` is a `model` as the apps read it.
 pub fn check(model: &str, value: &Value) {
     let fields = MODELS.iter().find(|(name, _)| *name == model).map(|(_, fields)| *fields);
@@ -200,9 +206,36 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
         ],
     ),
     (
+        "ClientCapabilitiesDto",
+        &[
+            ("PlayableMediaTypes", "array", None),
+            ("SupportedCommands", "array", None),
+            ("SupportsMediaControl", "bool", None),
+            ("SupportsPersistentIdentifier", "bool", None),
+        ],
+    ),
+    (
+        "PlayerStateInfo",
+        &[
+            ("AudioStreamIndex", "number", None),
+            ("CanSeek", "bool", None),
+            ("IsMuted", "bool", None),
+            ("IsPaused", "bool", None),
+            ("MediaSourceId", "string", None),
+            ("PlayMethod", "string", Some("PlayMethod")),
+            ("PlaybackOrder", "string", Some("PlaybackOrder")),
+            ("PositionTicks", "number", None),
+            ("RepeatMode", "string", Some("RepeatMode")),
+            ("SubtitleStreamIndex", "number", None),
+            ("VolumeLevel", "number", None),
+        ],
+    ),
+    (
         "SessionInfoDto",
         &[
+            ("AdditionalUsers", "array", None),
             ("ApplicationVersion", "string", None),
+            ("Capabilities", "object", None),
             ("Client", "string", None),
             ("DeviceId", "string", None),
             ("DeviceName", "string", None),
@@ -211,8 +244,11 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("IsActive", "bool", None),
             ("LastActivityDate", "string", None),
             ("LastPlaybackCheckIn", "string", None),
+            ("NowPlayingItem", "object", None),
             ("NowPlayingQueue", "array", None),
+            ("PlayState", "object", None),
             ("PlayableMediaTypes", "array", None),
+            ("RemoteEndPoint", "string", None),
             ("ServerId", "string", None),
             ("SupportedCommands", "array", None),
             ("SupportsMediaControl", "bool", None),
@@ -391,6 +427,54 @@ pub(crate) const ENUMS: &[(&str, &[&str])] = &[
             "folders",
         ],
     ),
+    (
+        "GeneralCommandType",
+        &[
+            "MoveUp",
+            "MoveDown",
+            "MoveLeft",
+            "MoveRight",
+            "PageUp",
+            "PageDown",
+            "PreviousLetter",
+            "NextLetter",
+            "ToggleOsd",
+            "ToggleContextMenu",
+            "Select",
+            "Back",
+            "TakeScreenshot",
+            "SendKey",
+            "SendString",
+            "GoHome",
+            "GoToSettings",
+            "VolumeUp",
+            "VolumeDown",
+            "Mute",
+            "Unmute",
+            "ToggleMute",
+            "SetVolume",
+            "SetAudioStreamIndex",
+            "SetSubtitleStreamIndex",
+            "ToggleFullscreen",
+            "DisplayContent",
+            "GoToSearch",
+            "DisplayMessage",
+            "SetRepeatMode",
+            "ChannelUp",
+            "ChannelDown",
+            "Guide",
+            "ToggleStats",
+            "PlayMediaSource",
+            "PlayTrailers",
+            "SetShuffleQueue",
+            "PlayState",
+            "PlayNext",
+            "ToggleOsdMenu",
+            "Play",
+            "SetMaxStreamingBitrate",
+            "SetPlaybackOrder",
+        ],
+    ),
     ("LocationType", &["FileSystem", "Remote", "Virtual", "Offline"]),
     ("MediaProtocol", &["File", "Http", "Rtmp", "Rtsp", "Udp", "Rtp", "Ftp"]),
     ("MediaSourceType", &["Default", "Grouping", "Placeholder"]),
@@ -398,7 +482,10 @@ pub(crate) const ENUMS: &[(&str, &[&str])] = &[
     ("MediaStreamType", &["Audio", "Video", "Subtitle", "EmbeddedImage", "Data", "Lyric"]),
     ("MediaType", &["Unknown", "Video", "Audio", "Photo", "Book"]),
     ("PlayAccess", &["Full", "None"]),
+    ("PlayMethod", &["Transcode", "DirectStream", "DirectPlay"]),
+    ("PlaybackOrder", &["Default", "Shuffle"]),
     ("PlaybackErrorCode", &["NotAllowed", "NoCompatibleStream", "RateLimitExceeded"]),
+    ("RepeatMode", &["RepeatNone", "RepeatAll", "RepeatOne"]),
     ("ScrollDirection", &["Horizontal", "Vertical"]),
     ("SortOrder", &["Ascending", "Descending"]),
     ("SubtitleDeliveryMethod", &["Encode", "Embed", "External", "Hls", "Drop"]),

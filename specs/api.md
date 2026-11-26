@@ -403,7 +403,8 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
 
 - A player announces itself (its device, what it can be told to do) and
   reports its state; a remote lists the account's players and sends
-  commands (play this, pause, seek, next, tracks, stop, volume).
+  commands (play this, pause, seek, next, previous, tracks, stop,
+  volume).
 - Only players of the same account are listed and reachable; another
   account's never. Watching together groups the account's own players
   ([playback.md](playback.md#watching-together)), so it stays within this
@@ -418,16 +419,19 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
 Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 
 - **Targets**: one model for everything a remote plays on. A target has an
-  id, a name, a kind (`player` now; `google_cast` and `airplay` with
-  casting; a list that grows), what it `can` be told (`play`, `pause`,
-  `seek`, `next`, `tracks`, `stop`, `volume`: what the profile it's
+  id, a name, a kind (`player`; `google_cast` and `airplay` with casting;
+  `jellyfin_app`, a Jellyfin app, named for its device, with its `app`
+  name and version beside; a list that grows), what it `can` be told
+  (`play`, `pause`, `seek`, `next`, `previous`, `tracks`, `stop`,
+  `volume`: what the profile it's
   listed to may tell it, so a cast device offers neither `seek` nor
   `volume` to a profile that may not see what plays), and its state (`playing`:
   idle, starting, playing, paused or buffering; the work and its title,
   `position_ms`, `duration_ms`, `volume`, the audio and subtitles and the
   tracks to choose from). Every target takes the same commands: `play` (a
   work, from `start_ms` or the place, with the copy and tracks chosen),
-  `pause`, `resume`, `seek`, `next`, `tracks`, `stop`, `volume`.
+  `pause`, `resume`, `seek`, `next`, `previous`, `tracks`, `stop`,
+  `volume`.
 - **The interface** (`targets::Target`): a target describes itself, gives
   its state, says whether someone reaches it (`reach`: yes, listed but
   refused, or never), and carries out a command. It registers with
@@ -444,9 +448,11 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   title the profile may not see, `too_many_requests` with `retry_after_s`
   (as `Retry-After`), `internal` when what the server keeps can't be read,
   `cast_failed` when the device didn't play it, `conflict` when nothing
-  plays to control, `forbidden` for moving what the profile may not see. Jellyfin
-  apps' sessions join as
-  players in phase 1c, and watching together's messages join this socket.
+  plays to control, `forbidden` for moving what the profile may not see. A
+  Jellyfin app joins as a player of its sign-in's profile while its
+  `/socket` is open
+  ([jellyfin.md](jellyfin.md#sessions-and-remote-control)); watching
+  together's messages join this socket.
 - **The socket**: on connecting, a client is sent `targets`, every target
   its profile sees, then `target` and `target_gone` as they change. It may
   send `hello` (its device, its tab, its browser and system as codes, and

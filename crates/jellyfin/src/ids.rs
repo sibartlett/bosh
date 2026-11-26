@@ -42,6 +42,13 @@ impl Keys {
         hex(self.id(&[b"media source", token.as_bytes(), copy.as_bytes()]))
     }
 
+    /// The id of the app signed in with `token`, of `account`, as a
+    /// target: the same each time it connects, and never another
+    /// account's or another target's.
+    pub(crate) fn app_target(&self, account: Uuid, token: Uuid) -> Uuid {
+        self.id(&[b"jellyfin app", account.as_bytes(), token.as_bytes()])
+    }
+
     /// The device an app on `token` plays on, for playback's sessions: a
     /// device plays one session at a time.
     pub(crate) fn device(&self, token: Uuid, device_id: &str) -> Uuid {

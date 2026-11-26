@@ -27,7 +27,8 @@
     "kinds": {
       "player": "Bosh player",
       "google_cast": "Google Cast",
-      "airplay": "AirPlay"
+      "airplay": "AirPlay",
+      "jellyfin_app": "Jellyfin app"
     },
     "player": "Player",
     "anotherTab": "Another tab of this browser",

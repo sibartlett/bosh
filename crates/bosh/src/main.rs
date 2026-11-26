@@ -397,8 +397,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             jellyfin_seer,
             keys.secret.bytes(),
             api.server_language(),
-        );
-        let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
+        )
+        // Jellyfin apps list and control the server's targets, and join
+        // them (jellyfin.md#sessions-and-remote-control).
+        .with_targets(api.targets().clone());
+        let api = api.with_front(Arc::new({
+            let jellyfin = jellyfin.clone();
+            move |router| jellyfin.in_front_of(router)
+        }));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
@@ -407,9 +413,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
-        tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
+        tokio::spawn(send_scan_changes(scan_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
-        tokio::spawn(send_works_changes(works_changes, api.hub().clone()));
+        tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         let mut working = tokio::spawn({
@@ -490,6 +496,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // No more scans are queued for changes.
         let _ = stop_watching.send(true);
         api.stop();
+        jellyfin.stop();
         jobs.stop();
         let (served, worked) = tokio::join!(
             tokio::time::timeout(STOP_WAIT, &mut serving),
@@ -692,7 +699,8 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
 
 /// Sends `works_changed` for each library whose works matching or a
 /// refresh in its language changed after their scan, and once, of no
-/// library, when pictures were fetched, so pages showing works refresh.
+/// library, when pictures were fetched, so pages showing works refresh;
+/// and tells Jellyfin apps of the library (`LibraryChanged`).
 async fn send_works_changes(
     (mut matched, mut fetched, mut refreshed): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
@@ -700,6 +708,7 @@ async fn send_works_changes(
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
     ),
     hub: api::Hub,
+    jellyfin: jellyfin::Jellyfin,
 ) {
     loop {
         let change = tokio::select! {
@@ -709,7 +718,10 @@ async fn send_works_changes(
             else => return,
         };
         hub.publish(match change {
-            metadata::WorksChange::Library(library) => api::Event::works_changed(Some(library)),
+            metadata::WorksChange::Library(library) => {
+                jellyfin.library_changed(library);
+                api::Event::works_changed(Some(library))
+            }
             metadata::WorksChange::Pictures => api::Event::works_changed(None),
         });
     }
@@ -740,9 +752,17 @@ async fn end_what_ratings_keep_out(
 }
 
 /// Sends each scan's start and end on the event stream, to those who see
-/// its library.
-async fn send_scan_changes(mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>, hub: api::Hub) {
+/// its library, and tells Jellyfin apps of its library at its end.
+async fn send_scan_changes(
+    mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
+    hub: api::Hub,
+    jellyfin: jellyfin::Jellyfin,
+) {
     while let Some(change) = changes.recv().await {
+        // A scan's end: Jellyfin apps read the library again.
+        if !change.running {
+            jellyfin.library_changed(change.library);
+        }
         hub.publish(api::Event::scan(change));
     }
 }

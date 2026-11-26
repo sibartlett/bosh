@@ -1,0 +1,1327 @@
+//! Sessions and remote control (jellyfin.md#sessions-and-remote-control):
+//! what an app says it can do, the app as a target the account's remotes
+//! control, and the app as a remote of the account's other targets.
+//!
+//! **What an app can do** is what it last said in
+//! `/Sessions/Capabilities` (`SupportsMediaControl`, `SupportedCommands`,
+//! `PlayableMediaTypes`), kept in memory for its sign-in, as Jellyfin keeps
+//! it for its session: a restart forgets it, and the app says it again as
+//! it connects.
+//!
+//! **An app as a target**: one that takes media control, while its
+//! `/socket` is open, is registered in [`targets`] as a player of its
+//! sign-in's account and profile, under an id made from its sign-in, so a
+//! remote's choice survives a reconnect. Its state is its last report
+//! (`/Sessions/Playing`, `/Progress`, `/Stopped`); a command is passed on
+//! over its socket as Jellyfin would (`Playstate`, `GeneralCommand`,
+//! `Play`). Jellyfin's apps don't answer commands, so a command is carried
+//! out once it's on its way.
+//!
+//! **An app as a remote**: `GET /Sessions` lists the targets its profile
+//! sees ([`targets::Targets::list`]: its account's, never another's), in
+//! Jellyfin's session shape, and `/Sessions/{id}/…` sends them commands
+//! through [`targets::Targets::send`], by the same rules as the server's
+//! own remote control.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use axum::Json;
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::routing::{get, post};
+use serde::Serialize;
+use serde_json::{Value, json};
+use targets::{
+    Capability, Command, Description, Playing, Reach, Registration, Sent, TargetError, TargetKind, TargetState, Track,
+    Volume, Who,
+};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use crate::client::{Body, Q, field};
+use crate::ids::{hex, parse};
+use crate::items::TICKS_PER_MS;
+use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
+
+/// Apps whose capabilities are kept at most; past that, those of apps
+/// without a socket open longest unseen are forgotten.
+const APPS_AT_MOST: usize = 4096;
+/// The most commands an app may list as supported, and the longest name
+/// of one: longer lists and names aren't read.
+const COMMANDS_AT_MOST: usize = 128;
+const NAME_AT_MOST: usize = 64;
+/// Messages waiting to go out on an app's socket: past that, a command is
+/// refused as the app being busy.
+pub(crate) const OUTBOX: usize = 32;
+/// The longest message shown with `/Message`, in characters.
+const MESSAGE_AT_MOST: usize = 500;
+/// The longest a message stays on screen, in milliseconds.
+const MESSAGE_SHOWN_AT_MOST_MS: i64 = 60_000;
+/// How much a volume step moves the level.
+const VOLUME_STEP: u8 = 5;
+
+pub(crate) fn routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/sessions", get(sessions))
+        .route("/sessions/capabilities", post(capabilities))
+        .route("/sessions/capabilities/full", post(capabilities_full))
+        .route("/sessions/{id}/playing", post(play))
+        .route("/sessions/{id}/playing/{command}", post(playstate))
+        .route("/sessions/{id}/command", post(general_command_route))
+        .route("/sessions/{id}/command/{command}", post(named_command))
+        .route("/sessions/{id}/message", post(message))
+        .route("/sessions/{id}/viewing", post(accepted))
+        .route("/sessions/{id}/system/{command}", post(not_supported))
+        .route("/sessions/{id}/user/{user}", post(not_supported).delete(not_supported))
+}
+
+/// What an app said it can do (`ClientCapabilitiesDto`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Capabilities {
+    pub(crate) media_control: bool,
+    /// `GeneralCommandType` names, as the app sent them.
+    pub(crate) commands: Vec<String>,
+    /// `MediaType` names: `Video`, `Audio`, …
+    pub(crate) media_types: Vec<String>,
+}
+
+impl Capabilities {
+    pub(crate) fn supports(&self, command: &str) -> bool {
+        self.commands.iter().any(|c| c.eq_ignore_ascii_case(command))
+    }
+
+    /// What the app can be told to do, as a target. Moving what plays
+    /// (`Playstate`) is what every app taking media control takes.
+    pub(crate) fn can(&self) -> Vec<Capability> {
+        let mut can = Vec::new();
+        if self.media_types.iter().any(|t| t.eq_ignore_ascii_case("Video")) {
+            can.push(Capability::Play);
+        }
+        can.extend([Capability::Pause, Capability::Seek, Capability::Next, Capability::Previous]);
+        if self.supports("SetAudioStreamIndex") || self.supports("SetSubtitleStreamIndex") {
+            can.push(Capability::Tracks);
+        }
+        can.push(Capability::Stop);
+        if self.supports("SetVolume") {
+            can.push(Capability::Volume);
+        }
+        can
+    }
+
+    /// From `/Sessions/Capabilities`' query.
+    fn of_query(q: &Q) -> Self {
+        Self::bounded(
+            q.flag("SupportsMediaControl").unwrap_or(false),
+            q.list("SupportedCommands"),
+            q.list("PlayableMediaTypes"),
+        )
+    }
+
+    /// From `/Sessions/Capabilities/Full`'s body, its keys in any case.
+    fn of_body(body: &Body) -> Self {
+        let list = |name: &str| -> Vec<String> {
+            body.get(name)
+                .and_then(Value::as_array)
+                .map(|values| values.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default()
+        };
+        Self::bounded(
+            body.flag("SupportsMediaControl").unwrap_or(false),
+            list("SupportedCommands"),
+            list("PlayableMediaTypes"),
+        )
+    }
+
+    fn bounded(media_control: bool, commands: Vec<String>, media_types: Vec<String>) -> Self {
+        let keep = |names: Vec<String>| -> Vec<String> {
+            let mut kept: Vec<String> = Vec::new();
+            for name in names.into_iter().take(COMMANDS_AT_MOST) {
+                let fits =
+                    !name.is_empty() && name.len() <= NAME_AT_MOST && name.bytes().all(|b| b.is_ascii_alphanumeric());
+                if fits && !kept.iter().any(|k| k.eq_ignore_ascii_case(&name)) {
+                    kept.push(name);
+                }
+            }
+            kept
+        };
+        Self { media_control, commands: keep(commands), media_types: keep(media_types) }
+    }
+}
+
+/// What an app says of itself in its `Authorization` header.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AppName {
+    /// The app: "Swiftfin iOS".
+    pub(crate) app: String,
+    pub(crate) version: String,
+    /// The device: "Sam's iPhone".
+    pub(crate) device: String,
+    /// The app's own id for its device.
+    pub(crate) device_id: String,
+}
+
+impl AppName {
+    pub(crate) fn of(client: &Client, token: &accounts::TokenViewer) -> Self {
+        Self {
+            app: client.app.clone().unwrap_or_default(),
+            version: client.version.clone().unwrap_or_default(),
+            device: client.device.clone().unwrap_or_default(),
+            device_id: client.device_id.clone().unwrap_or_else(|| token.device_id.clone()),
+        }
+    }
+
+    /// The app's name and version, as the web client shows it.
+    fn app_and_version(&self) -> Option<String> {
+        let both = format!("{} {}", self.app, self.version);
+        let both = targets::cut(both.trim().to_owned());
+        (!both.is_empty()).then_some(both)
+    }
+}
+
+/// An app's sign-in, as its target knows it.
+#[derive(Debug, Clone)]
+pub(crate) struct SignIn {
+    pub(crate) token: Uuid,
+    pub(crate) who: Who,
+    pub(crate) admin: bool,
+}
+
+impl SignIn {
+    pub(crate) fn of(token: &accounts::TokenViewer) -> Self {
+        Self {
+            token: token.id,
+            who: Who { account: token.account, profile: token.profile },
+            admin: token.role.is_admin(),
+        }
+    }
+}
+
+/// What a socket is sent: a message as Jellyfin writes it.
+pub(crate) type Outbox = mpsc::Sender<String>;
+
+/// An app's sign-in as the server knows it: what it said it can do, its
+/// socket, and its place among the targets while it's one.
+struct App {
+    target: Arc<AppTarget>,
+    capabilities: Option<Capabilities>,
+    /// Its open socket, by the socket's number: the newest.
+    socket: Option<(u64, Outbox)>,
+    registration: Option<Registration>,
+    /// When it last said anything, for forgetting the longest unseen.
+    seen: u64,
+}
+
+/// Every app this server heard from, by its sign-in's token id.
+#[derive(Default)]
+pub(crate) struct Apps {
+    by_token: HashMap<Uuid, App>,
+    /// A number for each socket opened, and each thing an app said.
+    next: u64,
+}
+
+impl Apps {
+    fn tick(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    /// The app of `sign_in`, made if new, as last named.
+    fn app(&mut self, inner: &Arc<Inner>, sign_in: &SignIn, name: &AppName) -> &mut App {
+        let seen = self.tick();
+        if !self.by_token.contains_key(&sign_in.token) && self.by_token.len() >= APPS_AT_MOST {
+            let oldest = self.by_token.iter().filter(|(_, a)| a.socket.is_none()).min_by_key(|(_, a)| a.seen);
+            if let Some(oldest) = oldest.map(|(id, _)| *id) {
+                self.by_token.remove(&oldest);
+            }
+        }
+        let app = self.by_token.entry(sign_in.token).or_insert_with(|| App {
+            target: Arc::new(AppTarget::new(inner, sign_in.clone())),
+            capabilities: None,
+            socket: None,
+            registration: None,
+            seen,
+        });
+        app.seen = seen;
+        app.target.named(name);
+        app
+    }
+
+    fn target(&self, token: Uuid) -> Option<Arc<AppTarget>> {
+        self.by_token.get(&token).map(|a| a.target.clone())
+    }
+
+    /// The app as a target by its target's id.
+    fn by_target(&self, id: Uuid) -> Option<Arc<AppTarget>> {
+        self.by_token.values().find(|a| a.target.id == id).map(|a| a.target.clone())
+    }
+}
+
+impl App {
+    /// Registered while it takes media control and its socket is open;
+    /// registered again when what it can do changed.
+    fn place(&mut self, targets: &targets::Targets) {
+        let capabilities = self.capabilities.as_ref().filter(|c| c.media_control);
+        let (Some(capabilities), Some((_, outbox))) = (capabilities, &self.socket) else {
+            self.registration = None;
+            self.target.unlink();
+            return;
+        };
+        let changed = self.target.link(capabilities, outbox.clone());
+        if changed || self.registration.is_none() {
+            self.registration = Some(targets.add(self.target.id, self.target.clone()));
+        }
+    }
+}
+
+/// A Jellyfin app as a target.
+pub(crate) struct AppTarget {
+    pub(crate) id: Uuid,
+    sign_in: SignIn,
+    description: Mutex<Description>,
+    name: Mutex<AppName>,
+    state: Mutex<TargetState>,
+    /// The work its state names, with what's known of it, to see whether a
+    /// report moved to another.
+    now: Mutex<Option<NowPlaying>>,
+    outbox: Mutex<Option<Outbox>>,
+    /// What it said it can do, while it's linked to its socket.
+    capabilities: Mutex<Capabilities>,
+    /// The API, for what a command needs (the title's ids and resume point).
+    inner: Weak<Inner>,
+}
+
+/// What an app plays, as its reports said, with what's known of the work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NowPlaying {
+    work: Uuid,
+    copy: Option<Uuid>,
+    title: String,
+    duration_ms: Option<i64>,
+    audio: Vec<Track>,
+    subtitles: Vec<Track>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl AppTarget {
+    fn new(inner: &Arc<Inner>, sign_in: SignIn) -> Self {
+        Self {
+            id: inner.keys.app_target(sign_in.who.account, sign_in.token),
+            description: Mutex::new(Description {
+                // Until it says its name.
+                name: "Jellyfin".to_owned(),
+                kind: TargetKind::JellyfinApp,
+                can: Vec::new(),
+                profile: Some(sign_in.who.profile),
+                device: None,
+                browser: None,
+                system: None,
+                app: None,
+            }),
+            sign_in,
+            name: Mutex::new(AppName::default()),
+            state: Mutex::new(TargetState::default()),
+            now: Mutex::new(None),
+            outbox: Mutex::new(None),
+            capabilities: Mutex::new(Capabilities::default()),
+            inner: Arc::downgrade(inner),
+        }
+    }
+
+    fn named(&self, name: &AppName) {
+        if name.app.is_empty() && name.device.is_empty() {
+            return;
+        }
+        *lock(&self.name) = name.clone();
+        let mut description = lock(&self.description);
+        // Its device's name, else its app's.
+        let named = if name.device.trim().is_empty() { &name.app } else { &name.device };
+        description.name = targets::cut(named.trim().to_owned());
+        description.app = name.app_and_version();
+    }
+
+    /// Linked to its socket, with what it can do: whether that changed.
+    fn link(&self, capabilities: &Capabilities, outbox: Outbox) -> bool {
+        let can = capabilities.can();
+        *lock(&self.outbox) = Some(outbox);
+        *lock(&self.capabilities) = capabilities.clone();
+        let mut description = lock(&self.description);
+        let changed = description.can != can;
+        description.can = can;
+        changed
+    }
+
+    fn unlink(&self) {
+        *lock(&self.outbox) = None;
+    }
+
+    /// Its state, from a report: `None` for a stop.
+    pub(crate) fn reported(&self, report: Option<AppReport>) -> bool {
+        let state = match report {
+            None => TargetState::default(),
+            Some(report) => {
+                let now = lock(&self.now).clone().filter(|n| n.work == report.work);
+                let Some(now) = now else { return false };
+                TargetState {
+                    playing: if report.paused { Playing::Paused } else { Playing::Playing },
+                    work: Some(report.work),
+                    title: Some(now.title.clone()),
+                    position_ms: Some(report.position_ms),
+                    duration_ms: now.duration_ms,
+                    volume: report.volume,
+                    audio: report.audio,
+                    subtitles: report.subtitles.filter(|s| *s >= 0),
+                    audio_tracks: now.audio.clone(),
+                    subtitle_tracks: now.subtitles.clone(),
+                    problem: None,
+                }
+                .bounded()
+            }
+        };
+        let mut held = lock(&self.state);
+        if *held == state {
+            return false;
+        }
+        *held = state;
+        true
+    }
+
+    /// Whether what's known of the work it plays is `work`'s (and `copy`'s).
+    fn knows(&self, work: Uuid, copy: Option<Uuid>) -> bool {
+        lock(&self.now).as_ref().is_some_and(|n| n.work == work && (copy.is_none() || n.copy == copy))
+    }
+
+    fn knew(&self, now: NowPlaying) {
+        *lock(&self.now) = Some(now);
+    }
+
+    fn app_name(&self) -> AppName {
+        lock(&self.name).clone()
+    }
+
+    /// Passes `message` on to its socket.
+    fn pass(&self, message: String) -> Result<(), TargetError> {
+        let outbox = lock(&self.outbox).clone().ok_or(TargetError::Gone)?;
+        match outbox.try_send(message) {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(TargetError::Gone),
+        }
+    }
+
+    /// Shows a message on the app (`DisplayMessage`), where it takes it.
+    pub(crate) fn show(&self, header: &str, text: &str, timeout_ms: Option<i64>) -> Result<(), TargetError> {
+        let mut arguments = serde_json::Map::new();
+        arguments.insert("Header".into(), header.into());
+        arguments.insert("Text".into(), text.into());
+        if let Some(ms) = timeout_ms {
+            arguments.insert("TimeoutMs".into(), ms.to_string().into());
+        }
+        let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
+        self.pass(general_command(&inner, "DisplayMessage", arguments, self.sign_in.who.profile))
+    }
+
+    /// Whether it shows messages: it said so, and its socket is open.
+    fn takes_messages(&self) -> bool {
+        lock(&self.outbox).is_some() && lock(&self.capabilities).supports("DisplayMessage")
+    }
+}
+
+/// A report's state, read.
+pub(crate) struct AppReport {
+    pub(crate) work: Uuid,
+    pub(crate) position_ms: i64,
+    pub(crate) paused: bool,
+    pub(crate) volume: Option<Volume>,
+    pub(crate) audio: Option<i64>,
+    pub(crate) subtitles: Option<i64>,
+}
+
+impl AppReport {
+    pub(crate) fn of(body: &Body, work: Uuid, position_ms: i64, paused: bool) -> Self {
+        let level = body.number("VolumeLevel").map(|l| u8::try_from(l.clamp(0, 100)).unwrap_or(100));
+        let muted = body.flag("IsMuted");
+        let volume = match (level, muted) {
+            (None, None) => None,
+            (level, muted) => Some(Volume { level: level.unwrap_or(100), muted: muted.unwrap_or(false) }),
+        };
+        Self {
+            work,
+            position_ms,
+            paused,
+            volume,
+            audio: body.number("AudioStreamIndex"),
+            subtitles: body.number("SubtitleStreamIndex"),
+        }
+    }
+}
+
+impl targets::Target for AppTarget {
+    fn describe(&self) -> Description {
+        lock(&self.description).clone()
+    }
+
+    fn state(&self) -> TargetState {
+        lock(&self.state).clone()
+    }
+
+    fn reach(&self, who: &Who) -> Reach {
+        targets::player_reach(self.sign_in.who, who)
+    }
+
+    fn send(&self, command: Command, from: Who) -> Sent<'_> {
+        Box::pin(async move {
+            let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
+            let message = command_message(&Jellyfin { inner }, &self.sign_in, command, from).await?;
+            self.pass(message)
+        })
+    }
+}
+
+/// A message to an app's socket, as Jellyfin writes them: its type, a new
+/// id, and its data.
+pub(crate) fn socket_message(inner: &Inner, kind: &str, data: Option<Value>) -> String {
+    let mut message = serde_json::Map::new();
+    message.insert("MessageType".into(), kind.into());
+    message.insert("MessageId".into(), hex(inner.context.new_id()).into());
+    if let Some(data) = data {
+        message.insert("Data".into(), data);
+    }
+    Value::Object(message).to_string()
+}
+
+fn playstate_message(inner: &Inner, command: &str, seek_ticks: Option<i64>, from: Uuid) -> String {
+    let mut data = json!({ "Command": command, "ControllingUserId": hex(from) });
+    if let Some(ticks) = seek_ticks {
+        data["SeekPositionTicks"] = ticks.into();
+    }
+    socket_message(inner, "Playstate", Some(data))
+}
+
+fn general_command(inner: &Inner, name: &str, arguments: serde_json::Map<String, Value>, from: Uuid) -> String {
+    let data = json!({ "Name": name, "ControllingUserId": hex(from), "Arguments": arguments });
+    socket_message(inner, "GeneralCommand", Some(data))
+}
+
+/// `command`, from `from`, as the message an app on `sign_in` is sent; a
+/// command of several messages is joined in one only where Jellyfin has
+/// one (tracks and volume are sent one by one, the first here and the
+/// rest after it).
+async fn command_message(
+    jellyfin: &Jellyfin,
+    sign_in: &SignIn,
+    command: Command,
+    from: Who,
+) -> Result<String, TargetError> {
+    let inner = &jellyfin.inner;
+    let by = from.profile;
+    Ok(match command {
+        Command::Play { work, start_ms, copy, audio, subtitles, .. } => {
+            play_message(jellyfin, sign_in, work, start_ms, copy, audio, subtitles, by).await?
+        }
+        Command::Pause => playstate_message(inner, "Pause", None, by),
+        Command::Resume => playstate_message(inner, "Unpause", None, by),
+        Command::Seek { position_ms } => {
+            playstate_message(inner, "Seek", Some(position_ms.saturating_mul(TICKS_PER_MS)), by)
+        }
+        Command::Next => playstate_message(inner, "NextTrack", None, by),
+        Command::Previous => playstate_message(inner, "PreviousTrack", None, by),
+        Command::Stop => playstate_message(inner, "Stop", None, by),
+        Command::Tracks { audio, subtitles } => {
+            let mut messages = Vec::new();
+            if let Some(audio) = audio {
+                messages.push(general_command(inner, "SetAudioStreamIndex", index(audio), by));
+            }
+            if let Some(subtitles) = subtitles {
+                messages.push(general_command(inner, "SetSubtitleStreamIndex", index(subtitles.unwrap_or(-1)), by));
+            }
+            return several(jellyfin, sign_in, messages);
+        }
+        Command::Volume { level, muted } => {
+            let mut messages = Vec::new();
+            if let Some(level) = level {
+                let mut arguments = serde_json::Map::new();
+                arguments.insert("Volume".into(), level.to_string().into());
+                messages.push(general_command(inner, "SetVolume", arguments, by));
+            }
+            if let Some(muted) = muted {
+                let name = if muted { "Mute" } else { "Unmute" };
+                messages.push(general_command(inner, name, serde_json::Map::new(), by));
+            }
+            return several(jellyfin, sign_in, messages);
+        }
+    })
+}
+
+fn index(index: i64) -> serde_json::Map<String, Value> {
+    let mut arguments = serde_json::Map::new();
+    arguments.insert("Index".into(), index.to_string().into());
+    arguments
+}
+
+/// The first of `messages` to send as the answer, the rest passed on now,
+/// ahead of it: they're independent (audio and subtitles, level and mute).
+fn several(jellyfin: &Jellyfin, sign_in: &SignIn, mut messages: Vec<String>) -> Result<String, TargetError> {
+    let last = messages.pop().ok_or(TargetError::Refused)?;
+    if !messages.is_empty() {
+        let target = jellyfin.apps().target(sign_in.token).ok_or(TargetError::Gone)?;
+        for message in messages {
+            target.pass(message)?;
+        }
+    }
+    Ok(last)
+}
+
+/// `Play`: the title, from where it was asked to start or else the app's
+/// profile's resume point, with the copy and tracks chosen. A title the
+/// app's profile may not see isn't sent.
+#[allow(clippy::too_many_arguments, reason = "the play command's fields, each its own")]
+async fn play_message(
+    jellyfin: &Jellyfin,
+    sign_in: &SignIn,
+    work: Uuid,
+    start_ms: Option<i64>,
+    copy: Option<Uuid>,
+    audio: Option<i64>,
+    subtitles: Option<Option<i64>>,
+    by: Uuid,
+) -> Result<String, TargetError> {
+    let inner = &jellyfin.inner;
+    let broken = |err: catalog::CatalogError| {
+        tracing::warn!("a title for a Jellyfin app can't be read: {err}");
+        TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"))
+    };
+    let limits = inner.seer.effective(sign_in.who.profile, sign_in.admin).await.map_err(|err| {
+        tracing::warn!("a Jellyfin app's limits can't be read: {err}");
+        TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"))
+    })?;
+    let found = inner.catalog.work_to_play(&limits.access, work).await.map_err(broken)?;
+    let found = found.ok_or(TargetError::Said(targets::Refusal::NotFound, i18n::Text::new("remote.notThere")))?;
+    let start_ms = match start_ms {
+        Some(ms) => Some(ms),
+        None => {
+            let data = inner.catalog.people_data(sign_in.who.profile, &[work]).await.map_err(broken)?;
+            data.get(&work).and_then(|d| d.resume).map(|r| r.position)
+        }
+    };
+    let mut data = json!({
+        "ItemIds": [hex(work)],
+        "PlayCommand": "PlayNow",
+        "ControllingUserId": hex(by),
+    });
+    if let Some(ms) = start_ms.filter(|ms| *ms > 0) {
+        data["StartPositionTicks"] = ms.saturating_mul(TICKS_PER_MS).into();
+    }
+    if let Some(copy) = copy.filter(|c| found.copies.iter().any(|f| f.id == *c)) {
+        let source = inner.keys.media_source(sign_in.token, copy);
+        jellyfin.plays().source_given(&source, sign_in.token, work, copy);
+        data["MediaSourceId"] = source.into();
+    }
+    if let Some(audio) = audio {
+        data["AudioStreamIndex"] = audio.into();
+    }
+    if let Some(subtitles) = subtitles {
+        data["SubtitleStreamIndex"] = subtitles.unwrap_or(-1).into();
+    }
+    Ok(socket_message(inner, "Play", Some(data)))
+}
+
+impl Jellyfin {
+    pub(crate) fn apps(&self) -> MutexGuard<'_, Apps> {
+        lock(&self.inner.apps)
+    }
+
+    /// What the app of `token` said it can do, kept for its sign-in.
+    fn said_capabilities(&self, token: &accounts::TokenViewer, client: &Client, capabilities: Capabilities) {
+        let targets = self.targets().clone();
+        let mut apps = self.apps();
+        let app = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
+        app.capabilities = Some(capabilities);
+        app.place(&targets);
+    }
+
+    /// The app of `token` opened a socket: messages for it go to `outbox`,
+    /// until [`Jellyfin::socket_closed`] with the number given.
+    pub(crate) fn socket_opened(&self, token: &accounts::TokenViewer, client: &Client, outbox: Outbox) -> u64 {
+        let targets = self.targets().clone();
+        let mut apps = self.apps();
+        let number = apps.tick();
+        let app = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
+        app.socket = Some((number, outbox));
+        app.place(&targets);
+        number
+    }
+
+    /// The socket `number` of `token`'s app closed: the app is no target
+    /// until another opens.
+    pub(crate) fn socket_closed(&self, token: Uuid, number: u64) {
+        let registration = {
+            let mut apps = self.apps();
+            let Some(app) = apps.by_token.get_mut(&token) else { return };
+            if !app.socket.as_ref().is_some_and(|(n, _)| *n == number) {
+                return;
+            }
+            app.socket = None;
+            app.target.unlink();
+            app.registration.take()
+        };
+        // Dropped outside the lock: listeners are told it went.
+        drop(registration);
+    }
+
+    /// Forgets the app of the sign-in `token`, which ended: it's no
+    /// target from now on.
+    pub(crate) fn forget_app(&self, token: Uuid) {
+        let app = self.apps().by_token.remove(&token);
+        if let Some(app) = &app {
+            app.target.unlink();
+        }
+        // Dropped outside the lock: listeners are told it went.
+        drop(app);
+    }
+
+    /// A report from `caller`'s app, for its state as a target: `report`
+    /// `None` for a stop. `copy`: the copy it plays, where its play is
+    /// known.
+    pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, report: Option<AppReport>) {
+        let Some(target) = self.apps().target(caller.token.id) else { return };
+        if let Some(report) = &report
+            && !target.knows(report.work, copy)
+        {
+            match self.now_playing(caller, report.work, copy).await {
+                Ok(Some(now)) => target.knew(now),
+                Ok(None) => return,
+                Err(err) => {
+                    tracing::warn!("what a Jellyfin app plays can't be read: {err}");
+                    return;
+                }
+            }
+        }
+        if target.reported(report) {
+            self.targets().changed(target.id);
+        }
+    }
+
+    /// What's known of `work` for an app's state: its title, length and
+    /// tracks, of `copy` or its first.
+    async fn now_playing(
+        &self,
+        caller: &Caller,
+        work: Uuid,
+        copy: Option<Uuid>,
+    ) -> Result<Option<NowPlaying>, catalog::CatalogError> {
+        let Some(found) = self.inner.catalog.work_to_play(&caller.limits.access, work).await? else {
+            return Ok(None);
+        };
+        let chosen = copy.and_then(|c| found.copies.iter().find(|f| f.id == c)).or(found.copies.first());
+        let streams = chosen
+            .and_then(|c| c.parts.first())
+            .and_then(|p| p.probe.as_deref())
+            .and_then(|p| serde_json::from_str::<transcoder_api::MediaInfo>(p).ok())
+            .map(|info| info.streams)
+            .unwrap_or_default();
+        let tracks = |kind: transcoder_api::StreamKind| -> Vec<Track> {
+            streams
+                .iter()
+                .filter(|s| s.kind == kind)
+                .map(|s| Track { id: s.index, label: crate::items::stream_title(s) })
+                .collect()
+        };
+        Ok(Some(NowPlaying {
+            work,
+            copy: chosen.map(|c| c.id),
+            title: found.title.clone(),
+            duration_ms: chosen.and_then(|c| c.duration),
+            audio: tracks(transcoder_api::StreamKind::Audio),
+            subtitles: tracks(transcoder_api::StreamKind::Subtitle),
+        }))
+    }
+}
+
+/// `POST /Sessions/Capabilities?PlayableMediaTypes=…&SupportedCommands=…
+/// &SupportsMediaControl=…`.
+async fn capabilities(State(jellyfin): State<Jellyfin>, caller: Caller, headers: HeaderMap, q: Q) -> StatusCode {
+    jellyfin.said_capabilities(&caller.token, &Client::of(&headers), Capabilities::of_query(&q));
+    StatusCode::NO_CONTENT
+}
+
+/// `POST /Sessions/Capabilities/Full`, with a `ClientCapabilitiesDto`.
+async fn capabilities_full(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    headers: HeaderMap,
+    body: Body,
+) -> StatusCode {
+    jellyfin.said_capabilities(&caller.token, &Client::of(&headers), Capabilities::of_body(&body));
+    StatusCode::NO_CONTENT
+}
+
+async fn accepted(_caller: Caller) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+async fn not_supported(_caller: Caller) -> JfError {
+    JfError::BadRequest("jellyfin.notSupported")
+}
+
+/// A session as Jellyfin lists it (`SessionInfoDto`).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct SessionInfo {
+    play_state: PlayState,
+    additional_users: [(); 0],
+    capabilities: ClientCapabilities,
+    remote_end_point: &'static str,
+    playable_media_types: Vec<String>,
+    id: String,
+    user_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user_name: Option<String>,
+    client: String,
+    last_activity_date: String,
+    last_playback_check_in: String,
+    device_name: String,
+    device_id: String,
+    application_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    now_playing_item: Option<NowPlayingItem>,
+    is_active: bool,
+    supports_media_control: bool,
+    supports_remote_control: bool,
+    now_playing_queue: [(); 0],
+    has_custom_device_name: bool,
+    server_id: String,
+    supported_commands: Vec<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct ClientCapabilities {
+    playable_media_types: Vec<String>,
+    supported_commands: Vec<String>,
+    supports_media_control: bool,
+    supports_persistent_identifier: bool,
+}
+
+#[derive(Serialize, Debug, Default)]
+#[serde(rename_all = "PascalCase")]
+struct PlayState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position_ticks: Option<i64>,
+    can_seek: bool,
+    is_paused: bool,
+    is_muted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume_level: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_stream_index: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle_stream_index: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_source_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    play_method: Option<&'static str>,
+    repeat_mode: &'static str,
+    playback_order: &'static str,
+}
+
+/// What plays, as a `BaseItemDto` with what a session list shows.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct NowPlayingItem {
+    name: String,
+    server_id: String,
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_time_ticks: Option<i64>,
+    is_folder: bool,
+    #[serde(rename = "Type")]
+    kind: &'static str,
+    media_type: &'static str,
+}
+
+/// The `GeneralCommandType`s a target takes, by what it can do.
+fn commands_of(can: &[Capability]) -> Vec<String> {
+    let mut commands = Vec::new();
+    if can.contains(&Capability::Tracks) {
+        commands.extend(["SetAudioStreamIndex", "SetSubtitleStreamIndex"]);
+    }
+    if can.contains(&Capability::Volume) {
+        commands.extend(["SetVolume", "VolumeUp", "VolumeDown", "Mute", "Unmute", "ToggleMute"]);
+    }
+    commands.into_iter().map(str::to_owned).collect()
+}
+
+/// The zero id, as Jellyfin writes it for a session of no user.
+const NO_ONE: &str = "00000000000000000000000000000000";
+
+/// `GET /Sessions`: the targets the caller's profile sees, as Jellyfin's
+/// sessions ([`session_list`]). `ControllableByUserId` (which must be the
+/// caller's) leaves out those it can't control; `DeviceId` keeps those of
+/// a device.
+async fn sessions(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    headers: HeaderMap,
+    q: Q,
+) -> JfResult<Json<Vec<SessionInfo>>> {
+    let controllable = match q.get("ControllableByUserId") {
+        Some(user) if parse(user) != Some(caller.token.profile) => return Ok(Json(Vec::new())),
+        Some(_) => true,
+        None => false,
+    };
+    let accept_language = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
+    let language = jellyfin.language(accept_language).await;
+    let listing = Listing { controllable, device_id: q.get("DeviceId") };
+    Ok(Json(session_list(&jellyfin, &caller.token, language, listing).await?))
+}
+
+/// Which sessions a list keeps.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Listing<'a> {
+    /// Only those the caller's commands reach.
+    pub(crate) controllable: bool,
+    /// Only those of this device.
+    pub(crate) device_id: Option<&'a str>,
+}
+
+/// The targets `token`'s profile sees, as Jellyfin's sessions, words in
+/// `language`: its account's players (the web client's and Jellyfin apps,
+/// this app among them) and the household's cast devices. Another
+/// account's are never listed.
+pub(crate) async fn session_list(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    language: &'static str,
+    listing: Listing<'_>,
+) -> JfResult<Vec<SessionInfo>> {
+    let who = Who { account: token.account, profile: token.profile };
+    let listed = jellyfin.targets().list(&who);
+    let now = crate::users::iso(crate::users::now_ms(jellyfin));
+    let mut names: HashMap<Uuid, Option<String>> = HashMap::new();
+    let mut sessions = Vec::with_capacity(listed.len());
+    for listed in listed {
+        if listing.controllable && !listed.reachable {
+            continue;
+        }
+        let app = (listed.description.kind == TargetKind::JellyfinApp)
+            .then(|| jellyfin.apps().by_target(listed.id))
+            .flatten();
+        let session_device = match (app.as_ref().map(|a| a.app_name()), listed.description.device) {
+            (Some(name), _) if !name.device_id.is_empty() => name.device_id,
+            (_, Some(device)) => hex(device),
+            _ => hex(listed.id),
+        };
+        if listing.device_id.is_some_and(|d| !d.eq_ignore_ascii_case(&session_device)) {
+            continue;
+        }
+        let user_name = match listed.description.profile {
+            Some(profile) => match names.get(&profile) {
+                Some(name) => name.clone(),
+                None => {
+                    let name = jellyfin.inner.accounts.me(who.account, profile).await?.map(|me| me.profile_name);
+                    names.insert(profile, name.clone());
+                    name
+                }
+            },
+            None => None,
+        };
+        let seen = Seen { who, device_id: session_device, user_name, language, now: &now };
+        sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
+    }
+    Ok(sessions)
+}
+
+/// What a session's listing says beside its target.
+struct Seen<'a> {
+    /// Who it's listed to.
+    who: Who,
+    device_id: String,
+    user_name: Option<String>,
+    language: &'static str,
+    now: &'a str,
+}
+
+fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTarget>, seen: Seen<'_>) -> SessionInfo {
+    let description = &listed.description;
+    let state = &listed.state;
+    let can = if listed.reachable { description.can.clone() } else { Vec::new() };
+    let mut commands = commands_of(&can);
+    if listed.reachable && app.is_some_and(AppTarget::takes_messages) {
+        commands.push("DisplayMessage".to_owned());
+    }
+    let media_types = if can.contains(&Capability::Play) { vec!["Video".to_owned()] } else { Vec::new() };
+    let control = !can.is_empty();
+    let name = app.map(AppTarget::app_name);
+    let (client, version) = match (&name, description.kind) {
+        (Some(name), _) => (name.app.clone(), name.version.clone()),
+        (None, TargetKind::Player) => ("Bosh".to_owned(), env!("CARGO_PKG_VERSION").to_owned()),
+        (None, TargetKind::GoogleCast) => ("Google Cast".to_owned(), String::new()),
+        (None, TargetKind::Airplay) => ("AirPlay".to_owned(), String::new()),
+        (None, TargetKind::JellyfinApp) => (String::new(), String::new()),
+    };
+    let playing = state.work.filter(|_| state.playing != Playing::Idle);
+    // A cast device is no profile's: it's listed as the reader's, whose
+    // commands reach it.
+    let user = description.profile.or(listed.reachable.then_some(seen.who.profile));
+    SessionInfo {
+        play_state: PlayState {
+            position_ticks: playing.and(state.position_ms).map(|ms| ms.saturating_mul(TICKS_PER_MS)),
+            can_seek: playing.is_some() && can.contains(&Capability::Seek),
+            is_paused: state.playing == Playing::Paused,
+            is_muted: state.volume.is_some_and(|v| v.muted),
+            volume_level: state.volume.map(|v| i64::from(v.level)),
+            audio_stream_index: playing.and(state.audio),
+            subtitle_stream_index: playing.map(|_| state.subtitles.unwrap_or(-1)),
+            media_source_id: None,
+            play_method: playing.map(|_| "DirectPlay"),
+            repeat_mode: "RepeatNone",
+            playback_order: "Default",
+        },
+        additional_users: [],
+        capabilities: ClientCapabilities {
+            playable_media_types: media_types.clone(),
+            supported_commands: commands.clone(),
+            supports_media_control: control,
+            supports_persistent_identifier: true,
+        },
+        remote_end_point: "",
+        playable_media_types: media_types,
+        id: hex(listed.id),
+        user_id: user.map_or_else(|| NO_ONE.to_owned(), hex),
+        user_name: seen.user_name,
+        client,
+        last_activity_date: seen.now.to_owned(),
+        last_playback_check_in: seen.now.to_owned(),
+        device_name: description.worded(seen.language),
+        device_id: seen.device_id,
+        application_version: version,
+        now_playing_item: playing.map(|work| NowPlayingItem {
+            name: state.title.clone().unwrap_or_default(),
+            server_id: jellyfin.server_id(),
+            id: hex(work),
+            run_time_ticks: state.duration_ms.map(|ms| ms.saturating_mul(TICKS_PER_MS)),
+            is_folder: false,
+            kind: "Movie",
+            media_type: "Video",
+        }),
+        is_active: true,
+        supports_media_control: control,
+        supports_remote_control: control,
+        now_playing_queue: [],
+        has_custom_device_name: false,
+        server_id: jellyfin.server_id(),
+        supported_commands: commands,
+    }
+}
+
+/// A session's id in a path: a target's, as `GET /Sessions` gives it.
+fn session_id(id: &str) -> JfResult<Uuid> {
+    parse(id).ok_or(JfError::NotFound)
+}
+
+/// Sends `command` from the caller to the session `id`, as the server's
+/// own remote control would; answers as Jellyfin does.
+async fn send(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Command) -> JfResult<StatusCode> {
+    let who = Who { account: caller.token.account, profile: caller.token.profile };
+    jellyfin.targets().send(&who, id, command).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A target's refusal as Jellyfin answers it.
+fn refused(err: TargetError) -> JfError {
+    match err {
+        TargetError::NotFound | TargetError::Gone => JfError::NotFound,
+        TargetError::OtherProfile => JfError::Forbidden,
+        TargetError::NotSupported(_) | TargetError::NotPlayable => JfError::BadRequest("jellyfin.notSupported"),
+        TargetError::Said(targets::Refusal::NotFound, _) => JfError::NotFound,
+        TargetError::Said(targets::Refusal::NotAllowed, _) => JfError::Forbidden,
+        TargetError::Said(targets::Refusal::NotSupported, _) => JfError::BadRequest("jellyfin.notSupported"),
+        TargetError::Said(targets::Refusal::TooMany(wait), _) => {
+            JfError::TooMany(wait.as_secs().saturating_add(u64::from(wait.subsec_nanos() > 0)).max(1))
+        }
+        TargetError::Said(_, why) => JfError::Unavailable(why),
+        TargetError::Busy => JfError::Unavailable(i18n::Text::new("remote.busy")),
+        TargetError::NoAnswer | TargetError::Because(_) | TargetError::Refused | TargetError::Failed(_) => {
+            JfError::Unavailable(i18n::Text::new("remote.noAnswer"))
+        }
+        TargetError::PairingNeeded => JfError::Unavailable(i18n::Text::new("remote.pairingNeeded")),
+        TargetError::Unreachable => JfError::Unavailable(i18n::Text::new("remote.castUnreachable")),
+    }
+}
+
+/// `POST /Sessions/{id}/Playing?ItemIds=…&PlayCommand=PlayNow
+/// &StartPositionTicks=…`: plays the first title on the session. Only
+/// playing now is taken: the server has no queues.
+async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<StatusCode> {
+    let id = session_id(&id)?;
+    let command = q.get("PlayCommand").unwrap_or("PlayNow");
+    if !command.eq_ignore_ascii_case("PlayNow") {
+        return Err(JfError::BadRequest("jellyfin.notSupported"));
+    }
+    let ids = q.list("ItemIds");
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let work = ids.get(start).and_then(|i| parse(i)).ok_or(JfError::BadRequest("jellyfin.noItem"))?;
+    if !jellyfin.inner.catalog.sees(&caller.limits.access, work).await? {
+        return Err(JfError::NotFound);
+    }
+    let copy = match q.get("MediaSourceId") {
+        Some(source) => crate::play::copy_named(&jellyfin, &caller.token, work, source).await?,
+        None => None,
+    };
+    let title = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.map(|found| found.title);
+    let command = Command::Play {
+        work,
+        start_ms: q.number("StartPositionTicks").map(|t| (t / TICKS_PER_MS).max(0)),
+        title,
+        copy,
+        audio: q.number("AudioStreamIndex"),
+        subtitles: q.number("SubtitleStreamIndex").map(|i| (i >= 0).then_some(i)),
+    };
+    send(&jellyfin, &caller, id, command).await
+}
+
+/// `POST /Sessions/{id}/Playing/{command}`, a `PlaystateCommand`:
+/// `Pause`, `Unpause`, `PlayPause`, `Stop`, `Seek` (with
+/// `SeekPositionTicks`), `NextTrack`, `PreviousTrack`, `Rewind` and
+/// `FastForward`.
+async fn playstate(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path((id, command)): Path<(String, String)>,
+    q: Q,
+) -> JfResult<StatusCode> {
+    let id = session_id(&id)?;
+    let command = playstate_command(&jellyfin, &caller, id, &command, q.number("SeekPositionTicks"))?;
+    send(&jellyfin, &caller, id, command).await
+}
+
+/// How far `Rewind` and `FastForward` move.
+const SKIP_MS: i64 = 10_000;
+
+/// A `PlaystateCommand` as a target's command; those that move from where
+/// it is now (`PlayPause`, `Rewind`, `FastForward`) as it says it is.
+fn playstate_command(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    id: Uuid,
+    command: &str,
+    seek_ticks: Option<i64>,
+) -> JfResult<Command> {
+    let state = || {
+        let who = Who { account: caller.token.account, profile: caller.token.profile };
+        jellyfin.targets().find(&who, id).map(|l| l.state).unwrap_or_default()
+    };
+    Ok(match command {
+        "pause" => Command::Pause,
+        "unpause" => Command::Resume,
+        "playpause" => {
+            if state().playing == Playing::Paused {
+                Command::Resume
+            } else {
+                Command::Pause
+            }
+        }
+        "stop" => Command::Stop,
+        "seek" => {
+            Command::Seek { position_ms: seek_ticks.ok_or(JfError::BadRequest("jellyfin.noPosition"))? / TICKS_PER_MS }
+        }
+        "nexttrack" => Command::Next,
+        "previoustrack" => Command::Previous,
+        "rewind" | "fastforward" => {
+            let at = state().position_ms.ok_or(JfError::BadRequest("jellyfin.noPosition"))?;
+            let by = if command == "rewind" { -SKIP_MS } else { SKIP_MS };
+            Command::Seek { position_ms: at.saturating_add(by).max(0) }
+        }
+        _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
+    })
+}
+
+/// `POST /Sessions/{id}/Command`, with a `GeneralCommand` (`Name`,
+/// `Arguments`).
+async fn general_command_route(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    body: Body,
+) -> JfResult<StatusCode> {
+    let id = session_id(&id)?;
+    let name = body.str("Name").ok_or(JfError::BadRequest("jellyfin.notSupported"))?.to_ascii_lowercase();
+    let arguments = body.get("Arguments").cloned().unwrap_or(Value::Null);
+    run_general(&jellyfin, &caller, id, &name, &arguments).await
+}
+
+/// `POST /Sessions/{id}/Command/{command}`: a `GeneralCommandType` without
+/// arguments.
+async fn named_command(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path((id, command)): Path<(String, String)>,
+) -> JfResult<StatusCode> {
+    let id = session_id(&id)?;
+    run_general(&jellyfin, &caller, id, &command, &Value::Null).await
+}
+
+/// An argument of a general command, a number sent as text or as one.
+fn argument(arguments: &Value, name: &str) -> Option<i64> {
+    field(arguments, name).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+}
+
+/// A general command, its name lowercase, as a target's command;
+/// `DisplayMessage` shown where it can be.
+async fn run_general(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    id: Uuid,
+    name: &str,
+    arguments: &Value,
+) -> JfResult<StatusCode> {
+    let volume = || {
+        let who = Who { account: caller.token.account, profile: caller.token.profile };
+        jellyfin.targets().find(&who, id).and_then(|l| l.state.volume)
+    };
+    let command = match name {
+        "setvolume" => {
+            let level = argument(arguments, "Volume").ok_or(JfError::BadRequest("jellyfin.noVolume"))?;
+            Command::Volume { level: Some(u8::try_from(level.clamp(0, 100)).unwrap_or(100)), muted: None }
+        }
+        "volumeup" | "volumedown" => {
+            let at = volume().map_or(50, |v| v.level);
+            let level =
+                if name == "volumeup" { at.saturating_add(VOLUME_STEP) } else { at.saturating_sub(VOLUME_STEP) };
+            Command::Volume { level: Some(level.min(100)), muted: None }
+        }
+        "mute" => Command::Volume { level: None, muted: Some(true) },
+        "unmute" => Command::Volume { level: None, muted: Some(false) },
+        "togglemute" => Command::Volume { level: None, muted: Some(!volume().is_some_and(|v| v.muted)) },
+        "setaudiostreamindex" => Command::Tracks {
+            audio: Some(argument(arguments, "Index").ok_or(JfError::BadRequest("jellyfin.noIndex"))?),
+            subtitles: None,
+        },
+        "setsubtitlestreamindex" => {
+            let index = argument(arguments, "Index").ok_or(JfError::BadRequest("jellyfin.noIndex"))?;
+            Command::Tracks { audio: None, subtitles: Some((index >= 0).then_some(index)) }
+        }
+        "displaymessage" => {
+            let text = |name: &str| field(arguments, name).and_then(Value::as_str).unwrap_or_default().to_owned();
+            return show(jellyfin, caller, id, &text("Header"), &text("Text"), argument(arguments, "TimeoutMs"));
+        }
+        _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
+    };
+    send(jellyfin, caller, id, command).await
+}
+
+/// `POST /Sessions/{id}/Message`, with `Header`, `Text` and `TimeoutMs`:
+/// shown on a Jellyfin app of the caller's profile; the server's own
+/// players and cast devices don't show messages.
+async fn message(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    body: Body,
+) -> JfResult<StatusCode> {
+    let id = session_id(&id)?;
+    let header = body.str("Header").unwrap_or_default().to_owned();
+    let text = body.str("Text").unwrap_or_default().to_owned();
+    show(&jellyfin, &caller, id, &header, &text, body.number("TimeoutMs"))
+}
+
+/// Shows a message on the session `id`, by the targets' rules for who
+/// reaches it.
+fn show(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    id: Uuid,
+    header: &str,
+    text: &str,
+    timeout_ms: Option<i64>,
+) -> JfResult<StatusCode> {
+    let who = Who { account: caller.token.account, profile: caller.token.profile };
+    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
+    if !listed.reachable {
+        return Err(JfError::Forbidden);
+    }
+    let target = jellyfin.apps().by_target(id).filter(|t| t.takes_messages());
+    let target = target.ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
+    let clean = |text: &str, most: usize| -> String {
+        text.chars().filter(|c| !c.is_control() || *c == '\n').take(most).collect::<String>().trim().to_owned()
+    };
+    let timeout_ms = timeout_ms.map(|ms| ms.clamp(0, MESSAGE_SHOWN_AT_MOST_MS));
+    target.show(&clean(header, targets::TEXT_AT_MOST), &clean(text, MESSAGE_AT_MOST), timeout_ms).map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_app_can_do_is_what_it_said() {
+        // Swiftfin's, as query parameters repeated.
+        let q = Q::from_pairs(&[
+            ("playableMediaTypes", "Video"),
+            ("supportedCommands", "PlayState"),
+            ("supportedCommands", "SetAudioStreamIndex,SetSubtitleStreamIndex"),
+            ("supportsMediaControl", "true"),
+        ]);
+        let swiftfin = Capabilities::of_query(&q);
+        assert!(swiftfin.media_control);
+        assert_eq!(
+            swiftfin.can(),
+            [
+                Capability::Play,
+                Capability::Pause,
+                Capability::Seek,
+                Capability::Next,
+                Capability::Previous,
+                Capability::Tracks,
+                Capability::Stop
+            ]
+        );
+        // Moonfin's, as a body, its keys in any case.
+        let body = Body(json!({
+            "playableMediaTypes": ["Audio"],
+            "SupportsMediaControl": true,
+            "SupportedCommands": ["SetVolume", "Mute", "setvolume", "Not a name!", "x".repeat(NAME_AT_MOST + 1)],
+        }));
+        let moonfin = Capabilities::of_body(&body);
+        assert_eq!(moonfin.commands, ["SetVolume", "Mute"], "names once each, and only names");
+        assert!(!moonfin.can().contains(&Capability::Play), "no video");
+        assert!(moonfin.can().contains(&Capability::Volume));
+        assert!(!Capabilities::of_body(&Body(json!({}))).media_control);
+    }
+
+    #[test]
+    fn a_session_lists_only_commands_jellyfin_has() {
+        let all = [Capability::Tracks, Capability::Volume, Capability::Pause];
+        assert_eq!(
+            commands_of(&all),
+            [
+                "SetAudioStreamIndex",
+                "SetSubtitleStreamIndex",
+                "SetVolume",
+                "VolumeUp",
+                "VolumeDown",
+                "Mute",
+                "Unmute",
+                "ToggleMute"
+            ]
+        );
+        assert!(commands_of(&[Capability::Pause]).is_empty());
+    }
+
+    #[test]
+    fn a_targets_refusal_is_answered_as_jellyfin_answers() {
+        assert!(matches!(refused(TargetError::NotFound), JfError::NotFound));
+        assert!(matches!(refused(TargetError::OtherProfile), JfError::Forbidden));
+        assert!(matches!(refused(TargetError::NotSupported(Capability::Volume)), JfError::BadRequest(_)));
+        assert!(matches!(refused(TargetError::Busy), JfError::Unavailable(_)));
+        let wait = std::time::Duration::from_millis(1500);
+        let said = TargetError::Said(targets::Refusal::TooMany(wait), i18n::Text::new("remote.busy"));
+        assert!(matches!(refused(said), JfError::TooMany(2)));
+    }
+}

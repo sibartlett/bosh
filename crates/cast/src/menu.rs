@@ -72,6 +72,7 @@ impl Target for CastTarget {
             device: None,
             browser: None,
             system: None,
+            app: None,
         }
     }
 

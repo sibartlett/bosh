@@ -38,8 +38,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users", get(users))
         .route("/users/{id}", get(user))
         .route("/sessions/logout", post(logout))
-        .route("/sessions/capabilities", post(accepted))
-        .route("/sessions/capabilities/full", post(accepted))
         .route("/displaypreferences/{id}", get(display_preferences).post(accepted))
 }
 
@@ -486,6 +484,8 @@ async fn user(
 /// `POST /Sessions/Logout`: the token it was sent with ends.
 async fn logout(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<StatusCode> {
     jellyfin.inner.accounts.end_jellyfin_token(token.id).await?;
+    // No longer a target now; its socket closes at its next check.
+    jellyfin.forget_app(token.id);
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -38,6 +38,7 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
+use crate::sessions::AppReport;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
@@ -61,7 +62,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/sessions/playing/progress", post(progress))
         .route("/sessions/playing/stopped", post(stopped))
         .route("/sessions/playing/ping", post(ping))
-        .route("/sessions", get(sessions))
         .route("/mediasegments/{id}", get(media_segments))
 }
 
@@ -287,7 +287,7 @@ struct PlaybackInfoResponse {
 }
 
 /// The copy of `work` that media source `id` names for `token`.
-async fn copy_named(
+pub(crate) async fn copy_named(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
     work: Uuid,
@@ -750,6 +750,13 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         _ if paused => PlayState::Paused,
         _ => PlayState::Playing,
     };
+    // The app's state as a target, for the remotes controlling it.
+    if reported != Reported::Ping {
+        let copy = play.as_ref().map(|p| p.copy);
+        let app =
+            (state != PlayState::Stopped).then(|| AppReport::of(body, work, position, state == PlayState::Paused));
+        jellyfin.app_reported(caller, copy, app).await;
+    }
     let report = Report { position_ms: position, state, measures: playback::Measures::default() };
     // Only the play named (or, unnamed, the latest): a report for an old
     // play never reaches a newer one, which may be another viewing. A
@@ -880,11 +887,6 @@ async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body
 /// session ends with the stop report.
 async fn stop_encodings(_caller: Caller) -> StatusCode {
     StatusCode::NO_CONTENT
-}
-
-/// `/Sessions`: none yet. Sessions and remote control come with phase 1c.
-async fn sessions(_caller: Caller) -> Json<[(); 0]> {
-    Json([])
 }
 
 #[derive(Serialize)]

@@ -330,20 +330,73 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 
 ## Sessions and remote control
 
-- `/socket` keeps an app told of changes to the libraries it may see
-  (`LibraryChanged`), its profile's watch state (`UserDataChanged`), and
-  commands for it (`Playstate`, `GeneralCommand`, `DisplayMessage`). It
-  checks the token every 30 seconds and closes when it ends.
-- **The web client controls Jellyfin apps**: a Jellyfin app's playback is a
-  session the web client can pause, seek, skip, change tracks of and stop,
-  once the app said it takes media control (`SupportsMediaControl` in
-  `/Sessions/Capabilities`) and while its socket is open.
+- **`/socket`** (`?ApiKey=` or `api_key=`, or the token in the
+  `Authorization` header) keeps an app told of changes to the libraries
+  its profile may see (`LibraryChanged`, naming the library), its
+  profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
+  `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
+  asks with `SessionsStart` (`"due,period"`, a second to a minute), the
+  sessions its profile sees (`Sessions`, when they changed). Messages are
+  Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
+  ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
+  binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it
+  opens, answers every `KeepAlive` (Swiftfin drops a socket whose
+  keep-alives go unanswered), says `ForceKeepAlive` again to a socket
+  silent for 45 seconds and closes one silent for 60 (4408). It checks the
+  token every 30 seconds, without counting as using it, and closes (4401)
+  when the sign-in ended, or when it couldn't be checked for 5 minutes, as
+  the server's own sockets do; signing out in the app (`/Sessions/Logout`)
+  takes the app off the targets at once. An app may send 5 messages a
+  second (bursts of 20), and is closed (1008) past 100 refused.
+- **What an app can do** is what it last said in `/Sessions/Capabilities`
+  (query, lists repeated or joined; Swiftfin) or
+  `/Sessions/Capabilities/Full` (body; Moonfin): `SupportsMediaControl`,
+  `SupportedCommands` and `PlayableMediaTypes`, kept in memory for its
+  sign-in as Jellyfin keeps them for its session (the apps say them again
+  as they connect).
+- **The web client controls Jellyfin apps**: an app that said
+  `SupportsMediaControl`, while its socket is open, is a target
+  ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
+  its sign-in's account and profile, named for its device, with its app's
+  name and version, under an id made from its sign-in (the same each time
+  it connects). Its state is its reports' (`/Sessions/Playing`,
+  `/Progress`, `/Stopped`: the title, place, paused, volume, tracks; the
+  tracks to choose from are its copy's). It takes `pause`, `resume`,
+  `seek`, `next`, `previous` and `stop` (`Playstate`); `play` where it
+  plays `Video` (`Play`, from the place asked or its profile's resume
+  point, with the copy and tracks chosen; a title its profile may not see
+  isn't sent); `tracks` where it lists `SetAudioStreamIndex` or
+  `SetSubtitleStreamIndex`, and `volume` where it lists `SetVolume`
+  (`GeneralCommand`, its arguments as text). Jellyfin's apps don't answer
+  commands, so one is carried out once it's on its way; one an app is too
+  far behind to take answers busy.
 - **Jellyfin apps control other sessions** of the same account:
-  `GET /Sessions` lists them (the web client's players and other Jellyfin
-  apps), and `POST /Sessions/{id}/Playing`, `/Playing/{command}`,
-  `/Command` and `/Message` send play, pause, seek, stop, next and track
-  changes, by the same rules as the server's own remote control. Sessions
-  of other accounts are never listed or reachable.
+  `GET /Sessions` lists the targets the app's profile sees, as
+  `SessionInfoDto` (the web client's players as `Bosh`, Jellyfin apps by
+  their own name and device id, so an app finds itself, and the
+  household's cast devices), with only Jellyfin's values in its
+  enumerations (Swiftfin refuses a list with one it doesn't know);
+  `ControllableByUserId` keeps those its commands reach, and `DeviceId`
+  those of a device. `POST /Sessions/{id}/Playing` (`PlayNow` only: the
+  server has no queues), `/Playing/{command}` (all of `PlaystateCommand`:
+  `PlayPause` by the state, `Rewind` and `FastForward` 10 seconds),
+  `/Command` and `/Command/{command}` (`SetVolume`, `VolumeUp`,
+  `VolumeDown`, `Mute`, `Unmute`, `ToggleMute`, `SetAudioStreamIndex`,
+  `SetSubtitleStreamIndex`, `DisplayMessage`) and `/Message` send them
+  commands, by the same rules as the server's own remote control
+  ([api.md](api.md#remote-control)); answered `204`, `404` for a session
+  that isn't there or isn't the account's, `403` for another profile's,
+  `400` for what the session doesn't take. A message is shown only on a
+  Jellyfin app that lists `DisplayMessage`; the server's own players and
+  cast devices don't show messages. Sessions of other accounts are never
+  listed or reachable.
+- **What Moonfin and Swiftfin do**: Moonfin can be controlled fully
+  (play, pause, seek, next and previous, tracks, volume, messages) and
+  controls other sessions from its remote and its "play on". Swiftfin can
+  be controlled for video (play, pause, seek, next and previous, tracks;
+  it ignores volume and messages, and so isn't offered them), and its
+  administrators' session screen pauses, resumes, stops and sends
+  messages.
 
 ## Discovery
 
