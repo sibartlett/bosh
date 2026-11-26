@@ -555,3 +555,30 @@ async fn a_work_merged_past_fifty_labels_keeps_them_and_can_lose_them() {
     let within = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": within }))).await;
     assert_eq!(within.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn ratings_say_what_they_mean_and_a_limit_on_one_gone_says_so() {
+    let s = server().await;
+    let (status, systems) = s.get("kid", "/api/v1/limits/ratings").await;
+    assert_eq!(status, StatusCode::OK);
+    let gb = systems["items"].as_array().unwrap().iter().find(|c| c["country"] == "GB").unwrap();
+    assert_eq!(gb["ratings"][0], json!({ "rating": "U", "age": 0, "meaning": "Suitable for all" }));
+    assert_eq!(gb["ratings"][2], json!({ "rating": "12A", "age": 12, "meaning": "Suitable for 12 and over" }));
+    // A limit set to a rating since taken out of the table.
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "rating", "country": "GB", "rating": "12A" } })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s.get("sam", &limits).await.1["rating_unknown"], json!(false));
+    let gone = json!({ "age": { "how": "rating", "country": "GB", "rating": "13B" } }).to_string();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profile_limits SET limits = ?2 WHERE profile_id = ?1")
+        .bind(KID.profile)
+        .bind(gone)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, read) = s.get("sam", &limits).await;
+    assert_eq!(read["rating_unknown"], json!(true), "{read}");
+    assert_eq!(read["limits"]["age"]["rating"], "13B", "kept as set");
+}

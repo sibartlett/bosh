@@ -386,6 +386,10 @@
       "pastMain": "That's past the main profile's own limits.",
       "adminHasNone": "Administrators have no limits."
     },
+    "rating": {
+      "all": "Suitable for all",
+      "from": "Suitable for {{age}} and over"
+    },
     "mayNot": "Only an administrator, or the account's main profile for its other profiles, can do that.",
     "unreadable": "The limits couldn't be read.",
     "sees": {

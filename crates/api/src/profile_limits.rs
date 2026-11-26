@@ -117,6 +117,10 @@ pub(crate) struct ProfileLimitsInfo {
     role: String,
     /// Its own limits, as set.
     limits: Limits,
+    /// Its age limit is a rating Bosh no longer knows (the ratings changed
+    /// since it was set): it holds to works for all ages until it's
+    /// chosen again, which the editor asks for.
+    rating_unknown: bool,
     /// Its account's main profile's limits, which its own stay within,
     /// when they cap it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,6 +133,8 @@ pub(crate) struct MainLimits {
     profile: Uuid,
     name: String,
     limits: Limits,
+    /// As the profile's own `rating_unknown`.
+    rating_unknown: bool,
 }
 
 /// The limits as `viewer` may read them: a main profile is told only of
@@ -145,11 +151,22 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     }
     let within = match asking.ceiling() {
         Some((id, name)) => {
-            Some(MainLimits { profile: id, name, limits: state.seer.limits().of(id).await.map_err(read)? })
+            let limits = state.seer.limits().of(id).await.map_err(read)?;
+            Some(MainLimits { profile: id, name, rating_unknown: rating_unknown(&limits), limits })
         }
         None => None,
     };
-    Ok(ProfileLimitsInfo { profile: asking.target.id, role: asking.target.role.name().to_owned(), limits, within })
+    Ok(ProfileLimitsInfo {
+        profile: asking.target.id,
+        role: asking.target.role.name().to_owned(),
+        rating_unknown: rating_unknown(&limits),
+        limits,
+        within,
+    })
+}
+
+fn rating_unknown(limits: &Limits) -> bool {
+    limits.age.as_ref().is_some_and(limits::AgeLimit::is_unknown_rating)
 }
 
 /// A profile's limits, and its main profile's that cap them.
@@ -697,6 +714,18 @@ pub(crate) struct RatingSystem {
 pub(crate) struct RatingInfo {
     rating: String,
     age: u8,
+    /// What it means, in the request's language: "Suitable for all",
+    /// "Suitable for 12 and over".
+    meaning: String,
+}
+
+/// What a rating for `age` means, in words.
+fn meaning(age: u8, language: Lang) -> String {
+    if age == 0 {
+        language.t("limits.rating.all")
+    } else {
+        language.t_with("limits.rating.from", &[("age", &age.to_string())])
+    }
 }
 
 /// Every country's ratings a limit can be picked as.
@@ -711,7 +740,7 @@ pub(crate) struct RatingInfo {
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap, language: Lang) -> Response {
     if state.auth.viewer(&headers).await.is_none() {
         return ApiError::unauthorized().into_response();
     }
@@ -721,7 +750,7 @@ pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap) -
             country: country.to_owned(),
             ratings: ratings::ratings_of(country)
                 .into_iter()
-                .map(|o| RatingInfo { rating: o.rating, age: o.age })
+                .map(|o| RatingInfo { meaning: meaning(o.age, language), rating: o.rating, age: o.age })
                 .collect(),
         })
         .collect();

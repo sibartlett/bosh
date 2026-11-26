@@ -8,6 +8,18 @@
 //!
 //! The ages are each system's own: the youngest a work so rated is for,
 //! 0 for all ages. An advisory rating ("PG", "12A") is the age it advises.
+//!
+//! **Keeping it up to date.** The table is written by hand, from each
+//! country's classification board (the BBFC, the MPA, the FSK…), with the
+//! spellings TMDB gives its certifications in (`/certification/movie/list`
+//! and `/certification/tv/list`), since matching writes TMDB's. A rating
+//! a board adds, or that shows up written another way, is a row added;
+//! the tests hold the table's shape (codes, ages, no rating twice). A
+//! rating is never taken out or renamed while a limit may name it: a
+//! limit set to one Bosh no longer knows holds to works for all ages until
+//! it's chosen again, so the ratings a limit is picked from are listed in
+//! a test, and changing that list is a choice made on purpose. Works'
+//! ages follow a changed table at the next start (`Catalog::rate_all`).
 
 use std::collections::BTreeSet;
 
@@ -223,6 +235,81 @@ mod tests {
         assert_eq!(age_of("Not Rated", Some("US"), "US", "movie"), None);
         assert_eq!(age_of("", Some("US"), "US", "movie"), None);
         assert_eq!(age_of("99", Some("XK"), "US", "movie"), None);
+    }
+
+    #[test]
+    fn the_table_is_well_formed() {
+        for (country, scope, rating, age) in TABLE {
+            let row = format!("{country} {rating}");
+            assert!(country.len() == 2 && country.bytes().all(|b| b.is_ascii_uppercase()), "{row}");
+            assert!(*age <= AGE_AT_MOST, "{row}");
+            let normal = normal(rating);
+            assert!(!normal.is_empty() && !UNRATED.contains(&normal.as_str()), "{row}: read as unrated");
+            assert_eq!(rating.trim(), *rating, "{row}");
+            // Each rating once per country: for movies and TV apart, or
+            // for both.
+            let same: Vec<Scope> = TABLE
+                .iter()
+                .filter(|(c, _, r, _)| c == country && super::normal(r) == normal)
+                .map(|(_, s, _, _)| *s)
+                .collect();
+            let once = match scope {
+                Both => same == [Both],
+                Movies | Tv => same.iter().filter(|s| *s == scope).count() == 1 && !same.contains(&Both),
+            };
+            assert!(once, "{row} is in the table more than once");
+        }
+        // A limit can be picked in every country's system.
+        for country in rating_countries() {
+            assert!(!ratings_of(country).is_empty(), "{country} has no movie ratings");
+        }
+    }
+
+    /// The ratings a limit can be picked as. A limit names one of these;
+    /// one taken out or renamed holds those limits to works for all ages
+    /// until they're chosen again, so this list changes only on purpose
+    /// (adding is fine).
+    #[test]
+    fn no_rating_a_limit_can_name_goes() {
+        #[rustfmt::skip]
+        let offered: &[(&str, &[&str])] = &[
+            ("AR", &["ATP", "+13", "+16", "+18", "C"]),
+            ("AT", &["0", "6", "10", "12", "14", "16", "18"]),
+            ("AU", &["G", "PG", "M", "MA15+", "R18+", "X18+"]),
+            ("BE", &["AL", "KT", "EA", "6", "9", "12", "14", "16", "KNT", "ENA", "18"]),
+            ("BR", &["L", "AL", "10", "12", "14", "16", "18"]),
+            ("CA", &["G", "PG", "13+", "14A", "16+", "18A", "R", "A", "18+"]),
+            ("CH", &["0", "6", "8", "10", "12", "14", "16", "18"]),
+            ("DE", &["0", "FSK 0", "6", "FSK 6", "12", "FSK 12", "16", "FSK 16", "18", "FSK 18"]),
+            ("DK", &["A", "7", "11", "15"]),
+            ("ES", &["A", "APTA", "TP", "Ai", "7", "12", "16", "18", "X"]),
+            ("FI", &["S", "T", "K-7", "K-12", "K-16", "K-18"]),
+            ("FR", &["U", "TP", "10", "12", "16", "18"]),
+            ("GB", &["U", "PG", "12A", "12", "15", "18", "R18"]),
+            ("HK", &["I", "IIA", "IIB", "III"]),
+            ("IE", &["G", "PG", "12A", "15A", "16", "18"]),
+            ("IN", &["U", "U/A 7+", "UA", "U/A 13+", "U/A 16+", "A", "S"]),
+            ("IT", &["T", "6+", "VM14", "14+", "VM18", "18+"]),
+            ("JP", &["G", "PG12", "R15+", "R18+"]),
+            ("KR", &["ALL", "12", "15", "18"]),
+            ("MX", &["AA", "A", "B", "B-15", "C", "D"]),
+            ("NL", &["AL", "6", "9", "12", "14", "16", "18"]),
+            ("NO", &["A", "6", "9", "12", "15", "18"]),
+            ("NZ", &["G", "PG", "R13", "RP13", "R15", "M", "R16", "RP16", "R18", "RP18", "R"]),
+            ("PL", &["AL", "7", "12", "15", "16", "18"]),
+            ("PT", &["M/3", "M/4", "M/6", "M/12", "M/14", "M/16", "M/18"]),
+            ("RU", &["0+", "6+", "12+", "16+", "18+"]),
+            ("SE", &["Btl", "7", "11", "15"]),
+            ("US", &["G", "PG", "PG-13", "R", "NC-17"]),
+            ("ZA", &["A", "7-9PG", "PG", "10-12PG", "13", "16", "18", "X18"]),
+        ];
+        for (country, ratings) in offered {
+            let now: Vec<String> = ratings_of(country).into_iter().map(|o| o.rating).collect();
+            for rating in *ratings {
+                assert!(now.iter().any(|r| r == rating), "{country}'s {rating} went from the table");
+            }
+        }
+        assert_eq!(rating_countries().len(), offered.len());
     }
 
     #[test]

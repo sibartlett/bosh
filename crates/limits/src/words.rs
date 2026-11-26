@@ -106,7 +106,7 @@ fn age_words(age: Option<&AgeLimit>, now: Month) -> Text {
     match age {
         None => Text::new("limits.sees.anyRating"),
         // A rating the table no longer has holds to all ages, and says so.
-        Some(AgeLimit::Rating { country, rating }) if catalog::ratings::limit_age(country, rating).is_none() => {
+        Some(limit @ AgeLimit::Rating { country, rating }) if limit.is_unknown_rating() => {
             Text::new("limits.sees.ratingUnknown").with("rating", rating).with("country", country)
         }
         Some(AgeLimit::Rating { country, rating }) => {

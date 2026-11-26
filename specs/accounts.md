@@ -168,7 +168,8 @@ there:
 - **The API**: `GET`/`PUT /profiles/{id}/limits`, `GET /profiles/{id}/sees`
   and `/profiles/{id}/sees/check?q=`, `GET /labels`,
   `PUT /works/{id}/labels`, and `GET /limits/ratings` (each country's
-  ratings, for the editor). A profile of another account answers
+  ratings, with the age each is for and what it means, "Suitable for
+  all", in the request's language, for the editor). A profile of another account answers
   `not_found`; one of the same account the asker may not manage,
   `forbidden`.
 - The limits decide what the server shows, not what's on the disks: anyone
@@ -198,6 +199,15 @@ so every rule that reads it compares ages.
   countries' ratings comes over, movies' and TV's apart where they differ
   (Canada's PG is 10 for a movie and 8 on TV); a country not in it goes by
   US ratings and the number in the rating.
+- **The table** is kept by hand, from each country's classification
+  board, in the spellings TMDB gives its certifications in. Tests hold its
+  shape and list the ratings a limit can be picked as: one is added when a
+  board adds it, never taken out or renamed, since a limit may name it.
+  Works' ages follow a changed table at the next start.
+- **A rating Bosh no longer knows** (one a limit names that the table
+  hasn't now) holds the profile to works for all ages, never to none,
+  until the limit is chosen again. The limits say so (`rating_unknown`),
+  for the editor to ask for it, and "What … sees" says it in words.
 - **Seasons and episodes** go by their show; **tracks and albums** are
   exempt; **audiobooks** go by their rating where they have one, and are
   otherwise unrated.
