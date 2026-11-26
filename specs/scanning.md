@@ -172,7 +172,8 @@ as Pley's scanner does (its `scope.rs`), not the whole location for one
 new episode:
 
 - **Where it looks**: the folders directly in the location's root that
-  hold the paths that changed (a movie's folder, a show's), or the root's
+  hold the paths that changed, as the watch's nudges carry them
+  ([sources.md](sources.md#finding-changes)) (a movie's folder, a show's), or the root's
   own files when one of those changed, and only those works' sidecars.
   The ignore files above what it looks at (the root's, and those of the
   folders on the way) apply as in a full walk. What lies outside is left
@@ -772,9 +773,3 @@ Other scanner targets:
    as built; works found nothing for wait from a day to a month ([Needs a
    match](#needs-a-match)). Pley has no such wait to follow: do both take
    the growing wait, or does the week stay?
-3. **What a nudge carries.** [Scanning what changed](#scanning-what-changed)
-   needs the paths that changed and whether events were lost, but
-   sources.md's `Nudge` carries nothing and the `local` backend's
-   `changes` is a full listing ([sources.md](sources.md#finding-changes)).
-   Does `Nudge` carry them, or does `changes` answer a push backend with
-   the paths since the last call? sources.md changes with the answer.
