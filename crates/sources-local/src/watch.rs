@@ -516,6 +516,21 @@ impl Watching {
         let unreached: Vec<PathBuf> =
             self.under(path).filter(|folder| !reached.contains(*folder) && !found.contains(*folder)).cloned().collect();
         self.let_go(watcher, &unreached, &here);
+        // Reached, but another folder now: the one watched there went out
+        // of reach with its watch, which goes before the walk watches what's
+        // there now. One watched still, under another name, keeps it.
+        let replaced: Vec<PathBuf> = self
+            .under(path)
+            .filter(|folder| reached.contains(*folder) && !found.contains(*folder))
+            .filter(|folder| {
+                let was = self.watched.get(*folder).copied().flatten();
+                was.is_some_and(|was| identity(folder) != Some(was) && !here.contains(&was))
+            })
+            .cloned()
+            .collect();
+        for folder in &replaced {
+            watcher.unwatch_folder(folder);
+        }
     }
 
     /// Which folders those counted in `folders` were when watched.
@@ -1069,6 +1084,27 @@ mod tests {
         watcher.unwatched.sort();
         assert_eq!(watcher.unwatched, [old.clone(), old.join("Extras")]);
         assert_eq!(held(&watching), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn events_lost_stop_the_watch_of_a_folder_moved_away_with_another_in_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("Movies")).unwrap();
+        let mut watching = watching(&dir.path().join("Movies"), nothing_ignored());
+        let root = watching.real.clone();
+        let (old, other) = (root.join("Old (2001)"), dir.path().join("Other"));
+        std::fs::create_dir(&old).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        watching.begin(&mut recording(), || None).unwrap();
+        // Moved out of the root, and another moved in at its name.
+        std::fs::rename(&old, dir.path().join("Away")).unwrap();
+        std::fs::rename(&other, &old).unwrap();
+        let mut watcher = recording();
+        watching.follow(&mut watcher, &lost(), true).unwrap();
+        assert_eq!(watcher.unwatched, [old.clone()], "the one moved away");
+        assert!(watcher.watched.contains(&old), "then the one there now");
+        assert_eq!(held(&watching), 2);
     }
 
     #[cfg(unix)]
