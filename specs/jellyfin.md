@@ -489,8 +489,9 @@ so people get it without installing anything:
   poster: the poster's tag in `ImageTags` and the backdrop's in
   `BackdropImageTags`, as an item's, so Home Assistant shows the poster,
   as it does with Jellyfin. A work the profile doesn't see is shown by
-  title alone. The picture is served as it was fetched, whatever `format`
-  and `MaxWidth` ask (resizing comes later).
+  title alone, as are all while the pictures can't be read. The picture
+  is served as it was fetched, whatever `format` and `MaxWidth` ask
+  (resizing comes later).
 - **One server and account in Home Assistant**: Jellyfin answers
   `/DisplayPreferences/usersettings` with the same `Id` for every user on
   every server, so Home Assistant refuses a second Jellyfin server or
@@ -505,8 +506,8 @@ so people get it without installing anything:
   unmute on the web client's player, browsing a movie library to a
   movie whose file type Python can guess, its stream's address,
   another account's sessions out of reach, and a title the profile
-  doesn't see listed playing by name alone, with no picture. Its run in Home Assistant
-  itself is in [Apps tested](#apps-tested).
+  doesn't see listed playing by name alone, with no picture. Its run in
+  Home Assistant itself is in [Apps tested](#apps-tested).
 - **Waiting**: shows (phase 1b2), which bring an episode's show, season
   and number to its media player, and the show's backdrop; music (phase
   5a), for its music libraries and audio streams; queues, since
