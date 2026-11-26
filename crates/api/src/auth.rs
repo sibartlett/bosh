@@ -116,6 +116,32 @@ impl Auth for SessionAuth {
     }
 }
 
+/// How long a long-lived connection (the events stream, the remote
+/// socket) goes on while its sign-in can't be checked (the database not
+/// answering) before it ends as signed out: a short hitch keeps it open,
+/// but a sign-in ended meanwhile isn't honoured forever
+/// (accounts.md#sessions).
+pub const UNCHECKED_AT_MOST: Duration = Duration::from_secs(5 * 60);
+
+/// Since when a long-lived connection's sign-in couldn't be checked.
+#[derive(Debug, Default)]
+pub(crate) struct Unchecked(Option<Duration>);
+
+impl Unchecked {
+    /// The sign-in was checked: whatever it said, it was told.
+    pub(crate) fn checked(&mut self) {
+        self.0 = None;
+    }
+
+    /// The sign-in couldn't be checked at `now` (the clock's elapsed
+    /// time): whether it's gone unchecked [`UNCHECKED_AT_MOST`] or more,
+    /// so the connection ends.
+    pub(crate) fn failed(&mut self, now: Duration) -> bool {
+        let since = *self.0.get_or_insert(now);
+        now.saturating_sub(since) >= UNCHECKED_AT_MOST
+    }
+}
+
 /// The address a request came from, when it's known: the peer's. Proxies
 /// named by the administrator come with remote access
 /// ([remote.md](../../../specs/remote.md)).
@@ -643,6 +669,17 @@ mod tests {
         assert!(!has_bearer(&headers), "Basic isn't a bearer token");
         headers.insert(header::AUTHORIZATION, HeaderValue::from_static("bearer xyz"));
         assert!(has_bearer(&headers));
+    }
+
+    #[test]
+    fn a_sign_in_unchecked_too_long_ends() {
+        let mut unchecked = Unchecked::default();
+        let t = Duration::from_secs(1000);
+        assert!(!unchecked.failed(t), "a hitch keeps it open");
+        assert!(!unchecked.failed(t + UNCHECKED_AT_MOST - Duration::from_secs(1)));
+        unchecked.checked();
+        assert!(!unchecked.failed(t + UNCHECKED_AT_MOST), "counted again from a check that worked");
+        assert!(unchecked.failed(t + UNCHECKED_AT_MOST * 2), "then it ends");
     }
 
     #[test]

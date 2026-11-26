@@ -500,8 +500,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   with code 4401 when it ends, and 1001 when the server stops. The
   forwarded headers are honored from any peer for now: a page can't set
   them, and the list of trusted proxies they'll be tied to comes with
-  reaching the server from away ([remote.md](remote.md#setting-it-up)). A sign-in that can't be checked for the moment (the
-  database busy) keeps the socket. Each check also pings, and a client
+  reaching the server from away ([remote.md](remote.md#setting-it-up)).
+  A sign-in that can't be checked for the moment (the database busy)
+  keeps the socket, for 5 minutes at most: unchecked that long, it
+  closes with 4401 as if it had ended. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
   the list.
 

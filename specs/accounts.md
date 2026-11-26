@@ -456,7 +456,9 @@ The web client's sign-ins:
   does.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
-  Its event stream and remote connection close within 30 seconds.
+  Its event stream and remote connection close within 30 seconds. While
+  the sign-in can't be checked (the database not answering) they stay
+  open, for 5 minutes at most; then they close as if it had ended.
 
 ## Switching profile
 
