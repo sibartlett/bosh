@@ -706,7 +706,7 @@ pub(crate) async fn upload(State(state): State<AppState>, headers: HeaderMap, bo
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator's own session", body = ApiError),
         (status = 404, description = "No such backup or upload", body = ApiError),
-        (status = 409, description = "A backup or restore is running", body = ApiError),
+        (status = 409, description = "A backup or restore is running, or a backup is being uploaded", body = ApiError),
         (status = 422, description = "`backup_damaged`, `backup_newer`, `passphrase_needed` or `wrong_passphrase`", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -739,35 +739,62 @@ pub(crate) async fn restore(
         _ => return ApiError::new(ErrorCode::BadRequest, "Name a backup or an upload, not both.").into_response(),
     };
     let passphrase = request.passphrase.map(Passphrase::new);
-    run_restore(&state, backups, &path, uploaded, passphrase, request.without_keys, true).await
+    run_restore(&state, path, uploaded, passphrase, request.without_keys, true).await
 }
 
+/// Checks, prepares and starts a restore, in a task of its own: a client
+/// that goes away part-way neither stops it half done nor stops the
+/// restart that finishes it.
 async fn run_restore(
     state: &AppState,
-    backups: &Backups,
-    path: &Path,
+    path: PathBuf,
     uploaded: bool,
     passphrase: Option<Passphrase>,
     without_keys: bool,
     back_up_first: bool,
 ) -> Response {
-    let prepared = async {
-        let checked = backups::file::check(path, true).await?;
-        let keys = restore::check_passphrase(&checked, passphrase, without_keys).await?;
-        backups.prepare_restore(path, &checked, keys, back_up_first).await
-    }
-    .await;
-    match prepared {
-        Ok(before) => {
-            if uploaded {
-                let _ = tokio::fs::remove_file(path).await;
+    let state = state.clone();
+    let task = tokio::spawn(async move {
+        let Some(backups) = state.backups.get() else {
+            return ApiError::new(ErrorCode::Unavailable, "Backups aren't running on this server.").into_response();
+        };
+        // An upload isn't replaced while it's restored from.
+        let _receiving = if uploaded {
+            match state.receiving.try_lock() {
+                Ok(guard) => Some(guard),
+                Err(_) => {
+                    return ApiError::new(ErrorCode::Conflict, "A backup is being uploaded. Try again once it's done.")
+                        .into_response();
+                }
             }
-            let backed_up_first = before.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-            restart_soon(state);
-            (StatusCode::ACCEPTED, Json(Restoring { backed_up_first })).into_response()
+        } else {
+            None
+        };
+        if uploaded && !path.is_file() {
+            return ApiError::not_found().into_response();
         }
-        Err(err) => restore_failed(err),
-    }
+        let prepared = async {
+            let checked = backups::file::check(&path, true).await?;
+            let keys = restore::check_passphrase(&checked, passphrase, without_keys).await?;
+            backups.prepare_restore(&path, &checked, keys, back_up_first).await
+        }
+        .await;
+        match prepared {
+            Ok(before) => {
+                if uploaded {
+                    let _ = tokio::fs::remove_file(&path).await;
+                }
+                let backed_up_first = before.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+                restart_soon(&state);
+                (StatusCode::ACCEPTED, Json(Restoring { backed_up_first })).into_response()
+            }
+            Err(err) => restore_failed(err),
+        }
+    });
+    task.await.unwrap_or_else(|err| {
+        tracing::error!("a restore's task failed: {err}");
+        ApiError::new(ErrorCode::Internal, "The restore couldn't be prepared.").into_response()
+    })
 }
 
 /// Restarts the server once the answer's had time to go.
@@ -833,7 +860,7 @@ pub(crate) async fn setup_upload(
         (status = 400, description = "The body isn't a restore", body = ApiError),
         (status = 403, description = "The setup code is wrong", body = ApiError),
         (status = 404, description = "No such upload", body = ApiError),
-        (status = 409, description = "Already set up", body = ApiError),
+        (status = 409, description = "Already set up, or a backup is being uploaded", body = ApiError),
         (status = 422, description = "`backup_damaged`, `backup_newer`, `passphrase_needed` or `wrong_passphrase`", body = ApiError),
         (status = 429, description = "Too many wrong codes", body = ApiError),
     ),
@@ -859,7 +886,7 @@ pub(crate) async fn setup_restore(
         return ApiError::not_found().into_response();
     };
     let passphrase = request.passphrase.map(Passphrase::new);
-    run_restore(&state, backups, &path, true, passphrase, request.without_keys, false).await
+    run_restore(&state, path, true, passphrase, request.without_keys, false).await
 }
 
 /// Each change on the event stream, to administrators: `backups_changed`

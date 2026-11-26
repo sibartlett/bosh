@@ -189,10 +189,16 @@ Two places, each for its own kind of setting:
   artwork, profile pictures) and uploaded subtitles are added into the same
   file, then the copy is checked (`PRAGMA integrity_check`) and opened by
   the current schema. It's written as `….backup.partial` and renamed once
-  checked, so a file under a backup's name is always whole; backups are
-  0600 in a 0700 folder. The last 7 daily backups are kept, and one a week
-  for 4 weeks (both settable); asked-for and before-restore backups count
-  among the daily ones. Built so far, uploads are the owner's own artwork
+  checked, so a file under a backup's name is always whole, and never
+  replaces another backup (each run's partial file is its own, made 0600
+  before anything is copied into it, and removed if the backup fails or
+  stops part-way; one left by a crash goes once an hour passes without a
+  write). Backups are 0600 in a 0700 folder. One backup a day is kept for
+  the last 7 days that have one, then one a week for 4 weeks (both
+  settable); asked-for and before-restore backups count as the day's, so
+  the newest of a day is the one kept. Settings → Backups lists them from
+  what each says of itself; a backup is checked whole before it's
+  restored. Built so far, uploads are the owner's own artwork
   (an owner's choice with no address to fetch it from again); the other
   uploads join as their parts are built.
 - **Not in a backup either**: the web client's sessions and apps' tokens
@@ -263,21 +269,28 @@ Two places, each for its own kind of setting:
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.
 - **How it's put in place**: the backup is copied into `restore.pending/`
-  in the data folder, its uploads written into `blobs/` and `subtitles/`
-  (each blob checked against its hash, each path checked to stay inside
-  its folder), its own tables and every session taken out, and the
-  unlocked keys written beside it. The folder is then renamed
-  `restore.ready/`; from there the restore is certain, and the next start
-  moves the database (dropping the old `-wal` and `-shm`) and the keys into
-  place before anything opens them. A `restore.pending/` found at start
-  was cut short, and is dropped.
+  in the data folder with its uploads beside it (each blob checked against
+  its hash, each path checked to stay inside its folder), its own tables
+  and every session taken out, and the unlocked keys written beside it;
+  nothing the running server uses is touched. The present state is backed
+  up after the copy, so that backup's rotation can't remove the one being
+  restored. The folder is then renamed `restore.ready/`; from there the
+  restore is certain, and the next start moves the database (dropping the
+  old `-wal` and `-shm`), the uploads (into `blobs/` and `subtitles/`) and
+  the keys into place before anything opens them. A `restore.pending/`
+  found at start was cut short, and is dropped. A restore goes on to the
+  end once it's begun, whether or not the client waits for it; the restart
+  waits for the database to close (a minute at most, or the process stops
+  and the next start finishes the restore).
 - **By hand**, with the server stopped: copy the backup to
   `bosh.db` (removing `-wal` and `-shm`), and start. The server sees
   a backup, takes the uploaded pictures out of it into `blobs/`, and, if
-  the key files are missing and the backup holds keys, asks for the
-  passphrase in the web client before anything else (with the setup code
-  from the log, as at first start; ten wrong codes need a restart for a new
-  one). Choosing to go on without the keys makes new ones. With the key
+  the key files are missing and the backup holds keys, waits for the
+  passphrase before anything else (with the setup code from the log, as at
+  first start; ten wrong codes need a restart for a new one). Until the web
+  client has a screen for it, the log says how to give it:
+  `POST /api/v1/auth/setup/keys` with the code and the passphrase (or
+  `without_keys`), or `bosh restore <file>` instead. Choosing to go on without the keys makes new ones. With the key
   files there, they're kept.
 - **From the command line**: `bosh restore <file>`, which does the
   same and asks for the passphrase (`--passphrase-file` for scripts,

@@ -120,6 +120,9 @@ const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_s
 const TRANSCODER_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// How long a restart waits for the database to close, before it stops
+/// the process instead.
+const RESTART_CLOSE_WAIT: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -453,11 +456,24 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         close_connections(&connections).await;
         // Writes already finished are safe in SQLite's log whether or not
         // this completes; a query still running ends with the process.
+        if restart_after {
+            // A restore swaps the database's files at the next start: not
+            // while a connection of this run still has them open.
+            if tokio::time::timeout(RESTART_CLOSE_WAIT, db.close()).await.is_err() {
+                return Err(RunError::Command(format!(
+                    "the database was still in use after {} s, so Bosh stopped instead of restarting: start it \
+                     again to finish the restore",
+                    RESTART_CLOSE_WAIT.as_secs()
+                )));
+            }
+            tracing::info!("Bosh stopped");
+            return Ok(Ended::Restart);
+        }
         if tokio::time::timeout(CLOSE_WAIT, db.close()).await.is_err() {
             tracing::warn!("the database was still in use after {} s; stopping all the same", CLOSE_WAIT.as_secs());
         }
         tracing::info!("Bosh stopped");
-        Ok(if restart_after { Ended::Restart } else { Ended::Stopped })
+        Ok(Ended::Stopped)
     });
     // Whatever is still running (requests past the stop's wait) is dropped
     // here, without waiting on it.
@@ -483,25 +499,35 @@ async fn wait_for_keys(
     let (done, mut unlocked) = tokio::sync::watch::channel(false);
     let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, done)));
     let mut ending = unlocked.clone();
+    let was_unlocked = unlocked.clone();
     let serving = axum_serve(listener, router, async move {
         let _ = ending.wait_for(|&done| done).await;
     });
     tracing::warn!(
-        "Bosh started from a backup copied into place, and its keys are missing: open {} to unlock them with the \
-         backup's passphrase, or go on without them (the setup code is {code}, and a restart makes a new one)",
-        setup_link(listen, &code)
+        "Bosh started from a backup copied into place, and its keys are missing. Unlock them with the backup's \
+         passphrase: POST {{\"code\": \"{code}\", \"passphrase\": \"…\"}} to {}/api/v1/auth/setup/keys (with the \
+         header X-Requested-With: web), or \
+         {{\"code\": \"{code}\", \"without_keys\": true}} to go on without them (a restart makes a new code). \
+         Or stop Bosh, put the old bosh.db back, and run `bosh restore <the backup>`, which asks for the passphrase.",
+        origin(listen)
     );
     tokio::pin!(serving);
     tokio::select! {
-        () = &mut *stop => {
-            tracing::info!("Bosh stopped while it waited for the backup's keys");
-            Ok(Ended::Stopped)
-        }
+        // First: unlocking also ends serving, which mustn't read as a failure.
+        biased;
         _ = unlocked.wait_for(|&done| done) => {
             let _ = tokio::time::timeout(STOP_WAIT, &mut serving).await;
             Ok(Ended::Restart)
         }
-        served = &mut serving => Err(RunError::Serve(served.err().unwrap_or_else(|| io::Error::other("it ended by itself")))),
+        () = &mut *stop => {
+            tracing::info!("Bosh stopped while it waited for the backup's keys");
+            Ok(Ended::Stopped)
+        }
+        served = &mut serving => match served {
+            Ok(()) if *was_unlocked.borrow() => Ok(Ended::Restart),
+            Ok(()) => Err(RunError::Serve(io::Error::other("it ended by itself"))),
+            Err(err) => Err(RunError::Serve(err)),
+        },
     }
 }
 
@@ -650,6 +676,11 @@ async fn ctrl_c() {
 /// port is the one it listens on, which Docker's or a proxy's may differ
 /// from.
 fn setup_link(listen: SocketAddr, code: &str) -> String {
+    format!("{}/setup?code={code}", origin(listen))
+}
+
+/// Where the server answers, from this computer: `http://localhost:8096`.
+fn origin(listen: SocketAddr) -> String {
     let port = listen.port();
     let at = match listen {
         _ if listen.ip().is_unspecified() => format!("localhost:{port}"),
@@ -657,7 +688,7 @@ fn setup_link(listen: SocketAddr, code: &str) -> String {
         SocketAddr::V6(v6) if v6.scope_id() != 0 => format!("[{}%25{}]:{port}", v6.ip(), v6.scope_id()),
         _ => listen.to_string(),
     };
-    format!("http://{at}/setup?code={code}")
+    format!("http://{at}")
 }
 
 #[cfg(test)]

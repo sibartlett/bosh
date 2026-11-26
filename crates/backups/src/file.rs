@@ -156,6 +156,8 @@ pub struct Source<'a> {
     /// holds them; `None` when they can't be read (no bundle goes in).
     pub keys: Option<&'a KeyPair>,
     pub uploads: &'a [Upload],
+    /// This run, which names its partial file.
+    pub run: uuid::Uuid,
 }
 
 /// Writes a backup to `dir/name` (or `name` with `-2`… when it's taken) and
@@ -166,37 +168,95 @@ pub async fn write(source: Source<'_>, dir: &Path, name: &str) -> Result<(PathBu
 }
 
 /// [`write`], calling `checking` once the database is copied.
+///
+/// The partial file is this run's alone (`name.<run>.partial`), so a
+/// `bosh backup` beside the server never touches the server's, and it's
+/// made private before anything is copied into it. It's removed when the
+/// backup fails or is dropped part-way; the final name is taken without
+/// replacing a backup already there.
 pub async fn write_staged(
     source: Source<'_>,
     dir: &Path,
     name: &str,
     checking: impl FnOnce() + Send,
 ) -> Result<(PathBuf, Info), FileError> {
-    let partial = dir.join(format!("{name}{}", names::PARTIAL));
-    // Left by a server stopped while it wrote.
-    let _ = tokio::fs::remove_file(&partial).await;
-    let result = write_partial(&source, &partial, checking).await;
-    let info = match result {
-        Ok(info) => info,
-        Err(err) => {
-            let _ = tokio::fs::remove_file(&partial).await;
-            return Err(err);
-        }
-    };
+    let partial = dir.join(format!("{name}.{}{}", source.run.simple(), names::PARTIAL));
+    let mut guard = PartialGuard(Some(partial.clone()));
+    // Empty and private: `VACUUM INTO` takes an empty file, and the copy
+    // is never readable by others, even in a shared folder.
+    crate::fs::private_file(&partial).map_err(|err| FileError::Write(partial.clone(), err))?;
+    let info = write_partial(&source, &partial, checking).await?;
     let keep = |err| FileError::Write(partial.clone(), err);
-    let to = names::unique(dir, name);
-    let (from, into) = (partial.clone(), to.clone());
-    tokio::task::spawn_blocking(move || -> io::Result<()> {
+    let (from, dir, name) = (partial.clone(), dir.to_owned(), name.to_owned());
+    let to = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
         std::fs::File::open(&from)?.sync_all()?;
         make_private(&from)?;
-        std::fs::rename(&from, &into)?;
-        sync_dir(&into)
+        let to = take_name(&from, &dir, &name)?;
+        sync_dir(&to)?;
+        Ok(to)
     })
     .await
     .map_err(io::Error::other)
     .and_then(|r| r)
     .map_err(keep)?;
+    guard.0 = None;
     Ok((to, info))
+}
+
+/// Removes the partial file unless the backup got its name.
+struct PartialGuard(Option<PathBuf>);
+
+impl Drop for PartialGuard {
+    fn drop(&mut self) {
+        if let Some(partial) = self.0.take() {
+            let _ = std::fs::remove_file(partial);
+        }
+    }
+}
+
+/// Gives `from` the name `dir/name`, or `name-2`… when that's taken, never
+/// replacing a file already there: by a hard link where the file system
+/// has them, which fails rather than replace.
+fn take_name(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
+    for _ in 0..100 {
+        let to = names::unique(dir, name);
+        match std::fs::hard_link(from, &to) {
+            Ok(()) => {
+                std::fs::remove_file(from)?;
+                return Ok(to);
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            // No hard links here (some shares): a rename, checked first.
+            Err(_) if to.exists() => {}
+            Err(_) => {
+                std::fs::rename(from, &to)?;
+                return Ok(to);
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free name for the backup"))
+}
+
+/// Removes partial backups in `dir` left by a run that stopped part-way
+/// (a crash, or a stop that couldn't wait), once nothing has written to
+/// them for `idle`: a `bosh backup` running beside the server keeps
+/// writing to its own.
+pub fn remove_stale_partials(dir: &Path, now: std::time::SystemTime, idle: Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("bosh-") || !name.ends_with(names::PARTIAL) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let stale = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).is_some_and(|age| age >= idle);
+        if meta.is_file() && stale {
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => tracing::info!(partial = %entry.path().display(), "a backup left unfinished was removed"),
+                Err(err) => tracing::warn!("can't remove the unfinished backup {}: {err}", entry.path().display()),
+            }
+        }
+    }
 }
 
 async fn write_partial(source: &Source<'_>, partial: &Path, checking: impl FnOnce()) -> Result<Info, FileError> {
@@ -361,6 +421,34 @@ async fn check_conn(conn: &mut SqliteConnection, path: &Path, thorough: bool) ->
     let bundle = if info.keys { read_bundle(conn).await.map_err(damaged)? } else { None };
     info.keys = bundle.is_some();
     Ok(Checked { info, opens, bundle })
+}
+
+/// What a backup says of itself, without checking it: for the list,
+/// which mustn't read every page of every backup. A newer format is
+/// refused; anything else is left to [`check`] before a restore.
+pub async fn read(path: &Path) -> Result<Info, FileError> {
+    let mut conn = open_read(path).await?;
+    let result = async {
+        let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+        if !has_table(&mut conn, "_sqlx_migrations").await.map_err(damaged)? {
+            return Err(FileError::Damaged("it isn't a Bosh database".into()));
+        }
+        if has_table(&mut conn, "bosh_backup").await.map_err(damaged)? {
+            let row = sqlx::query("SELECT format, version FROM bosh_backup WHERE id = 1")
+                .fetch_optional(&mut conn)
+                .await
+                .map_err(damaged)?
+                .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+            let format: i64 = row.try_get(0).map_err(damaged)?;
+            if format > FORMAT {
+                return Err(FileError::Newer { version: row.try_get(1).map_err(damaged)? });
+            }
+        }
+        read_info(&mut conn, path).await
+    }
+    .await;
+    let _ = conn.close().await;
+    result
 }
 
 /// What a backup says of itself, and what it holds.
@@ -575,6 +663,19 @@ fn write_whole(to: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_taken_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("bosh-a.backup"), "there first").unwrap();
+        let partial = dir.path().join("bosh-a.backup.1.partial");
+        std::fs::write(&partial, "new").unwrap();
+        let to = take_name(&partial, dir.path(), "bosh-a.backup").unwrap();
+        assert_eq!(to, dir.path().join("bosh-a-2.backup"));
+        assert_eq!(std::fs::read_to_string(dir.path().join("bosh-a.backup")).unwrap(), "there first");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
+        assert!(!partial.exists());
+    }
 
     #[test]
     fn only_uploads_paths_are_written() {

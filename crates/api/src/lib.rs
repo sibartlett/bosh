@@ -425,16 +425,17 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(play::report))
         .routes(routes!(backups::list, backups::back_up_now))
         .routes(routes!(backups::change))
-        .routes(routes!(backups::set_passphrase))
-        .routes(routes!(backups::restore))
-        .routes(routes!(backups::setup_restore))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
-        // Uploads take as long as the file does, and checking a backup
-        // reads all of it.
+        // Uploads take as long as the file does, checking a backup reads
+        // all of it, a restore checks one and backs up first, and setting
+        // the passphrase waits for a backup running.
+        .routes(routes!(backups::set_passphrase))
+        .routes(routes!(backups::restore))
+        .routes(routes!(backups::setup_restore))
         .routes(routes!(backups::upload))
         .routes(routes!(backups::setup_upload))
         .routes(routes!(backups::check))

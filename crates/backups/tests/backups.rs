@@ -126,12 +126,68 @@ async fn a_backup_never_replaces_one_made_the_same_minute() {
     let s = server().await;
     let folder = s.dir.path().join("backups");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("bosh-2026-11-18-1106.backup.partial"), "cut short").unwrap();
+    // One a crash left two hours ago goes; one written a minute ago (a
+    // `bosh backup` beside the server) stays.
+    let at = |secs_ago: u64| std::time::UNIX_EPOCH + Duration::from_secs(1_795_000_000 - secs_ago);
+    let stale = folder.join("bosh-2026-11-18-0906.backup.0123.partial");
+    let fresh = folder.join("bosh-2026-11-18-1105.backup.4567.partial");
+    for (path, ago) in [(&stale, 7200), (&fresh, 60)] {
+        let file = std::fs::File::create(path).unwrap();
+        file.set_modified(at(ago)).unwrap();
+    }
     let first = s.backups.back_up(Kind::Manual).await.unwrap();
-    let second = s.backups.back_up(Kind::Manual).await.unwrap();
+    let second = s.backups.back_up_to(Kind::Manual, &folder).await.unwrap();
     assert_eq!(first, folder.join("bosh-2026-11-18-1106.backup"));
     assert_eq!(second, folder.join("bosh-2026-11-18-1106-2.backup"));
-    assert!(!folder.join("bosh-2026-11-18-1106.backup.partial").exists(), "what was cut short goes");
+    assert!(first.exists() && second.exists());
+    assert!(!stale.exists(), "what a crash left goes");
+    assert!(fresh.exists(), "another run's partial is never touched");
+    let partials = std::fs::read_dir(&folder)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".partial"))
+        .count();
+    assert_eq!(partials, 1, "a backup leaves no partial file of its own");
+}
+
+#[tokio::test]
+async fn a_backup_being_written_is_private_from_the_start() {
+    let s = server().await;
+    let shared = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(shared.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let source = backups::file::Source {
+        db: &s.db,
+        data: s.dir.path(),
+        kind: Kind::Manual,
+        made: 1,
+        keys: None,
+        uploads: &[],
+        run: uuid::Uuid::from_u128(9),
+    };
+    let dir = shared.path().to_owned();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_in = seen.clone();
+    let (made, _) = backups::file::write_staged(source, shared.path(), "bosh-x.backup", move || {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
+                seen_in.lock().unwrap().push((entry.file_name().to_string_lossy().into_owned(), mode));
+            }
+            #[cfg(not(unix))]
+            seen_in.lock().unwrap().push((entry.file_name().to_string_lossy().into_owned(), 0o600));
+        }
+    })
+    .await
+    .unwrap();
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen, [("bosh-x.backup.00000000000000000000000000000009.partial".to_owned(), 0o600)]);
+    assert!(made.exists());
 }
 
 #[tokio::test]
@@ -203,9 +259,15 @@ async fn damaged_cut_short_and_newer_backups_are_refused() {
     sqlx::query("UPDATE bosh_backup SET format = 2").execute(&mut conn).await.unwrap();
     drop(conn);
     assert!(matches!(backups::file::check(&format, true).await, Err(FileError::Newer { .. })));
+    // The list reads what a backup says without checking it whole, and
+    // still refuses a newer format.
+    assert!(matches!(backups::file::read(&format).await, Err(FileError::Newer { .. })));
+    assert_eq!(backups::file::read(&made).await.unwrap().kind, Some(Kind::Manual));
 
-    // Listed as damaged, never removed by the rotation.
-    std::fs::rename(&damaged, made.with_file_name("bosh-2000-01-01-0000.backup")).unwrap();
+    // One that can't be read is listed as damaged, and never removed by
+    // the rotation (one damaged inside is found by the check before a
+    // restore, which reads it whole).
+    std::fs::rename(&text, made.with_file_name("bosh-2000-01-01-0000.backup")).unwrap();
     let listed = s.backups.list().await.unwrap();
     let old = listed.iter().find(|l| l.name == "bosh-2000-01-01-0000.backup").unwrap();
     assert!(old.info.is_err());
@@ -308,11 +370,20 @@ async fn a_backup_copied_into_place_waits_for_its_keys() {
 
 #[tokio::test]
 async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
-    let s = server().await;
+    let blob = b"a poster uploaded then".to_vec();
+    let hash: String = {
+        use sha2::Digest;
+        sha2::Sha256::digest(&blob).iter().map(|b| format!("{b:02x}")).collect()
+    };
+    let s = server_with(Some(keys()), vec![Upload::blob(&hash).unwrap()]).await;
+    let blob_path = s.dir.path().join("blobs").join(&hash[..2]).join(&hash);
+    std::fs::create_dir_all(blob_path.parent().unwrap()).unwrap();
+    std::fs::write(&blob_path, &blob).unwrap();
     sql(&s.db, "UPDATE server_name SET name = 'Then' WHERE id = 1").await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
     let made = s.backups.back_up(Kind::Daily).await.unwrap();
     sql(&s.db, "UPDATE server_name SET name = 'Now' WHERE id = 1").await;
+    std::fs::remove_file(&blob_path).unwrap();
     s.clock.advance(Duration::from_secs(3600));
 
     let checked = backups::file::check(&made, true).await.unwrap();
@@ -322,9 +393,11 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
     let first = backups::file::check(&before, true).await.unwrap();
     assert_eq!(first.info.server_name.as_deref(), Some("Now"), "the present state, kept");
     assert!(s.dir.path().join(restore::READY).join("bosh.db").exists());
+    assert!(!blob_path.exists(), "nothing the running server uses changes before the restart");
     s.db.close().await;
 
     assert!(restore::finish_pending(s.dir.path()).unwrap());
+    assert_eq!(std::fs::read(&blob_path).unwrap(), blob, "the uploads are put in place at the next start");
     let db = Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM server_name").fetch_one(db.read()).await.unwrap();
     assert_eq!(name.as_deref(), Some("Then"));
@@ -333,6 +406,27 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
         .await
         .unwrap();
     assert_eq!(tables, 0, "the backup's own tables are taken out");
+    db.close().await;
+}
+
+#[tokio::test]
+async fn restoring_a_backup_the_rotation_would_remove_still_restores_it() {
+    let s = server().await;
+    let keep_one = backups::SettingsChange { keep_daily: Some(1), keep_weekly: Some(0), ..Default::default() };
+    s.backups.change_settings(keep_one).await.unwrap();
+    sql(&s.db, "UPDATE server_name SET name = 'Then' WHERE id = 1").await;
+    let made = s.backups.back_up(Kind::Daily).await.unwrap();
+    sql(&s.db, "UPDATE server_name SET name = 'Now' WHERE id = 1").await;
+    s.clock.advance(Duration::from_secs(86_400));
+
+    let checked = backups::file::check(&made, true).await.unwrap();
+    s.backups.prepare_restore(&made, &checked, KeysChoice::Keep, true).await.unwrap().unwrap();
+    assert!(!made.exists(), "the before-restore backup's rotation took it");
+    s.db.close().await;
+    assert!(restore::finish_pending(s.dir.path()).unwrap());
+    let db = Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM server_name").fetch_one(db.read()).await.unwrap();
+    assert_eq!(name.as_deref(), Some("Then"), "restored all the same");
     db.close().await;
 }
 

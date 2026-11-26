@@ -6,15 +6,18 @@
 //!
 //! 1. the backup is checked: whole, from this version or an older one, and
 //!    its passphrase right when it holds keys ([`check_passphrase`]);
-//! 2. on a running server, the present state is backed up first;
-//! 3. it's copied into `restore.pending/` in the data folder, its uploads
-//!    put in `blobs/` and `subtitles/`, its own tables and every session
-//!    taken out, and the keys it holds written beside it when they were
-//!    unlocked;
+//! 2. it's copied into `restore.pending/` in the data folder, with its
+//!    uploads beside it, its own tables and every session taken out, and
+//!    the keys it holds written beside it when they were unlocked; nothing
+//!    of the running server's is touched;
+//! 3. on a running server, the present state is backed up (after the copy,
+//!    so the rotation that follows can't remove the backup being
+//!    restored);
 //! 4. `restore.pending/` is renamed `restore.ready/`: from here it's
 //!    certain to happen, and a crash only delays it;
 //! 5. at the next start, [`finish_pending`] moves the database (dropping
-//!    the old one's `-wal` and `-shm`) and the keys into place.
+//!    the old one's `-wal` and `-shm`), the uploads and the keys into
+//!    place.
 //!
 //! A backup copied to `bosh.db` by hand is taken up at start by [`adopt`]:
 //! its uploads are put in place, and when the key files are missing and
@@ -42,6 +45,9 @@ pub const PENDING: &str = "restore.pending";
 pub const READY: &str = "restore.ready";
 /// Backups uploaded to restore from, until the restore or the next start.
 pub const UPLOADS: &str = "restore-uploads";
+/// The backup's uploads, in a prepared restore, as the data folder holds
+/// them.
+const FILES: &str = "files";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RestoreError {
@@ -100,12 +106,24 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let _running = self.try_lock()?;
-        let before = if back_up_first {
-            Some(self.back_up_locked(Kind::BeforeRestore).await.map_err(RestoreError::BackupFirst)?)
-        } else {
-            None
+        let data = self.data();
+        let staged = stage_pending(data, from, keys).await;
+        let before = match staged {
+            Ok(()) if back_up_first => match self.back_up_locked(Kind::BeforeRestore).await {
+                Ok(before) => Ok(Some(before)),
+                Err(err) => Err(RestoreError::BackupFirst(err)),
+            },
+            Ok(()) => Ok(None),
+            Err(err) => Err(err),
         };
-        stage(self.data(), from, keys).await?;
+        let before = match before {
+            Ok(before) => before,
+            Err(err) => {
+                let _ = tokio::fs::remove_dir_all(data.join(PENDING)).await;
+                return Err(err);
+            }
+        };
+        make_ready(data).await?;
         tracing::info!(
             made = checked.info.made,
             version = checked.info.version.as_deref().unwrap_or("unknown"),
@@ -115,10 +133,17 @@ impl Backups {
     }
 }
 
-/// Copies the backup at `from` into `restore.pending/`, puts its uploads in
-/// place and writes the unlocked keys beside it, then renames it
-/// `restore.ready/`.
+/// Copies the backup at `from` into `restore.pending/` with its uploads
+/// and the unlocked keys beside it, then renames it `restore.ready/`.
 pub async fn stage(data: &Path, from: &Path, keys: KeysChoice) -> Result<(), RestoreError> {
+    if let Err(err) = stage_pending(data, from, keys).await {
+        let _ = tokio::fs::remove_dir_all(data.join(PENDING)).await;
+        return Err(err);
+    }
+    make_ready(data).await
+}
+
+async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(), RestoreError> {
     let pending = data.join(PENDING);
     let fail = |err| RestoreError::Write(pending.clone(), err);
     let _ = tokio::fs::remove_dir_all(&pending).await;
@@ -126,16 +151,50 @@ pub async fn stage(data: &Path, from: &Path, keys: KeysChoice) -> Result<(), Res
     let db = pending.join(DATABASE);
     tokio::fs::copy(from, &db).await.map_err(fail)?;
     crate::fs::make_private(&db).map_err(fail)?;
-    file::extract(&db, data).await?;
+    file::extract(&db, &pending.join(FILES)).await?;
     file::strip(&db).await?;
     if let KeysChoice::Unlock(keys) = &keys {
         crate::fs::write_private(&pending.join(IDENTITY_KEY), keys.identity.as_ref()).map_err(fail)?;
         crate::fs::write_private(&pending.join(SECRET_KEY), keys.secret.as_ref()).map_err(fail)?;
     }
-    let ready = data.join(READY);
+    Ok(())
+}
+
+async fn make_ready(data: &Path) -> Result<(), RestoreError> {
+    let (pending, ready) = (data.join(PENDING), data.join(READY));
+    let fail = |err| RestoreError::Write(pending.clone(), err);
     let _ = tokio::fs::remove_dir_all(&ready).await;
     tokio::fs::rename(&pending, &ready).await.map_err(fail)?;
     crate::fs::sync_dir(&ready).map_err(fail)?;
+    Ok(())
+}
+
+/// Moves a prepared restore's uploads into the data folder:
+/// `files/blobs/ab/<hash>` and `files/subtitles/<file id>/<name>`, each
+/// path checked again as a backup's would be.
+fn move_files(files: &Path, data: &Path) -> io::Result<()> {
+    if !files.is_dir() {
+        return Ok(());
+    }
+    for top in ["blobs", "subtitles"] {
+        let Ok(folders) = std::fs::read_dir(files.join(top)) else { continue };
+        for folder in folders.flatten() {
+            let Ok(names) = std::fs::read_dir(folder.path()) else { continue };
+            for file in names.flatten() {
+                let relative =
+                    format!("{top}/{}/{}", folder.file_name().to_string_lossy(), file.file_name().to_string_lossy());
+                let Some(safe) = file::safe_relative(&relative) else { continue };
+                if !file.file_type().is_ok_and(|t| t.is_file()) {
+                    continue;
+                }
+                let to = data.join(&safe);
+                if let Some(parent) = to.parent() {
+                    crate::fs::create_private_dir(parent)?;
+                }
+                std::fs::rename(file.path(), &to)?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -163,6 +222,7 @@ pub fn finish_pending(data: &Path) -> io::Result<bool> {
         }
         std::fs::rename(&db, data.join(DATABASE))?;
     }
+    move_files(&ready.join(FILES), data)?;
     for key in [IDENTITY_KEY, SECRET_KEY] {
         let from = ready.join(key);
         if from.exists() {

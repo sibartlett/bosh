@@ -470,7 +470,7 @@ impl Backups {
                 let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
                 tracing::info!(backup = %path.display(), kb = size / 1024, "Backed up and checked");
                 self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None }).await;
-                if let Err(err) = self.rotate(&folder).await {
+                if let Err(err) = self.rotate(&folder, &file).await {
                     tracing::warn!("older backups couldn't be removed: {err}");
                 }
                 let _ = self.inner.changes.send(Change::Made { file });
@@ -495,8 +495,9 @@ impl Backups {
         if !folder.is_dir() {
             return Err(BackupError::NoFolder(folder.to_owned()));
         }
-        let uploads = (self.inner.uploads)().await.map_err(BackupError::Uploads)?;
         let now = self.inner.context.clock().now();
+        file::remove_stale_partials(folder, now, PARTIAL_IDLE);
+        let uploads = (self.inner.uploads)().await.map_err(BackupError::Uploads)?;
         let name = names::name(now, kind);
         let source = file::Source {
             db: &self.inner.db,
@@ -505,6 +506,7 @@ impl Backups {
             made: ms(now),
             keys: self.inner.keys.as_ref(),
             uploads: &uploads,
+            run: self.inner.context.new_id(),
         };
         let stage = self.clone();
         let (path, _) =
@@ -582,7 +584,7 @@ impl Backups {
         let folder = self.folder().await?;
         let settings = self.settings().await?;
         let mut listed = self.read_folder(&folder).await;
-        plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly);
+        plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, None);
         Ok(listed)
     }
 
@@ -608,7 +610,7 @@ impl Backups {
             let info = match known {
                 Some(info) => info,
                 None => {
-                    let info = file::check(&entry.path(), false).await.map(|c| c.info).map_err(|err| err.to_string());
+                    let info = file::read(&entry.path()).await.map_err(|err| err.to_string());
                     let mut seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
                     seen.insert(name.clone(), (size, modified, info.clone()));
                     info
@@ -622,10 +624,12 @@ impl Backups {
     }
 
     /// Removes the backups the rotation doesn't keep.
-    async fn rotate(&self, folder: &Path) -> Result<(), BackupError> {
+    /// Removes the backups the rotation doesn't keep, `made` (the one just
+    /// made) never among them.
+    async fn rotate(&self, folder: &Path, made: &str) -> Result<(), BackupError> {
         let settings = self.settings().await?;
         let mut listed = self.read_folder(folder).await;
-        let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly);
+        let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
         for name in gone {
             let path = folder.join(&name);
             match tokio::fs::remove_file(&path).await {
@@ -671,13 +675,18 @@ pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
 }
 
 /// Marks each backup with why it's kept, and answers those that aren't:
-/// the newest `keep_daily` daily, asked-for and before-restore ones, then
-/// the newest of each week for `keep_weekly` weeks; the newest
-/// before-upgrade one. Files that can't be read are left alone.
-pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32) -> Vec<String> {
-    listed.sort_by(|a, b| b.made().cmp(&a.made()).then_with(|| b.name.cmp(&a.name)));
+/// the newest daily, asked-for or before-restore backup of each of the
+/// newest `keep_daily` days, then the newest of each week for
+/// `keep_weekly` weeks; the newest before-upgrade one. Files that can't be
+/// read are left alone. `newest`, the backup just made, counts as the
+/// newest whatever the others' times say, so it's always kept.
+pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
+    let is_newest = |l: &Listed| newest == Some(l.name.as_str());
+    listed.sort_by(|a, b| {
+        is_newest(b).cmp(&is_newest(a)).then_with(|| b.made().cmp(&a.made())).then_with(|| b.name.cmp(&a.name))
+    });
     let mut gone = Vec::new();
-    let mut daily = 0;
+    let mut days = Vec::new();
     let mut weeks = Vec::new();
     let mut upgrade = false;
     for entry in listed.iter_mut() {
@@ -689,6 +698,9 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32) -
                 continue;
             }
         };
+        let day = made.div_euclid(DAY_MS);
+        // Weeks from Monday: 1970-01-01 was a Thursday.
+        let week = (day + 3).div_euclid(7);
         entry.kept_as = match kind {
             Some(Kind::BeforeUpgrade) if !upgrade => {
                 upgrade = true;
@@ -700,13 +712,16 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32) -
             }
             // A copy that doesn't say what it is: left alone.
             None => KeptAs::LeftAlone,
-            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if daily < keep_daily => {
-                daily += 1;
+            // An older one of a day already kept.
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.contains(&day) => {
+                gone.push(entry.name.clone());
+                continue;
+            }
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.len() < keep_daily as usize => {
+                days.push(day);
                 KeptAs::Daily
             }
             Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) => {
-                // Weeks from Monday: 1970-01-01 was a Thursday.
-                let week = (made.div_euclid(DAY_MS) + 3).div_euclid(7);
                 if weeks.contains(&week) || weeks.len() >= keep_weekly as usize {
                     gone.push(entry.name.clone());
                     continue;
@@ -718,6 +733,10 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32) -
     }
     gone
 }
+
+/// How long a partial backup goes unwritten before it's taken for one a
+/// stopped run left.
+const PARTIAL_IDLE: Duration = Duration::from_secs(60 * 60);
 
 /// When nothing waits to be done: how long the daily check waits between.
 pub const DAILY_CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -758,6 +777,41 @@ mod tests {
     }
 
     #[test]
+    fn many_backups_in_a_day_keep_the_days_before() {
+        let start = 20_000 * DAY_MS + 20 * HOUR;
+        let mut all: Vec<Listed> =
+            (0..7).map(|n| listed(&format!("bosh-m{n}.backup"), Kind::Manual, start - n * HOUR)).collect();
+        all.extend((1..8).map(|n| listed(&format!("bosh-d{n}.backup"), Kind::Daily, start - n * DAY_MS)));
+        let gone = plan_rotation(&mut all, 7, 0, None);
+        all.retain(|l| !gone.contains(&l.name));
+        let kept: Vec<&str> = all.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            kept,
+            [
+                "bosh-m0.backup",
+                "bosh-d1.backup",
+                "bosh-d2.backup",
+                "bosh-d3.backup",
+                "bosh-d4.backup",
+                "bosh-d5.backup",
+                "bosh-d6.backup"
+            ],
+            "the newest of today, then one a day"
+        );
+    }
+
+    #[test]
+    fn the_backup_just_made_is_kept_whatever_its_time() {
+        let at = 20_000 * DAY_MS;
+        let mut all = vec![
+            listed("bosh-x.backup", Kind::Daily, at),
+            listed("bosh-x-before-restore.backup", Kind::BeforeRestore, at),
+        ];
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x-before-restore.backup"));
+        assert_eq!(gone, ["bosh-x.backup"]);
+    }
+
+    #[test]
     fn seven_daily_then_four_weekly_and_the_last_upgrades() {
         let start = 20_000 * DAY_MS;
         let mut all: Vec<Listed> =
@@ -770,7 +824,7 @@ mod tests {
             info: Err("damaged".into()),
             kept_as: KeptAs::Daily,
         });
-        let gone = plan_rotation(&mut all, 7, 4);
+        let gone = plan_rotation(&mut all, 7, 4, None);
         all.retain(|l| !gone.contains(&l.name));
         let kept = |kept_as| all.iter().filter(|l| l.kept_as == kept_as).map(|l| l.name.clone()).collect::<Vec<_>>();
         assert_eq!(kept(KeptAs::Daily), (0..7).map(|n| format!("bosh-d{n:02}.backup")).collect::<Vec<_>>());
