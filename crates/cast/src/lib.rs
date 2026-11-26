@@ -20,12 +20,12 @@ pub mod discovery;
 pub mod googlecast;
 mod http;
 mod mdns;
+mod menu;
 pub mod network;
 pub mod player;
 pub mod profiles;
 pub mod store;
 pub mod subtitled;
-pub mod target;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use catalog::Catalog;
@@ -45,10 +45,10 @@ use uuid::Uuid;
 
 pub use casts::{CAST_WITHIN, Cast, PlayingCast, Started};
 pub use devices::{Found, Protocol};
+pub use menu::TAKEN_WITHIN;
 pub use network::Listening;
 pub use player::State as PlayerState;
 pub use store::{Pairing, StoreError};
-pub use target::{Command, Target, TargetState};
 
 use crate::airplay::connection::Channel;
 use crate::airplay::pairing::{self, Failed, Identity};
@@ -72,6 +72,9 @@ const ASK_SETUP_AGAIN: Duration = Duration::from_secs(10 * 60);
 const KNOWN_AT_MOST: usize = 256;
 /// The longest PIN or password a device is sent.
 const PIN_AT_MOST: usize = 32;
+/// How often the device menu's targets are made the devices listed again,
+/// as devices not seen for 5 minutes go.
+const TARGETS_SYNCED_EVERY: Duration = Duration::from_secs(30);
 /// Ports a device added by address is tried on, when none is given.
 pub const CAST_PORT: u16 = 8009;
 pub const AIRPLAY_PORT: u16 = 7000;
@@ -132,6 +135,23 @@ impl Look for Mdns {
     }
 }
 
+/// Whether a profile may see a work, by the catalog's access rules and the
+/// profile's limits: a cast device shows what it plays only to those that
+/// may (casting.md#who-may-cast).
+pub trait Sees: Send + Sync + 'static {
+    fn sees<'a>(&'a self, profile: Uuid, work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+}
+
+/// The catalog's rule: a work it has. Profiles' limits narrow it with
+/// phase 1b, in the catalog's queries.
+struct CatalogSees(Catalog);
+
+impl Sees for CatalogSees {
+    fn sees<'a>(&'a self, _profile: Uuid, work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move { matches!(self.0.work_to_play(work).await, Ok(Some(_))) })
+    }
+}
+
 /// How casting is set up.
 pub struct Options {
     pub listening: Listening,
@@ -142,6 +162,8 @@ pub struct Options {
     pub docker_bridge: bool,
     /// How long a cast may take to start: [`CAST_WITHIN`], but in tests.
     pub cast_within: Duration,
+    /// Who may see a work: the catalog's rule, but in tests.
+    pub sees: Option<Box<dyn Sees>>,
 }
 
 impl Options {
@@ -153,6 +175,7 @@ impl Options {
             look: Box::new(Mdns),
             docker_bridge: network::docker_bridge(),
             cast_within: CAST_WITHIN,
+            sees: None,
         }
     }
 }
@@ -215,7 +238,7 @@ pub struct Casting {
     inner: Arc<Inner>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     context: Context,
     db: Db,
     catalog: Catalog,
@@ -227,13 +250,16 @@ struct Inner {
     look: Box<dyn Look>,
     docker_bridge: bool,
     cast_within: Duration,
+    sees: Box<dyn Sees>,
+    /// The device menu's targets, once the API serves them.
+    targets: OnceLock<targets::Targets>,
     state: Mutex<State>,
     /// One look at a time.
     looking: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     /// The switch, once read.
     casting: Option<bool>,
     kept: Kept,
@@ -267,6 +293,15 @@ struct State {
     /// How many times casting was turned off: a cast starting meanwhile
     /// gives up.
     turned_off: u64,
+    /// The household's accounts, as last read: their profiles reach the
+    /// devices.
+    owners: HashSet<Uuid>,
+    /// The devices listed as the menu's targets, by key, as listed.
+    registered: HashMap<String, (Found, targets::Registration)>,
+    /// The cast starting on each device, by key, with its cast's number.
+    starting: HashMap<String, (u64, casts::Starting)>,
+    /// Why the last cast a remote sent each device didn't play, by key.
+    problems: HashMap<String, String>,
 }
 
 impl Casting {
@@ -279,6 +314,7 @@ impl Casting {
         secret_key: &[u8; 32],
         options: Options,
     ) -> Self {
+        let catalog_for_sees = catalog.clone();
         Self {
             inner: Arc::new(Inner {
                 context,
@@ -292,13 +328,15 @@ impl Casting {
                 look: options.look,
                 docker_bridge: options.docker_bridge,
                 cast_within: options.cast_within,
+                sees: options.sees.unwrap_or_else(|| Box::new(CatalogSees(catalog_for_sees))),
+                targets: OnceLock::new(),
                 state: Mutex::new(State::default()),
                 looking: tokio::sync::Mutex::new(()),
             }),
         }
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -312,12 +350,15 @@ impl Casting {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     }
 
-    /// Reads what is kept: the switch and the devices added by address.
+    /// Reads what is kept: the switch, the devices added by address and
+    /// the household's accounts.
     pub async fn load(&self) -> Result<(), CastError> {
         let casting = store::casting(&self.inner.db).await?;
         let added = store::added(&self.inner.db).await?;
+        let owners = store::owners(&self.inner.db).await?;
         let mut state = self.state();
         state.casting = Some(casting);
+        state.owners = owners.into_iter().collect();
         for device in added {
             state.added.insert(device.found.key(), device.id);
             state.kept.add(device.found);
@@ -353,7 +394,25 @@ impl Casting {
         for stop in stopping {
             stop.cancel();
         }
+        self.sync_targets().await;
         Ok(())
+    }
+
+    /// Lists the devices as targets of the device menu, from now on: after
+    /// each look, and every [`TARGETS_SYNCED_EVERY`] as devices go.
+    pub fn serve_targets(&self, targets: targets::Targets) {
+        if self.inner.targets.set(targets).is_err() {
+            return;
+        }
+        let inner = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(TARGETS_SYNCED_EVERY);
+            loop {
+                every.tick().await;
+                let Some(inner) = inner.upgrade() else { return };
+                Casting { inner }.sync_targets().await;
+            }
+        });
     }
 
     pub async fn status(&self) -> Result<Status, CastError> {
@@ -372,6 +431,7 @@ impl Casting {
             return Ok(Vec::new());
         }
         self.look_if_due().await;
+        self.sync_targets().await;
         let paired: HashSet<String> = store::pairings(&self.inner.db).await?.into_iter().map(|p| p.device_id).collect();
         let now = self.now();
         let mut state = self.state();
@@ -480,15 +540,19 @@ impl Casting {
         store::add(&self.inner.db, id, &found, now).await?;
         // The row kept is the one at the address: an earlier one's id.
         let id = self.added().await?.into_iter().find(|(_, f)| f.address == found.address).map_or(id, |(id, _)| id);
-        let mut state = self.state();
-        // The row's earlier device, under another key, is replaced.
-        let earlier: Vec<String> = state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-        for key in earlier {
-            state.added.remove(&key);
-            state.kept.remove_added(&key);
+        {
+            let mut state = self.state();
+            // The row's earlier device, under another key, is replaced.
+            let earlier: Vec<String> =
+                state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
+            for key in earlier {
+                state.added.remove(&key);
+                state.kept.remove_added(&key);
+            }
+            state.added.insert(found.key(), id);
+            state.kept.add(found.clone());
         }
-        state.added.insert(found.key(), id);
-        state.kept.add(found.clone());
+        self.sync_targets().await;
         Ok((id, found))
     }
 
@@ -527,12 +591,15 @@ impl Casting {
     /// Forgets the device added as `id`: whether it was.
     pub async fn forget_added(&self, id: Uuid) -> Result<bool, CastError> {
         let forgotten = store::forget_added(&self.inner.db, id).await?;
-        let mut state = self.state();
-        let keys: Vec<String> = state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-        for key in keys {
-            state.added.remove(&key);
-            state.kept.remove_added(&key);
+        {
+            let mut state = self.state();
+            let keys: Vec<String> = state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
+            for key in keys {
+                state.added.remove(&key);
+                state.kept.remove_added(&key);
+            }
         }
+        self.sync_targets().await;
         Ok(forgotten)
     }
 
@@ -680,24 +747,19 @@ impl Casting {
         playing
     }
 
-    /// The targets casts play on, for the shared menu: the devices listed.
-    pub async fn targets(&self) -> Result<Vec<target::CastTarget>, CastError> {
-        Ok(self.devices().await?.into_iter().map(|d| target::CastTarget::new(self.clone(), d)).collect())
-    }
-
-    /// Sends `command` to the cast of `session`, which a profile of
-    /// `account` started. AirPlay devices keep their volume to themselves.
-    pub async fn command(&self, account: Uuid, session: Uuid, command: Command) -> Result<(), CastError> {
+    /// Sends `control` to the cast of `session`. AirPlay devices keep
+    /// their volume to themselves. Who may is the caller's to decide: the
+    /// device menu's reach.
+    pub(crate) async fn control(&self, session: Uuid, control: casts::Control) -> Result<(), CastError> {
         let sender = {
             let state = self.state();
-            let live =
-                state.sessions.get(&session).filter(|l| l.caster.account == account).ok_or(CastError::NotFound)?;
-            if matches!(command, Command::Volume(_)) && live.device.protocol == Protocol::AirPlay {
+            let live = state.sessions.get(&session).ok_or(CastError::NotFound)?;
+            if matches!(control, casts::Control::Volume(_)) && live.device.protocol == Protocol::AirPlay {
                 return Err(CastError::KeepsVolume);
             }
             live.commands.clone()
         };
-        sender.send(command).await.map_err(|_| CastError::NotFound)
+        sender.send(control).await.map_err(|_| CastError::NotFound)
     }
 
     /// The subtitled playlists of an AirPlay cast playing with the stream

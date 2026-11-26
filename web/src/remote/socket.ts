@@ -146,6 +146,16 @@ export function browserName(agent: string = globalThis.navigator?.userAgent ?? "
   return system ? `${browser} on ${system}` : browser;
 }
 
+/** A command the server refused, with its error code (`pairing_needed`, say). */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 function settle(id: number, error?: Error) {
   const waiting = pending.get(id);
   if (!waiting) return;
@@ -196,7 +206,7 @@ function receive(message: ServerMessage) {
       if (typeof message.id === "number") settle(message.id);
       break;
     case "error":
-      if (typeof message.id === "number") settle(message.id, new Error(message.message));
+      if (typeof message.id === "number") settle(message.id, new Refused(message.message, message.code));
       break;
   }
 }

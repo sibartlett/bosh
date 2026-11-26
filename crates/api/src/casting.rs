@@ -12,7 +12,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use cast::{CastError, Caster, Casting, Command, PlayerState};
+use cast::{CastError, Caster, Casting};
 use playback::SubtitlesAsked;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -92,6 +92,8 @@ pub(crate) struct CastBody {
     work: Uuid,
     /// Where it starts, in milliseconds; left out, the resume point.
     start_ms: Option<i64>,
+    /// The copy chosen on the work's page; left out, the server chooses.
+    copy: Option<Uuid>,
     /// The audio track, by stream index; left out, the profile's choice.
     audio: Option<i64>,
     /// The subtitle track, by stream index, or null for none; left out,
@@ -114,25 +116,6 @@ pub(crate) struct CastStarted {
     subtitles_left_out: bool,
 }
 
-/// A cast playing.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct CastSession {
-    session: Uuid,
-    device: String,
-    device_name: String,
-    /// The profile that cast it.
-    profile: Uuid,
-    work: Uuid,
-    title: String,
-    /// `buffering`, `playing` or `paused`.
-    state: &'static str,
-    position_ms: i64,
-    duration_ms: Option<i64>,
-    /// 0 to 100, as a Google Cast device last said it.
-    volume: Option<u8>,
-    subtitles_left_out: bool,
-}
-
 /// A PIN typed.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -140,28 +123,6 @@ pub(crate) struct PairingBody {
     /// The PIN the device shows (an Apple TV's has 4 digits), or the
     /// password set in a TV's settings.
     pin: String,
-}
-
-/// A command to a cast.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CastCommandBody {
-    command: CastCommandName,
-    /// For `seek`: where to, in milliseconds.
-    position_ms: Option<i64>,
-    /// For `volume`: 0 to 100.
-    volume: Option<u8>,
-}
-
-#[derive(Deserialize, ToSchema, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum CastCommandName {
-    Play,
-    Pause,
-    Seek,
-    Stop,
-    /// Google Cast devices only: AirPlay devices keep their volume.
-    Volume,
 }
 
 /// The casting service, and who casts: a profile of the owner's account.
@@ -306,6 +267,7 @@ pub(crate) async fn cast(
         device: body.device,
         work: body.work,
         start_ms: body.start_ms.map(|ms| ms.max(0)),
+        copy: body.copy,
         audio: body.audio,
         subtitles: match body.subtitles {
             None => SubtitlesAsked::Unasked,
@@ -333,7 +295,7 @@ pub(crate) async fn cast(
     path = "/cast/devices/{id}/pin",
     operation_id = "show_cast_pin",
     tag = "cast",
-    params(("id" = String, Path, description = "The device's id")),
+    params(("id" = String, Path, description = "The device's id, or its id as a target of the device menu")),
     responses(
         (status = 204, description = "It shows one"),
         (status = 401, description = "Not signed in", body = ApiError),
@@ -353,7 +315,9 @@ pub(crate) async fn show_pin(
         Ok(found) => found,
         Err(response) => return *response,
     };
-    let Some(id) = device_path(path) else { return ApiError::not_found().into_response() };
+    let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
+        return ApiError::not_found().into_response();
+    };
     match casting.ask_for_pin(&id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => cast_error(err),
@@ -368,7 +332,7 @@ pub(crate) async fn show_pin(
     path = "/cast/devices/{id}/pairing",
     operation_id = "pair_cast_device",
     tag = "cast",
-    params(("id" = String, Path, description = "The device's id")),
+    params(("id" = String, Path, description = "The device's id, or its id as a target of the device menu")),
     request_body = PairingBody,
     responses(
         (status = 204, description = "Paired"),
@@ -392,102 +356,15 @@ pub(crate) async fn pair(
         Ok(found) => found,
         Err(response) => return *response,
     };
-    let Some(id) = device_path(path) else { return ApiError::not_found().into_response() };
+    let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
+        return ApiError::not_found().into_response();
+    };
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "The body isn't a PIN.").into_response();
     };
     match casting.pair(&id, &body.pin).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(CastError::Invalid(why)) => crate::libraries::invalid("pin", &crate::libraries::sentence(why)),
-        Err(err) => cast_error(err),
-    }
-}
-
-/// The casts playing for the caller's account.
-#[utoipa::path(
-    get,
-    path = "/cast/sessions",
-    operation_id = "list_cast_sessions",
-    tag = "cast",
-    responses(
-        (status = 200, description = "The casts", body = Vec<CastSession>),
-        (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the household's account", body = ApiError),
-    ),
-    extensions(("x-access" = json!("session"))),
-)]
-pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (casting, viewer) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
-    let sessions: Vec<CastSession> = casting
-        .sessions(viewer.account)
-        .into_iter()
-        .map(|p| CastSession {
-            session: p.session,
-            device: p.device.key(),
-            device_name: p.device.name,
-            profile: p.profile,
-            work: p.work,
-            title: p.title,
-            state: match p.state {
-                PlayerState::Buffering => "buffering",
-                PlayerState::Playing => "playing",
-                PlayerState::Paused => "paused",
-            },
-            position_ms: p.position_ms,
-            duration_ms: p.duration_ms,
-            volume: p.volume,
-            subtitles_left_out: p.subtitles_left_out,
-        })
-        .collect();
-    Json(sessions).into_response()
-}
-
-/// Sends a command to a cast of the caller's account.
-#[utoipa::path(
-    post,
-    path = "/cast/sessions/{id}/command",
-    operation_id = "command_cast",
-    tag = "cast",
-    params(("id" = Uuid, Path, description = "The cast's session")),
-    request_body = CastCommandBody,
-    responses(
-        (status = 204, description = "Sent"),
-        (status = 400, description = "The body isn't a command", body = ApiError),
-        (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the household's account", body = ApiError),
-        (status = 404, description = "No such cast", body = ApiError),
-        (status = 422, description = "`not_castable`: volume to an AirPlay device, which keeps it", body = ApiError),
-    ),
-    extensions(("x-access" = json!("session"))),
-)]
-pub(crate) async fn command(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    path: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<CastCommandBody>, JsonRejection>,
-) -> Response {
-    let (casting, viewer) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
-    let Ok(Path(session)) = path else { return ApiError::not_found().into_response() };
-    let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a command.").into_response();
-    };
-    let command = match (body.command, body.position_ms, body.volume) {
-        (CastCommandName::Play, _, _) => Command::Play,
-        (CastCommandName::Pause, _, _) => Command::Pause,
-        (CastCommandName::Stop, _, _) => Command::Stop,
-        (CastCommandName::Seek, Some(at), _) => Command::Seek(at.max(0)),
-        (CastCommandName::Volume, _, Some(volume)) if volume <= 100 => Command::Volume(volume),
-        (CastCommandName::Seek, None, _) => return crate::libraries::invalid("position_ms", "Say where to."),
-        (CastCommandName::Volume, _, _) => return crate::libraries::invalid("volume", "It's 0 to 100."),
-    };
-    match casting.command(viewer.account, session, command).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => cast_error(err),
     }
 }

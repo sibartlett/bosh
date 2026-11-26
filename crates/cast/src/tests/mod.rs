@@ -24,12 +24,32 @@ use self::cast_device::{fake_device, next, setup_api, status};
 use self::transcoder::Fake;
 use crate::airplay::connection::Channel;
 use crate::airplay::pairing::tests::FakeDevice;
+use crate::casts::Control;
 use crate::devices::{Found, Protocol};
 use crate::subtitled::Named;
-use crate::{Cast, CastError, Caster, Casting, Command, Listening, Look, Options};
+use crate::{Cast, CastError, Caster, Casting, Listening, Look, Options, Sees};
 
 const TOKEN: &str = "a-token-long-enough-to-take";
+/// The owner's profile.
 const SAM: Caster = Caster { account: Uuid::from_u128(1), profile: Uuid::from_u128(2) };
+/// Another profile of the owner's account, whose limits hide the movie.
+const KID: Caster = Caster { account: Uuid::from_u128(1), profile: Uuid::from_u128(3) };
+/// A friend's account elsewhere.
+const FRIEND: Caster = Caster { account: Uuid::from_u128(4), profile: Uuid::from_u128(5) };
+
+fn who(caster: Caster) -> targets::Who {
+    targets::Who { account: caster.account, profile: caster.profile }
+}
+
+/// The catalog's rule as a profile's limits make it: every work, but none
+/// for the profile limited.
+struct Limited(Uuid);
+
+impl Sees for Limited {
+    fn sees<'a>(&'a self, profile: Uuid, _work: Uuid) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(std::future::ready(profile != self.0))
+    }
+}
 
 /// The devices a look finds, counted.
 #[derive(Default)]
@@ -55,6 +75,7 @@ struct Setup {
     catalog: Catalog,
     playback: Playback,
     casting: Casting,
+    targets: targets::Targets,
     seen: Arc<Seen>,
     work: Uuid,
 }
@@ -112,13 +133,41 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
     prober.recount_durations().await.unwrap();
     let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for (account, name) in [(SAM.account, "sam"), (FRIEND.account, "friend")] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (caster, role, main) in [(SAM, 1, 1), (KID, 3, 0), (FRIEND, 3, 1)] {
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'p', ?3, ?4, 0)")
+            .bind(caster.profile)
+            .bind(caster.account)
+            .bind(role)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
     let seen = Arc::new(Seen::default());
-    let options =
-        Options { listening, setup_port, look: Box::new(FakeLook(seen.clone())), docker_bridge: false, cast_within };
+    let options = Options {
+        listening,
+        setup_port,
+        look: Box::new(FakeLook(seen.clone())),
+        docker_bridge: false,
+        cast_within,
+        sees: Some(Box::new(Limited(KID.profile))),
+    };
     let casting = Casting::new(context, db, catalog.clone(), playback.clone(), &[3; 32], options);
     casting.load().await.unwrap();
+    let targets = targets::Targets::new();
+    casting.serve_targets(targets.clone());
     casting.set_casting(true).await.unwrap();
-    Setup { _dir: dir, _media: media, clock, catalog, playback, casting, seen, work }
+    Setup { _dir: dir, _media: media, clock, catalog, playback, casting, targets, seen, work }
 }
 
 /// The server as tests run it: on this computer, devices here taken as
@@ -155,7 +204,14 @@ impl Setup {
     }
 
     fn cast(&self, device: &Found) -> Cast {
-        Cast { device: device.key(), work: self.work, start_ms: None, audio: None, subtitles: SubtitlesAsked::Unasked }
+        Cast {
+            device: device.key(),
+            work: self.work,
+            start_ms: None,
+            copy: None,
+            audio: None,
+            subtitles: SubtitlesAsked::Unasked,
+        }
     }
 
     async fn resume_point(&self) -> Option<i64> {
@@ -270,13 +326,10 @@ async fn a_cast_plays_as_the_casters_session_and_keeps_its_place() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(s.casting.sessions(SAM.account)[0].position_ms, 600_000);
-    s.casting.command(SAM.account, started.session, Command::Pause).await.unwrap();
+    s.casting.control(started.session, Control::Pause).await.unwrap();
     next(&mut sent, "PAUSE").await;
-    assert!(matches!(
-        s.casting.command(Uuid::from_u128(99), started.session, Command::Stop).await,
-        Err(CastError::NotFound)
-    ));
-    s.casting.command(SAM.account, started.session, Command::Stop).await.unwrap();
+    assert!(matches!(s.casting.control(Uuid::from_u128(99), Control::Stop).await, Err(CastError::NotFound)));
+    s.casting.control(started.session, Control::Stop).await.unwrap();
     next(&mut sent, "STOP").await;
     s.casts_become(0).await;
     assert_eq!(s.resume_point().await, Some(600_000));
@@ -656,11 +709,12 @@ async fn an_airplay_cast_takes_no_volume() {
             subtitles_left_out: false,
             commands,
             stop: tokio_util::sync::CancellationToken::new(),
+            shown_to: Arc::default(),
         },
     );
-    assert!(matches!(s.casting.command(SAM.account, session, Command::Volume(30)).await, Err(CastError::KeepsVolume)));
-    s.casting.command(SAM.account, session, Command::Pause).await.unwrap();
-    assert_eq!(received.recv().await, Some(Command::Pause));
+    assert!(matches!(s.casting.control(session, Control::Volume(30)).await, Err(CastError::KeepsVolume)));
+    s.casting.control(session, Control::Pause).await.unwrap();
+    assert_eq!(received.recv().await, Some(Control::Pause));
 }
 
 #[tokio::test]
@@ -680,4 +734,88 @@ async fn no_pin_is_tried_uncounted_while_every_count_kept_is_fresh() {
     // Once they expire, it is.
     s.clock.advance(Duration::from_secs(15 * 60));
     s.casting.pair(&tv.key(), "4821").await.unwrap();
+}
+
+/// The device menu's target for `device`, as `caster` sees it.
+async fn listed(s: &Setup, caster: Caster, device: &Found) -> Option<targets::Listed> {
+    s.targets.find(&who(caster), crate::menu::target_id(&device.key()))
+}
+
+#[tokio::test]
+async fn devices_are_the_households_targets_and_go_when_casting_does() {
+    let s = setup().await;
+    let (address, _sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    // At another address: a TV with both is listed once, as Cast.
+    let den = airplay("127.0.0.2:7000".parse().unwrap());
+    s.sees(vec![tv.clone(), den.clone()]);
+    s.casting.devices().await.unwrap();
+    let mine = listed(&s, SAM, &tv).await.unwrap();
+    assert_eq!((mine.description.kind, mine.reachable), (targets::TargetKind::GoogleCast, true));
+    assert!(mine.description.can.contains(&targets::Capability::Volume));
+    let den = listed(&s, KID, &den).await.unwrap();
+    assert_eq!(den.description.kind, targets::TargetKind::Airplay);
+    assert!(!den.description.can.contains(&targets::Capability::Volume), "AirPlay keeps its volume");
+    assert!(s.targets.list(&who(FRIEND)).is_empty(), "a friend's account never sees them");
+    let id = crate::menu::target_id(&tv.key());
+    assert_eq!(s.targets.send(&who(FRIEND), id, targets::Command::Stop).await, Err(targets::TargetError::NotFound));
+    s.casting.set_casting(false).await.unwrap();
+    assert!(s.targets.list(&who(SAM)).is_empty());
+}
+
+#[tokio::test]
+async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_may_see_it() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: Some(60_000),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+    };
+    s.targets.send(&who(SAM), id, play).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["currentTime"], 60.0);
+    let playing = s.casting.sessions(SAM.account);
+    assert_eq!(playing[0].profile, SAM.profile, "it plays as the sender's profile");
+
+    let mine = listed(&s, SAM, &tv).await.unwrap().state;
+    assert_eq!((mine.work, mine.title.as_deref()), (Some(s.work), Some("Heat")));
+    // The kid's limits hide the movie: only that something plays.
+    let kids = listed(&s, KID, &tv).await.unwrap().state;
+    assert_eq!(
+        kids,
+        targets::TargetState { playing: kids.playing, volume: kids.volume, ..targets::TargetState::default() }
+    );
+    assert_ne!(kids.playing, targets::Playing::Idle);
+    // And a kid can't cast it.
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Failed(_))));
+
+    s.targets.send(&who(SAM), id, targets::Command::Pause).await.unwrap();
+    next(&mut sent, "PAUSE").await;
+    s.targets.send(&who(KID), id, targets::Command::Stop).await.unwrap();
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+}
+
+#[tokio::test]
+async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
+    let s = setup().await;
+    let tv = airplay(airplay_device("4821").await);
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
+    // The PIN routes know it by its target id too.
+    assert_eq!(s.casting.device_key(&id.to_string()), tv.key());
 }

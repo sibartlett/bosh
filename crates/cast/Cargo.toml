@@ -31,6 +31,7 @@ sha2.workspace = true
 # mDNS's socket: the multicast group sent to on each network.
 socket2 = { version = "0.6.5", features = ["all"] }
 sqlx.workspace = true
+targets.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 # TLS to Google Cast devices, on rustls with ring.

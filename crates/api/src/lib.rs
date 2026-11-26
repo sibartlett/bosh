@@ -276,6 +276,8 @@ impl Api {
     /// Casts to the network's devices through `casting`: without it,
     /// casting answers `unavailable`.
     pub fn with_casting(self, casting: cast::Casting) -> Self {
+        // Its devices are the device menu's targets too.
+        casting.serve_targets(self.state.targets.clone());
         // Set once, as the API is made.
         let _ = self.state.casting.set(casting);
         self
@@ -465,8 +467,6 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(casting::devices))
         .routes(routes!(casting::show_pin))
         .routes(routes!(casting::pair))
-        .routes(routes!(casting::sessions))
-        .routes(routes!(casting::command))
         .routes(routes!(network::get_settings, network::change_settings))
         .routes(routes!(network::list_devices, network::add_device))
         .routes(routes!(network::forget_device))

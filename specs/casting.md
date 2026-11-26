@@ -5,15 +5,17 @@ Pley at commit 63a0e7d90): finding Google Cast and AirPlay devices by mDNS
 and by address, their models and profiles, casting a movie, episode, home
 video or extra as the caster's profile with the session followed by asking
 the device, subtitles, AirPlay pairing, the [Network](#network) checks and
-the [Security](#security) rules; the routes `/api/v1/cast…` (devices,
-casting, PINs and pairing, sessions and their commands, and the
-subtitled playlists AirPlay devices fetch by key) and, for
-administrators, `/api/v1/network/…` with Settings → Network's casting
-part. Until accounts can be marked home (phase 1b), the profiles of the
-owner's account are the household. Not yet: DLNA TVs, Live TV, music,
-shows and seasons (Next Up), the end after 45 seconds of nothing fetched,
-commands sent while a cast loads, the shared cast menu, and the setup's
-question.
+the [Security](#security) rules; each device listed as a target of the
+device menu (`targets::Target`, [api.md](api.md#remote-control)), taking
+its commands over the remote socket; the routes `/api/v1/cast…`
+(devices, casting, PINs and pairing, and the subtitled playlists AirPlay
+devices fetch by key) and, for administrators, `/api/v1/network/…` with
+Settings → Network's casting part; in the web client, the device menu's
+cast devices and the PIN asked for where Play needs one. Until accounts
+can be marked home (phase 1b), the profiles of the owner's account are
+the household. Not yet: DLNA TVs, Live TV, music, shows and seasons (Next
+Up), the end after 45 seconds of nothing fetched, commands sent while a
+cast loads, tracks and next from the menu, and the setup's question.
 Meets CAST-1 to CAST-7 in the [overview](overview.md#casting-cast). Starts
 from Pley's casting (its `cast` and `airplay` modules and the Casting part
 of its API doc), which is brought over; DLNA TVs are new, and under
@@ -90,6 +92,15 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   cast the same way with the `remote` scope.
 - A cast plays as the **caster's profile**: its limits, its progress, its
   watch state. The device has no profile of its own.
+- **What a device plays is shown only to who may see it**: a household
+  profile sees the work, its title and its place on a device only if it
+  could see the work itself, by the catalog's access rules and its own
+  limits. Any other household profile sees only the device's name and
+  that something plays (no title, poster, work or place), in the device
+  menu, its state over the remote socket and everywhere else a cast's
+  state reaches a client; it may still pause or stop it, as the
+  household's. Until profiles' limits (phase 1b), the catalog's rule is
+  every work it has. A profile can't cast what it can't see.
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
   player on another profile of the same account switches it to the

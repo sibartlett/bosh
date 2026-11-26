@@ -110,6 +110,26 @@ pub struct Added {
     pub added: i64,
 }
 
+/// The accounts with the owner's profile: the household, until accounts
+/// can be marked home (casting.md#who-may-cast).
+pub async fn owners(db: &Db) -> Result<Vec<Uuid>, StoreError> {
+    let rows = sqlx::query!(r#"SELECT DISTINCT account_id AS "account: Uuid" FROM profiles WHERE role = 1"#)
+        .fetch_all(db.read())
+        .await?;
+    Ok(rows.into_iter().map(|r| r.account).collect())
+}
+
+/// The profiles of the household's accounts.
+pub async fn household(db: &Db) -> Result<Vec<Uuid>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid" FROM profiles
+           WHERE account_id IN (SELECT account_id FROM profiles WHERE role = 1)"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(|r| r.id).collect())
+}
+
 pub async fn casting(db: &Db) -> Result<bool, StoreError> {
     let row = sqlx::query!(r#"SELECT casting AS "casting: bool" FROM cast_settings WHERE id = 1"#)
         .fetch_one(db.read())

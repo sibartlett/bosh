@@ -217,6 +217,10 @@ impl RemoteOut {
             TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
             TargetError::NoAnswer => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
             TargetError::Refused => (ErrorCode::Unavailable, Text::new("remote.refused")),
+            TargetError::PairingNeeded => (ErrorCode::PairingNeeded, Text::new("remote.pairingNeeded")),
+            TargetError::Unreachable => (ErrorCode::CastUnreachable, Text::new("remote.castUnreachable")),
+            TargetError::NotPlayable => (ErrorCode::NotCastable, Text::new("remote.notCastable")),
+            TargetError::Said(why) => (ErrorCode::Unavailable, why.clone()),
             // What the player said, as it said it.
             TargetError::Failed(why) => return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone() },
         };

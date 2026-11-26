@@ -331,3 +331,69 @@ test("without the server, the menu has this browser alone", async () => {
   expect(menu.textContent).toContain("Can't reach the server right now");
   act(() => undefined);
 });
+
+const kitchen = {
+  id: "t-kitchen",
+  name: "Kitchen TV",
+  kind: "google_cast",
+  can: ["play", "pause", "seek", "stop", "volume"],
+  reachable: true,
+  // What plays there is hidden from this profile: only that it plays.
+  state: { playing: "playing" },
+};
+const den = {
+  id: "t-den",
+  name: "Living Room Apple TV",
+  kind: "airplay",
+  can: ["play", "pause", "seek", "stop"],
+  reachable: true,
+  state: { playing: "idle" },
+};
+
+test("cast devices are listed as the menu opens, and Play to one that wants a PIN pairs, then plays", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    "GET /api/v1/cast/devices": () => ({ status: 200, body: { status: { casting: true, reachable: true, docker_bridge: false }, devices: [] } }),
+    "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
+    "POST /api/v1/cast/devices/t-den/pairing": (body) =>
+      (body as { pin: string }).pin === "4821"
+        ? { status: 204 }
+        : { status: 422, body: { code: "wrong_pin", message: "That isn't the PIN the device shows." } },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const socket = await connected(sockets, [kitchen, den]);
+  await screen.findByRole("heading", { name: "Heat" });
+
+  await user.click(screen.getByRole("button", { name: "Casting and remote control" }));
+  // Opening the menu has the server look for devices.
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/cast/devices")).toBe(true));
+  const menu = within(screen.getByRole("dialog", { name: "Casting and remote control" }));
+  expect(menu.getByRole("button", { name: /Kitchen TV/ }).textContent).toContain("Google Cast · Playing");
+  expect(menu.getByRole("button", { name: /Kitchen TV/ }).textContent).not.toContain("Heat");
+  await user.click(menu.getByRole("button", { name: /Living Room Apple TV/ }));
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("button", { name: "Play on Living Room Apple TV" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-den", command: { type: "play", work: "w1" } });
+  socket.say({
+    type: "error",
+    id: commands(socket).at(-1)!.id as number,
+    code: "pairing_needed",
+    message: "That device wants a PIN first: have it show one, then type it here.",
+  });
+  await user.click(await screen.findByRole("button", { name: "Show a PIN on the TV" }));
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/devices/t-den/pin")).toBe(true));
+  await user.type(await screen.findByLabelText("PIN"), "1111");
+  await user.click(screen.getByRole("button", { name: "Pair and play" }));
+  expect(await screen.findByText("That isn't the PIN the device shows.")).toBeTruthy();
+  await user.type(screen.getByLabelText("PIN"), "4821");
+  const before = commands(socket).length;
+  await user.click(screen.getByRole("button", { name: "Pair and play" }));
+  // Paired: Play is sent again.
+  await vi.waitFor(() => expect(commands(socket).length).toBe(before + 1));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-den", command: { type: "play", work: "w1" } });
+  socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
+  expect(await screen.findByText("Playing Heat on Living Room Apple TV.")).toBeTruthy();
+  expect(screen.queryByRole("form", { name: "Pair with Living Room Apple TV" })).toBeNull();
+});

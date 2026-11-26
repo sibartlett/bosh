@@ -5,6 +5,7 @@
 // (and, with casting, its devices); above it, what the chosen one plays,
 // with its controls. While one is chosen, the trigger says its name.
 import { useRef, useState } from "react";
+import { api } from "../api";
 import { clock } from "../format";
 import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
@@ -18,21 +19,31 @@ function kindOf(target: Target): string {
   return kinds[target.kind] ?? "Player";
 }
 
-/** "Playing Heat", "Paused Heat", or nothing when nothing plays. */
+/**
+ * "Playing Heat", "Paused Heat", or nothing when nothing plays. A cast
+ * device playing what this profile may not see says only "Playing".
+ */
 export function playingLine(target: Target): string | null {
   const { state } = target;
-  const title = state.title ?? "something";
+  const title = state.title ? ` ${state.title}` : "";
   switch (state.playing) {
     case "playing":
     case "buffering":
-      return `Playing ${title}`;
+      return `Playing${title}`;
     case "paused":
-      return `Paused ${title}`;
+      return `Paused${title}`;
     case "starting":
-      return `Starting ${title}`;
+      return `Starting${title}`;
     default:
       return null;
   }
+}
+
+/** Has the server look for cast devices, as the menu opens: it looks when its last look is over 30 seconds old. */
+function lookForDevices() {
+  // Only the household's accounts cast; for others it's refused, and
+  // nothing changes.
+  void api.GET("/api/v1/cast/devices").catch(() => undefined);
 }
 
 const row =
@@ -65,7 +76,10 @@ export function DeviceMenu() {
         aria-label={label}
         title={on ? `Casting and remote control · Play goes to ${on.name}` : "Casting and remote control"}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) lookForDevices();
+          setOpen(!open);
+        }}
         className={cx(
           "relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft",
           on && "bg-tint-soft text-primary-strong wide:grid-flow-col wide:gap-2 wide:pr-4 wide:pl-[11px]",
@@ -118,6 +132,9 @@ export function DeviceMenu() {
                   <small className="truncate text-xs text-muted">
                     {target.reachable ? `${kindOf(target)}${line ? ` · ${line}` : ""}` : "On another profile"}
                   </small>
+                  {target.reachable && target.state.problem && !line && (
+                    <small className="truncate text-xs text-danger">{target.state.problem}</small>
+                  )}
                 </span>
                 {chosen && <Icon name="check" className="size-5 text-accent" />}
               </button>
@@ -144,7 +161,7 @@ function NowPlaying({ target }: { target: Target }) {
   if (!line) return null;
   const { state } = target;
   const paused = state.playing === "paused";
-  const title = state.title ?? "something";
+  const title = state.title ?? "what plays";
   const send = (command: Command) => {
     setProblem("");
     sendCommand(target.id, command).catch((failed: Error) => setProblem(failed.message));

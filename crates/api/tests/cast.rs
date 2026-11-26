@@ -91,6 +91,7 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
             look: Box::new(cast::Mdns),
             docker_bridge: true,
             cast_within: cast::CAST_WITHIN,
+            sees: None,
         };
         let casting = cast::Casting::new(context, db, catalog, playback, &[3; 32], options);
         casting.load().await.unwrap();
@@ -132,7 +133,6 @@ async fn the_owners_accounts_profiles_see_devices_and_others_dont() {
         (Method::POST, "/api/v1/cast", Some(a_cast())),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pin", None),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pairing", Some(json!({ "pin": "1234" }))),
-        (Method::GET, "/api/v1/cast/sessions", None),
     ] {
         let (status, answer) = friend.send(method, uri, body).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{uri}");

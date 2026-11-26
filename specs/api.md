@@ -395,9 +395,13 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   `targets::Targets` and is listed until its registration is dropped; it
   calls `Targets::changed` when its state moves. `Targets` checks the
   reach and what it can do before a command is sent, so another account's
-  target is never listed or reached, whatever it is. A cast session
-  implements the same interface (its reach is the household's,
-  [casting.md](casting.md#who-may-cast)); Jellyfin apps' sessions join as
+  target is never listed or reached, whatever it is. Each cast device
+  listed implements the same interface (its reach is the household's,
+  and what it plays is shown only to a profile that may see the work:
+  `state_for`, [casting.md](casting.md#who-may-cast)); its `problem` says
+  why a cast it took didn't play, and a command refused for a PIN answers
+  `pairing_needed` ([casting.md](casting.md#airplay-pairing)). Jellyfin
+  apps' sessions join as
   players in phase 1c, and watching together's messages join this socket.
 - **The socket**: on connecting, a client is sent `targets`, every target
   its profile sees, then `target` and `target_gone` as they change. It may

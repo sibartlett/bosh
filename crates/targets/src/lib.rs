@@ -7,13 +7,14 @@
 //! where, paused or not, its tracks and volume. Every target takes the same
 //! [commands](Command) through [`Target::send`].
 //!
-//! Today the targets are the server's own players: the web client, open
+//! The targets are the server's own players: the web client, open
 //! somewhere, announcing itself on the remote socket (`api`'s `remote`
-//! module implements [`Target`] for it). Cast devices join later: a cast
-//! session implements [`Target`] the same way, registers itself with
+//! module implements [`Target`] for it); and the network's cast devices
+//! (the `cast` crate's): each device listed registers itself with
 //! [`Targets::add`], calls [`Targets::changed`] when its state moves, and
-//! drops its [`Registration`] when it ends. Jellyfin apps' sessions join as
-//! players with phase 1c (jellyfin.md#sessions-and-remote-control).
+//! drops its [`Registration`] when it's no longer listed. Jellyfin apps'
+//! sessions join as players with phase 1c
+//! (jellyfin.md#sessions-and-remote-control).
 //!
 //! **Who reaches what** is each target's own rule ([`Target::reach`]), and
 //! [`Targets`] enforces it for every listing and every command:
@@ -155,6 +156,10 @@ pub struct TargetState {
     /// The subtitle tracks it can be told to show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtitle_tracks: Vec<Track>,
+    /// Why the last thing it was asked to play didn't play, for people: a
+    /// cast device that failed after it took the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 impl TargetState {
@@ -162,9 +167,16 @@ impl TargetState {
     /// lists to [`TRACKS_AT_MOST`], times not below zero, the volume to
     /// 100; a state that names no work has nothing of one.
     pub fn bounded(mut self) -> Self {
+        let problem = self.problem.take().map(cut);
         if self.work.is_none() || self.playing == Playing::Idle {
-            return Self { playing: Playing::Idle, volume: self.volume.map(Volume::bounded), ..Self::default() };
+            return Self {
+                playing: Playing::Idle,
+                volume: self.volume.map(Volume::bounded),
+                problem,
+                ..Self::default()
+            };
         }
+        self.problem = problem;
         self.title = self.title.map(cut);
         self.position_ms = self.position_ms.map(|ms| ms.max(0));
         self.duration_ms = self.duration_ms.map(|ms| ms.max(0));
@@ -340,6 +352,15 @@ pub enum TargetError {
     NoAnswer,
     /// The player refused, without saying why.
     Refused,
+    /// A device that wants pairing first: an AirPlay PIN.
+    PairingNeeded,
+    /// A device that can't reach the server for what it plays.
+    Unreachable,
+    /// The target doesn't play that work.
+    NotPlayable,
+    /// The target refused or failed: why, in the server's words, written
+    /// in the language of whoever reads them.
+    Said(i18n::Text),
     /// The player refused or failed: why, in its own words.
     Failed(String),
 }
@@ -354,6 +375,10 @@ impl std::fmt::Display for TargetError {
             Self::Busy => f.write_str("the player is busy"),
             Self::NoAnswer => f.write_str("the player didn't answer"),
             Self::Refused => f.write_str("the player refused"),
+            Self::PairingNeeded => f.write_str("the device wants pairing first"),
+            Self::Unreachable => f.write_str("the device can't reach the server"),
+            Self::NotPlayable => f.write_str("the target doesn't play that"),
+            Self::Said(why) => write!(f, "{why}"),
             Self::Failed(why) => f.write_str(why),
         }
     }
@@ -380,6 +405,14 @@ pub trait Target: Send + Sync + 'static {
 
     /// What it plays now.
     fn state(&self) -> TargetState;
+
+    /// What it plays now, as `who` (whom it reaches) may see it: a cast
+    /// device shows a work only to a profile that may see the work itself.
+    /// Everything, by default.
+    fn state_for(&self, who: &Who) -> TargetState {
+        let _ = who;
+        self.state()
+    }
 
     /// Whether `who` sees it, and whether their commands reach it. A player
     /// is its account's ([`player_reach`]); a cast device the household's.
@@ -474,7 +507,7 @@ impl Targets {
         let reach = target.reach(who);
         // What another profile plays is that profile's to see: its limits
         // may hide the work from this one (accounts.md#limits).
-        let state = if reach == Reach::Yes { target.state() } else { TargetState::default() };
+        let state = if reach == Reach::Yes { target.state_for(who) } else { TargetState::default() };
         (reach != Reach::Never).then(|| Listed {
             id,
             description: target.describe(),

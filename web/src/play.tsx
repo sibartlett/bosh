@@ -14,7 +14,8 @@ import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
-import { away, awayName, playsOn, sendCommand, useRemote } from "./remote/socket";
+import { CastPin } from "./remote/CastPin";
+import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -60,6 +61,9 @@ export function PlayButton(props: {
   const [said, say] = useState({ to: "", text: "" });
   const to = on?.id ?? missing ?? "";
   const setSaid = (text: string) => say({ to, text });
+  // An AirPlay device that wants a PIN first: Play is sent again once
+  // paired.
+  const [pairing, setPairing] = useState<{ id: string; name: string; again: () => void } | null>(null);
   const resume = props.resume;
   const place = share(resume);
   const verb = resume ? "Resume" : "Play";
@@ -84,7 +88,14 @@ export function PlayButton(props: {
         ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
       }).then(
         () => setSaid(`Playing ${props.title} on ${target.name}.`),
-        (failed: Error) => setSaid(`Can't play on ${target.name}: ${failed.message}`),
+        (failed: Error) => {
+          if (failed instanceof Refused && failed.code === "pairing_needed") {
+            setSaid("");
+            setPairing({ id: target.id, name: target.name, again: () => start(start_ms) });
+            return;
+          }
+          setSaid(`Can't play on ${target.name}: ${failed.message}`);
+        },
       );
       return;
     }
@@ -159,6 +170,16 @@ export function PlayButton(props: {
       <p role="status" className="mt-2 text-sm text-muted empty:hidden">
         {said.to === to ? said.text : ""}
       </p>
+      {pairing && pairing.id === to && (
+        <CastPin
+          target={pairing}
+          onPaired={() => {
+            setPairing(null);
+            pairing.again();
+          }}
+          onCancel={() => setPairing(null)}
+        />
+      )}
       {!props.available && <Unavailable work={props.work} />}
     </div>
   );

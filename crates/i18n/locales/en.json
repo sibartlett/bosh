@@ -222,7 +222,10 @@
     "alreadyAnnounced": "This connection already announced its player.",
     "tooManyPlayers": "The account has {{most}} players open already. Close one first.",
     "aBrowser": "A browser",
-    "helloFirst": "Say hello as a player before its state."
+    "helloFirst": "Say hello as a player before its state.",
+    "pairingNeeded": "That device wants a PIN first: have it show one, then type it here.",
+    "castUnreachable": "That device can't reach the server: Bosh listens only on its own computer.",
+    "notCastable": "That device doesn't play this."
   },
   "serverBackups": {
     "notRunning": "Backups aren't running on this server.",

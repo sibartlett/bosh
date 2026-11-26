@@ -9,6 +9,7 @@
 //! its stream keyed, as the device fetches it itself, and its progress
 //! reported by the server, as the device's player reports nothing to Bosh.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -28,8 +29,7 @@ use crate::devices::{Found, Protocol};
 use crate::player::{Connected, Ended, Event, Failure, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
 use crate::subtitled::{self, Named};
-use crate::target::Command;
-use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, store};
+use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, menu, store};
 
 /// How long a cast may take to start, all its tries together: past it, it
 /// stops as one that failed does (casting.md#casting-a-title).
@@ -45,6 +45,26 @@ const COMMANDS_AT_MOST: usize = 16;
 /// (Next Up), music and channels come later.
 const CASTABLE: &[&str] = &["movie", "episode", "video", "extra"];
 
+/// A command to the cast playing on a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Control {
+    Play,
+    Pause,
+    /// To this place, in milliseconds.
+    Seek(i64),
+    Stop,
+    /// The device's own volume, 0 to 100: Google Cast devices only.
+    Volume(u8),
+}
+
+/// A cast starting on a device, for the device menu.
+pub(crate) struct Starting {
+    pub work: Uuid,
+    pub title: String,
+    /// The household's profiles that may see the work.
+    pub shown_to: Arc<HashSet<Uuid>>,
+}
+
 /// What a cast is asked to play.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cast {
@@ -53,6 +73,8 @@ pub struct Cast {
     pub work: Uuid,
     /// Left out: the resume point.
     pub start_ms: Option<i64>,
+    /// The copy chosen on the work's page; left out, playback chooses.
+    pub copy: Option<Uuid>,
     pub audio: Option<i64>,
     pub subtitles: SubtitlesAsked,
 }
@@ -95,9 +117,12 @@ pub(crate) struct Live {
     pub position_ms: i64,
     pub volume: Option<u8>,
     pub subtitles_left_out: bool,
-    pub commands: mpsc::Sender<Command>,
+    pub commands: mpsc::Sender<Control>,
     /// Stops the device: casting turned off.
     pub stop: CancellationToken,
+    /// The household's profiles that may see the work: the device menu
+    /// shows it to them only.
+    pub shown_to: Arc<HashSet<Uuid>>,
 }
 
 impl Live {
@@ -184,10 +209,14 @@ impl Casting {
         let device = self.device(&cast.device).await?;
         self.count_cast(&cast.device)?;
         let work = self.inner.catalog.work_to_play(cast.work).await.ok().flatten().ok_or(CastError::NotFound)?;
+        if !self.inner.sees.sees(caster.profile, work.id).await {
+            return Err(CastError::NotFound);
+        }
         if !CASTABLE.contains(&work.kind.as_str()) {
             return Err(CastError::NotCastable);
         }
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
+        let shown_to = Arc::new(self.shown_to(work.id).await);
         let key = device.key();
         let ours = CancellationToken::new();
         let cast_id = {
@@ -200,6 +229,9 @@ impl Casting {
             if let Some((_, before)) = state.pending.insert(key.clone(), (id, ours.clone())) {
                 before.cancel();
             }
+            let starting = Starting { work: work.id, title: work.title.clone(), shown_to: shown_to.clone() };
+            state.starting.insert(key.clone(), (id, starting));
+            menu::changed(&state, &key);
             id
         };
         let started: StartedSession = Arc::default();
@@ -222,6 +254,9 @@ impl Casting {
             let mut state = self.state();
             if state.pending.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.pending.remove(&key);
+            }
+            if state.starting.get(&key).is_some_and(|(id, _)| *id == cast_id) {
+                state.starting.remove(&key);
             }
             let off = state.casting != Some(true) || state.turned_off != turned_off;
             match tried {
@@ -248,11 +283,16 @@ impl Casting {
                             subtitles_left_out: loaded.left_out,
                             commands,
                             stop: stop.clone(),
+                            shown_to: shown_to.clone(),
                         },
                     );
+                    menu::changed(&state, &key);
                     (Ok(loaded), false)
                 }
-                Err(tried) => (Err(tried), off),
+                Err(tried) => {
+                    menu::changed(&state, &key);
+                    (Err(tried), off)
+                }
             }
         };
         if let Some(player) = stopping {
@@ -306,6 +346,18 @@ impl Casting {
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
         Ok(Started { session: played.session, device, method: played.method, subtitles_left_out: left_out })
+    }
+
+    /// The household's profiles that may see `work`.
+    async fn shown_to(&self, work: Uuid) -> HashSet<Uuid> {
+        let household = store::household(&self.inner.db).await.unwrap_or_default();
+        let mut shown_to = HashSet::new();
+        for profile in household {
+            if self.inner.sees.sees(profile, work).await {
+                shown_to.insert(profile);
+            }
+        }
+        shown_to
     }
 
     /// Tries the device's own profile, then its kind's basic one should it
@@ -566,7 +618,7 @@ impl Attempt<'_> {
     ) -> Result<Played, Tried> {
         let request = PlayRequest {
             work: self.cast.work,
-            copy: None,
+            copy: self.cast.copy,
             profile: model.profile(),
             start_ms,
             audio: self.cast.audio,
@@ -734,7 +786,7 @@ impl Following {
         self,
         player: Player,
         mut events: mpsc::Receiver<Event>,
-        mut commands: mpsc::Receiver<Command>,
+        mut commands: mpsc::Receiver<Control>,
         superseded: CancellationToken,
         stop: CancellationToken,
     ) {
@@ -768,9 +820,13 @@ impl Following {
                             Playing::Paused => PlayState::Paused,
                             Playing::Buffering => PlayState::Buffering,
                         };
-                        if let Some(live) = casting.state().sessions.get_mut(&session) {
-                            live.state = playing;
-                            live.position_ms = last;
+                        {
+                            let mut state = casting.state();
+                            if let Some(live) = state.sessions.get_mut(&session) {
+                                live.state = playing;
+                                live.position_ms = last;
+                            }
+                            menu::changed(&state, &device.key());
                         }
                         let report = Report { position_ms: last, state: report_state, measures: Default::default() };
                         if let Err(PlayError::NotFound | PlayError::Gone) =
@@ -783,19 +839,21 @@ impl Following {
                         }
                     }
                     Some(Event::Volume(percent)) => {
-                        if let Some(live) = casting.state().sessions.get_mut(&session) {
+                        let mut state = casting.state();
+                        if let Some(live) = state.sessions.get_mut(&session) {
                             live.volume = Some(percent);
                         }
+                        menu::changed(&state, &device.key());
                     }
                     Some(Event::Ended(ended)) => break Some(ended),
                     None => break Some(Ended::Lost),
                 },
                 command = commands.recv() => match command {
-                    Some(Command::Play) => { player.play().await; }
-                    Some(Command::Pause) => { player.pause().await; }
-                    Some(Command::Seek(at)) => { player.seek(at.clamp(0, end)).await; }
-                    Some(Command::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
-                    Some(Command::Stop) => {
+                    Some(Control::Play) => { player.play().await; }
+                    Some(Control::Pause) => { player.pause().await; }
+                    Some(Control::Seek(at)) => { player.seek(at.clamp(0, end)).await; }
+                    Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
+                    Some(Control::Stop) => {
                         player.stop().await;
                         break Some(Ended::Stopped);
                     }
@@ -816,6 +874,7 @@ impl Following {
         }
         let mut state = casting.state();
         state.sessions.remove(&session);
+        menu::changed(&state, &device.key());
         state.subtitled.remove(&key);
         let ours = device.key();
         if state.playing.get(&ours).is_some_and(|(id, _)| *id == cast_id) {

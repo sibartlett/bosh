@@ -630,7 +630,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The device's id",
+            "description": "The device's id, or its id as a target of the device menu",
             "required": true,
             "schema": {
               "type": "string"
@@ -736,7 +736,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The device's id",
+            "description": "The device's id, or its id as a target of the device menu",
             "required": true,
             "schema": {
               "type": "string"
@@ -789,138 +789,6 @@
           },
           "503": {
             "description": "`cast_failed`: it didn't show one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/cast/sessions": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "The casts playing for the caller's account.",
-        "operationId": "list_cast_sessions",
-        "responses": {
-          "200": {
-            "description": "The casts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CastSession"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the household's account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/cast/sessions/{id}/command": {
-      "post": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Sends a command to a cast of the caller's account.",
-        "operationId": "command_cast",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The cast's session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CastCommandBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Sent"
-          },
-          "400": {
-            "description": "The body isn't a command",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the household's account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such cast",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`not_castable`: volume to an AirPlay device, which keeps it",
             "content": {
               "application/json": {
                 "schema": {
@@ -6011,6 +5879,14 @@
             "format": "int64",
             "description": "The audio track, by stream index; left out, the profile's choice."
           },
+          "copy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The copy chosen on the work's page; left out, the server chooses."
+          },
           "device": {
             "type": "string",
             "description": "The device's id, as the device list gives it."
@@ -6038,46 +5914,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "CastCommandBody": {
-        "type": "object",
-        "description": "A command to a cast.",
-        "required": [
-          "command"
-        ],
-        "properties": {
-          "command": {
-            "$ref": "#/components/schemas/CastCommandName"
-          },
-          "position_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "For `seek`: where to, in milliseconds."
-          },
-          "volume": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "For `volume`: 0 to 100.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
-      "CastCommandName": {
-        "type": "string",
-        "enum": [
-          "play",
-          "pause",
-          "seek",
-          "stop",
-          "volume"
-        ]
       },
       "CastDevice": {
         "type": "object",
@@ -6144,72 +5980,6 @@
           },
           "status": {
             "$ref": "#/components/schemas/NetworkStatus"
-          }
-        }
-      },
-      "CastSession": {
-        "type": "object",
-        "description": "A cast playing.",
-        "required": [
-          "session",
-          "device",
-          "device_name",
-          "profile",
-          "work",
-          "title",
-          "state",
-          "position_ms",
-          "subtitles_left_out"
-        ],
-        "properties": {
-          "device": {
-            "type": "string"
-          },
-          "device_name": {
-            "type": "string"
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "position_ms": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "profile": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The profile that cast it."
-          },
-          "session": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "type": "string",
-            "description": "`buffering`, `playing` or `paused`."
-          },
-          "subtitles_left_out": {
-            "type": "boolean"
-          },
-          "title": {
-            "type": "string"
-          },
-          "volume": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "0 to 100, as a Google Cast device last said it.",
-            "minimum": 0
-          },
-          "work": {
-            "type": "string",
-            "format": "uuid"
           }
         }
       },
@@ -9573,6 +9343,13 @@
             ],
             "format": "int64",
             "description": "Where it is, in milliseconds."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last thing it was asked to play didn't play, for people: a\ncast device that failed after it took the command."
           },
           "subtitle_tracks": {
             "type": "array",

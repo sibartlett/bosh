@@ -61,12 +61,15 @@ control ([below](#casting-and-remote-control)): every signed-in page is a
 player of the account on the remote socket, named from its browser and
 system ("Chrome on Mac"), reporting what its player plays and obeying
 play, pause, resume, seek, tracks, volume and stop; the casting and remote
-control menu in the top bar lists this browser and the account's other
-players under "Play and Resume go to" (another profile's are listed but
+control menu in the top bar lists this browser, the account's other
+players and, for the household, its Cast and AirPlay devices (looked for
+as the menu opens; what a device plays shown only to a profile that may
+see it, else just "Playing") under "Play and Resume go to" (another profile's are listed but
 can't be chosen until switching profile), with Now playing (Pause or
 Resume, and Stop) for the one chosen, whose name the trigger shows; and
-Play, Resume and From the start on a work go there, saying so, while Play
-here (in Play's ▾) stays in this browser. A work that
+Play, Resume and From the start on a work go there, saying so (an AirPlay
+device that wants a PIN has it shown and typed beneath Play, then plays),
+while Play here (in Play's ▾) stays in this browser. A work that
 can't be reached says beneath Play that nothing has been removed, with Try
 again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
 next and previous are built, and show once the play answer carries them:

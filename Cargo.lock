@@ -576,6 +576,7 @@ dependencies = [
  "socket2",
  "sources-local",
  "sqlx",
+ "targets",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
