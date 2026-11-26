@@ -29,6 +29,17 @@ type Folder = components["schemas"]["LocationInfo"];
 
 export { libraryQuery };
 
+/**
+ * The shared order, as administrators keep it here: the order people see
+ * libraries in until a profile sets its own, whatever order the
+ * administrator's own profile keeps (`GET /libraries` lists theirs). Under
+ * `librariesQuery`'s key, so whatever reads the libraries again reads it too.
+ */
+export const sharedOrderQuery = {
+  queryKey: [...librariesQuery.queryKey, "order"],
+  queryFn: () => call(api.GET("/api/v1/libraries/order")),
+};
+
 /** The kinds of library, named by `common:libraryKinds`. */
 const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
 
@@ -47,7 +58,7 @@ export function LibrariesArea() {
   const client = useQueryClient();
   const say = useSay();
   const flash = useFlash();
-  const libraries = useQuery(librariesQuery);
+  const libraries = useQuery(sharedOrderQuery);
   const items = libraries.data?.items ?? [];
   const details = useQueries({ queries: items.map((l) => libraryQuery(l.id)) });
   const [orderSaved, setOrderSaved] = useState(false);
@@ -57,19 +68,22 @@ export function LibrariesArea() {
     onMutate: async (ids) => {
       // Moved at once; put back if the server says no.
       setOrderSaved(false);
-      await client.cancelQueries({ queryKey: librariesQuery.queryKey });
-      const before = client.getQueryData(librariesQuery.queryKey);
+      await client.cancelQueries({ queryKey: sharedOrderQuery.queryKey });
+      const before = client.getQueryData(sharedOrderQuery.queryKey);
       const moved = ids.map((id) => items.find((l) => l.id === id)).filter((l): l is Library => Boolean(l));
-      client.setQueryData(librariesQuery.queryKey, { items: moved });
+      client.setQueryData(sharedOrderQuery.queryKey, { items: moved });
       return { before };
     },
     onError: (_error, _ids, context) => {
       // Put back, then read again: a list out of date is why it may have failed.
-      client.setQueryData(librariesQuery.queryKey, context?.before);
-      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      client.setQueryData(sharedOrderQuery.queryKey, context?.before);
+      void client.invalidateQueries({ queryKey: sharedOrderQuery.queryKey });
     },
     onSuccess: (answer) => {
+      // The answer is the administrator's own list, for the rest of the app;
+      // the shared order is what was sent, read again to be sure.
       client.setQueryData(librariesQuery.queryKey, answer);
+      void client.invalidateQueries({ queryKey: sharedOrderQuery.queryKey });
       setOrderSaved(true);
       say(t("libraries.orderSaid"));
     },
@@ -629,9 +643,10 @@ function EditLibrary({ library }: { library: Detail }) {
     onSuccess: () => {
       // Gone from the list at once, then read again; its page isn't left in
       // history to come back to.
-      client.setQueryData(librariesQuery.queryKey, (list: { items: Library[] } | undefined) =>
-        list ? { ...list, items: list.items.filter((l) => l.id !== library.id) } : list,
-      );
+      const without = (list: { items: Library[] } | undefined) =>
+        list ? { ...list, items: list.items.filter((l) => l.id !== library.id) } : list;
+      client.setQueryData(librariesQuery.queryKey, without);
+      client.setQueryData(sharedOrderQuery.queryKey, without);
       client.removeQueries({ queryKey: key });
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
       navigate("/settings/libraries", {
