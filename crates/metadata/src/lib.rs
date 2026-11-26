@@ -21,6 +21,9 @@
 //! first opened ([`people`]), and an administrator's Fix the match is
 //! [`fix`]'s.
 //!
+//! A library whose language or country changes has its matched works
+//! fetched again in it ([`refresh`]).
+//!
 //! Not yet: collections, other languages, refreshing on a schedule, and
 //! shows, music and books.
 
@@ -29,6 +32,7 @@ pub mod blobs;
 pub mod fix;
 pub mod people;
 pub mod picture;
+pub mod refresh;
 pub mod score;
 
 use std::sync::Arc;
@@ -44,6 +48,7 @@ use uuid::Uuid;
 
 pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
 pub use crate::blobs::Blobs;
+pub use crate::refresh::{REFRESH, Refreshed, Refresher};
 use crate::score::Decision;
 pub use metadata_api::picture_file;
 

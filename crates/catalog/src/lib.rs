@@ -32,7 +32,7 @@ pub use attention::{
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
-pub use matched::{MatchCandidate, MatchReason, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
+pub use matched::{MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
 };

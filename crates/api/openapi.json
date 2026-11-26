@@ -1857,7 +1857,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Changes a library's name, language or country. A language or country\nthat's set stays when the server's changes; one sent as null follows the\nserver's again. What's waiting for a match in it is looked up again in\nthe background.",
+        "summary": "Changes a library's name, language or country. A language or country\nthat's set stays when the server's changes; one sent as null follows the\nserver's again. When either changes, what's waiting for a match in it is\nlooked up again in the background, and then what's matched already.",
         "operationId": "change_library",
         "parameters": [
           {
@@ -4160,7 +4160,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Changes the server's name, language or country, all of them or none. A\nlibrary that follows the server's language or country takes the new\none, and what's waiting in it is looked up again in it, in the\nbackground; the answer says which.",
+        "summary": "Changes the server's name, language or country, all of them or none. A\nlibrary that follows the server's language or country takes the new\none, and what's in it is looked up again in it, in the background:\nwhat's waiting for a match first, then what's matched already. The\nanswer says which libraries.",
         "operationId": "change_server_settings",
         "requestBody": {
           "content": {
@@ -8301,7 +8301,7 @@
       },
       "Refetch": {
         "type": "object",
-        "description": "What's looked up again in the background after a change: each\nlibrary's works still waiting for a match, at once, in its new language\nor country. Works already matched keep what they have until they're\nnext fetched.",
+        "description": "What's looked up again in the background after a change: each\nlibrary's works still waiting for a match, at once, in its new language\nor country, and then the works matched already, fetched again in it.",
         "required": [
           "what",
           "libraries"

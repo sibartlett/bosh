@@ -47,8 +47,7 @@ pub(crate) struct ServerSettingsChange {
 
 /// What's looked up again in the background after a change: each
 /// library's works still waiting for a match, at once, in its new language
-/// or country. Works already matched keep what they have until they're
-/// next fetched.
+/// or country, and then the works matched already, fetched again in it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Refetch {
     /// `titles`: the language changed, which titles and summaries are in;
@@ -98,8 +97,9 @@ pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap
 
 /// Changes the server's name, language or country, all of them or none. A
 /// library that follows the server's language or country takes the new
-/// one, and what's waiting in it is looked up again in it, in the
-/// background; the answer says which.
+/// one, and what's in it is looked up again in it, in the background:
+/// what's waiting for a match first, then what's matched already. The
+/// answer says which libraries.
 #[utoipa::path(
     patch,
     path = "/server/settings",
@@ -179,6 +179,9 @@ pub(crate) async fn change_server(
         // Not the request's failure: the schedule matches within minutes.
         if let Err(err) = metadata::queue(&state.jobs, library, jobs::Class::Upkeep).await {
             tracing::error!(%library, "matching in the new language can't be queued: {err}");
+        }
+        if let Err(err) = metadata::refresh::queue(&state.jobs, library).await {
+            tracing::error!(%library, "refreshing in the new language can't be queued: {err}");
         }
     }
     match read(&state).await {

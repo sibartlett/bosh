@@ -184,6 +184,17 @@ pub enum Written {
     Stale,
 }
 
+/// A work matched to a provider, as a refresh needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchedWork {
+    pub id: Uuid,
+    /// Its kind: `movie` so far.
+    pub kind: String,
+    /// Its provider ids.
+    pub ids: Vec<(String, String)>,
+    pub revision: i64,
+}
+
 /// What a listing shows of a work beyond its summary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkFacts {
@@ -248,6 +259,38 @@ impl Catalog {
                 revision: row.revision,
                 added: row.added,
             });
+        }
+        Ok(works)
+    }
+
+    /// Works of `kind` in `library` matched to a provider and not locked
+    /// against refreshes, after `after`, in the order of their ids.
+    pub async fn matched_works(
+        &self,
+        library: Uuid,
+        kind: &str,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<MatchedWork>, CatalogError> {
+        let limit = i64::from(limit);
+        let mut read = self.db.read().begin().await?;
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision FROM works w
+               WHERE w.origin = 'provider' AND w.kind = ?2 AND w.refresh_locked = 0
+                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
+                 AND (?3 IS NULL OR w.id > ?3)
+               ORDER BY w.id LIMIT ?4"#,
+            library,
+            kind,
+            after,
+            limit
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        let mut works = Vec::with_capacity(rows.len());
+        for row in rows {
+            let ids = ids_of(&mut read, row.id).await?;
+            works.push(MatchedWork { id: row.id, kind: row.kind, ids, revision: row.revision });
         }
         Ok(works)
     }

@@ -355,8 +355,8 @@ pub(crate) struct LibraryChangeRequest {
 
 /// Changes a library's name, language or country. A language or country
 /// that's set stays when the server's changes; one sent as null follows the
-/// server's again. What's waiting for a match in it is looked up again in
-/// the background.
+/// server's again. When either changes, what's waiting for a match in it is
+/// looked up again in the background, and then what's matched already.
 #[utoipa::path(
     patch,
     path = "/libraries/{id}",
@@ -391,12 +391,24 @@ pub(crate) async fn change(
         return ApiError::new(ErrorCode::BadRequest, "libraries.notAChange").into_response();
     };
     let looked_up_again = request.language.is_some() || request.country.is_some();
+    // What's matched is fetched again only when they move: that's every
+    // work in the library.
+    let before = match state.catalog.library(id).await {
+        Ok(detail) => detail.map(|d| (d.language, d.country)),
+        Err(err) => return internal(&err),
+    };
     let change = LibraryChange { name: request.name, language: request.language, country: request.country };
     match state.catalog.change_library(id, change).await {
         Ok(Some(detail)) => {
             publish(&state, id);
-            if looked_up_again && let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::Upkeep).await {
-                tracing::error!(library = %id, "matching in the library's language can't be queued: {err}");
+            if looked_up_again {
+                if let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::Upkeep).await {
+                    tracing::error!(library = %id, "matching in the library's language can't be queued: {err}");
+                }
+                let moved = before.as_ref().is_none_or(|(l, c)| *l != detail.language || *c != detail.country);
+                if moved && let Err(err) = metadata::refresh::queue(&state.jobs, id).await {
+                    tracing::error!(library = %id, "refreshing in the library's language can't be queued: {err}");
+                }
             }
             match LibraryDetailInfo::read(&state, detail, viewer).await {
                 Ok(info) => Json(info).into_response(),

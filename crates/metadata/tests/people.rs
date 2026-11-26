@@ -38,6 +38,7 @@ fn movies() -> Vec<FakeMovie> {
             crew: &[(638, "Michael Mann", "Director"), (638, "Michael Mann", "Screenplay"), (9, "Grip", "Grip")],
             rating: "R",
             posters: &[("heat-fr.jpg", Some("fr")), ("heat-plain.jpg", None)],
+            titles: &[("fr", "Heat, la traque")],
             ..FakeMovie::new(949, "Heat", "1995-12-15")
         },
         FakeMovie {
@@ -729,6 +730,47 @@ async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
     let after = waits(&s).await;
     assert_eq!(after[1], before[1], "the poster keeps its wait");
     assert_eq!(after[0], ("backdrop".to_owned(), 0, None), "the backdrop is tried again at once");
+}
+
+#[tokio::test]
+async fn a_librarys_matched_works_are_fetched_again_in_its_new_language() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    let ronin = s.add(2, "Ronin", 1998).await;
+    s.run().await;
+    let title = |s: &Setup, work: Uuid| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT title FROM works WHERE id = ?1")
+                .bind(work)
+                .fetch_one(db.read())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(title(&s, heat).await, "Heat");
+    let change = catalog::LibraryChange { name: None, language: Some(Some("fr".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert_eq!(refreshed.refreshed, 2);
+    assert_eq!(title(&s, heat).await, "Heat, la traque");
+    assert_eq!(title(&s, ronin).await, "Ronin");
+
+    // A run that stopped goes on from its checkpoint in the same language…
+    let checkpoint = refreshed.checkpoint().unwrap();
+    let mut again = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
+    assert_eq!(again.refreshed, 0, "every work was done");
+    // …and starts again in another.
+    let change = catalog::LibraryChange { name: None, language: Some(Some("en".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+    let mut again = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
+    assert_eq!(again.refreshed, 2);
+    assert_eq!(title(&s, heat).await, "Heat");
 }
 
 #[tokio::test]

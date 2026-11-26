@@ -353,6 +353,10 @@ sets the year.
   new one when it changes, or is set for the library and stays. A library
   added without its own follows the server's; one set, even to what the
   server has, stays set until it's made to follow again.
+- When a library's language or country changes, its own or the server's
+  it follows, its works are fetched again in the new one, in the
+  background: those waiting for a match at once, then those matched
+  already, as a refresh (Upkeep, going on from where it stopped).
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has
