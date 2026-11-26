@@ -104,11 +104,15 @@ export function Events({ profile, children }: { profile: string; children: React
           return;
         case "works_changed":
           // Their titles, pictures and credits, wherever they show, and
-          // what's left waiting for a match.
+          // what's left waiting for a match: of every library when it
+          // names none (pictures fetched).
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
             void client.invalidateQueries({ queryKey: ["scan", library] });
+          } else {
+            void client.invalidateQueries({ predicate: (query) => query.queryKey[0] === "works" && query.queryKey.length === 2 });
+            void client.invalidateQueries({ queryKey: ["scan"] });
           }
           void client.invalidateQueries({ queryKey: ["work"] });
           void client.invalidateQueries({ queryKey: ["person"] });

@@ -84,12 +84,14 @@ pub enum EventType {
     ConnectionHealth,
     /// A library was added, changed or removed: its `library` id.
     LibraryChanged,
-    /// A library's works changed after their scan (matched, their
-    /// pictures fetched, or refreshed in its language): its `library` id.
+    /// A library's works changed after their scan (matched, or refreshed
+    /// in its language): its `library` id; or works in any library (their
+    /// pictures fetched), with no `library`.
     WorksChanged,
     /// A scan of one of a library's locations began: its `library` id,
-    /// `scan`, the scan's own number (this event's `seq`, the same in its
-    /// `scan_finished`), and for administrators its `location` id. A
+    /// `scan`, the scan's own number (the `seq` of the `scan_started` sent
+    /// as it began, the same in its `scan_finished` and in those a stream
+    /// begins with), and for administrators its `location` id. A
     /// stream that starts afresh, or after `reset`, begins with one for
     /// each scan running then.
     ScanStarted,
@@ -185,10 +187,14 @@ impl Event {
         Self::new(EventType::LibraryChanged, Audience::Library(library), data)
     }
 
-    /// A library's works changed after their scan (matched, their
-    /// pictures fetched, refreshed in its language): `works_changed`, for
-    /// those who see the library.
-    pub fn works_changed(library: Uuid) -> Self {
+    /// A library's works changed after their scan (matched, refreshed in
+    /// its language): `works_changed`, for those who see the library. Of
+    /// no library (`None`: pictures fetched, for works anywhere), it's
+    /// everyone's, and says nothing of what changed.
+    pub fn works_changed(library: Option<Uuid>) -> Self {
+        let Some(library) = library else {
+            return Self::new(EventType::WorksChanged, Audience::Everyone, Map::new());
+        };
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(library.to_string()));
         Self::new(EventType::WorksChanged, Audience::Library(library), data)
@@ -772,6 +778,11 @@ mod tests {
             "{sent}"
         );
         assert!(sent.contains(&format!("\\\"scan\\\":{second}")), "numbered as its own start: {sent}");
+        // A member's begins with it too, without its location.
+        let mut member = Box::pin(events(hub.clone(), viewer(false), None, stopping.clone(), None));
+        let sent = next(&mut member).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && sent.contains(&format!("\\\"scan\\\":{second}")), "{sent}");
+        assert!(!sent.contains(&Uuid::from_u128(2).to_string()), "{sent}");
         // Then what comes next, and nothing about the scan that ended.
         let after = hub.publish(scan(2, false));
         let sent = next(&mut fresh).await.unwrap_or_default();
@@ -785,10 +796,14 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_millis(50), back.next()).await.is_err(), "nothing more");
 
         // One that missed too much gets `reset`, then the scans running.
-        let mut reset = Box::pin(events(hub.clone(), viewer(true), Some(1), stopping, None));
+        let mut reset = Box::pin(events(hub.clone(), viewer(true), Some(1), stopping.clone(), None));
         assert!(next(&mut reset).await.unwrap_or_default().contains("event: reset"));
         let sent = next(&mut reset).await.unwrap_or_default();
         assert!(sent.contains("event: scan_started") && sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
+        let mut member = Box::pin(events(hub.clone(), viewer(false), Some(1), stopping, None));
+        assert!(next(&mut member).await.unwrap_or_default().contains("event: reset"));
+        let sent = next(&mut member).await.unwrap_or_default();
+        assert!(sent.contains("event: scan_started") && !sent.contains(&Uuid::from_u128(3).to_string()), "{sent}");
     }
 
     #[tokio::test]

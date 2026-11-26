@@ -15,7 +15,7 @@ import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
 import { i18n, t as translate } from "../i18n";
-import { useScanStatus } from "../scanStatus";
+import { scanEvery, useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
 import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
@@ -321,6 +321,10 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const { reset } = check;
   useEffect(() => reset(), [ended, folder, reset]);
   const checking = check.isSuccess || folder.scan_queued;
+  // Queued with none running, it's asked for again every few seconds: a
+  // scan's end comes a moment before its job's, and a scan waiting behind
+  // other work sends nothing until it starts.
+  useQuery({ ...libraryQuery(library.id), refetchInterval: folder.scan_queued && !folder.scanning ? scanEvery : false });
   const forget = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
     onSuccess: (answer) => {

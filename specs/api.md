@@ -326,10 +326,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When the server stops, every stream gets `server_stopping`, then ends.
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`. When its works change after their
-  scan, as matching finds them, their pictures are fetched (which tells
-  every library) or they're refreshed in the library's language
-  ([scanning.md](scanning.md#refreshing)), they get `works_changed` with its
-  `library` instead, so pages showing its works refresh: their titles,
+  scan, as matching finds them or they're refreshed in the library's
+  language ([scanning.md](scanning.md#refreshing)), they get
+  `works_changed` with its `library` instead; and when pictures are
+  fetched, for works in any library, everyone gets one `works_changed`
+  with no `library`. Pages showing the works refresh: their titles,
   pictures and credits, and what's waiting for a match
   ([scanning.md](scanning.md#progress)). `library_changed`,
   `works_changed`, `scan_started` and `scan_finished` go to those who see

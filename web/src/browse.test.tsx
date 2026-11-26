@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { scanEvery } from "./scanStatus";
 import { reopenAfter } from "./shell";
 import { at, events, me, serve, start, type Handler } from "./testing";
 
@@ -30,7 +31,26 @@ function work(id: string, title: string, year: number | null, more: Record<strin
 
 const member = { ...me, profile: { ...me.profile, role: "member" } };
 
-/** A signed-in server with the Movies library, as `who` (its owner unless said), and `routes`. */
+/**
+ * The server's side of asking `l1` for a scan: queued once it's asked,
+ * until the test says its scan is done (`done()`), before that scan's end.
+ */
+function scanAsks() {
+  let queued = false;
+  return {
+    routes: {
+      "POST /api/v1/libraries/l1/scan": () => {
+        queued = true;
+        return { status: 202, body: {} };
+      },
+      "GET /api/v1/libraries/l1/scan": () => scanStatus({ queued }),
+    },
+    done: () => {
+      queued = false;
+    },
+  };
+}
+
 /** A library's scan status: none queued or running, but as `was` says. */
 function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
   return {
@@ -39,6 +59,7 @@ function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
   };
 }
 
+/** A signed-in server with the Movies library, as `who` (its owner unless said), and `routes`. */
 function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -124,7 +145,7 @@ test("a library is a grid of its posters, a page at a time, and an administrator
               items: [work("w1", "Heat", 1995, { poster: poster("w1"), watched: true }), work("w2", "Home Video", null, { available: false })],
             },
     }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202 }),
+    ...scanAsks().routes,
   });
   const user = userEvent.setup();
   start("/libraries/l1");
@@ -546,9 +567,10 @@ test("an empty library isn't asked again with no scan running", async () => {
 
 test("a scan asked for is queued, then scanning, then done", async () => {
   const stream = events();
+  const asks = scanAsks();
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    ...asks.routes,
   });
   const user = userEvent.setup();
   start("/libraries/l1");
@@ -556,6 +578,7 @@ test("a scan asked for is queued, then scanning, then done", async () => {
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/Scanning; works arrive here/)).toBeTruthy();
+  asks.done();
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/Scanning|A scan is queued/)).toBeNull());
 });
@@ -737,9 +760,10 @@ test("a hidden page lets its stream go, and opens it again from where it was whe
 
 test("a scan asked for while another ran stays queued until one that starts after it ends", async () => {
   const stream = events();
+  const asks = scanAsks();
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    ...asks.routes,
   });
   const user = userEvent.setup();
   start("/libraries/l1");
@@ -748,6 +772,7 @@ test("a scan asked for while another ran stays queued until one that starts afte
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  asks.done();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
@@ -772,6 +797,32 @@ test("a scan of a library with several folders stays queued until the last folde
   queued = false;
   stream.send("scan_started", { library: "l1", location: "o2", scan: 2 });
   stream.send("scan_finished", { library: "l1", location: "o2", scan: 2 });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test("a scan's end missed, or come before its job's, doesn't leave it queued", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  const asks = scanAsks();
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }), ...asks.routes });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  start("/libraries/l1");
+  await user.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  // It ran while the stream was away, which comes back with `reset`.
+  asks.done();
+  stream.send("reset", {});
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+
+  // Its end comes while its job is still ending: asked again until it has.
+  await user.click(screen.getByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(screen.getByText(/A scan is queued/)).toBeTruthy();
+  asks.done();
+  await vi.advanceTimersByTimeAsync(scanEvery);
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 
@@ -821,9 +872,10 @@ test("a scan that starts and ends before the ask's answer comes isn't left queue
 
 test("a second ask while the first's scan runs stays queued after it", async () => {
   const stream = events();
+  const asks = scanAsks();
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    ...asks.routes,
   });
   const user = userEvent.setup();
   start("/libraries/l1");
@@ -833,6 +885,7 @@ test("a second ask while the first's scan runs stays queued after it", async () 
   await user.click(screen.getByRole("button", { name: "Scan now" }));
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  asks.done();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
@@ -874,15 +927,17 @@ test("a stream waiting to be tried again is tried at once when the server comes 
 
 test("a scan that starts and ends between two renders still ends the ask", async () => {
   const stream = events();
+  const asks = scanAsks();
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
-    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    ...asks.routes,
   });
   const user = userEvent.setup();
   start("/libraries/l1");
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
   // Both at once, as a stream opened again sends what it missed.
+  asks.done();
   act(() => {
     stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
     stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
@@ -893,9 +948,12 @@ test("a scan that starts and ends between two renders still ends the ask", async
 test("a failed ask stays said when another scan ends, and a library's other locations' scans running count", async () => {
   const stream = events();
   let refuse = true;
+  const asks = scanAsks();
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
-    "POST /api/v1/libraries/l1/scan": () => (refuse ? { status: 500, body: { code: "internal", message: "No scan today." } } : { status: 202, body: {} }),
+    ...asks.routes,
+    "POST /api/v1/libraries/l1/scan": () =>
+      refuse ? { status: 500, body: { code: "internal", message: "No scan today." } } : asks.routes["POST /api/v1/libraries/l1/scan"](),
   });
   const user = userEvent.setup();
   start("/libraries/l1");
@@ -916,6 +974,7 @@ test("a failed ask stays said when another scan ends, and a library's other loca
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_finished", { library: "l1", location: "o2", scan: 2 });
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  asks.done();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());

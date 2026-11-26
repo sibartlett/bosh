@@ -332,7 +332,8 @@ impl Catalog {
     /// The files the probe couldn't read, in every library, by library and
     /// path: rejected for good, or not readable now. `version` is the
     /// prober's now, if there's one: a file an older prober read is due
-    /// again by it, as [`Catalog::files_to_probe`] has it.
+    /// again by it, as [`Catalog::files_to_probe`] has it. Without one,
+    /// none is being tried.
     pub async fn problem_files(&self, version: Option<u32>) -> Result<ProblemList, CatalogError> {
         let at_most = i64::try_from(PROBLEMS_AT_MOST).unwrap_or(i64::MAX);
         let version = version.map(i64::from);
@@ -347,7 +348,7 @@ impl Catalog {
         let items = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.library_id AS "library!: Uuid", lib.name AS library_name,
                       l.id AS "location!: Uuid", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,
-                      (l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)
+                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)
                        AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq
                             OR f.probe_retry_at > ?3 + 86400000))
                           AS "retrying!: bool"

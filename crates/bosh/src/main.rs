@@ -278,7 +278,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // A library's matched works, fetched again when its language or
         // country changes.
         let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
-        let works_changes = (matcher.changes(), fetcher.changes(), refresher.changes(), catalog.clone());
+        let works_changes = (matcher.changes(), fetcher.changes(), refresher.changes());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -671,14 +671,13 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
 }
 
 /// Sends `works_changed` for each library whose works matching or a
-/// refresh in its language changed after their scan, and for every library
-/// when pictures were fetched, so pages showing their works refresh.
+/// refresh in its language changed after their scan, and once, of no
+/// library, when pictures were fetched, so pages showing works refresh.
 async fn send_works_changes(
-    (mut matched, mut fetched, mut refreshed, catalog): (
+    (mut matched, mut fetched, mut refreshed): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
-        catalog::Catalog,
     ),
     hub: api::Hub,
 ) {
@@ -689,19 +688,10 @@ async fn send_works_changes(
             Some(change) = refreshed.recv() => change,
             else => return,
         };
-        let libraries = match change {
-            metadata::WorksChange::Library(library) => vec![library],
-            metadata::WorksChange::Pictures => match catalog.libraries().await {
-                Ok(libraries) => libraries.into_iter().map(|library| library.id).collect(),
-                Err(err) => {
-                    tracing::warn!("pictures fetched can't be told of: {err}");
-                    continue;
-                }
-            },
-        };
-        for library in libraries {
-            hub.publish(api::Event::works_changed(library));
-        }
+        hub.publish(match change {
+            metadata::WorksChange::Library(library) => api::Event::works_changed(Some(library)),
+            metadata::WorksChange::Pictures => api::Event::works_changed(None),
+        });
     }
 }
 

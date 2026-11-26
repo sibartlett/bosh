@@ -81,7 +81,9 @@ function lints(path, prefix) {
       line = `${open} ${line}`;
       open = "";
     }
-    const depth = (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    // Braces in quoted strings don't count.
+    const bare = line.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+    const depth = (bare.match(/\{/g) ?? []).length - (bare.match(/\}/g) ?? []).length;
     if (depth > 0) {
       open = line;
       continue;
@@ -104,6 +106,8 @@ function lints(path, prefix) {
     const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
     found.set(key, { level, priority });
   }
+  // An inline table never closed would have hidden every line after it.
+  if (open) throw new Error(`${path}: an inline table isn't closed: update scripts/check-boundaries.mjs if it's valid TOML`);
   return found;
 }
 
